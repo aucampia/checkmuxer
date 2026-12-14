@@ -20,7 +20,7 @@ go-task, make, mise tasks, npm scripts, shell scripts, Python, and Maven and
 Gradle builds. When it reports to GitHub, and the environment it reads, is in
 [`reporting.md`](reporting.md).
 
-## `run`: runs a command as a check run
+## run
 
 ```console
 checkmuxer run [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
@@ -66,21 +66,19 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 - **`--code-scanning`**: needs `--findings-format sarif`, and also uploads the
   SARIF to code scanning.
 
-## `begin`: opens a check run for the commands until `end`
+## begin
 
 ```console
 checkmuxer begin [--fifo [--eval] [--job-log auto|live|at-end]] NAME
 ```
 
-Opens the check run NAME, which
-[`end`](#end-completes-a-check-run-that-begin-opened) completes, so one check
-covers every command run between them. Their output reaches the check run
-through [`tee`](#tee-copies-stdin-to-the-job-log-and-an-open-check-run), or
-through the FIFOs that `--fifo` opens.
+Opens the check run NAME, which [`end`](#end) completes, so one check covers
+every command run between them. Their output reaches the check run through
+[`tee`](#tee), or through the FIFOs that `--fifo` opens.
 
-- **`--fifo`**: opens a FIFO each for stdout and stderr, read by a collector in
-  the background. [`fifo`](#fifo-prints-the-path-of-a-check-runs-fifo) prints
-  their paths, for commands to redirect into.
+- **`--fifo`**: opens a FIFO each for stdout and stderr, read by a collector
+  in the background. [`fifo`](#fifo) prints their paths, for commands to
+  redirect into.
 - **`--eval`**: with `--fifo`, prints the shell code that redirects the rest of
   a script into the FIFOs and runs `end` on exit.
 - **`--job-log auto|live|at-end`**: with `--fifo`, when the output reaches the
@@ -88,39 +86,37 @@ through the FIFOs that `--fifo` opens.
   with `at-end` `end` prints it instead. `auto`, the default, is `at-end` under
   mise and `live` elsewhere.
 
-## `end`: completes a check run that `begin` opened
+## end
 
 ```console
 checkmuxer end NAME EXIT_CODE
 ```
 
-Completes the check run NAME, which
-[`begin`](#begin-opens-a-check-run-for-the-commands-until-end) opened, with the
+Completes the check run NAME, which [`begin`](#begin) opened, with the
 conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives.
 The check run completes once every `begin NAME` has its `end`. `end` prints
 [the result line](output.md#the-result-line) when it completes the check run.
 
-## `tee`: copies stdin to the job log and an open check run
+## tee
 
 ```console
 checkmuxer tee NAME
 ```
 
-Copies its stdin to the job log and to the log of the open check run NAME, whose
-tail [`end`](#end-completes-a-check-run-that-begin-opened) sends. Commands pipe
-into it with `2>&1 |`, which keeps the exact order of their output.
+Copies its stdin to the job log and to the log of the open check run NAME,
+whose tail [`end`](#end) sends. Commands pipe into it with `2>&1 |`, which
+keeps the exact order of their output.
 
-## `fifo`: prints the path of a check run's FIFO
+## fifo
 
 ```console
 checkmuxer fifo NAME stdout|stderr
 ```
 
 Prints the path of the FIFO for stdout or stderr of the check run NAME, which
-[`begin --fifo`](#begin-opens-a-check-run-for-the-commands-until-end) opened,
-for commands to redirect into.
+[`begin --fifo`](#begin) opened, for commands to redirect into.
 
-## `finalize`: cancels the check runs a job left open
+## finalize
 
 ```console
 checkmuxer finalize
@@ -131,7 +127,7 @@ started and didn't complete as `cancelled`, printing
 [the result line](output.md#the-result-line) for each, and writes a summary of
 all of them to `GITHUB_STEP_SUMMARY`.
 
-## `github app setup`: registers a GitHub App for checkmuxer
+## github app setup
 
 ```console
 checkmuxer github app setup [--org ORG] [--name NAME] [--repo OWNER/NAME]... [--key-file PATH] [--no-browser] [--apply]
@@ -161,17 +157,17 @@ uses `GITHUB_SERVER_URL` and `GITHUB_API_URL` when they're set.
 - **`--no-browser`**: prints the URL to open, without opening a browser.
 - **`--apply`**: runs the `gh` commands rather than only printing them.
 
-## `github fake run`: runs a command against a fake GitHub API
+## github fake run
 
 ```console
 checkmuxer github fake run [FAKE FLAG...] [--no-finalize] [-C DIR] [-e VAR=VAL]... [--] COMMAND [ARG...]
 ```
 
-Serves a fake GitHub API, as the
-[fake flags](#fake-flags-the-flags-github-fake-run-and-serve-share) say, so
-checkmuxer can be tried without GitHub. Runs the command in the environment that
-points checkmuxer at the fake, without the variables of a GitHub Actions job it
-runs in, and exits with the command's exit code.
+Runs the command against a fake GitHub API, which it serves as the
+[fake flags](#fake-flags) say, so checkmuxer can be tried without GitHub. The
+command runs in the environment that points checkmuxer at the fake, without the
+variables of a GitHub Actions job it runs in, and `github fake run` exits with
+the command's exit code.
 
 As a workflow that builds checkmuxer does, it runs the command as a job of its
 own:
@@ -188,43 +184,40 @@ Under Actions, the command's output is wrapped in `::stop-commands::`, so the
 job doesn't act on workflow commands meant for the fake job.
 
 Its flags come before the command, or before `--`, so the command's own flags
-reach it. Besides the
-[fake flags](#fake-flags-the-flags-github-fake-run-and-serve-share):
+reach it. Besides the [fake flags](#fake-flags):
 
 - **`--no-finalize`**: doesn't run `checkmuxer finalize` after the command.
 - **`-C`, `--dir DIR`**: runs the command in DIR.
 - **`-e`, `--env VAR=VAL`**: sets VAR for the command, expanding `$VAR` in its
   value. Repeatable.
 
-## `github fake serve`: serves a fake GitHub API until interrupted
+## github fake serve
 
 ```console
 checkmuxer github fake serve [FAKE FLAG...] [--env-file FILE]
 ```
 
-Serves a fake GitHub API, as the
-[fake flags](#fake-flags-the-flags-github-fake-run-and-serve-share) say, until
+Serves a fake GitHub API, as the [fake flags](#fake-flags) say, until
 interrupted, printing the environment that points checkmuxer at it as shell
 exports.
 
 - **`--env-file FILE`**: also writes that environment to FILE.
 
-## Fake flags: the flags `github fake run` and `serve` share
+## Fake flags
 
 ```console
 [--addr ADDR] [--repository OWNER/NAME] [--head-sha SHA] [--fail SPEC]...
 [--report FILE | --no-report] [--report-format markdown|json] [--quiet]
 ```
 
-[`github fake run`](#github-fake-run-runs-a-command-against-a-fake-github-api)
-and
-[`github fake serve`](#github-fake-serve-serves-a-fake-github-api-until-interrupted)
-both take these. Both log each request the fake gets to stderr, with its method,
-path, status and what it did or why it was refused. When the command ends, or
-`serve` is interrupted, they write a report of the check runs and code scanning
-uploads, as GitHub would show them. The report leaves out what changes from run
-to run, such as IDs, times, durations and the directory's absolute path, so it
-can be committed and compared.
+[`github fake run`](#github-fake-run) and
+[`github fake serve`](#github-fake-serve) both take these. Both log each
+request the fake gets to stderr, with its method, path, status and what it did
+or why it was refused. When the command ends, or `serve` is interrupted, they
+write a report of the check runs and code scanning uploads, as GitHub would
+show them. The report leaves out what changes from run to run, such as IDs,
+times, durations and the directory's absolute path, so it can be committed and
+compared.
 
 - **`--addr ADDR`**: the address the fake listens on, a free port of
   `127.0.0.1` by default.
