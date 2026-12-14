@@ -3,7 +3,7 @@
 profile: .cache/coverage/cover.out,.cache/coverage/spec.out
 threshold:
   # Low enough not to block work, high enough to catch a large drop.
-  total: 80
+  total: 100
 exclude:
   paths:
     # Test helpers, which only tests run.
