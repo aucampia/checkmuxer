@@ -67,6 +67,8 @@ type RetryTransport struct {
 	Base http.RoundTripper
 	// MaxElapsed caps the total time spent retrying.
 	MaxElapsed time.Duration
+	// MaxTries, when set, caps the number of attempts, the first included.
+	MaxTries uint
 	// MaxWait caps a single wait. A longer one, such as a rate-limit reset an
 	// hour away, isn't waited for.
 	MaxWait         time.Duration
@@ -140,6 +142,9 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	opts := []backoff.RetryOption{
 		backoff.WithBackOff(exp),
 		backoff.WithMaxElapsedTime(t.maxElapsed()),
+	}
+	if t.MaxTries > 0 {
+		opts = append(opts, backoff.WithMaxTries(t.MaxTries))
 	}
 	if t.Notify != nil {
 		opts = append(opts, backoff.WithNotify(t.Notify))

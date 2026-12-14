@@ -217,7 +217,7 @@ func TestGivesUpWithTheLastResponse(t *testing.T) {
 	fake := newFake(t)
 	fake.Fail(githubfake.Failure{PathPrefix: "/repos/", Times: 1000, Status: http.StatusServiceUnavailable, Body: "try later"})
 
-	client := newClient(t, fake, github.RetryTransport{MaxElapsed: 50 * time.Millisecond})
+	client := newClient(t, fake, github.RetryTransport{MaxTries: 3})
 
 	_, resp, err := createRun(t.Context(), client, "x")
 
@@ -226,8 +226,8 @@ func TestGivesUpWithTheLastResponse(t *testing.T) {
 		t.Fatalf("err = %v; want GitHub's 503 with its message", err)
 	}
 
-	if n := len(fake.Requests()); n < 2 {
-		t.Errorf("requests = %d, want retries", n)
+	if n := len(fake.Requests()); n != 3 {
+		t.Errorf("requests = %d, want 3", n)
 	}
 }
 
