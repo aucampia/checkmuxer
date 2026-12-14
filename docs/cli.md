@@ -23,9 +23,12 @@ The commands:
 `checkmuxer github fake` alone show their help and subcommands, and exit 0.
 Every command takes `-h` or `--help`, and `--color`:
 
-- **`--color auto|always|never`**: whether to colour the output. `auto`, the
-  default, colours it on a terminal or under GitHub Actions, unless
-  `NO_COLOR` is set or `FORCE_COLOR` is.
+- **`--color auto|always|never`**: whether to colour the output, decided for
+  stdout and stderr apart. With `auto`, the default, a stream gets colour when
+  `NO_COLOR` is unset or empty and either `FORCE_COLOR` is neither empty nor
+  `0`, `GITHUB_ACTIONS` is `true`, or the stream is a terminal. `always` and
+  `never` win over the environment. [`output.md`](output.md) says what is
+  coloured.
 
 [`usage.md`](usage.md) shows how checkmuxer is wired into a workflow and into
 go-task, make, mise tasks, npm scripts, shell scripts, Python, and Maven and
