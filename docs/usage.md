@@ -75,11 +75,9 @@ as signalsmith's `docker compose run devtools` does, the `CHECKMUXER_*` and
 `GITHUB_*` variables have to be passed into the container, and checkmuxer has to
 be installed in the container rather than on the runner.
 
-With a GitHub App rather than `GITHUB_TOKEN` (see
-[the auth research](https://github.com/aucampia/checkmuxer/blob/299e40232f2571e701d036dbf6934f12d85d2125/docs/research/20261211-checkmuxer-v1/auth.md)),
-register one once per owner with
-`checkmuxer github app setup --repo OWNER/NAME`, adding
-`--org ORG` for an organization's repositories, install it on the
+With a GitHub App rather than `GITHUB_TOKEN`, register one once per owner
+with `checkmuxer github app setup --repo OWNER/NAME`, adding `--org ORG` for
+an organization's repositories, install it on the
 repositories from the URL it prints, and give them its credentials with the
 `gh` commands it prints, or by running it with `--apply`.
 

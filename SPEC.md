@@ -55,9 +55,8 @@ App's key. `github app setup` runs outside CI, once per owner.
 
 ## Open questions
 
-Settled decisions are in [`docs/decisions.md`](docs/decisions.md). Why a
-GitHub App rather than `GITHUB_TOKEN` or a personal access token is in
-[the auth research](https://github.com/aucampia/checkmuxer/blob/299e40232f2571e701d036dbf6934f12d85d2125/docs/research/20261211-checkmuxer-v1/auth.md).
+Settled decisions are in [`docs/decisions.md`](docs/decisions.md), among them
+why a GitHub App rather than `GITHUB_TOKEN` or a personal access token.
 
 - [x] Whether a GitHub App's `redirect_url` may be `http://127.0.0.1`, which
   `github app setup` depends on: it may, as the operator's first run of it
