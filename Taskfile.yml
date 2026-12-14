@@ -50,7 +50,7 @@ vars:
   BRANCH_REPORT: >-
     {{if .GITHUB_ACTIONS}}checkmuxer run --name coverage:branch --{{end}}
     {{.GO}} run ./tools/branchcover --profile {{shellQuote (print .COVERAGE_DIR "/merged.out")}}
-    --plan {{shellQuote (print .COVERAGE_DIR "/plan.json")}} --config .testcoverage.yml --threshold 80
+    --plan {{shellQuote (print .COVERAGE_DIR "/plan.json")}} --config .testcoverage.yml --threshold 100
     --summary-json {{shellQuote (print .COVERAGE_DIR "/branch.json")}}
   # For tools that write SARIF to stdout under Actions, which checkmuxer turns
   # into annotations.

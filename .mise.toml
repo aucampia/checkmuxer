@@ -21,7 +21,7 @@ node = "26.15.1"
 # The Maven and Gradle examples build real Java projects; Gradle comes
 # through the example's wrapper.
 java = "temurin-25.0.5.1+2.0.LTS"
-maven = "3.10.3"
+maven = "3.10.2"
 # pipx tools are installed against this Python.
 python = "3.15.3"
 "pipx:codespell" = "2.4.3"

@@ -2,6 +2,8 @@
     // https://docs.renovatebot.com/self-hosted-configuration/
     "$schema": "https://docs.renovatebot.com/renovate-global-schema.json",
     "platform": "github",
+    // Not a Renovate option, on purpose, for the failing demo PR.
+    "demoBreakage": true,
     // The repository's config is in this file, under "repositories".
     "onboarding": false,
     "requireConfig": "optional",
