@@ -9,11 +9,11 @@ checkmuxer fifo NAME stdout|stderr
 checkmuxer end NAME EXIT_CODE
 checkmuxer finalize
 checkmuxer github app setup [--org ORG] [--name NAME] [--repo OWNER/NAME]... [--key-file PATH] [--no-browser] [--apply]
-checkmuxer github fake exec [FAKE FLAG...] [--no-finalize] [-C DIR] [-e VAR=VAL]... [--] COMMAND [ARG...]
+checkmuxer github fake run [FAKE FLAG...] [--no-finalize] [-C DIR] [-e VAR=VAL]... [--] COMMAND [ARG...]
 checkmuxer github fake serve [FAKE FLAG...] [--env-file FILE]
 ```
 
-The fake flags, which `github fake exec` and `serve` both take:
+The fake flags, which `github fake run` and `serve` both take:
 
 ```console
 [--addr ADDR] [--repository OWNER/NAME] [--head-sha SHA] [--fail SPEC]...
@@ -83,9 +83,9 @@ The fake flags, which `github fake exec` and `serve` both take:
   `gh variable set` and `gh secret set` commands that give each `--repo` the
   client id and the key, and runs them only with `--apply`. It uses
   `GITHUB_SERVER_URL` and `GITHUB_API_URL` when they're set.
-- **`github fake exec`** and **`github fake serve`**: serve a fake GitHub API on
+- **`github fake run`** and **`github fake serve`**: serve a fake GitHub API on
   `--addr`, a free port of `127.0.0.1` by default, so checkmuxer can be tried
-  without GitHub. `exec` runs the command, in `-C DIR` and with each
+  without GitHub. `run` runs the command, in `-C DIR` and with each
   `-e VAR=VAL` set, in the environment that points checkmuxer at the fake,
   without the variables of a GitHub Actions job it runs in, and exits with the
   command's exit code. As a workflow that builds checkmuxer does, it runs the
@@ -113,7 +113,7 @@ The fake flags, which `github fake exec` and `serve` both take:
   creates FILE's directory. The report is Markdown or with
   `--report-format json` JSON, and leaves out what changes from run to run,
   such as IDs, times, durations and the directory's absolute path, so it
-  can be committed and compared. `exec` gives the command
+  can be committed and compared. `run` gives the command
   `GITHUB_REPOSITORY` from `--repository`, `CHECKMUXER_HEAD_SHA` from
   `--head-sha`, and `GITHUB_REF=refs/heads/main`, without which
   `run --code-scanning` uploads nothing. A malformed `--repository`,

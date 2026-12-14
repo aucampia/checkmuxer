@@ -187,7 +187,7 @@ func TestColourGitHubFakeLogButNotItsReport(t *testing.T) {
 		GITHUB_TOKEN=ghs_wrong checkmuxer run --name other -- true`
 
 	res := spec.GitHubFake(t, spec.Options{Env: env, Timeout: 60 * time.Second},
-		"exec", "--report", report, "--fail", "POST check-runs 502 x1", "--", "sh", "-c", script)
+		"run", "--report", report, "--fail", "POST check-runs 502 x1", "--", "sh", "-c", script)
 
 	for _, want := range []string{
 		"502" + "\x1b[0m " + red + "(--fail)",

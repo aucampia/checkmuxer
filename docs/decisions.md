@@ -163,7 +163,7 @@ run and `docs/usage.md` quotes, with a spec test keeping the quotes in step.
 Asked for by the operator 2026-12-11.
 
 **The fake GitHub API ships as `github fake`**: the fake that the examples
-and spec tests run against is part of checkmuxer, as `github fake exec` and
+and spec tests run against is part of checkmuxer, as `github fake run` and
 `github fake serve`, so anyone with the binary can try checkmuxer, its
 examples and their own tasks without GitHub. It replaced `cmd/githubfake`
 without an alias, as that was never released. The report goes to a new

@@ -19,7 +19,7 @@ go build -o checkmuxer .
 Try it against a fake GitHub API, with no GitHub involved:
 
 ```console
-./checkmuxer github fake exec -- task validate
+./checkmuxer github fake run -- task validate
 ```
 
 [`docs/usage.md`](docs/usage.md) shows how to wire it into a workflow and

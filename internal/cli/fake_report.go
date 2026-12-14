@@ -16,7 +16,7 @@ import (
 
 var reportDuration = regexp.MustCompile(`after [0-9][0-9.]*(ns|µs|us|ms|s|m|h)([0-9][0-9.]*(ns|µs|us|ms|s|m|h))*`)
 
-// ranCommand is the command exec ran, which serve has none of.
+// ranCommand is the command that run ran, which serve has none of.
 type ranCommand struct {
 	dir         string
 	argv        []string

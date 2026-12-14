@@ -14,10 +14,10 @@ func TestCommandsWithSubcommandsShowTheirHelp(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{nil, []string{"Usage: checkmuxer <command>", "run <command>", "finalize", "github app setup", "github fake exec", "github fake serve"}},
-		{[]string{"github"}, []string{"Usage: checkmuxer github <command>", "github app setup", "github fake exec", "github fake serve"}},
+		{nil, []string{"Usage: checkmuxer <command>", "run <command>", "finalize", "github app setup", "github fake run", "github fake serve"}},
+		{[]string{"github"}, []string{"Usage: checkmuxer github <command>", "github app setup", "github fake run", "github fake serve"}},
 		{[]string{"github", "app"}, []string{"Usage: checkmuxer github app <command>", "github app setup"}},
-		{[]string{"github", "fake"}, []string{"Usage: checkmuxer github fake <command>", "github fake exec", "github fake serve"}},
+		{[]string{"github", "fake"}, []string{"Usage: checkmuxer github fake <command>", "github fake run", "github fake serve"}},
 	} {
 		t.Run(strings.Join(append([]string{"checkmuxer"}, tt.args...), " "), func(t *testing.T) {
 			t.Parallel()

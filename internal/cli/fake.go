@@ -39,11 +39,11 @@ var (
 
 // GitHubFakeCmd is `checkmuxer github fake`.
 type GitHubFakeCmd struct {
-	Exec  GitHubFakeExecCmd  `cmd:"" help:"Run a command against a fake GitHub API, then exit with its exit code."`
+	Run   GitHubFakeRunCmd   `cmd:"" help:"Run a command against a fake GitHub API, then exit with its exit code."`
 	Serve GitHubFakeServeCmd `cmd:"" help:"Serve a fake GitHub API until interrupted, printing the environment that points checkmuxer at it."`
 }
 
-// fakeFlags are the flags exec and serve share.
+// fakeFlags are the flags run and serve share.
 type fakeFlags struct {
 	Addr         string   `default:"127.0.0.1:0"                                                                                                                                              help:"Address to listen on."`
 	Repository   string   `default:"octo/example"                                                                                                                                             help:"The repository the fake poses as, and the only one it answers for; octo/example by default." placeholder:"OWNER/NAME"`
@@ -246,8 +246,8 @@ func (s *fakeServer) writeReport(log io.Writer, ran *ranCommand) error {
 	return nil
 }
 
-// GitHubFakeExecCmd is `checkmuxer github fake exec`.
-type GitHubFakeExecCmd struct {
+// GitHubFakeRunCmd is `checkmuxer github fake run`.
+type GitHubFakeRunCmd struct {
 	fakeFlags `embed:""`
 
 	NoFinalize bool `help:"Don't run checkmuxer finalize after the command, as a workflow's last step does."`
@@ -258,14 +258,14 @@ type GitHubFakeExecCmd struct {
 }
 
 // Run implements the command.
-func (c *GitHubFakeExecCmd) Run(env *Env) error {
+func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	argv := c.Command
 	if len(argv) > 0 && argv[0] == "--" {
 		argv = argv[1:]
 	}
 
 	if len(argv) == 0 {
-		return errors.New("github fake exec: no command given after --")
+		return errors.New("github fake run: no command given after --")
 	}
 
 	srv, err := startFake(&c.fakeFlags, env.Stderr, env.Err)
@@ -447,7 +447,7 @@ func outsideTheJob(env []string) []string {
 }
 
 // pauseWorkflowCommands stops a GitHub Actions job that the fake runs in
-// from acting on the workflow commands, such as ::error, that exec's command
+// from acting on the workflow commands, such as ::error, that run's command
 // prints for its fake job, until the returned function is called.
 func pauseWorkflowCommands(env *Env) func() {
 	if v, _ := env.Lookup("GITHUB_ACTIONS"); v != "true" {

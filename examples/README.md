@@ -99,7 +99,7 @@ task example:go-task:local:exec -- task validate
 CHECKMUXER_EXAMPLE_FAIL=sphinx-build task example:go-task:gha:exec
 ```
 
-The `gha` tasks run `checkmuxer github fake exec`. It starts the fake, runs
+The `gha` tasks run `checkmuxer github fake run`. It starts the fake, runs
 the command after `--` in the directory `-C` names, with the environment
 that points checkmuxer at the fake and the variables `-e` sets, and logs each
 request the fake gets. It exits with the command's exit code. Run in a
@@ -112,7 +112,7 @@ such as go-task's `::error` when a task fails.
 Each example's `reports/` holds what checkmuxer reported for its usual command,
 every field of each check run as the GitHub API takes it, with ✅ for success
 and ❌ for failure: `passing.md` with every tool passing, and `failing.md` with
-one tool failing. `checkmuxer github fake exec --report FILE` writes them,
+one tool failing. `checkmuxer github fake run --report FILE` writes them,
 leaving out what changes from run to run, such as IDs, times and durations, so
 they change only when what checkmuxer reports does. `task example:reports`
 writes them all again, and `task validate` fails while any is out of date.

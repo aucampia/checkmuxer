@@ -751,12 +751,12 @@ environment says. The output of the commands it runs is left as it is.
 
 ## Trying it without GitHub
 
-`checkmuxer github fake exec` runs a command against a fake GitHub API, so
+`checkmuxer github fake run` runs a command against a fake GitHub API, so
 checkmuxer can be wired into a Taskfile, a makefile or a script and tried
 before it reports to GitHub:
 
 ```sh
-checkmuxer github fake exec -- task validate
+checkmuxer github fake run -- task validate
 ```
 
 The fake logs each request it gets to stderr, such as
@@ -769,7 +769,7 @@ the command in DIR, and `-e VAR=VAL` sets a variable for it.
 
 The command runs as a job of its own, as in a workflow that builds
 checkmuxer: the checkmuxer running the fake is first on its `PATH`, so
-`go run . github fake exec -- task validate` in a checkout of checkmuxer
+`go run . github fake run -- task validate` in a checkout of checkmuxer
 tries that checkout's code, and `checkmuxer finalize` runs after it, so
 the report shows the step summary and the check runs it cancelled.
 `--no-finalize` leaves it out, for a workflow that doesn't run it.
@@ -779,7 +779,7 @@ check incomplete. This fails the first two updates of a check run with 502,
 which checkmuxer retries:
 
 ```sh
-checkmuxer github fake exec --fail 'PATCH check-runs 502 x2' -- task validate
+checkmuxer github fake run --fail 'PATCH check-runs 502 x2' -- task validate
 ```
 
 The log marks each request `--fail` failed with `(--fail)`, so it can't be

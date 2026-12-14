@@ -12,13 +12,13 @@ import (
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
-func TestGitHubFakeExecRunsACommandAgainstTheFake(t *testing.T) {
+func TestGitHubFakeRunRunsACommandAgainstTheFake(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
 
-	res := spec.GitHubFake(t, opts, "exec", "-C", dir, "-e", "CHECK_NAME=lint", "-e", "LIST=a,b", "-e", "PREFIXED=x:${CHECK_NAME}", "--",
+	res := spec.GitHubFake(t, opts, "run", "-C", dir, "-e", "CHECK_NAME=lint", "-e", "LIST=a,b", "-e", "PREFIXED=x:${CHECK_NAME}", "--",
 		"sh", "-c", `echo "$LIST $PREFIXED" > list; checkmuxer run --name "$CHECK_NAME" -- sh -c 'echo linted; exit 2'`)
 
 	if res.ExitCode != 2 {
@@ -36,7 +36,7 @@ func TestGitHubFakeExecRunsACommandAgainstTheFake(t *testing.T) {
 	}
 }
 
-func TestGitHubFakeExecHidesTheJobItRunsIn(t *testing.T) {
+func TestGitHubFakeRunHidesTheJobItRunsIn(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -52,7 +52,7 @@ func TestGitHubFakeExecHidesTheJobItRunsIn(t *testing.T) {
 
 	opts := spec.Options{Env: env, Timeout: 20 * time.Second}
 
-	res := spec.GitHubFake(t, opts, "exec", "-C", dir, "-e", "GITHUB_JOB=given", "--", "sh", "-c", "env > env")
+	res := spec.GitHubFake(t, opts, "run", "-C", dir, "-e", "GITHUB_JOB=given", "--", "sh", "-c", "env > env")
 	if res.ExitCode != 0 {
 		t.Fatalf("github fake: %+v", res)
 	}
@@ -108,7 +108,7 @@ func TestGitHubFakeReportIsTheSameOnEveryRun(t *testing.T) {
 	for i := range 2 {
 		report := filepath.Join(t.TempDir(), "report.md")
 
-		res := spec.GitHubFake(t, opts, "exec", "--report", report, "-C", dir, "--", "sh", "-c", script)
+		res := spec.GitHubFake(t, opts, "run", "--report", report, "-C", dir, "--", "sh", "-c", script)
 		if res.ExitCode != 0 {
 			t.Fatalf("run %d: %+v", i, res)
 		}
@@ -174,7 +174,7 @@ func TestGitHubFakeServeTakesCheckRunsFromAShell(t *testing.T) {
 	}
 }
 
-func TestGitHubFakeExecKeepsItsCommandsWorkflowCommandsFromTheJob(t *testing.T) {
+func TestGitHubFakeRunKeepsItsCommandsWorkflowCommandsFromTheJob(t *testing.T) {
 	t.Parallel()
 
 	// Without a newline at its end, as go-task's colour reset leaves it.
@@ -185,7 +185,7 @@ func TestGitHubFakeExecKeepsItsCommandsWorkflowCommandsFromTheJob(t *testing.T) 
 
 		opts := spec.Options{Env: spec.LocalEnv(t).With("GITHUB_ACTIONS", "true"), Timeout: 20 * time.Second}
 
-		res := spec.GitHubFake(t, opts, "exec", "--", "sh", "-c", script)
+		res := spec.GitHubFake(t, opts, "run", "--", "sh", "-c", script)
 
 		_, rest, _ := strings.Cut(res.Stdout, "::stop-commands::")
 		resumeToken, _, _ := strings.Cut(rest, "\n")
@@ -201,13 +201,13 @@ func TestGitHubFakeExecKeepsItsCommandsWorkflowCommandsFromTheJob(t *testing.T) 
 
 		opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
 
-		if res := spec.GitHubFake(t, opts, "exec", "--", "sh", "-c", script); res.Stdout != "::error::fake" {
+		if res := spec.GitHubFake(t, opts, "run", "--", "sh", "-c", script); res.Stdout != "::error::fake" {
 			t.Errorf("stdout = %q, want only the command's output", res.Stdout)
 		}
 	})
 }
 
-// reportPath is the path exec printed as the last line of stderr, or "".
+// reportPath is the path run printed as the last line of stderr, or "".
 func reportPath(stderr string) string {
 	lines := strings.Split(strings.TrimRight(stderr, "\n"), "\n")
 	path, _ := strings.CutPrefix(lines[len(lines)-1], "checkmuxer: fake: report: ")
@@ -219,14 +219,14 @@ func reportPath(stderr string) string {
 	return path
 }
 
-func TestGitHubFakeExecWritesTheReportToATemporaryFileByDefault(t *testing.T) {
+func TestGitHubFakeRunWritesTheReportToATemporaryFileByDefault(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
 	script := `checkmuxer run --name lint -- sh -c 'echo linted; exit 2'`
 
-	res := spec.GitHubFake(t, opts, "exec", "-C", dir, "--", "sh", "-c", script)
+	res := spec.GitHubFake(t, opts, "run", "-C", dir, "--", "sh", "-c", script)
 
 	path := reportPath(res.Stderr)
 	if res.ExitCode != 2 || !strings.HasPrefix(filepath.Base(path), "checkmuxer-fake-report-") || filepath.Ext(path) != ".md" {
@@ -236,7 +236,7 @@ func TestGitHubFakeExecWritesTheReportToATemporaryFileByDefault(t *testing.T) {
 	t.Cleanup(func() { _ = os.Remove(path) })
 
 	given := filepath.Join(t.TempDir(), "report.md")
-	if res := spec.GitHubFake(t, opts, "exec", "-C", dir, "--report", given, "--", "sh", "-c", script); reportPath(res.Stderr) != given {
+	if res := spec.GitHubFake(t, opts, "run", "-C", dir, "--report", given, "--", "sh", "-c", script); reportPath(res.Stderr) != given {
 		t.Fatalf("with --report, the last line of stderr names %q, want %q", reportPath(res.Stderr), given)
 	}
 
@@ -255,12 +255,12 @@ func TestGitHubFakeExecWritesTheReportToATemporaryFileByDefault(t *testing.T) {
 	}
 }
 
-func TestGitHubFakeExecNoReportWritesNone(t *testing.T) {
+func TestGitHubFakeRunNoReportWritesNone(t *testing.T) {
 	t.Parallel()
 
 	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
 
-	res := spec.GitHubFake(t, opts, "exec", "--no-report", "--", "checkmuxer", "run", "--name", "lint", "--", "true")
+	res := spec.GitHubFake(t, opts, "run", "--no-report", "--", "checkmuxer", "run", "--name", "lint", "--", "true")
 	if res.ExitCode != 0 || strings.Contains(res.Stderr, "report:") {
 		t.Errorf("exit code = %d, stderr = %s; want 0 and no report", res.ExitCode, res.Stderr)
 	}
@@ -282,7 +282,7 @@ func TestGitHubFakeFlagsThatDontFitAreUsageErrors(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 
-			res := spec.GitHubFake(t, opts, append(append([]string{"exec"}, args...), "--", "true")...)
+			res := spec.GitHubFake(t, opts, append(append([]string{"run"}, args...), "--", "true")...)
 			if res.ExitCode != 2 {
 				t.Errorf("exit code = %d, want 2: %s", res.ExitCode, res.Stderr)
 			}
@@ -290,13 +290,13 @@ func TestGitHubFakeFlagsThatDontFitAreUsageErrors(t *testing.T) {
 	}
 }
 
-func TestGitHubFakeExecPassesTheCommandsOwnFlagsToIt(t *testing.T) {
+func TestGitHubFakeRunPassesTheCommandsOwnFlagsToIt(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
 
-	res := spec.GitHubFake(t, opts, "exec", "-C", dir, "--no-report", "--",
+	res := spec.GitHubFake(t, opts, "run", "-C", dir, "--no-report", "--",
 		"sh", "-c", `echo "$@" > args`, "sh", "-C", "elsewhere", "-e", "X=1", "--report", "theirs.md", "--quiet")
 	if res.ExitCode != 0 {
 		t.Fatalf("github fake: %+v", res)
@@ -307,7 +307,7 @@ func TestGitHubFakeExecPassesTheCommandsOwnFlagsToIt(t *testing.T) {
 	}
 
 	if strings.Contains(res.Stderr, "report: ") || strings.Contains(res.Stderr, "fake: env X=1") {
-		t.Errorf("exec acted on the command's flags: %s", res.Stderr)
+		t.Errorf("run acted on the command's flags: %s", res.Stderr)
 	}
 }
 
@@ -355,7 +355,7 @@ func TestGitHubFakeLogsEachRequest(t *testing.T) {
 	script := `checkmuxer run --name lint -- true
 		GITHUB_TOKEN=ghs_wrong checkmuxer run --name other -- true`
 
-	res := spec.GitHubFake(t, opts, "exec", "--no-report", "--", "sh", "-c", script)
+	res := spec.GitHubFake(t, opts, "run", "--no-report", "--", "sh", "-c", script)
 	if res.ExitCode != 0 {
 		t.Fatalf("github fake: %+v", res)
 	}
@@ -371,7 +371,7 @@ func TestGitHubFakeLogsEachRequest(t *testing.T) {
 		}
 	}
 
-	quiet := spec.GitHubFake(t, opts, "exec", "--no-report", "--quiet", "--", "sh", "-c", script)
+	quiet := spec.GitHubFake(t, opts, "run", "--no-report", "--quiet", "--", "sh", "-c", script)
 	if strings.Contains(quiet.Stderr, "checkmuxer: fake: POST ") || !strings.Contains(quiet.Stderr, "checkmuxer: fake: 1 check runs") {
 		t.Errorf("with --quiet, github fake printed %q, want the summary without the request log", quiet.Stderr)
 	}
@@ -384,7 +384,7 @@ func TestGitHubFakeReportHoldsCodeScanningUploads(t *testing.T) {
 	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
 	report := filepath.Join(t.TempDir(), "report.md")
 
-	args := append([]string{"exec", "-C", dir, "--report", report, "--", "checkmuxer", "run", "--findings-format", "sarif", "--code-scanning", "--name", "zizmor", "--"},
+	args := append([]string{"run", "-C", dir, "--report", report, "--", "checkmuxer", "run", "--findings-format", "sarif", "--code-scanning", "--name", "zizmor", "--"},
 		printing(t, sarif(sarifResult{"Z1", "error", "a.yml", "injection", 3, 3}), 0)...)
 
 	res := spec.GitHubFake(t, opts, args...)
@@ -414,7 +414,7 @@ func TestGitHubFakeJSONReportIsTheSameOnEveryRun(t *testing.T) {
 	reports := make([]string, 0, 2)
 
 	for i := range 2 {
-		res := spec.GitHubFake(t, opts, "exec", "-C", dir, "--report-format", "json", "--", "sh", "-c", script)
+		res := spec.GitHubFake(t, opts, "run", "-C", dir, "--report-format", "json", "--", "sh", "-c", script)
 
 		path := reportPath(res.Stderr)
 		if filepath.Ext(path) != ".json" {
@@ -471,7 +471,7 @@ func TestGitHubFakePosesAsTheRepositoryAndCommitGiven(t *testing.T) {
 		checkmuxer run --name lint -- true
 		GITHUB_REPOSITORY=other/repo checkmuxer run --name elsewhere -- true`
 
-	res := spec.GitHubFake(t, opts, "exec", "-C", dir, "--repository", "me/mine", "--head-sha", sha, "--report-format", "json", "--", "sh", "-c", script)
+	res := spec.GitHubFake(t, opts, "run", "-C", dir, "--repository", "me/mine", "--head-sha", sha, "--report-format", "json", "--", "sh", "-c", script)
 	if res.ExitCode != 0 {
 		t.Fatalf("github fake: %+v", res)
 	}
@@ -511,7 +511,7 @@ func TestGitHubFakeFailFailsTheRequestsGiven(t *testing.T) {
 	t.Run("twice, which checkmuxer retries", func(t *testing.T) {
 		t.Parallel()
 
-		res := spec.GitHubFake(t, opts, "exec", "--no-report", "--fail", "PATCH check-runs 502 x2", "--", "checkmuxer", "run", "--name", "lint", "--", "true")
+		res := spec.GitHubFake(t, opts, "run", "--no-report", "--fail", "PATCH check-runs 502 x2", "--", "checkmuxer", "run", "--name", "lint", "--", "true")
 		if res.ExitCode != 0 {
 			t.Fatalf("github fake: %+v", res)
 		}
@@ -528,7 +528,7 @@ func TestGitHubFakeFailFailsTheRequestsGiven(t *testing.T) {
 	t.Run("always", func(t *testing.T) {
 		t.Parallel()
 
-		res := spec.GitHubFake(t, opts, "exec", "--no-report", "--fail", "PATCH check-runs 422 x*", "--", "checkmuxer", "run", "--name", "lint", "--", "true")
+		res := spec.GitHubFake(t, opts, "run", "--no-report", "--fail", "PATCH check-runs 422 x*", "--", "checkmuxer", "run", "--name", "lint", "--", "true")
 
 		if !strings.Contains(res.Stderr, `fake:   check run 1001 "lint": in_progress`) {
 			t.Errorf("the check run didn't stay incomplete: %s", res.Stderr)
@@ -536,10 +536,10 @@ func TestGitHubFakeFailFailsTheRequestsGiven(t *testing.T) {
 	})
 }
 
-func TestGitHubFakeExecRunsAsAJobThatEndsWithFinalize(t *testing.T) {
+func TestGitHubFakeRunRunsAsAJobThatEndsWithFinalize(t *testing.T) {
 	t.Parallel()
 
-	// The PATH exec runs with has no checkmuxer on it: exec puts its own
+	// The PATH given to run has no checkmuxer on it: run puts its own
 	// there.
 	opts := spec.Options{Env: spec.LocalEnv(t).With("PATH", "/usr/bin:/bin"), Timeout: 30 * time.Second}
 	script := `command -v checkmuxer > /dev/null || { echo "no checkmuxer on PATH" >&2; exit 9; }
@@ -551,7 +551,7 @@ func TestGitHubFakeExecRunsAsAJobThatEndsWithFinalize(t *testing.T) {
 
 		report := filepath.Join(t.TempDir(), "report.md")
 
-		res := spec.GitHubFake(t, opts, "exec", "--report", report, "--", "sh", "-c", script)
+		res := spec.GitHubFake(t, opts, "run", "--report", report, "--", "sh", "-c", script)
 		if res.ExitCode != 0 {
 			t.Fatalf("github fake: %+v", res)
 		}
@@ -578,7 +578,7 @@ func TestGitHubFakeExecRunsAsAJobThatEndsWithFinalize(t *testing.T) {
 
 		report := filepath.Join(t.TempDir(), "report.md")
 
-		res := spec.GitHubFake(t, opts, "exec", "--no-finalize", "--report", report, "--", "sh", "-c", script)
+		res := spec.GitHubFake(t, opts, "run", "--no-finalize", "--report", report, "--", "sh", "-c", script)
 		if res.ExitCode != 0 {
 			t.Fatalf("github fake: %+v", res)
 		}

@@ -148,7 +148,7 @@ tasks:
           cd {{print .COPIES "/" .ITEM | q}} &&
           rm -rf .gradle build target &&
           {{if eq .ITEM "failing"}}git apply failing.patch &&{{end}}
-          {{if eq .ITEM "failing"}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake exec --report "${report}" -e {{print "PATH=" .EXAMPLE_PATH ":${PATH}" | q}} -- {{.COMMAND}} &&
+          {{if eq .ITEM "failing"}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run --report "${report}" -e {{print "PATH=" .EXAMPLE_PATH ":${PATH}" | q}} -- {{.COMMAND}} &&
           sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' "${report}" > "${report}.tmp" &&
           mv "${report}.tmp" "${report}"
 
@@ -156,4 +156,4 @@ tasks:
     internal: true
     cmds:
       - cmd: >-
-          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake exec -C examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
+          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}

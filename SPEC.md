@@ -19,7 +19,7 @@ check run.
 - `begin`, `tee`, `fifo` and `end` make one check run of several commands.
 - `finalize` closes out, at the end of the job, the check runs it left open.
 - `github app setup` registers a GitHub App for checkmuxer.
-- `github fake exec` and `github fake serve` serve a fake GitHub API, to try
+- `github fake run` and `github fake serve` serve a fake GitHub API, to try
   checkmuxer without GitHub.
 
 The details are in these docs:
