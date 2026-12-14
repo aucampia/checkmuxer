@@ -94,7 +94,11 @@ func TestGoTaskDeferredEndCancelsOnInterrupt(t *testing.T) {
 	spec.Require(t, "task")
 
 	fake := spec.Fake(t)
-	proc, dir := startDeferredEnd(t, fake, "touch started; sleep 30")
+	// The shell makes started itself and then execs sleep, so the SIGINT
+	// can't land while it waits on a child such as touch: a shell that
+	// sees its child exit normally takes it that the child handled the
+	// SIGINT, drops it, and runs the next command.
+	proc, dir := startDeferredEnd(t, fake, ": > started; exec sleep 30")
 	spec.WaitForFile(t, filepath.Join(dir, "started"))
 
 	_ = proc.SignalGroup(syscall.SIGINT)

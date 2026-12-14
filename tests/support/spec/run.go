@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,6 +42,9 @@ type Result struct {
 	// TimedOut says the command, or something holding its output, was
 	// still running at the deadline, and was killed.
 	TimedOut bool
+	// Left lists the processes still in the command's process group at
+	// the deadline, to show what kept it running.
+	Left string
 }
 
 // Process is a started command.
@@ -49,6 +53,7 @@ type Process struct {
 	stdout, stderr lockedBuffer
 	timer          *time.Timer
 	timedOut       chan struct{}
+	left           string
 }
 
 // Start starts argv in a session of its own, as a terminal starts its
@@ -78,6 +83,7 @@ func Start(t *testing.T, opts Options, argv ...string) *Process {
 	}
 
 	p.timer = time.AfterFunc(timeout, func() {
+		p.left = groupProcesses(p.cmd.Process.Pid)
 		close(p.timedOut)
 
 		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
@@ -158,6 +164,7 @@ func (p *Process) Wait() Result {
 	select {
 	case <-p.timedOut:
 		res.TimedOut = true
+		res.Left = p.left
 	default:
 	}
 
@@ -248,4 +255,23 @@ func WaitForFile(t *testing.T, path string) {
 	}
 
 	t.Fatalf("%s never appeared", path)
+}
+
+// groupProcesses lists the processes in process group pgid, one a line,
+// as ps shows them.
+func groupProcesses(pgid int) string {
+	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,args=").Output() //nolint:noctx // ps doesn't hang.
+	if err != nil {
+		return "ps: " + err.Error()
+	}
+
+	var left []string
+
+	for line := range strings.Lines(string(out)) {
+		if f := strings.Fields(line); len(f) > 2 && f[2] == strconv.Itoa(pgid) {
+			left = append(left, strings.TrimSpace(line))
+		}
+	}
+
+	return strings.Join(left, "\n")
 }
