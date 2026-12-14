@@ -220,6 +220,9 @@ func environ(t *testing.T, opts Options) []string {
 	// TMPDIR is the test's own, so what a command leaves there, such as
 	// github fake's default report, goes with it.
 	env := Env{"PATH": strings.Join(path, string(os.PathListSeparator)), homeVar: t.TempDir(), "TMPDIR": t.TempDir()}
+	if coverDir != "" {
+		env["GOCOVERDIR"] = coverDir
+	}
 
 	maps.Copy(env, opts.Env)
 

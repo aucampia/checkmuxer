@@ -19,7 +19,12 @@ import (
 )
 
 //nolint:gochecknoglobals // Set once by TestMain for every spec test.
-var binary, repoRoot string
+var binary, repoRoot, coverDir string
+
+// CoverDirVar names the directory, an absolute path, that a checkmuxer built
+// for coverage writes its coverage data to; unset, it isn't built for
+// coverage.
+const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
 
 //nolint:gochecknoglobals // Once per test process.
 var sourcesRead sync.Once
@@ -44,7 +49,14 @@ func Build() (func(), error) {
 	// Not with -race even when the tests are: a race-built checkmuxer starts
 	// so slowly that the spec tests, which run it hundreds of times, take
 	// minutes in CI.
-	cmd := exec.CommandContext(context.Background(), "go", "build", "-o", binary, ".")
+	args := []string{"build", "-o", binary}
+
+	coverDir = os.Getenv(CoverDirVar)
+	if coverDir != "" {
+		args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./...")
+	}
+
+	cmd := exec.CommandContext(context.Background(), "go", append(args, ".")...)
 	cmd.Dir = repoRoot
 
 	if output, err := cmd.CombinedOutput(); err != nil {

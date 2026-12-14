@@ -21,6 +21,10 @@ vars:
   AGENT_NAMES: claude|opencode|codex|copilot
   GO: '{{.GO | default (print .MISE_EXEC " go")}}'
   GOLANGCI_LINT: '{{.GOLANGCI_LINT | default (print .MISE_EXEC " golangci-lint")}}'
+  # Where test writes its coverage profiles, which .testcoverage.yml and CI's
+  # coverage-badge job read: cover.out for the code the tests run themselves,
+  # spec.out for the checkmuxer binary the spec tests run.
+  COVERAGE_DIR: .cache/coverage
   # Under GitHub Actions each check task reports as a check run named after
   # the task, from the checkmuxer the workflow builds from this commit.
   # Elsewhere the commands run as they are. See docs/usage.md.
@@ -88,14 +92,31 @@ tasks:
       - task: yamlfmt:fix
 
   test:
-    desc: Run the tests, with extra go test arguments after --
+    desc: Run the tests, with extra go test arguments after --, writing the coverage profiles coverage reads
+    vars:
+      SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
+    env:
+      CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
     cmds:
-      - '{{.CM}} {{.GO}} test -race -shuffle=on {{.CLI_ARGS | default "./..."}}'
+      - rm -rf {{shellQuote .COVERAGE_DIR}}
+      - mkdir -p {{shellQuote .SPEC_COVERDIR}}
+      # -count=1, as a cached result would leave the spec tests' coverage out.
+      - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} {{.CLI_ARGS | default "./..."}}'
+      # covdata writes an empty file when the spec tests didn't run.
+      - |
+        {{.GO}} tool covdata textfmt -i={{shellQuote .SPEC_COVERDIR}} -o={{shellQuote (print .COVERAGE_DIR "/spec.out")}}
+        [ -s {{shellQuote (print .COVERAGE_DIR "/spec.out")}} ] || echo 'mode: atomic' > {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
+
+  coverage:
+    desc: Run the tests, then report their coverage, as .testcoverage.yml configures
+    cmds:
+      - task: test
+      - '{{.CM}} {{.MISE_EXEC}} go-test-coverage --config=.testcoverage.yml'
 
   validate:
-    desc: Run check, then test, then check the examples' reports are up to date, all in parallel with VALIDATE_PARALLEL=true
+    desc: Run check, then test and report coverage, then check the examples' reports are up to date, all in parallel with VALIDATE_PARALLEL=true
     vars:
-      TASKS: check test example:reports:check
+      TASKS: check coverage example:reports:check
       # Exactly one is non-empty, and an empty for var runs nothing.
       VALIDATE_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.TASKS}}{{end}}'
       VALIDATE_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.TASKS}}{{end}}'

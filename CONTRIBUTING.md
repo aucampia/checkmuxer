@@ -38,8 +38,12 @@ Run `task --list` for every task. The everyday ones:
 
 - `task fix`: apply the automatic fixes for what `check` reports.
 - `task check`: run every static check without changing files.
-- `task test`: run the tests.
-- `task validate`: `check`, then `test`, then check that the examples'
+- `task test`: run the tests, writing coverage profiles to
+  `.cache/coverage/`, the spec tests' runs of checkmuxer included.
+- `task coverage`: run the tests, then report their coverage with
+  [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
+  [`.testcoverage.yml`](.testcoverage.yml) configures.
+- `task validate`: `check`, then `coverage`, then check that the examples'
   committed reports are up to date.
 - `task check:slow`: the slow checks, such as external links.
 - `task example:go-task:gha:exec -- task validate`: run an example in

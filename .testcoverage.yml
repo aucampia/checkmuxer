@@ -1,0 +1,11 @@
+# The coverage report go-test-coverage gives from the profiles task test
+# writes; see https://github.com/vladopajic/go-test-coverage.
+profile: .cache/coverage/cover.out,.cache/coverage/spec.out
+threshold:
+  # A little under the 87% of when it was set, to catch a large drop.
+  total: 85
+exclude:
+  paths:
+    # Test helpers, which only tests run.
+    - ^internal/githubfake/
+    - ^tests/

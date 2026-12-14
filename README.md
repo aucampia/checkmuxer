@@ -1,6 +1,6 @@
 # checkmuxer
 
-[![Validate](https://github.com/aucampia/checkmuxer/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/aucampia/checkmuxer/actions/workflows/validate.yml?query=branch%3Amain) [![License](https://img.shields.io/github/license/aucampia/checkmuxer)](LICENSE) [![Go version](https://img.shields.io/github/go-mod/go-version/aucampia/checkmuxer)](go.mod) <!-- rumdl-disable-line MD013 -->
+[![Validate](https://github.com/aucampia/checkmuxer/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/aucampia/checkmuxer/actions/workflows/validate.yml?query=branch%3Amain) [![License](https://img.shields.io/github/license/aucampia/checkmuxer)](LICENSE) [![Go version](https://img.shields.io/github/go-mod/go-version/aucampia/checkmuxer)](go.mod) [![Coverage](https://raw.githubusercontent.com/aucampia/checkmuxer/badges/.badges/main/coverage.svg)](.testcoverage.yml) <!-- rumdl-disable-line MD013 -->
 
 Splits one monolithic CI job into fine-grained GitHub checks: it runs each step
 of a Taskfile, script or other runner as its own check run, uploads SARIF to
