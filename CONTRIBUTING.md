@@ -41,7 +41,8 @@ Run `task --list` for every task. The everyday ones:
   `.cache/coverage/`, the spec tests' runs of checkmuxer included.
 - `task coverage`: run the tests, then report their coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
-  [`.testcoverage.yml`](.testcoverage.yml) configures.
+  [`.testcoverage.yml`](.testcoverage.yml) configures. It reports even when
+  the tests fail, and fails then too.
 - `task validate`: `check`, then `coverage`, then check that the examples'
   committed reports are up to date.
 - `task check:slow`: the slow checks, such as external links.

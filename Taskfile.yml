@@ -95,23 +95,40 @@ tasks:
     desc: Run the tests, with extra go test arguments after --, writing the coverage profiles coverage reads
     vars:
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
+      # covdata writes an empty file when the spec tests didn't run.
+      SPEC_PROFILE: |
+        {{.GO}} tool covdata textfmt -i={{shellQuote .SPEC_COVERDIR}} -o={{shellQuote (print .COVERAGE_DIR "/spec.out")}}
+        [ -s {{shellQuote (print .COVERAGE_DIR "/spec.out")}} ] || echo 'mode: atomic' > {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
+      # When the tests fail, so coverage can still report on them; task
+      # ignores a deferred command's failure, so it can't be the only run.
+      - defer: '{{if .EXIT_CODE}}{{.SPEC_PROFILE}}{{end}}'
       # -count=1, as a cached result would leave the spec tests' coverage out.
       - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} {{.CLI_ARGS | default "./..."}}'
-      # covdata writes an empty file when the spec tests didn't run.
-      - |
-        {{.GO}} tool covdata textfmt -i={{shellQuote .SPEC_COVERDIR}} -o={{shellQuote (print .COVERAGE_DIR "/spec.out")}}
-        [ -s {{shellQuote (print .COVERAGE_DIR "/spec.out")}} ] || echo 'mode: atomic' > {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
+      - '{{.SPEC_PROFILE}}'
 
   coverage:
-    desc: Run the tests, then report their coverage, as .testcoverage.yml configures
+    desc: Run the tests, then report their coverage, as .testcoverage.yml configures, even when the tests fail
+    vars:
+      REPORT: '{{.CM}} {{.MISE_EXEC}} go-test-coverage --config=.testcoverage.yml'
     cmds:
+      # Passing REPORT keeps it named after this task, as the coverage check.
+      - task: _coverage:test
+        vars: {REPORT: '{{.REPORT}}'}
+      - '{{.REPORT}}'
+
+  _coverage:test:
+    internal: true
+    cmds:
+      # Reports the coverage when the tests fail, which stops coverage before
+      # its own report. Task ignores a deferred command's failure, so the
+      # report runs there only then, and coverage still fails with the tests.
+      - defer: '{{if .EXIT_CODE}}{{.REPORT}}{{end}}'
       - task: test
-      - '{{.CM}} {{.MISE_EXEC}} go-test-coverage --config=.testcoverage.yml'
 
   validate:
     desc: Run check, then test and report coverage, then check the examples' reports are up to date, all in parallel with VALIDATE_PARALLEL=true
