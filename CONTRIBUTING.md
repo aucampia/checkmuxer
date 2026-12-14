@@ -5,8 +5,7 @@ and how it is built is in [SPEC.md](./SPEC.md).
 
 ## Layout
 
-- `docs/` — reference documentation, one file per topic, and the research
-  behind it in `docs/research/`.
+- `docs/` — reference documentation, one file per topic.
 - `.github/workflows/` — CI, which builds checkmuxer from the commit and runs
   `task validate`, each check reporting as a check run of its own through
   the `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`.
