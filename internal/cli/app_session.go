@@ -121,11 +121,31 @@ func (s *appSession) withRateLimit(err error) error {
 	switch {
 	case rl == nil || errors.Is(err, rl):
 		return err
-	case err == nil || errors.Is(err, context.Canceled) && errors.Is(context.Cause(s.ctx), rl):
+	case err == nil || onlyCancelled(err) && errors.Is(context.Cause(s.ctx), rl):
 		return rl
 	default:
 		return errors.Join(rl, err)
 	}
+}
+
+// onlyCancelled says whether err says nothing but that a context was
+// cancelled: one that joins it to another failure says more.
+func onlyCancelled(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
+			if !onlyCancelled(e) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	if next := errors.Unwrap(err); next != nil {
+		return onlyCancelled(next)
+	}
+
+	return errors.Is(err, context.Canceled)
 }
 
 // openBrowser opens u in the background, so that the command goes on, such
