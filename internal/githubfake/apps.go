@@ -1332,12 +1332,13 @@ func (s *Server) DeleteOrgVariable(org, name string) {
 }
 
 // AppKeys are the public halves of app appID's keys, those GitHub accepts
-// its JWTs signed with; none for an app it doesn't know.
+// its JWTs signed with; none for an app it doesn't know or that was
+// deleted.
 func (s *Server) AppKeys(appID int64) []*rsa.PublicKey {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if a := s.apps[appID]; a != nil {
+	if a := s.apps[appID]; a != nil && !a.deleted {
 		return slices.Clone(a.Keys)
 	}
 

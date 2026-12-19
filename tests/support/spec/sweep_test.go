@@ -161,6 +161,13 @@ func TestCredsProblemsSaysWhatKeepsARepositoryFromTheApp(t *testing.T) {
 	if got := w.CredsProblems(OrgRepo, OrgApp); len(got) != 0 {
 		t.Errorf("CredsProblems = %v, want none", got)
 	}
+
+	// A deleted app's credentials are no use.
+	w.Fake.DeleteApp(OrgApp.ID)
+
+	if got := w.CredsProblems(OrgRepo, OrgApp); len(got) != 1 {
+		t.Errorf("CredsProblems = %v, want one, for a deleted app", got)
+	}
 }
 
 func TestRecordProblemsSaysWhenTheAppIsntRecorded(t *testing.T) {
