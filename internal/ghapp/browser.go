@@ -21,7 +21,10 @@ var browserOutput sync.Once
 // and stderr of the first call.
 func OpenBrowser(ctx context.Context, browserVar, url string, stdout, stderr io.Writer) error {
 	if strings.TrimSpace(browserVar) == "" {
-		browserOutput.Do(func() { browser.Stdout, browser.Stderr = stdout, stderr })
+		browserOutput.Do(func() {
+			//nolint:reassign // cli/browser takes its output only through these globals; set once, before any call reads them.
+			browser.Stdout, browser.Stderr = stdout, stderr
+		})
 
 		return browser.OpenURL(url)
 	}

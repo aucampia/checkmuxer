@@ -98,6 +98,11 @@ linters:
       # A default case doesn't count: adding a value to one of checkmuxer's
       # enums must flag every switch that doesn't handle it.
       default-signifies-exhaustive: false
+    reassign:
+      # Every package variable, not only the Err* sentinels: a package's
+      # globals are set from outside it only where it says why.
+      patterns:
+        - ".*"
     gocritic:
       enabled-checks:
         - regexpSimplify
