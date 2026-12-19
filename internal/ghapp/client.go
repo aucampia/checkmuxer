@@ -131,9 +131,13 @@ func (c *AppClient) Call(ctx context.Context, method, path, token string, out an
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if c.Trace != nil {
 		c.Trace(call+" (signed as the app with "+c.Key.Fingerprint+")", resp.StatusCode)
+	}
+
+	if err != nil {
+		return Response{Status: resp.StatusCode, Header: resp.Header}, fmt.Errorf("%s: reading the answer: %w", call, err)
 	}
 
 	r := Response{Status: resp.StatusCode, Header: resp.Header}

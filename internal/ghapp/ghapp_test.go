@@ -9,6 +9,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -462,4 +464,26 @@ func TestOpenBrowserFromSeveralGoroutinesAtOnce(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestAppClientFailsOnAnAnswerCutShort(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The connection closes before any of the body arrives.
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	key, err := ghapp.ParseKey(newPEM(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key}
+
+	if inst, _, err := c.Installation(t.Context(), "octo", "tools"); err == nil {
+		t.Errorf("Installation = %+v, with no error", inst)
+	}
 }
