@@ -25,7 +25,6 @@ var binary, ghStubDir, repoRoot, coverDir string
 // coverage.
 const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
 
-//nolint:gochecknoglobals // Once per test process.
 var sourcesRead sync.Once
 
 // Build builds checkmuxer into a temporary directory, for TestMain, and

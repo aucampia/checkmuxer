@@ -40,7 +40,7 @@ func run() int {
 		return fail("CHECKMUXER_IT_GH_MAX: %v", err)
 	}
 
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // The run's own state directory.
+	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -50,7 +50,7 @@ func run() int {
 		return fail("%v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, "rate-limited")); err == nil { //nolint:gosec // The run's own state directory.
+	if _, err := os.Stat(filepath.Join(dir, "rate-limited")); err == nil {
 		return fail("a gh run hit GitHub's rate limit earlier, so no more run")
 	}
 
@@ -65,7 +65,7 @@ func run() int {
 
 	var stderr bytes.Buffer
 
-	cmd := exec.Command(realGH, os.Args[1:]...) //nolint:gosec,noctx // The real gh, as the tests call it.
+	cmd := exec.Command(realGH, os.Args[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, io.MultiWriter(os.Stderr, &stderr)
 	runErr := cmd.Run()
 
@@ -73,7 +73,7 @@ func run() int {
 	appendLog(filepath.Join(dir, "calls.log"), os.Args[1:], runErr)
 
 	if runErr != nil && rateLimited.Match(stderr.Bytes()) {
-		_ = os.WriteFile(filepath.Join(dir, "rate-limited"), stderr.Bytes(), 0o600) //nolint:gosec // The run's own state directory.
+		_ = os.WriteFile(filepath.Join(dir, "rate-limited"), stderr.Bytes(), 0o600)
 	}
 
 	if exitErr, ok := errors.AsType[*exec.ExitError](runErr); ok {
@@ -88,7 +88,7 @@ func run() int {
 }
 
 func readState(path string) (int, time.Time) {
-	data, err := os.ReadFile(path) //nolint:gosec // The run's own state file.
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return 0, time.Time{}
 	}
@@ -101,11 +101,11 @@ func readState(path string) (int, time.Time) {
 }
 
 func writeState(path string, count int, last time.Time) {
-	_ = os.WriteFile(path, fmt.Appendf(nil, "%d %d\n", count, last.UnixNano()), 0o600) //nolint:gosec // The run's own state file.
+	_ = os.WriteFile(path, fmt.Appendf(nil, "%d %d\n", count, last.UnixNano()), 0o600)
 }
 
 func appendLog(path string, args []string, err error) {
-	f, ferr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // The run's own log.
+	f, ferr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if ferr != nil {
 		return
 	}

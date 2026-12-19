@@ -48,7 +48,7 @@ func (s *appSession) findAppOrNone(rec *ghapp.RecordFile, o findOpts) (*ghapp.Ap
 		if _, ok := errors.AsType[*noAppError](err); ok {
 			s.warnf("%v", err)
 
-			return nil, nil //nolint:nilnil // No app is no error here.
+			return nil, nil
 		}
 
 		return nil, err

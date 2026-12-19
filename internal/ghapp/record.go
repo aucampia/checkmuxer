@@ -163,7 +163,7 @@ func LockRecord(path string, waiting func()) (*RecordFile, error) {
 		return nil, err
 	}
 
-	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // The record's own lock file.
+	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}

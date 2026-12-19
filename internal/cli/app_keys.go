@@ -55,7 +55,7 @@ func (s *appSession) storedKey(app *ghapp.App) (*ghapp.Key, error) {
 		return key, nil
 	}
 
-	return nil, nil //nolint:nilnil // No key on this computer is no error.
+	return nil, nil
 }
 
 // keyAtHand reads the stored key, warning rather than failing when it

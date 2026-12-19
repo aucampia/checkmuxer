@@ -383,7 +383,7 @@ func (s *appSession) currentRepo() (string, string, error) {
 	}
 
 	var view struct {
-		NameWithOwner string `json:"nameWithOwner"` //nolint:tagliatelle // gh's own field name.
+		NameWithOwner string `json:"nameWithOwner"`
 		URL           string `json:"url"`
 	}
 

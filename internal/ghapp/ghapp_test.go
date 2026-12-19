@@ -51,7 +51,7 @@ func TestParseKeyFingerprintMatchesOpenSSL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(t.Context(), "sh", "-c", //nolint:gosec // The test's own command.
+	cmd := exec.CommandContext(t.Context(), "sh", "-c",
 		`openssl rsa -in "$1" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64`, "sh", path)
 
 	out, err := cmd.Output()
@@ -130,7 +130,6 @@ func TestKeyFiles(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // The keyring mock is global.
 func TestKeyring(t *testing.T) {
 	keyring.MockInit()
 
@@ -271,7 +270,7 @@ func TestDownloadDir(t *testing.T) {
 	t.Parallel()
 
 	env := map[string]string{"HOME": "/home/u"}
-	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok } //nolint:nlreturn // One line.
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
 
 	if got := ghapp.DownloadDir(lookup); got != "/home/u/Downloads" {
 		t.Errorf("ghapp.DownloadDir = %s", got)

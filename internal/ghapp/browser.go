@@ -25,7 +25,7 @@ func OpenBrowser(ctx context.Context, browserVar, url string, stdout, stderr io.
 		return err
 	}
 
-	cmd := exec.CommandContext(ctx, words[0], append(words[1:], url)...) //nolint:gosec // The user's own BROWSER.
+	cmd := exec.CommandContext(ctx, words[0], append(words[1:], url)...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 
 	return cmd.Run()

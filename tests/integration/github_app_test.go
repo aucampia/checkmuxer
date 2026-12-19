@@ -20,7 +20,6 @@ import (
 
 const secretKey = "CHECKMUXER_APP_PRIVATE_KEY" //nolint:gosec // A secret's name.
 
-//nolint:gochecknoglobals // Set once by TestMain.
 var it *integration.Run
 
 func TestMain(m *testing.M) {
@@ -116,8 +115,6 @@ func selected(t *testing.T, user, kind, name string) []int64 {
 // credentials as key store org does, visible to no repository, makes them
 // visible to one as install does, then has uninstall take the repository
 // off and delete --remove-credentials delete them.
-//
-//nolint:paralleltest // One at a time, so gh calls are paced.
 func TestOrganizationCredentialsVisibleToNoRepository(t *testing.T) {
 	it.Start(t)
 
@@ -182,7 +179,6 @@ func TestOrganizationCredentialsVisibleToNoRepository(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // One at a time, so gh calls are paced.
 func TestCurrentRepoAndOrg(t *testing.T) {
 	it.Start(t)
 
@@ -201,7 +197,6 @@ func TestCurrentRepoAndOrg(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, it.UserA+", the owner of "+it.UserRepo+", is a personal account")
 }
 
-//nolint:paralleltest // One at a time, so gh calls are paced.
 func TestOrgFlagRefusesAUser(t *testing.T) {
 	it.Start(t)
 
@@ -216,8 +211,6 @@ func TestOrgFlagRefusesAUser(t *testing.T) {
 
 // TestKeyListFindsAKeySetByAnotherUser has user B set a repository's
 // fingerprint variable, and user A, with no record of the key, find it.
-//
-//nolint:paralleltest // One at a time, so gh calls are paced.
 func TestKeyListFindsAKeySetByAnotherUser(t *testing.T) {
 	it.Start(t)
 
@@ -237,8 +230,6 @@ func TestKeyListFindsAKeySetByAnotherUser(t *testing.T) {
 
 // TestRepositorySecretKeptWithoutForce is B15 against a real repository
 // secret.
-//
-//nolint:paralleltest // One at a time, so gh calls are paced.
 func TestRepositorySecretKeptWithoutForce(t *testing.T) {
 	it.Start(t)
 
@@ -268,7 +259,6 @@ func TestRepositorySecretKeptWithoutForce(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // One at a time, so gh calls are paced.
 func TestServerURLNamingAnotherHost(t *testing.T) {
 	it.Start(t)
 
@@ -296,8 +286,6 @@ var reported = regexp.MustCompile(`secret=(true|false) variable=(true|false)`)
 // TestOrganizationCredentialsOnGitHubFree is R7: a workflow in the
 // organization's repository reports whether it gets the organization's
 // secret and variable, selected for it, so a change on GitHub's side shows.
-//
-//nolint:paralleltest // One at a time, so gh calls are paced.
 func TestOrganizationCredentialsOnGitHubFree(t *testing.T) {
 	it.Start(t)
 
@@ -362,10 +350,10 @@ func waitForRun(t *testing.T, user string, since time.Time) string {
 
 	for range 90 {
 		var runs []struct {
-			ID         int64     `json:"databaseId"` //nolint:tagliatelle // gh's field.
+			ID         int64     `json:"databaseId"`
 			Status     string    `json:"status"`
 			Conclusion string    `json:"conclusion"`
-			CreatedAt  time.Time `json:"createdAt"` //nolint:tagliatelle // gh's field.
+			CreatedAt  time.Time `json:"createdAt"`
 		}
 
 		out := it.GH(t, user, nil, "run", "list", "--workflow", "checkmuxer-integration.yml", "--repo", it.OrgRepo,

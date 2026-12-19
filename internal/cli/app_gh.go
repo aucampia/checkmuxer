@@ -95,7 +95,7 @@ type ghRunner struct {
 }
 
 func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, c.args[0], c.args[1:]...) //nolint:gosec // Our own arguments.
+	cmd := exec.CommandContext(ctx, c.args[0], c.args[1:]...)
 	cmd.Env = append(append([]string{}, g.environ...), "GH_PROMPT_DISABLED=1", "NO_COLOR=1", "GH_NO_UPDATE_NOTIFIER=1")
 	if g.host != "" {
 		cmd.Env = append(cmd.Env, "GH_HOST="+g.host)

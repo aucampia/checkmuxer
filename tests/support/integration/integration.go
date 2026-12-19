@@ -84,7 +84,7 @@ func Setup() (*Run, func(), error) {
 	}
 
 	for _, u := range []string{r.UserA, r.UserB} {
-		out, err := exec.Command(realGH, "auth", "token", "-u", u).Output() //nolint:gosec,noctx // gh's own token for a test user.
+		out, err := exec.Command(realGH, "auth", "token", "-u", u).Output()
 		if err != nil {
 			return nil, cleanup, fmt.Errorf("gh auth token -u %s: %w", u, err)
 		}
@@ -111,7 +111,7 @@ func Setup() (*Run, func(), error) {
 	}
 
 	for out, pkg := range map[string]string{r.binary: ".", filepath.Join(r.binDir, "gh"): "./tests/support/integration/ghpace"} {
-		cmd := exec.Command("go", "build", "-o", out, pkg) //nolint:gosec,noctx // A build before the tests.
+		cmd := exec.Command("go", "build", "-o", out, pkg)
 		cmd.Dir = root
 
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -260,7 +260,7 @@ func (r *Run) gh(user string, stdin []byte, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, filepath.Join(r.binDir, "gh"), args...) //nolint:gosec // The tests' own gh calls.
+	cmd := exec.CommandContext(ctx, filepath.Join(r.binDir, "gh"), args...)
 	cmd.Env = r.env(user)
 
 	var stdout, stderr bytes.Buffer
@@ -302,7 +302,7 @@ func (w *World) App(t *testing.T, args ...string) Result {
 		full = append(full, "--no-browser")
 	}
 
-	cmd := exec.CommandContext(ctx, w.r.binary, full...) //nolint:gosec // checkmuxer, as built.
+	cmd := exec.CommandContext(ctx, w.r.binary, full...)
 	cmd.Dir = w.Dir
 	cmd.Env = append(append(w.r.env(w.User),
 		"XDG_DATA_HOME="+w.Data,
@@ -349,7 +349,7 @@ func Clone(t *testing.T, full string) string {
 	dir := t.TempDir()
 
 	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/" + full + ".git"}} {
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // The test's own git commands.
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

@@ -141,7 +141,7 @@ func get(t *testing.T, u string) (string, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close() //nolint:errcheck // Read only.
+	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
 

@@ -29,7 +29,7 @@ func WriteNewKeyFile(path string, pem []byte) error {
 		return fmt.Errorf("writing the private key: %w", err)
 	}
 
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // The path the user chose.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("writing the private key: %w", err)
 	}
@@ -59,7 +59,7 @@ func ReplaceKeyFile(path string, pem []byte) error {
 
 // ReadKeyFile reads and fingerprints the key at path.
 func ReadKeyFile(path string) (*Key, error) {
-	pem, err := os.ReadFile(path) //nolint:gosec // The path the user gave.
+	pem, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading the private key: %w", err)
 	}

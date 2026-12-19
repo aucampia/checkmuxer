@@ -20,7 +20,6 @@ const (
 	secretKey      = "CHECKMUXER_APP_PRIVATE_KEY" //nolint:gosec // The secret's name, not its value.
 )
 
-//nolint:gochecknoglobals // A constant list.
 var appVars = []string{varID, varClientID, varSlug, varFingerprint}
 
 const (
@@ -191,7 +190,7 @@ func (s *appSession) orgSecret(org string) (*orgSecretInfo, error) {
 
 	err := s.gh.api(s.ctx, "orgs/"+org+"/actions/secrets/"+secretKey, &sec)
 	if isNotFound(err) {
-		return nil, nil //nolint:nilnil // None is no error.
+		return nil, nil
 	}
 
 	if err != nil {
