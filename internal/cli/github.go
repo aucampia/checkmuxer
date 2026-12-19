@@ -98,6 +98,10 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 		}
 		defer rec.Close()
 
+		if err := s.noAppYet(rec, reg.owner); err != nil {
+			return err
+		}
+
 		s.plan("register the app", "store its key")
 
 		app, key, err := s.register(reg)

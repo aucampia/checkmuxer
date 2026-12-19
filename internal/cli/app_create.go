@@ -62,6 +62,12 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 		}
 		defer rec.Close()
 
+		// Another command may have recorded an app while this one waited for
+		// the lock.
+		if err := s.noAppYet(rec, reg.owner); err != nil {
+			return err
+		}
+
 		app, key, err := s.register(reg)
 		if err != nil {
 			return err
@@ -102,6 +108,16 @@ type registration struct {
 	orgVars map[string]string
 }
 
+// noAppYet stops when the record has an app of owner already.
+func (s *appSession) noAppYet(rec *ghapp.RecordFile, owner string) error {
+	if app := rec.Record.Find(s.server, owner); app != nil {
+		return fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `checkmuxer github app delete --owner %s`",
+			owner, app.Slug, s.host, owner)
+	}
+
+	return nil
+}
+
 // prepareRegistration checks everything that can be checked before the app
 // is registered, so no key is made with nowhere to go.
 func (s *appSession) prepareRegistration(o regOpts) (*registration, error) {
@@ -127,9 +143,8 @@ func (s *appSession) prepareRegistration(o regOpts) (*registration, error) {
 		return nil, err
 	}
 
-	if app := rec.Record.Find(s.server, reg.owner); app != nil {
-		return nil, fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `checkmuxer github app delete --owner %s`",
-			reg.owner, app.Slug, s.host, reg.owner)
+	if err := s.noAppYet(rec, reg.owner); err != nil {
+		return nil, err
 	}
 
 	free := false
