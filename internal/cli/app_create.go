@@ -309,14 +309,14 @@ func (s *appSession) describeRegistration(reg *registration) {
 	case ghapp.StoreOrg:
 		_ = s.setOrgCreds(reg.owner, placeholder, key, visibilitySelected, reg.orgVars)
 	case ghapp.StoreFile:
-		_ = s.local("write the key to "+reg.keyFile+", mode 0600", nil)
+		s.describe("write the key to " + reg.keyFile + ", mode 0600")
 	case ghapp.StoreKeyring:
-		_ = s.local("put the key in the system keyring as "+ghapp.KeyringService+" "+ghapp.KeyringAccount(s.host, reg.owner), nil)
+		s.describe("put the key in the system keyring as " + ghapp.KeyringService + " " + ghapp.KeyringAccount(s.host, reg.owner))
 	case ghapp.StoreNone:
-		_ = s.local("keep the key in memory, for the repository's secret alone", nil)
+		s.describe("keep the key in memory, for the repository's secret alone")
 	}
 
-	_ = s.local("record the app in "+ghapp.RecordPath(s.dataDir), nil)
+	s.describe("record the app in " + ghapp.RecordPath(s.dataDir))
 	s.sayf("\nNothing was registered and no key was made; run it again with --apply.")
 }
 

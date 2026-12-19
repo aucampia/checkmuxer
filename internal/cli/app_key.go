@@ -379,7 +379,7 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 			return err
 		}
 	case !s.apply:
-		_ = s.local("delete the new key's download", nil)
+		s.describe("delete the new key's download")
 	}
 
 	s.stepDone()

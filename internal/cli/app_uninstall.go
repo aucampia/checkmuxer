@@ -378,20 +378,14 @@ func (s *appSession) orphan(app *ghapp.App, fingerprint string, forget bool) {
 	s.openPage("the app's private keys", "delete the key "+fingerprint+" there", s.appSettingsURL(app, "key_pairs"))
 
 	if forget {
-		_ = s.local("drop the key "+fingerprint+" from the App record", func() error {
-			app.DropKey(fingerprint)
-
-			return nil
-		})
+		s.changeRecord("drop the key "+fingerprint+" from the App record", func() { app.DropKey(fingerprint) })
 
 		return
 	}
 
-	_ = s.local("mark the key "+fingerprint+" orphaned in the App record", func() error {
+	s.changeRecord("mark the key "+fingerprint+" orphaned in the App record", func() {
 		k := app.EnsureKey(fingerprint)
 		k.Orphaned, k.Holders = true, []string{}
-
-		return nil
 	})
 
 	s.sayf("Required user action: once it is deleted there, drop it from the App record with:\n\n  %s\n",
