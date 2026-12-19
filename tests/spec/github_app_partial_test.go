@@ -912,3 +912,21 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubAppKeyRotateDoesntCountAStepDoneAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo, spec.UserSite)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, PathPrefix: "/repos/octo-user/", Times: 1,
+		Status: http.StatusForbidden, Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour})
+
+	res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+	wantExit(t, res, 1)
+
+	// B1: no holder took the new key, so giving it to them is only partly
+	// done, not done.
+	wantContains(t, "stderr", res.Stderr, "rate limit", "Done:\n  - get the new key\nPartly done:\n  - give it to every holder of ")
+}

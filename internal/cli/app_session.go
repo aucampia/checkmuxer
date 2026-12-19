@@ -146,8 +146,13 @@ func (s *appSession) waitBrowsers() {
 // steps.
 func (s *appSession) plan(steps ...string) { s.steps = append(s.steps[:s.done:s.done], steps...) }
 
-// stepDone marks the next planned step done.
+// stepDone marks the next planned step done, unless a rate limit stopped
+// the session, after which a step's changes may not all have gone through.
 func (s *appSession) stepDone() {
+	if s.limits.Err() != nil {
+		return
+	}
+
 	if s.done < len(s.steps) {
 		s.done++
 	}
