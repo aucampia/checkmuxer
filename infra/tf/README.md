@@ -70,13 +70,20 @@ place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
 The provider can't manage these, so they're set in the repository's
 settings after the first full apply:
 
-- Install the checkmuxer GitHub App, `checkmuxer-e03f2d`, on the repository,
-  set its client ID as the Actions variable `CHECKMUXER_APP_CLIENT_ID`, and
-  its private key as the Actions secret `CHECKMUXER_APP_PRIVATE_KEY`. The
-  key stays out of Terraform, so it stays out of the state.
+- Install the checkmuxer GitHub App, `checkmuxer-e03f2d`, on the repository
+  and give it the app's variables and `CHECKMUXER_APP_PRIVATE_KEY` secret,
+  from a checkout of it:
+
+  ```console
+  checkmuxer github app install --current-repo --apply
+  ```
+
+  The key stays out of Terraform, so it stays out of the state.
+
 - Turn on private vulnerability reporting, which `SECURITY.md` points
   reporters at
   ([integrations/terraform-provider-github#2399](https://github.com/integrations/terraform-provider-github/issues/2399)).
+
 - Under Actions, require approval for fork pull request workflows from all
   outside contributors.
 

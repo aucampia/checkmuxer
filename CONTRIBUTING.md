@@ -16,6 +16,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   command line.
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`.
+- `tests/integration/` — the integration tests, against real GitHub, with
+  their helpers in `tests/support/integration/`.
 - `examples/` — runnable examples for each supported runner, with their
   committed reports; see [`examples/README.md`](examples/README.md).
 
@@ -50,3 +52,48 @@ Run `task --list` for every task. The everyday ones:
   [`examples/`](examples/) against the fake GitHub API, or with `local` in
   place of `gha`, as outside GitHub Actions; see
   [`examples/README.md`](examples/README.md).
+- `task test:integration`: run the
+  [integration tests](#integration-tests) against real GitHub.
+
+## Integration tests
+
+`tests/integration/` runs the `github app` commands against real GitHub, for
+what the spec tests' fake can't show, such as whether an organization's
+secret reaches a private repository on GitHub Free. Only
+`task test:integration` runs them: it sets `CHECKMUXER_TEST_GITHUB=1`,
+without which they are skipped, so `task test` never touches GitHub. They
+need these variables, which `.envrc` sets, and stop naming the one missing:
+
+- **`CHECKMUXER_TEST_GITHUB_USER_A`**, **`CHECKMUXER_TEST_GITHUB_USER_B`**:
+  two users, both admins of the organization, logged in to gh, with
+  `admin:org` and `workflow` among their tokens' scopes.
+- **`CHECKMUXER_TEST_GITHUB_ORG`**: the organization.
+- **`CHECKMUXER_TEST_GITHUB_ORG_REPO`**: a repository of the organization.
+- **`CHECKMUXER_TEST_GITHUB_USER_REPO`**: a repository of user A.
+
+They name accounts only: each run gets a user's token with
+`gh auth token -u USER` and passes it as `GH_TOKEN`, so no token is written
+to a file, and gh's active account isn't switched. Use accounts made for
+testing, since the tests change their secrets, variables and workflows.
+
+They keep well below GitHub's
+[rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api),
+through a `gh` wrapper first on `PATH`,
+`tests/support/integration/ghpace`, which every `gh` run goes through,
+checkmuxer's included:
+
+- Tests run one at a time, so only one `gh` runs at once.
+- Each `gh` starts at least two seconds after the last one ended: at most 30
+  a minute and 1,800 an hour.
+- Before the first test, the run reads each user's `gh api rate_limit`, which
+  doesn't count against it, and skips the run, saying why, when fewer than
+  1,000 core requests are left.
+- A run makes at most 300 `gh` calls, so a bug that loops can't run up the
+  limits.
+- When a `gh` run hits a rate limit, the remaining tests are skipped;
+  nothing is retried.
+
+Each test removes every secret, variable and workflow file it sets, with
+`t.Cleanup`, also when it fails. Steps that need an app registered and
+installed, such as polling for the installation, are left to the spec tests,
+since registering an app needs a browser.

@@ -111,6 +111,14 @@ tasks:
       - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} {{.CLI_ARGS | default "./..."}}'
       - '{{.SPEC_PROFILE}}'
 
+  test:integration:
+    desc: Run the integration tests against real GitHub, in the test accounts the CHECKMUXER_TEST_GITHUB_* vars name, as CONTRIBUTING.md says
+    env:
+      CHECKMUXER_TEST_GITHUB: '1'
+    cmds:
+      # One package, one test at a time, uncached, so its gh calls are paced.
+      - '{{.GO}} test -count=1 -p=1 -parallel=1 -timeout=30m -v ./tests/integration/... {{.CLI_ARGS}}'
+
   coverage:
     desc: Run the tests, then report their coverage, as .testcoverage.yml configures, even when the tests fail
     vars:

@@ -50,8 +50,8 @@ code scanning, and closes out the checks a cancelled job leaves behind.
 - This repository uses spec control: read the `ia-spec-control` skill before
   planning or making a change to behaviour, and before changing a spec doc or
   spec test. The spec docs are `SPEC.md`, `docs/cli.md`, `docs/output.md`,
-  `docs/reporting.md`, `docs/usage.md`, `docs/state.md` and
-  `docs/decisions.md`. The spec tests are in `tests/spec/`, and their
+  `docs/reporting.md`, `docs/usage.md`, `docs/state.md`, `docs/github-app.md`
+  and `docs/decisions.md`. The spec tests are in `tests/spec/`, and their
   helpers in `tests/support/spec/`.
 
 ## Commits

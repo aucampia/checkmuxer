@@ -1,3 +1,5 @@
 # Documentation
 
-Reference documentation for checkmuxer, one file per topic.
+Reference documentation for checkmuxer, one file per topic, among them
+[`github-app.md`](github-app.md), what the `github app` commands rely on
+GitHub for.

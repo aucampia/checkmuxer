@@ -4,9 +4,10 @@
 checkmuxer [--color auto|always|never] COMMAND ...
 ```
 
-`checkmuxer`, `checkmuxer github`, `checkmuxer github app` and
-`checkmuxer github fake` alone show their help and subcommands, and exit 0.
-Every command takes `-h` or `--help`, and `--color`:
+`checkmuxer`, `checkmuxer github`, `checkmuxer github app`,
+`checkmuxer github app key` and `checkmuxer github fake` alone show their help
+and subcommands, and exit 0. Every command takes `-h` or `--help`, and
+`--color`:
 
 - **`--color auto|always|never`**: whether to colour the output, decided for
   stdout and stderr apart. With `auto`, the default, a stream gets colour when
@@ -127,35 +128,346 @@ started and didn't complete as `cancelled`, printing
 [the result line](output.md#the-result-line) for each, and writes a summary of
 all of them to `GITHUB_STEP_SUMMARY`.
 
+## github app
+
+The `github app` commands register a GitHub App for checkmuxer, install it on
+repositories, and look after its keys, as
+[`github-app.md`](github-app.md) explains. They run outside CI, call GitHub
+through `gh`, and share these rules:
+
+- They change nothing unless given `--apply`: without it they say what they
+  would do, and with it they echo each command that changes something as it
+  runs, prefixed `$`. A key passed to `gh` goes on its stdin, shown as
+  `(private key SHA256:... on stdin)`, never by value or path.
+- Keys are named by their `SHA256:` fingerprint, as the app's settings page
+  shows it.
+- A step that GitHub has no API for opens the browser on the page that does
+  it, or prints the URL with `--no-browser`, and says what to do there.
+- When a command stops part way, it lists what it did and what it didn't. It
+  stops before changing anything when it isn't sure it can finish.
+- It exits 0 when done, 1 when it refuses or fails, and 2 for wrong flags. A
+  rate limit stops it at once, without retrying, saying when it resets.
+
+Every `github app` command takes these, beside `--color`:
+
+- **`--hostname HOST`**: the GitHub server, for `gh` and for calls signed as
+  the app. Without it, the host is `GH_HOST`, then the host of the working
+  directory's repository with `--current-repo` or `--current-org`, then
+  `gh`'s host: `github.com`, unless gh is logged in to one other host alone.
+  When `GITHUB_SERVER_URL` names another host, it stops, naming both, and
+  when gh isn't logged in to the host, it stops, printing
+  `gh auth login --hostname HOST`. The API is at `GITHUB_API_URL` when set,
+  `https://api.github.com` for `github.com`, `https://api.HOST` for
+  `*.ghe.com`, and `https://HOST/api/v3` otherwise. `gh` runs with `GH_HOST`
+  set to it, echoed as `GH_HOST=HOST gh ...` when it isn't `github.com`.
+- **`-v`, `--verbose`**: also shows, on stderr, the `gh` commands and calls
+  that only read, with their output.
+
+Commands that change something also take:
+
+- **`--apply`**: does it, rather than only saying what it would do.
+- **`--no-browser`**: prints the URLs to open, without opening a browser.
+  Otherwise the browser is `BROWSER`, split into words as a shell does with
+  the URL added last, as gh does, or the system's. When it can't be opened,
+  the command warns and goes on with the URL printed.
+
+Commands that take a repository take one of:
+
+- **`--repo OWNER/NAME`**: the repository.
+- **`--current-repo`**: the working directory's repository, as
+  `gh repo view` finds it, so `GH_REPO` and `gh repo set-default` apply, and
+  printed. With several remotes on the host and neither of those, it stops,
+  naming the remotes, rather than take the one gh would pick.
+- **`--org ORG`**, **`--current-org`**: the organization, or the owner of the
+  working directory's repository, as a whole, for `install` and `uninstall`.
+  Refused for a personal account, which has no account-wide secrets.
+
+A repository it can't set up stops it before anything changes: one that
+doesn't exist or gh's user can't see, an archived one, or one gh's user isn't
+an admin of. Calls to an organization's secrets and variables need
+`admin:org` on gh's token; without it, a command stops, printing
+`gh auth refresh -s admin:org`.
+
+### Key stores
+
+Where an app's key is kept, picked with `--key-store` and recorded in the
+[App record](#the-app-record) as `key_store`:
+
+- **`none`**: no key is kept. Each repository gets a key of its own,
+  generated in the browser for its install. `setup` only.
+- **`org`**: the organization's Actions secret `CHECKMUXER_APP_PRIVATE_KEY`,
+  with the app's variables beside it, set by `create` visible to no
+  repository yet. An install only makes them visible to the repository, so
+  the key never touches the disk. Organizations only.
+- **`file`**: a file, mode `0600`, by default
+  `$XDG_DATA_HOME/checkmuxer/keys/HOST/OWNER.private-key.pem`, or at
+  `--key-file`.
+- **`keyring`**: the system keyring, as service `checkmuxer` and account
+  `HOST/OWNER`: the Secret Service on Linux, the macOS Keychain, or the
+  Windows Credential Manager.
+
+With `file` or `keyring` the key is at hand to sign calls as the app, so
+`install` can poll for the installation and `uninstall` can uninstall by API;
+with `none` or `org`, those are browser steps, and `install` waits for Enter.
+
+On an organization on GitHub Free, organization secrets and variables reach
+public repositories only, so `create` and `setup` default to `keyring` there
+and warn when given `org`, and `install --key-source org` refuses a private
+repository there.
+
+### The app's variables and secret
+
+A repository, or an organization, given the app's credentials holds:
+
+- **`CHECKMUXER_APP_ID`**, **`CHECKMUXER_APP_CLIENT_ID`**,
+  **`CHECKMUXER_APP_SLUG`**: the app's numeric id, client id and slug, so the
+  app can be found without an App record, and other tools can take the id.
+- **`CHECKMUXER_APP_KEY_FINGERPRINT`**: the fingerprint of the key in the
+  secret, so what holds a key can be read from GitHub without the key.
+- **`CHECKMUXER_APP_PRIVATE_KEY`**, a secret: the key.
+
+A repository's own secret and variables win over the organization's.
+
+### The App record
+
+`$XDG_DATA_HOME/checkmuxer/apps.yaml`, mode `0600`, written through a
+temporary file and under a lock, `apps.yaml.lock`, so two commands don't
+write it at once; the second says it is waiting. It lists the apps, one per
+owner and server, each with `server_url`, `owner`, `owner_type`, `id`, `slug`,
+`client_id`, `key_store`, `key_file` for store `file`, and `keys`: each key's
+`fingerprint`, `stored` when it is the one in the key store, `orphaned` when
+nothing holds it and it isn't known to be deleted on GitHub, and `holders`,
+the repositories or organization given it. The holders are a cache: the
+commands read the fingerprint variables on GitHub, which win.
+
+An app found on GitHub that isn't in the record is added to it, with store
+`org` when the organization has the app's secret and `none` otherwise, and the
+command says so.
+
+## github app create
+
+```console
+checkmuxer github app create [--owner ORG] [--name NAME]
+  [--key-store org|file|keyring | --key-file PATH] [--no-browser] [--apply]
+  [--hostname HOST] [-v]
+```
+
+Registers a GitHub App through GitHub's manifest flow, for the user or for
+`--owner`. It listens on a free port of `127.0.0.1` and opens the browser on a
+local page that posts the manifest to GitHub: a private app with no webhook
+and with `checks: write`, `security_events: write` and `metadata: read`. When
+GitHub sends the browser back with a code and the `state` it was given, it
+swaps the code for the app's credentials, puts the key in its
+[store](#key-stores), records the app in the [App record](#the-app-record),
+and prints the `install` command to run next. Without `--apply` it prints the
+manifest, the owner, the store, and what it would set there.
+
+It stops before registering anything when the owner has an app in the record
+already, naming the `delete` command, when `--owner` is a personal account,
+when the store can't take the key (`org` for a personal account or without
+`admin:org`, `keyring` without a working keyring, or a `--key-file` that is
+there already, since a key file is never written over), and it ignores a return
+from GitHub with another `state`. When storing the key fails, or the command is
+interrupted, after the app is registered, it writes the key to the default
+`file` path, or that path with `.1` and on added when it is taken, records the
+app with store `file`, and exits 1, so the key is never lost.
+
+- **`--owner ORG`**: registers the app for the organization ORG rather than
+  for the user.
+- **`--name NAME`**: the app's name, unique on GitHub. Defaults to
+  `checkmuxer-ORG`, or to `checkmuxer-` and a random suffix.
+- **`--key-store org|file|keyring`**: where the key goes. Defaults to `org`
+  for an organization on a paid plan, and `keyring` otherwise.
+- **`--key-file PATH`**: store `file`, at PATH.
+
+## github app install
+
+```console
+checkmuxer github app install (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
+  [--key-source auto|repo|org|record|new | --key-file PATH] [--force]
+  [--app-client-id ID | --app-id ID] [--no-browser] [--apply] [--hostname HOST] [-v]
+```
+
+Installs the owner's app on a repository and gives the repository its
+credentials:
+
+1. Finds the app of the repository's owner: from `--app-client-id` or
+   `--app-id`, checked by signing `GET /app` with the key; the App record;
+   the organization's or repository's variables; or the one `checkmuxer*` app
+   among the organization's installations. When these disagree, it stops,
+   listing each with where it came from. With none, it stops, printing the
+   `create` command.
+2. Picks the key, as `--key-source` says. A key from `--key-file` or `new` is
+   checked by signing `GET /app` with it, and refused when it isn't the app's.
+   It stops when the repository holds a secret of its own that this would
+   write over or shadow, naming its fingerprint, unless given `--force`.
+3. Opens the app's install page, unless the app is installed on the
+   repository already, and waits: by polling as the app, every 5 seconds,
+   when the key is at hand, otherwise for Enter. Without a key and without a
+   terminal, it stops, printing the install URL. It warns when the app was
+   installed on all the owner's repositories.
+4. Sets the repository's [variables and secret](#the-apps-variables-and-secret),
+   or, with the organization's secret, makes the organization's visible to the
+   repository.
+5. Deletes a key from `--key-file` or `new` from disk, since only the secret
+   is to hold it, unless it is the store's own file, and records the
+   repository as a holder of the key.
+
+A repository that holds the app's credentials already, with the app installed,
+is set up already: it says so and changes nothing.
+
+`--force` isn't needed for a key the repository holds already, by
+fingerprint. With the organization's secret, a secret or variable visible to
+all repositories, or to private ones for a private repository, is left as it
+is; one visible to private repositories only stops it for a public
+repository, since it can't be widened for one repository.
+
+With `--org` or `--current-org` it installs the app on all the organization's
+repositories, and makes the organization's variables visible to all of them.
+The organization's secret is set from the key at hand, visible to all of them,
+or, when it is there already and its value isn't at hand, made visible to each
+repository there is now, with a warning that ones made later don't get it. It
+stops when the organization's secret holds another key, unless given
+`--force`. On GitHub Free it names the private repositories that won't get
+the credentials.
+
+- **`--key-source auto|repo|org|record|new`**: where the key comes from:
+  - **`auto`**: the default, the first of `repo`, `org` and `record` that has
+    one; `org` then `record` for a whole organization.
+  - **`repo`**: the repository's own secret, kept. Not with `--org`.
+  - **`org`**: the organization's secret. Organizations only.
+  - **`record`**: as the App record's `key_store` says.
+  - **`new`**: a key generated for this repository alone. It opens the app's
+    private keys page, waits for the download, `SLUG.DATE.private-key.pem`
+    in `XDG_DOWNLOAD_DIR` or `~/Downloads`, and moves it at once to
+    `$XDG_DATA_HOME/checkmuxer/keys/HOST/`, mode `0600`, since the browser
+    saves it readable by all. A path typed on the terminal is taken instead.
+- **`--key-file PATH`**: a key to put in the repository's secret, such as one
+  just generated.
+- **`--force`**: writes over the repository's own secret, or the
+  organization's with `--org`.
+- **`--app-client-id ID`**, **`--app-id ID`**: the app, for one this computer
+  has no record of.
+
+## github app uninstall
+
+```console
+checkmuxer github app uninstall (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
+  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [-v]
+```
+
+Takes the app away from a repository:
+
+1. Deletes the repository's own secret and variables, or takes it off the
+   organization's.
+2. Uninstalls the app from it: by API, signed as the app, when the key is at
+   hand and the repository is the installation's only one; otherwise it opens
+   the installation's settings page to remove it there.
+3. When nothing else holds the key the repository held, as the fingerprint
+   variables on GitHub show, warns that it is orphaned, opens the app's
+   private keys page to delete it, marks it `orphaned` in the record, and
+   prints the `key forget` command. The key in the store, and the
+   organization's, are never orphaned this way. When a repository that may
+   hold it can't be read, the key isn't called orphaned.
+4. Records that the repository holds no key.
+
+A repository with no credentials, or an app not installed there, skips that
+step and says so. With `--org` or `--current-org` it deletes the
+organization's secret and variables, uninstalls the app from the
+organization, and lists repositories that hold credentials of their own, with
+the `uninstall --repo` command for each.
+
+- **`--forget-key`**: drops an orphaned key from the record at once, rather
+  than tracking it. Its page is still opened.
+
+## github app delete
+
+```console
+checkmuxer github app delete [--owner OWNER] [--remove-credentials] [--no-browser] [--apply] [--hostname HOST] [-v]
+```
+
+Deletes the app: GitHub has no API for it, so it opens the app's Advanced
+settings page, and with the key at hand waits until `GET /app` gives 404
+before deleting the stored key. It first lists, with a warning, the
+repositories and organization that still hold the app's credentials; with
+`--remove-credentials` it takes them away first. It then drops orphaned keys,
+deletes the stored key, and removes the app from the record. An app already
+gone on GitHub skips the browser.
+
+- **`--owner OWNER`**: the app's owner, needed when the record has more than
+  one app.
+- **`--remove-credentials`**: takes the credentials away from every holder
+  first.
+
+## github app key list
+
+```console
+checkmuxer github app key list [--owner OWNER] [--hostname HOST] [-v]
+```
+
+Lists the app's keys by fingerprint, with where each is stored and what holds
+it, as the fingerprint variables of the organization and of each of the
+owner's repositories show. It warns where GitHub and the record disagree and
+updates the record to match, marks keys held by nothing as orphaned, with the
+`key forget` command, and links the app's private keys page, where GitHub
+lists the keys by the same fingerprint. It changes nothing on GitHub.
+
+## github app key rotate
+
+```console
+checkmuxer github app key rotate [--owner OWNER] [--key FINGERPRINT] [--key-file PATH]
+  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [-v]
+```
+
+Replaces a key wherever it is held. It takes the new key from `--key-file`,
+or opens the app's private keys page to generate one and waits for the
+download, as `install --key-source new` does, and refuses it when it is the
+old key or isn't the app's. It puts it in the secret, and the fingerprint
+variable, of every holder, keeping an organization secret's visibility, then
+in the key store, and deletes the new key's file. A holder it can't write
+keeps the old key, with a warning, and the old key then isn't orphaned;
+otherwise the old key is orphaned, as `uninstall` does, since it works until
+it is deleted on GitHub.
+
+It refuses an orphaned key, a key nothing holds, and, with store `none`, to
+guess the key without `--key`.
+
+- **`--key FINGERPRINT`**: the key to replace. Defaults to the stored key, or
+  the organization's with store `org`.
+- **`--key-file PATH`**: the new key.
+- **`--forget-key`**: drops the old key from the record at once.
+
+## github app key forget
+
+```console
+checkmuxer github app key forget [--owner OWNER] --key FINGERPRINT [--apply] [--hostname HOST] [-v]
+```
+
+Drops an orphaned key from the record, once it is deleted on the app's
+private keys page; no API can check that it is. It refuses a key the record
+doesn't have, the stored key, a key still held, and a key a repository that
+can't be read may hold.
+
 ## github app setup
 
 ```console
-checkmuxer github app setup [--org ORG] [--name NAME] [--repo OWNER/NAME]... [--key-file PATH] [--no-browser] [--apply]
+checkmuxer github app setup [--owner ORG] [--name NAME]
+  [--key-store none|org|file|keyring | --key-file PATH]
+  [--repo OWNER/NAME | --current-repo] [--no-browser] [--apply] [--hostname HOST] [-v]
 ```
 
-Registers a GitHub App for checkmuxer through GitHub's manifest flow, for the
-user or for `--org`. It listens on a free port of `127.0.0.1` and opens the
-browser on a local page that posts the manifest to GitHub: a private app with
-no webhook and with `checks: write`, `security_events: write` and
-`metadata: read`.
+`create`, then, with a repository, `install`, in one process, holding the key
+GitHub makes in memory. With store `none`, the default for a personal account's
+repository, the key goes only into the repository's secret and never touches the
+disk. With any store, the key in memory signs the poll for the installation, so
+the install goes on by itself. Before registering, it checks what `install`
+would stop on, such as a repository secret of its own, so no app is made that
+can't be installed. When the install fails or is interrupted after the app is
+registered, a key of store `none` is written to the default `file` path, and it
+prints the `install` command that finishes the job. Without a repository it only
+creates the app, and `none` is refused.
 
-When GitHub sends the browser back with a code and the `state` it was given,
-`github app setup` swaps the code for the app's credentials and writes the
-private key, readable by its owner alone, never over a file that is there. It
-then prints the app's install URL, and the `gh variable set` and
-`gh secret set` commands that give each `--repo` the client id and the key. It
-uses `GITHUB_SERVER_URL` and `GITHUB_API_URL` when they're set.
-
-- **`--org ORG`**: registers the app for the organization ORG rather than for
-  the user.
-- **`--name NAME`**: the app's name, unique on GitHub. Defaults to
-  `checkmuxer-ORG`, or to `checkmuxer-` and a random suffix.
-- **`--repo OWNER/NAME`**: a repository to give the app's credentials.
-  Repeatable.
-- **`--key-file PATH`**: where to write the private key. Defaults to
-  `$XDG_CONFIG_HOME/checkmuxer/SLUG.private-key.pem`.
-- **`--no-browser`**: prints the URL to open, without opening a browser.
-- **`--apply`**: runs the `gh` commands rather than only printing them.
+- **`--key-store none|org|file|keyring`**: as for `create`, plus `none`.
 
 ## github fake run
 

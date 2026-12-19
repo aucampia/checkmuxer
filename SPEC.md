@@ -18,7 +18,10 @@ check run.
 - `run` runs a command as a check run of its own.
 - `begin`, `tee`, `fifo` and `end` make one check run of several commands.
 - `finalize` closes out, at the end of the job, the check runs it left open.
-- `github app setup` registers a GitHub App for checkmuxer.
+- `github app create`, `install`, `uninstall` and `delete` register a GitHub
+  App for checkmuxer, install it on repositories with their credentials, and
+  take it away; `github app key list`, `rotate` and `forget` look after its
+  keys; and `github app setup` does `create` and `install` in one go.
 - `github fake run` and `github fake serve` serve a fake GitHub API, to try
   checkmuxer without GitHub.
 
@@ -30,6 +33,8 @@ The details are in these docs:
   and the environment it reads.
 - [`docs/state.md`](docs/state.md): the journal, sessions and each command's
   case.
+- [`docs/github-app.md`](docs/github-app.md): what the `github app` commands
+  rely on GitHub for, and why they behave as they do.
 - [`docs/usage.md`](docs/usage.md): wiring it into a workflow and into each
   runner.
 - [`docs/decisions.md`](docs/decisions.md): settled design decisions.
@@ -51,7 +56,8 @@ called from inside a CI job: `run` wraps a command, `begin`, `tee` and `end`
 bracket several, and `finalize` closes the job. They share
 nothing but the journal in the state directory, and reach GitHub through the
 REST API with a token picked from the environment or minted from a GitHub
-App's key. `github app setup` runs outside CI, once per owner.
+App's key. The `github app` commands run outside CI, through `gh`, and keep
+an App record of each owner's app in the data directory.
 
 ## Open questions
 
