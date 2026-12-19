@@ -410,6 +410,11 @@ func (c SweepCase) run(t *testing.T, w *AppWorld, args []string) Result {
 
 	t.Logf("github app %s: exit %d\n%s", strings.Join(args, " "), res.ExitCode, indent(res.Stdout+res.Stderr))
 
+	// A command killed for hanging didn't refuse or fail.
+	if res.TimedOut {
+		t.Fatalf("github app %s hung, and was killed", strings.Join(args, " "))
+	}
+
 	return res
 }
 
