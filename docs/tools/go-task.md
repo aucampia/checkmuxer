@@ -70,11 +70,6 @@ A go-task `sh:` var runs while the task's vars are resolved, before any of
 its `cmds:`, so a failure there can't be reported. Moving the command from
 the var into `cmds:` makes it reportable.
 
-- **Benefits**: one prefix per command, which can be made conditional on
-  `GITHUB_ACTIONS`, as checkmuxer's own Taskfile does.
-- **Drawbacks**: a check of several commands needs one of the methods
-  below.
-
 ## Bracketing commands
 
 A task whose `cmds:` together make one check brackets them with `begin` and
@@ -122,11 +117,6 @@ tasks:
       - sphinx-build -b doctest docs build/doctest {{.IO}}
 ```
 
-- **Benefits**: `defer:` and `{{.EXIT_CODE}}` end the check after a
-  failing command, with no traps.
-- **Drawbacks**: every command carries its `{{.TEE}}` or `{{.IO}}`, since
-  each `cmds:` entry is a fresh shell.
-
 ## Redirecting a script
 
 go-task's own shell rejects fds above 2, so a script redirected as a whole
@@ -147,11 +137,6 @@ tasks:
         sphinx-build -b doctest docs build/doctest
         SCRIPT
 ```
-
-- **Benefits**: the commands are written as they are, with one line of
-  setup.
-- **Drawbacks**: the commands become a script in a heredoc rather than
-  `cmds:` entries of their own.
 
 ## The example
 

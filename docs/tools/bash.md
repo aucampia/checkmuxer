@@ -47,10 +47,6 @@ trap when the check ends. `set -e` is switched back on inside it, since bash
 ignores `-e` in a function called as `f || status=1`, so a failing command
 wouldn't stop the check.
 
-- **Benefits**: one prefix per command.
-- **Drawbacks**: the script carries the error handling a task runner would
-  do for it: a subshell per check, and `set -e` again inside it.
-
 ## Bracketing commands
 
 A stretch of commands makes one check with `begin` and `end`. An `EXIT`
@@ -76,10 +72,6 @@ docs() {
     } 2>&1 | checkmuxer tee docs
 }
 ```
-
-- **Benefits**: stdout and stderr keep the order they were written in.
-- **Drawbacks**: a brace group on the left of a pipe runs in a subshell, so
-  variables it sets are gone after it.
 
 ## Redirecting a script
 
@@ -138,11 +130,6 @@ The traps replace any the script already has, so a script with its own
 writes the lines itself. Since `$(...)` captures `begin`'s
 stdout, the collector writes both streams to the job log through `begin`'s
 stderr, or `$(...)` would wait for it to exit.
-
-- **Benefits**: the commands are written as they are, after one line of
-  setup, and variables they set survive.
-- **Drawbacks**: stdout and stderr keep their order only as checkmuxer reads
-  them, and the traps replace the script's own.
 
 ## The example
 

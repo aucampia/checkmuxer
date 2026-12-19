@@ -30,10 +30,6 @@ def checked(name: str, command: Command) -> Command:
     return ["checkmuxer", "run", "--name", name, "--", *command]
 ```
 
-- **Benefits**: uv runs the script with no environment to set up, and a
-  check is one list.
-- **Drawbacks**: none beyond the prefix on each command.
-
 ## Bracketing commands
 
 Several commands as one check run `checkmuxer begin` before them and
@@ -75,7 +71,6 @@ keeping stdout and stderr apart:
 def fifo_path(name: str, stream: str) -> str:
     return subprocess.run(["checkmuxer", "fifo", name, stream], check=True, capture_output=True, text=True).stdout.strip()
 
-
 def docs_check_fifo() -> int:
     name = "docs-fifo"
     subprocess.run(["checkmuxer", "begin", "--fifo", name], check=True)
@@ -85,9 +80,6 @@ def docs_check_fifo() -> int:
             for command in DOCS:
                 exit_code = subprocess.run(command, stdout=stdout, stderr=stderr, check=False).returncode
 ```
-
-- **Benefits**: `finally:` makes the `end` after a failure plain.
-- **Drawbacks**: the runner pipes or redirects each command's output itself.
 
 ## Redirecting a script
 
@@ -103,10 +95,6 @@ def docs_check_eval() -> int:
     script += "".join(" ".join(command) + "\n" for command in DOCS)
     return subprocess.run(["bash", "-c", script], check=False).returncode
 ```
-
-- **Benefits**: the shell sets up and ends the check, with nothing to do in
-  Python.
-- **Drawbacks**: the commands become a shell script, quoted from Python.
 
 ## The example
 

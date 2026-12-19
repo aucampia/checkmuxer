@@ -32,10 +32,6 @@ shellcheck:
 `make -k lint typecheck ...` keeps going after a failure, so every check
 reports rather than only those before the first failure.
 
-- **Benefits**: the check's name comes from the target's, with `$@`, and
-  nothing but the prefix is in the recipes.
-- **Drawbacks**: a check of several lines needs one of the methods below.
-
 ## Bracketing commands
 
 A recipe of several lines that make one check brackets them with `begin` and
@@ -74,10 +70,6 @@ docs:
 `begin --fifo`, redirecting each line into the FIFOs, and needs no
 `pipefail`.
 
-- **Benefits**: each line of the recipe stays a line of its own.
-- **Drawbacks**: `.ONESHELL:` changes every recipe in the makefile, and each
-  line carries its `$(TEE)` or `$(IO)`.
-
 ## Redirecting a script
 
 Under `.ONESHELL:`, `eval` can also redirect the rest of the recipe at once:
@@ -91,10 +83,6 @@ docs-eval:
 	sphinx-build -W -b html docs build/html
 	sphinx-build -b doctest docs build/doctest
 ```
-
-- **Benefits**: the recipe's lines are written as they are, with one line
-  of setup.
-- **Drawbacks**: it needs `.ONESHELL:`, as bracketing does.
 
 ## The example
 

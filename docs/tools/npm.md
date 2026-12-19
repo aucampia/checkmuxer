@@ -45,12 +45,6 @@ stderr apart, so `docs` and `docs-fifo` need nothing more.
 which chaining them with `&&` wouldn't. `run-s --continue-on-error` runs them
 one at a time.
 
-- **Benefits**: the check's name comes from `npm_lifecycle_event`, and
-  several commands as one check is a sub-script, which is how npm groups
-  commands anyway.
-- **Drawbacks**: carrying on after a failure takes a dev dependency such as
-  npm-run-all2.
-
 ## Bracketing commands
 
 `begin`, `tee` and `end` inline in a script need traps and `pipefail`, which
@@ -62,16 +56,14 @@ shows bracketing in a script.
 
 `docs-eval` sets up the check with `begin --fifo --eval`, whose `EXIT` trap
 ends it when the script's shell exits, after a failure too, and then runs
-the sub-script:
+the sub-script. Wrapping the sub-script gives the same with less;
+`docs-eval` is there to show the form in npm:
 
 <!-- example: examples/npm/package.json -->
 
 ```json
     "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
 ```
-
-- **Benefits**: shows checkmuxer's own one-line form inside npm.
-- **Drawbacks**: wrapping the sub-script gives the same with less.
 
 ## The example
 

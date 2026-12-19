@@ -50,8 +50,12 @@ stdin, under one `run`:
 checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
 
-This is the simplest method, and the one to reach for first; the other two
-are for a check that is several commands the tool runs one by one.
+- **Benefits**: the simplest method, one prefix per command, which can be
+  made conditional on `GITHUB_ACTIONS`; the check's name can come from the
+  tool; and only `run` reads findings.
+- **Drawbacks**: one command per check, so a pipeline or a script needs a
+  shell of its own, and several commands as one check need one of the other
+  methods.
 
 ### Findings
 
@@ -129,9 +133,15 @@ close before running the next `run` entry when it runs tasks in parallel,
 that would hang, so there the collector holds no pipe and `end` prints the
 output instead. `--job-log live` or `--job-log at-end` chooses either.
 
-Bracketing suits a tool that runs each command in a shell of its own, such
-as go-task, where `{{.EXIT_CODE}}` in a `defer:` passes the failing command's
-code to `end`, or a runner in another language, such as Python.
+- **Benefits**: several commands as one check, each still a command of its
+  own; works where each command runs in a shell of its own, as go-task's do,
+  and from runners in other languages, such as Python. `tee` keeps stdout
+  and stderr in the order they were written; the FIFOs keep them apart.
+- **Drawbacks**: the `end` has to run after a failure, from a `defer:`, a
+  trap or a `finally:`; each command carries its pipe into `tee` or its
+  redirects; `tee` needs `pipefail`, and a brace group piped into it runs in
+  a subshell, so variables it sets are lost; through the FIFOs, stdout and
+  stderr keep their order only as checkmuxer reads them.
 
 ## Redirecting a script
 
@@ -165,11 +175,16 @@ uv sync --group docs
 sphinx-build -W -b html docs build/html
 ```
 
-It needs a real shell, with fds above 2, and its traps replace any the
-script already has; [`tools/bash.md`](tools/bash.md) shows what it prints.
-It suits a tool that hands a whole script to a shell, such as a mise task
-with a multi-line `run`, a make recipe under `.ONESHELL:` or a function in a
-shell script.
+[`tools/bash.md`](tools/bash.md) shows what it prints.
+
+- **Benefits**: the commands are written as they are, after one line of
+  setup; there is no pipe and no subshell, so variables survive and no
+  `pipefail` is needed; stdout and stderr stay apart.
+- **Drawbacks**: it needs a real shell with fds above 2, so the tool has to
+  hand the whole check to a shell, as a mise task with a multi-line `run`, a
+  make recipe under `.ONESHELL:` or a shell function do; its traps replace
+  any the script already has; and stdout and stderr keep their order only as
+  checkmuxer reads them.
 
 ## Cancelled runs
 
