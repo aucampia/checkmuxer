@@ -433,6 +433,9 @@ match, marks keys held by nothing as orphaned, with the `key forget` command,
 and links the app's private keys page, where GitHub lists the keys by the same
 fingerprint. It changes nothing on GitHub.
 
+- **`--owner OWNER`**: the app's owner, needed when the record has more than
+  one app.
+
 ## github app key rotate
 
 ```console
@@ -454,6 +457,8 @@ until it is deleted on GitHub.
 It refuses an orphaned key, a key nothing holds, and, with store `none`, to
 guess the key without `--key`.
 
+- **`--owner OWNER`**: the app's owner, needed when the record has more than
+  one app.
 - **`--key FINGERPRINT`**: the key to replace. Defaults to the stored key, or
   the organization's with store `org`.
 - **`--key-file PATH`**: the new key.
@@ -469,6 +474,10 @@ Drops an orphaned key from the record, once it is deleted on the app's
 private keys page; no API can check that it is. It refuses a key the record
 doesn't have, the stored key, a key still held, and a key a repository that
 can't be read may hold.
+
+- **`--owner OWNER`**: the app's owner, needed when the record has more than
+  one app.
+- **`--key FINGERPRINT`**: the orphaned key to forget.
 
 ## github app setup
 
@@ -489,6 +498,8 @@ registered, a key of store `none` is written to the default `file` path, and it
 prints the `install` command that finishes the job. Without a repository it only
 creates the app, and `none` is refused.
 
+- **`--owner ORG`**, **`--name NAME`**, **`--key-file PATH`**: as for
+  `create`.
 - **`--key-store none|org|file|keyring`**: as for `create`, plus `none`.
 
 ## github fake run
