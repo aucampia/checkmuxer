@@ -236,7 +236,7 @@ func bufferBody(resp *http.Response) error {
 	}
 
 	data, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
+	err = errors.Join(err, resp.Body.Close())
 
 	if err != nil {
 		return err

@@ -484,9 +484,9 @@ func holderOrder(a, b string) int {
 }
 
 func isRateLimit(err error) bool {
-	_, ok := asRateLimit(err)
+	rl, _ := asRateLimit(err)
 
-	return ok
+	return rl != nil
 }
 
 // URLs of GitHub's pages.

@@ -19,6 +19,9 @@ const (
 	jwtLifetime    = 9 * time.Minute
 	jwtBackdate    = time.Minute
 	requestTimeout = 30 * time.Second
+	// maxPlainMessage is how much of an error answer that isn't JSON is kept
+	// as its message.
+	maxPlainMessage = 200
 )
 
 // ErrKeyRefused is GitHub's 401 for a key that is deleted, or isn't the
@@ -156,7 +159,11 @@ func (c *AppClient) Call(ctx context.Context, method, path, token string, out an
 		Message string `json:"message"`
 	}
 
-	_ = json.Unmarshal(body, &msg)
+	// An answer that isn't JSON, such as a proxy's error page, is the
+	// message as it is, cut short.
+	if err := json.Unmarshal(body, &msg); err != nil {
+		msg.Message = strings.TrimSpace(strings.ToValidUTF8(string(body[:min(len(body), maxPlainMessage)]), ""))
+	}
 
 	if until, ok := rateLimited(resp, msg.Message); ok {
 		return r, &RateLimitError{Call: call, Until: until}

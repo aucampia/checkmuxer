@@ -118,7 +118,9 @@ func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
 
 	ge := &ghError{cmd: c.String(g.host), stderr: stderr.String()}
 	if m := httpStatus.FindStringSubmatch(ge.stderr); m != nil {
-		ge.status, _ = strconv.Atoi(m[1])
+		if status, err := strconv.Atoi(m[1]); err == nil {
+			ge.status = status
+		}
 	}
 
 	if _, ok := errors.AsType[*exec.ExitError](err); !ok {

@@ -83,7 +83,9 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 		}
 
 		if !s.apply {
-			s.describeRegistration(reg)
+			if err := s.describeRegistration(reg); err != nil {
+				return err
+			}
 
 			if repo != "" {
 				s.sayf("Would then install it on %s, and give %s the app's credentials, with the key %s.", s.bold(repo), repo, setupKeyDesc(reg))

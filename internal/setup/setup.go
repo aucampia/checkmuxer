@@ -85,6 +85,9 @@ type Flow struct {
 	// Org registers the app for an organization rather than the user.
 	Org  string
 	Name string
+	// Warnf, when set, is told what went wrong serving the pages, which
+	// doesn't stop the flow.
+	Warnf func(format string, args ...any)
 
 	listener net.Listener
 	state    string
@@ -102,8 +105,7 @@ func (f *Flow) Listen(ctx context.Context) (string, error) {
 
 	buf := make([]byte, stateBytes)
 	if _, err := rand.Read(buf); err != nil {
-		_ = l.Close()
-		return "", err
+		return "", errors.Join(err, l.Close())
 	}
 
 	f.listener = l
@@ -150,7 +152,9 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = startPage.Execute(w, map[string]string{"Name": f.Name, "Action": f.formAction(), "Manifest": string(manifest)})
+		if err := startPage.Execute(w, map[string]string{"Name": f.Name, "Action": f.formAction(), "Manifest": string(manifest)}); err != nil {
+			f.warnf("the browser didn't get the start page: %v", err)
+		}
 	})
 
 	mux.HandleFunc("GET "+callback, func(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +172,9 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = donePage.Execute(w, msg)
+		if err := donePage.Execute(w, msg); err != nil {
+			f.warnf("the browser didn't get the last page: %v", err)
+		}
 
 		select {
 		case done <- result{app, err}:
@@ -185,7 +191,9 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), readTimeout)
 		defer cancel()
 
-		_ = srv.Shutdown(shutdown)
+		if err := srv.Shutdown(shutdown); err != nil {
+			f.warnf("stopping the local server: %v", err)
+		}
 	}()
 
 	select {
@@ -195,6 +203,12 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 		return App{}, err
 	case <-ctx.Done():
 		return App{}, fmt.Errorf("waiting for GitHub: %w", ctx.Err())
+	}
+}
+
+func (f *Flow) warnf(format string, args ...any) {
+	if f.Warnf != nil {
+		f.Warnf(format, args...)
 	}
 }
 

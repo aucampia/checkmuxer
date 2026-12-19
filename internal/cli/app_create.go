@@ -52,9 +52,7 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 		}
 
 		if !s.apply {
-			s.describeRegistration(reg)
-
-			return nil
+			return s.describeRegistration(reg)
 		}
 
 		rec, err := s.lockRecord()
@@ -285,7 +283,7 @@ func (reg *registration) ownerDesc() string {
 }
 
 // describeRegistration is what a dry run of create says.
-func (s *appSession) describeRegistration(reg *registration) {
+func (s *appSession) describeRegistration(reg *registration) error {
 	name := reg.name
 	if reg.randomName {
 		name = appNamePrefix + "<random>"
@@ -297,7 +295,9 @@ func (s *appSession) describeRegistration(reg *registration) {
 	enc := json.NewEncoder(&manifest)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("  ", "  ")
-	_ = enc.Encode(setup.NewManifest(name, "http://127.0.0.1:<port>/callback")) //nolint:errchkjson // A manifest always marshals.
+	if err := enc.Encode(setup.NewManifest(name, "http://127.0.0.1:<port>/callback")); err != nil {
+		return err
+	}
 
 	s.sayf("Would register the GitHub App %s for %s on %s, with the manifest:\n\n  %s", s.bold(name), reg.ownerDesc(), s.host, manifest.String())
 	s.sayf("Would put its key in key store %s:", s.bold(reg.store))
@@ -307,7 +307,9 @@ func (s *appSession) describeRegistration(reg *registration) {
 
 	switch reg.store {
 	case ghapp.StoreOrg:
-		_ = s.setOrgCreds(reg.owner, placeholder, key, visibilitySelected, reg.orgVars)
+		if err := s.setOrgCreds(reg.owner, placeholder, key, visibilitySelected, reg.orgVars); err != nil {
+			return err
+		}
 	case ghapp.StoreFile:
 		s.describe("write the key to " + reg.keyFile + ", mode 0600")
 	case ghapp.StoreKeyring:
@@ -318,6 +320,8 @@ func (s *appSession) describeRegistration(reg *registration) {
 
 	s.describe("record the app in " + ghapp.RecordPath(s.dataDir))
 	s.sayf("\nNothing was registered and no key was made; run it again with --apply.")
+
+	return nil
 }
 
 // register runs the manifest flow and returns the app, with its key in
@@ -331,7 +335,7 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 		org = reg.owner
 	}
 
-	flow := &setup.Flow{ServerURL: s.server, APIURL: s.apiURL, Org: org, Name: reg.name}
+	flow := &setup.Flow{ServerURL: s.server, APIURL: s.apiURL, Org: org, Name: reg.name, Warnf: s.warnf}
 
 	start, err := flow.Listen(ctx)
 	if err != nil {
