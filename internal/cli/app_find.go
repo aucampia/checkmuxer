@@ -34,6 +34,15 @@ func (a appSource) String() string {
 	return a.from + ": " + strings.Join(parts, ", ")
 }
 
+func (a appSource) identity() appIdentity {
+	return appIdentity{id: idText(a.id), clientID: a.clientID, slug: a.slug}
+}
+
+// infoSource is what GET /app, signed with a key from, says.
+func infoSource(from string, info ghapp.AppInfo) appSource {
+	return appSource{from: from + " and GET /app", id: info.ID, slug: info.Slug, clientID: info.ClientID}
+}
+
 func (a appSource) empty() bool { return a.id == 0 && a.slug == "" && a.clientID == "" }
 
 // appFlagsGiven are --app-client-id and --app-id.
@@ -88,10 +97,12 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 		}
 
 		if o.key != nil {
-			var err error
-			if src, err = s.appAsKey(o.flags.issuer(), o.key, o.owner, src.from); err != nil {
+			info, err := s.appAsKey(o.flags.issuer(), o.key, src.identity(), o.owner, o.flags.issuer())
+			if err != nil {
 				return nil, err
 			}
+
+			src = infoSource(src.from, info)
 		}
 
 		sources = append(sources, src)
@@ -162,12 +173,12 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 			issuer = strconv.FormatInt(merged.id, 10)
 		}
 
-		src, err := s.appAsKey(issuer, o.key, o.owner, merged.from)
+		info, err := s.appAsKey(issuer, o.key, merged.identity(), o.owner, issuer)
 		if err != nil {
 			return nil, err
 		}
 
-		sources = append(sources, src)
+		sources = append(sources, infoSource(merged.from, info))
 
 		if merged, err = mergeSources(sources); err != nil {
 			return nil, err
@@ -276,21 +287,6 @@ func (s *appSession) installedApp(org string) (appSource, error) {
 
 // mergeSources fills in each field from the first source that has it, and
 // stops when two disagree.
-// appAsKey looks the app up by signing GET /app with key, and checks that
-// owner owns it.
-func (s *appSession) appAsKey(issuer string, key *ghapp.Key, owner, from string) (appSource, error) {
-	info, err := s.appClient(issuer, key).GetApp(s.ctx)
-	if err != nil {
-		return appSource{}, fmt.Errorf("the key %s isn't the app %s's: %w", key.Fingerprint, issuer, err)
-	}
-
-	if !strings.EqualFold(info.Owner.Login, owner) {
-		return appSource{}, fmt.Errorf("the app %s belongs to %s, not %s; a private app can only be installed on its owner's account", info.Slug, info.Owner.Login, owner)
-	}
-
-	return appSource{from: from + " and GET /app", id: info.ID, slug: info.Slug, clientID: info.ClientID}, nil
-}
-
 func mergeSources(sources []appSource) (appSource, error) {
 	merged := appSource{from: sources[0].from}
 	conflict := false

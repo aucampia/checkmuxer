@@ -389,18 +389,12 @@ func ownerOf(full string) string {
 	return owner
 }
 
-// namesApp says whether a holder's variables are app's, or name no app. An
-// id or client id of another app rules it out, and so does another slug,
-// unless an id or client id says it is app's.
+// namesApp says whether a holder's variables are app's, or name no app, as
+// matchIdentity decides.
 func (s *appSession) namesApp(holder string, vars map[string]string, app *ghapp.App) bool {
-	id, clientID, slug := vars[varID], vars[varClientID], vars[varSlug]
-	appID := strconv.FormatInt(app.ID, 10)
-
-	other := (id != "" && app.ID != 0 && id != appID) || (clientID != "" && app.ClientID != "" && clientID != app.ClientID)
-	confirmed := names(id, appID, app.ID != 0) || names(clientID, app.ClientID, app.ClientID != "")
-
-	if other || (slug != "" && app.Slug != "" && slug != app.Slug && !confirmed) {
-		s.trace(fmt.Sprintf("%s's variables name another app (id %s, client id %s, slug %s); left out", holder, orDash(id), orDash(clientID), orDash(slug)))
+	seen := identityOfVars(vars)
+	if matchIdentity(identityOf(app), seen) == identityOther {
+		s.trace(fmt.Sprintf("%s's variables name another app (%s); left out", holder, seen))
 
 		return false
 	}
@@ -443,8 +437,7 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 	var out []string
 
 	for holder, vars := range h.vars {
-		if names(vars[varID], strconv.FormatInt(app.ID, 10), app.ID != 0) || names(vars[varClientID], app.ClientID, app.ClientID != "") ||
-			names(vars[varSlug], app.Slug, app.Slug != "") || slices.Contains(fingerprints, vars[varFingerprint]) {
+		if matchIdentity(identityOf(app), identityOfVars(vars)) == identitySame || slices.Contains(fingerprints, vars[varFingerprint]) {
 			out = append(out, holder)
 		}
 	}
@@ -531,9 +524,4 @@ func (s *appSession) installationURL(app *ghapp.App, id int64) string {
 	}
 
 	return base
-}
-
-// names says whether a variable's value is want, when want is known.
-func names(value, want string, known bool) bool {
-	return known && value != "" && value == want
 }

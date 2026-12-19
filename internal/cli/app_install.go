@@ -416,17 +416,9 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 // verifyKey checks key is the app's, by signing GET /app with it, and fills
 // in what the app lacks.
 func (s *appSession) verifyKey(app *ghapp.App, key *ghapp.Key) error {
-	info, err := s.appClient(issuer(app), key).GetApp(s.ctx)
+	info, err := s.appAsKey(issuer(app), key, identityOf(app), app.Owner, orDash(app.Slug))
 	if err != nil {
-		return fmt.Errorf("the key %s isn't the app %s's: %w", key.Fingerprint, orDash(app.Slug), err)
-	}
-
-	if app.ID != 0 && info.ID != app.ID {
-		return fmt.Errorf("the key %s is the app %s's (id %d), not %s's (id %d)", key.Fingerprint, info.Slug, info.ID, app.Slug, app.ID)
-	}
-
-	if app.Owner != "" && !strings.EqualFold(info.Owner.Login, app.Owner) {
-		return fmt.Errorf("the key %s is the app %s's, which belongs to %s, not %s", key.Fingerprint, info.Slug, info.Owner.Login, app.Owner)
+		return err
 	}
 
 	app.ID, app.Slug, app.ClientID = info.ID, info.Slug, info.ClientID
