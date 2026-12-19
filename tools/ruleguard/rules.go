@@ -135,3 +135,18 @@ func uncancellableWait(m dsl.Matcher) {
 	m.Match(`exec.CommandContext(context.Background(), $*_)`, `exec.CommandContext(context.TODO(), $*_)`).
 		Report(`a wait can be cancelled: pass exec.CommandContext the caller's context`)
 }
+
+// appIdentity refuses taking GET /app's answer as the app's anywhere but in
+// acceptIdentity, which checks it against what is known and the owner, as
+// B10 says. Calling it only to see whether a key still works is let be.
+func appIdentity(m dsl.Matcher) {
+	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
+
+	m.Match(`$info, $_ := $c.GetApp($_)`, `$info, $_ = $c.GetApp($_)`).
+		Where(m["c"].Type.Is("*ghapp.AppClient") && m["info"].Text != "_" && !m.File().Name.Matches(`^app_identity\.go$`)).
+		Report(`take GET /app's answer as the app's only through acceptIdentity, in app_identity.go`)
+
+	m.Match(`$c.GetApp($_)`).
+		Where(m["c"].Type.Is("*ghapp.AppClient") && !m["$$"].Node.Parent().Is(`AssignStmt`) && !m.File().Name.Matches(`^app_identity\.go$`)).
+		Report(`take GET /app's answer as the app's only through acceptIdentity, in app_identity.go`)
+}

@@ -138,3 +138,20 @@ func uncancellableWait(ctx context.Context) {
 	case <-time.After(time.Second):
 	}
 }
+
+func appIdentity(ctx context.Context, c *ghapp.AppClient) (ghapp.AppInfo, error) {
+	info, err := c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+	_ = info
+	info, _ = c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+	_, err = c.GetApp(ctx)
+	_ = err
+
+	if _, err := c.GetApp(ctx); err != nil {
+		return info, err
+	}
+
+	var got, _ = c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+	_ = got
+
+	return c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+}
