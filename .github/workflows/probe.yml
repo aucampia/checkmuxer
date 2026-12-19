@@ -1,0 +1,30 @@
+name: Probe
+on:
+  pull_request:
+    branches:
+      - main
+permissions: {}
+jobs:
+  probe:
+    name: probe-${{ matrix.timeout }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      matrix:
+        timeout: [5, 60, 360]
+    permissions:
+      contents: read
+    steps:
+      - name: Repository variables on a fork PR
+        env:
+          SLUG: ${{ vars.CHECKMUXER_APP_SLUG }}
+        run: echo "vars.CHECKMUXER_APP_SLUG on a fork PR is '${SLUG}'"
+      - name: Pass the runtime token on
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: core.exportVariable('PROBE_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+      - name: Runtime token lifetime
+        run: |
+          p="$(cut -d. -f2 <<<"${PROBE_RUNTIME_TOKEN}" | tr '_-' '/+')"
+          while (( ${#p} % 4 )); do p+='='; done
+          base64 -d <<<"${p}" | jq -r '"timeout-minutes ${{ matrix.timeout }}: exp-iat=\(.exp-.iat)s exp-nbf=\(.exp-.nbf)s"'
