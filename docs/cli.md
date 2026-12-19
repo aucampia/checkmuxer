@@ -242,7 +242,10 @@ A repository's own secret and variables win over the organization's.
 
 `$XDG_DATA_HOME/checkmuxer/apps.yaml`, mode `0600`, written through a
 temporary file and under a lock, `apps.yaml.lock`, so two commands don't
-write it at once; the second says it is waiting. It lists the apps, one per
+write it at once; the second says it is waiting, and Ctrl-C stops the wait.
+With `--apply`, `create` and `setup` take the lock before checking that no app
+is recorded and hold it through the browser flow, so another command that
+writes the record waits until they are done. It lists the apps, one per
 owner and server, each with `server_url`, `owner`, `owner_type`, `id`, `slug`,
 `client_id`, `key_store`, `key_file` for store `file`, and `keys`: each key's
 `fingerprint`, `stored` when it is the one in the key store, `orphaned` when
