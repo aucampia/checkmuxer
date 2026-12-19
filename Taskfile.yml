@@ -75,7 +75,7 @@ tasks:
     desc: Run every static check without changing files, in parallel with VALIDATE_PARALLEL=true
     vars:
       CHECKS: >-
-        go:vet golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check lychee:check yamlfmt:check zizmor actionlint terraform:check
+        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check lychee:check yamlfmt:check zizmor actionlint terraform:check
       # Exactly one is non-empty, and an empty for var runs nothing.
       CHECK_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.CHECKS}}{{end}}'
       CHECK_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.CHECKS}}{{end}}'
@@ -201,11 +201,6 @@ tasks:
     desc: Compile without installing
     cmds:
       - '{{.GO}} build -o /dev/null .'
-
-  go:vet:
-    desc: Run go vet
-    cmds:
-      - '{{.CM}} {{.GO}} vet ./...'
 
   go:mod:tidy:
     desc: Tidy go.mod and go.sum

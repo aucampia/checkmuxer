@@ -21,7 +21,10 @@ ignore:
     reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
   - path: Taskfile.yml
     item: task:go:vet
-    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
+    reason: golangci-lint's govet runs every analyzer go vet does, so a separate go vet only repeats it.
+  - path: .pre-commit-config.yaml
+    item: hook:go-vet
+    reason: golangci-lint's govet runs every analyzer go vet does, so a separate go vet only repeats it.
   - path: Taskfile.yml
     item: task:golangci-lint
     reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.

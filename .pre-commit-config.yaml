@@ -18,12 +18,6 @@ repos:
         language: system
         types: [go]
         pass_filenames: false
-      - id: go-vet
-        name: go vet
-        entry: task go:vet
-        language: system
-        types: [go]
-        pass_filenames: false
       - id: govulncheck
         name: govulncheck
         entry: task govulncheck
