@@ -348,3 +348,26 @@ func TestManyTerminalsAtOnceEachGetTheirOwnCheckRun(t *testing.T) {
 		t.Errorf("journal errors: %v", errs)
 	}
 }
+
+func TestTeeAndFifoWarnOfJournalLinesTheyCantRead(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Shell(t, spec.Options{Env: env}, `
+		set -e
+		checkmuxer begin docs
+		for journal in "$CHECKMUXER_STATE_DIR"/*/journal.jsonl; do echo 'not a record' >>"$journal"; done
+		echo still copied | checkmuxer tee docs
+		checkmuxer fifo docs stdout >/dev/null
+	`)
+
+	if res.ExitCode != 0 || res.Stdout != "still copied\n" {
+		t.Fatalf("result = %+v, want exit 0 and tee to copy", res)
+	}
+
+	if n := strings.Count(res.Stderr, "journal.jsonl line "); n != 2 {
+		t.Errorf("stderr = %q, want tee and fifo each to warn of the line they can't read", res.Stderr)
+	}
+}

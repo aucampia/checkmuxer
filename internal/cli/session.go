@@ -201,7 +201,10 @@ func (c *TeeCmd) Run(env *Env) error {
 
 	journal := state.Journal{Dir: cfg.JobDir()}
 	scope := state.CurrentScope(cfg.Scope).String()
-	records, _ := journal.Read()
+	records, errs := journal.Read()
+	for _, e := range errs {
+		log.warning(c.Name + ": " + e.Error())
+	}
 
 	s := state.FindOpen(records, c.Name, scope)
 	if s == nil {

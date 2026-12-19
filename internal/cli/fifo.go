@@ -48,7 +48,10 @@ func (c *FifoCmd) Run(env *Env) error {
 	}
 
 	journal := state.Journal{Dir: cfg.JobDir()}
-	records, _ := journal.Read()
+	records, errs := journal.Read()
+	for _, e := range errs {
+		log.warning(c.Name + ": " + e.Error())
+	}
 
 	s := state.FindOpen(records, c.Name, state.CurrentScope(cfg.Scope).String())
 	if s == nil || !collectorRunning(s) {
