@@ -25,6 +25,9 @@ type toolExample struct {
 	example string
 	// env is added to the environment, such as mise's trust.
 	env func(dir string) []string
+	// setup runs in each copy of the example before it is used, such as
+	// to install its dependencies.
+	setup []string
 	// all runs every check in the example.
 	all []string
 	// checks are the check runs all makes, each with text its output holds.
@@ -140,7 +143,15 @@ func (tool toolExample) options(t *testing.T, env spec.Env, extra []string) spec
 		env = env.With(tool.env(dir)...)
 	}
 
-	return spec.Options{Env: env, Dir: dir, Path: []string{spec.ExampleTools()}}
+	opts := spec.Options{Env: env, Dir: dir, Path: []string{spec.ExampleTools()}}
+
+	if tool.setup != nil {
+		if res := spec.Run(t, opts, tool.setup...); res.TimedOut || res.ExitCode != 0 {
+			t.Fatalf("setting up the example: %+v", res)
+		}
+	}
+
+	return opts
 }
 
 func (tool toolExample) checkAll(t *testing.T, fail []string) {

@@ -430,24 +430,36 @@ as the check name. A script that makes two checks names them:
 ```json
 {
   "scripts": {
-    "validate": "./scripts/validate.sh",
+    "validate": "run-p --continue-on-error lint typecheck test shellcheck docs docs-fifo docs-eval",
     "lint": "checkmuxer run -- ruff check .",
     "typecheck": "checkmuxer run -- mypy src",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
     "shellcheck": "checkmuxer run -- sh -c 'git ls-files \"*.sh\" | xargs shellcheck --severity=error'",
-    "docs": "./scripts/checks.sh docs",
-    "docs-fifo": "./scripts/checks.sh docs-fifo",
-    "docs-eval": "./scripts/checks.sh docs-eval"
+    "docs": "checkmuxer run -- npm run -s docs:build",
+    "docs-fifo": "checkmuxer run -- npm run -s docs:build",
+    "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
+    "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html && sphinx-build -b doctest docs build/doctest"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^9.1.0"
   }
 }
 ```
 
-Several commands as one check have no clear solution: a script is one command
-line, and chaining scripts with `&&` gives no place to run an `end` after a
-failure. Such a check goes in a shell script that the npm script runs, here
-a copy of the Shell scripts section's `checks.sh`. `validate.sh` runs every
-script and carries on after a failure, which chaining them with `&&`
-wouldn't.
+Several commands make one check by going in a script of their own,
+`docs:build` here, which the check's script runs under `checkmuxer run`.
+`run` takes the check name from the outer script, and keeps stdout and
+stderr apart, so `docs-fifo` needs nothing more. `docs-eval` does the same
+with `begin --fifo --eval`, whose `EXIT` trap ends the check when the
+script's shell exits, after a failure too. `begin`, `tee` and `end` inline
+need traps and `pipefail`, which a one-line script can't hold readably: the
+Shell scripts section shows them.
+
+`validate` runs every script in parallel with `run-p` from
+[npm-run-all2](https://github.com/bcomnes/npm-run-all2), a dev dependency;
+`--continue-on-error` carries on after a failure so every check reports,
+which chaining them with `&&` wouldn't. `run-s --continue-on-error` runs them
+one at a time.
 
 ### Shell scripts
 
