@@ -48,8 +48,13 @@ Run `task --list` for every task. The everyday ones:
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
   [`.testcoverage.yml`](.testcoverage.yml) configures. It reports even when
   the tests fail, and fails then too.
-- `task validate`: `check`, then `coverage`, then check that the examples'
-  committed reports are up to date.
+- `task validate`: `check`, then `coverage`. It runs no examples, and
+  neither does CI.
+- `task examples`: run every example in [`examples/`](examples/) whose
+  tools are installed, writing its reports to `examples/EXAMPLE/reports/`,
+  and fail if any report changed, so the change can be checked and
+  committed. Run it before a PR that changes how checks are reported, run
+  or named, and after any large change.
 - `task check:slow`: the slow checks, such as external links.
 - `task example:go-task:gha:exec -- task validate`: run an example in
   [`examples/`](examples/) against the fake GitHub API, or with `local` in

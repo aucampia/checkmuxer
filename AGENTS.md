@@ -30,8 +30,12 @@ code scanning, and closes out the checks a cancelled job leaves behind.
 - `task test` — Run all tests, writing a coverage profile
 - `task coverage` — Run all tests, then report their coverage, even when
   they fail
-- `task validate` — Run everything: `check`, then `coverage`, then check the
-  examples' committed reports
+- `task validate` — Run everything but the examples: `check`, then
+  `coverage`
+- `task examples` — Run every example whose tools are installed, writing
+  its reports, and fail if any report changed. CI doesn't run it: run it
+  before a PR that changes how checks are reported, run or named, and
+  after any large change
 
 ## Best Practices and Communication
 

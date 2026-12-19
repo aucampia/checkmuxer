@@ -53,8 +53,9 @@ They do no real work. The tools they call, such as `ruff`, `uv` and
 under each tool's name, which prints something like the real tool would.
 Naming tools in `CHECKMUXER_EXAMPLE_FAIL`, separated by commas, makes them
 fail, to show failing checks, and naming them in `CHECKMUXER_EXAMPLE_SLOW`
-makes them take a minute, to show a cancelled run. checkmuxer's spec tests
-run these examples, so they keep working.
+makes them take a minute, to show a cancelled run. `task examples` runs
+them, as [Reports](#reports) says; checkmuxer's spec tests don't, but test
+each way of using checkmuxer with fixtures of their own.
 
 ## Maven and Gradle
 
@@ -75,14 +76,10 @@ So they differ from the other examples:
   `failing.patch` adds an empty catch block, which Checkstyle and PMD both
   reject. `reports/failing.md` is written from a copy with it applied, by
   `git apply failing.patch`.
-- **Where they run**: their reports, and their spec tests, run in a copy,
-  so their build output, `target/` and `build/`, stays out of `examples/`.
-  The `exec` tasks below run them in place, where `.gitignore` keeps it out
-  of git.
-- **Not in `task validate`, for now**: their real builds made it three
-  times slower, so `example:reports:check` leaves them out and their spec
-  tests are skipped, unless `CHECKMUXER_JVM_EXAMPLES` is set, as in
-  `CHECKMUXER_JVM_EXAMPLES=true task validate`.
+- **Where they run**: their reports are written from a copy, so their
+  build output, `target/` and `build/`, stays out of `examples/`. The
+  `exec` tasks below run them in place, where `.gitignore` keeps it out of
+  git.
 
 ## Running them
 
@@ -114,8 +111,12 @@ every field of each check run as the GitHub API takes it, with ✅ for success
 and ❌ for failure: `passing.md` with every tool passing, and `failing.md` with
 one tool failing. `checkmuxer github fake run --report FILE` writes them,
 leaving out what changes from run to run, such as IDs, times and durations, so
-they change only when what checkmuxer reports does. `task example:reports`
-writes them all again, and `task validate` fails while any is out of date.
+they change only when what checkmuxer reports does. `task examples` runs
+each example whose tools are installed, saying which it skips, writes its
+reports again, and fails if any changed, showing the change, to be checked
+and committed. Neither `task validate` nor CI runs it: run it before a PR
+that changes how checks are reported, run or named, and after any large
+change.
 
 ## Running several commands against one fake
 

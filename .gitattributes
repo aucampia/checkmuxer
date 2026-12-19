@@ -6,7 +6,7 @@
 # collapses them in diffs. Leave them out of the hooks too, with a top-level
 # exclude: in .pre-commit-config.yaml.
 # docs/report/** linguist-generated
-# Written by task example:reports.
+# Written by task examples.
 examples/*/reports/** linguist-generated
 # The Gradle example's wrapper, as gradle wrapper writes it.
 examples/gradle/gradlew linguist-generated

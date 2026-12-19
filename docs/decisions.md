@@ -156,9 +156,20 @@ process group when another task fails, which is how this came to light.
 Settled 2026-12-11.
 
 **Runnable examples**: each supported tool has an example under `examples/`,
-with fake tools and the fake GitHub API of `github fake`, which the spec tests
-run and `docs/usage.md` quotes, with a spec test keeping the quotes in step.
-Asked for by the operator 2026-12-11.
+with fake tools and the fake GitHub API of `github fake`, which
+`docs/usage.md` quotes, with a spec test keeping the quotes in step. Asked
+for by the operator 2026-12-11.
+
+**Spec tests test methods, examples run locally**: the spec tests test each
+way of using checkmuxer, `run`, `begin`, `tee` and `end`, FIFOs and `eval`,
+with small fixtures of their own in `tests/spec/testdata/`, in each shell
+and under each tool, run when it is installed, rather than by running the
+examples. `task examples` runs the examples and fails if a report changed;
+`task validate`, and so CI, runs none, so it needs no example's tools.
+Running it is left to people and agents, before a PR that changes how
+checks are reported, run or named, and after any large change. A scheduled
+or manual workflow running it is the way back if examples break unnoticed.
+Settled with the operator 2026-12-19.
 
 **The fake GitHub API ships as `github fake`**: the fake that the examples
 and spec tests run against is part of checkmuxer, as `github fake run` and
