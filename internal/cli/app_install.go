@@ -1054,9 +1054,17 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 		return err
 	}
 
-	ids := make([]int64, 0, len(repos))
+	// A repository the secret is visible to already keeps it, even when the
+	// listing leaves it out.
+	ids, err := s.orgSelectedRepos(org, "secrets", secretKey)
+	if err != nil {
+		return err
+	}
+
 	for _, r := range repos {
-		ids = append(ids, r.ID)
+		if !slices.Contains(ids, r.ID) {
+			ids = append(ids, r.ID)
+		}
 	}
 
 	if err := s.orgSetSelection(org, ids); err != nil {

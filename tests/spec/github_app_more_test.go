@@ -157,6 +157,23 @@ func TestGitHubAppKeyRotateKeepsTheOrganizationsSecretVisibleToARepositoryTheLis
 	}
 }
 
+func TestGitHubAppInstallOrgKeepsTheSecretVisibleToARepositoryTheListingLeavesOut(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{ExtraOrgRepos: []githubfake.Repo{{Name: "hidden", ID: 203, Visibility: "private", Unlisted: true}}})
+	w.OrgAppOrgStore(t)
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected", Repos: []int64{203}})
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 0)
+
+	sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
+	if !slices.Contains(sec.Repos, 203) || !slices.Contains(sec.Repos, 201) || !slices.Contains(sec.Repos, 202) {
+		t.Errorf("the secret is visible to %v", sec.Repos)
+	}
+}
+
 func TestGitHubAppDeleteRemovesTheOrganizationsCredentials(t *testing.T) {
 	t.Parallel()
 
