@@ -279,6 +279,40 @@ func TestSnapshotTracksFilesByContent(t *testing.T) {
 	}
 }
 
+func TestSnapshotTracksAFileRewrittenTheSame(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	w.UserAppFileStore(t)
+	before := w.snapshot(t)
+
+	// Rewritten the same, by a rename over it, as the App record is saved.
+	record := w.RecordPath()
+
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(record+".tmp", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Rename(record+".tmp", record); err != nil {
+		t.Fatal(err)
+	}
+
+	after := w.snapshot(t)
+
+	if got := after.writtenDirs(before); strings.Join(got, "|") != "data/checkmuxer" {
+		t.Errorf("writtenDirs = %v, want data/checkmuxer", got)
+	}
+
+	if d := diffLines(before.lines(), after.lines()); d != "" {
+		t.Errorf("diffLines = %s, want none, for the same content", d)
+	}
+}
+
 func TestSnapshotsDifferWhenTheirKeysSwapWhatTheyAre(t *testing.T) {
 	t.Parallel()
 

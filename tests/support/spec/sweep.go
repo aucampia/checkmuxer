@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -290,7 +291,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 		fail := *f.fail
 		if fail.ResetIn > 0 {
 			fail.OnFail = func() {
-				files, err := w.files()
+				files, _, err := w.files()
 
 				atLimitMu.Lock()
 				defer atLimitMu.Unlock()
@@ -837,6 +838,10 @@ type snapshot struct {
 	// directory, each with its mode and content, a key's by its
 	// fingerprint.
 	files map[string]string
+	// inodes are the tracked files' inode numbers, by path, so that a
+	// file rewritten the same, as by a rename over it, still counts as
+	// written.
+	inodes map[string]uint64
 	// exit is the base run's exit code, in its snapshot.
 	exit int
 }
@@ -844,22 +849,23 @@ type snapshot struct {
 func (w *AppWorld) snapshot(t *testing.T) snapshot {
 	t.Helper()
 
-	files, err := w.files()
+	files, inodes, err := w.files()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return snapshot{fake: w.Fake.State(), files: files}
+	return snapshot{fake: w.Fake.State(), files: files, inodes: inodes}
 }
 
 // files are the world's files, by path, each as its mode and content, with
-// a key as its fingerprint.
-func (w *AppWorld) files() (map[string]string, error) {
+// a key as its fingerprint, and their inode numbers.
+func (w *AppWorld) files() (map[string]string, map[string]uint64, error) {
 	out := map[string]string{}
+	inodes := map[string]uint64{}
 
 	root, err := os.OpenRoot(w.dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer root.Close()
 
@@ -888,14 +894,18 @@ func (w *AppWorld) files() (map[string]string, error) {
 
 			out[path] = fmt.Sprintf("%v %s", info.Mode().Perm(), content)
 
+			if st, ok := info.Sys().(*syscall.Stat_t); ok {
+				inodes[path] = st.Ino
+			}
+
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
-	return out, nil
+	return out, inodes, nil
 }
 
 // lines are the snapshot one item a line, in order.
@@ -937,12 +947,12 @@ func (s snapshot) keys() map[string][]string {
 }
 
 // writtenDirs are the directories, relative to the world's, whose files
-// differ from before's.
+// differ from before's, or were written anew the same.
 func (s snapshot) writtenDirs(before snapshot) []string {
 	dirs := map[string]bool{}
 
 	for _, path := range slices.Concat(slices.Collect(maps.Keys(s.files)), slices.Collect(maps.Keys(before.files))) {
-		if s.files[path] != before.files[path] {
+		if s.files[path] != before.files[path] || s.inodes[path] != before.inodes[path] {
 			dirs[filepath.Dir(path)] = true
 		}
 	}
