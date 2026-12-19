@@ -484,18 +484,44 @@ func stoppedAtRateLimit(w *AppWorld, f fault, res Result) []string {
 
 // refusal checks "A refusal changes nothing" (B4) for a run that exited 1:
 // it says "Stopped before changing anything" only when nothing changed,
-// and says what it did when something did.
+// and lists what it did when something did.
 func refusal(before, after snapshot, res Result) []string {
 	changed := diffLines(before.lines(), after.lines())
 
 	switch {
 	case changed != "" && strings.Contains(res.Stderr, "Stopped before changing anything"):
 		return []string{"says it stopped before changing anything, but changed:\n" + indent(changed)}
-	case changed != "" && !strings.Contains(res.Stderr, "Stopped part way"):
+	case changed != "" && !listsDone(res.Stderr):
 		return []string{"changed something, but doesn't list what it did:\n" + indent(changed) + "\n  stderr:\n" + indent(res.Stderr)}
 	}
 
 	return nil
+}
+
+// listsDone says whether out says it stopped part way, listing at least
+// one step under "Done:" or "Partly done:".
+func listsDone(out string) bool {
+	_, report, ok := strings.Cut(out, "Stopped part way.")
+	if !ok {
+		return false
+	}
+
+	inDone := false
+
+	for line := range strings.Lines(report) {
+		switch line = strings.TrimRight(line, "\n"); {
+		case line == "Done:" || line == "Partly done:":
+			inDone = true
+		case strings.HasPrefix(line, "  - "):
+			if inDone {
+				return true
+			}
+		default:
+			inDone = false
+		}
+	}
+
+	return false
 }
 
 // fingerprintsHeld checks "A fingerprint variable never names a key its
