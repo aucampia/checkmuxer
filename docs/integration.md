@@ -3,8 +3,8 @@
 How a tool's steps reach checkmuxer, and what that gives for its two main
 goals in [`SPEC.md`](../SPEC.md#goals): each step passing or failing as its
 own check, and each check showing its failure's details and its own output.
-[`tools/`](tools/) has a page per tool, with each method as that tool uses
-it. The command line is in [`cli.md`](cli.md).
+[`tools/README.md`](tools/README.md) lists a page per tool, with each method
+as that tool uses it. The command line is in [`cli.md`](cli.md).
 
 checkmuxer supports three methods today. Each works with anything that runs
 commands, and needs nothing of checkmuxer's in the tool itself, but each step
