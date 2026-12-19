@@ -61,8 +61,8 @@ one at a time.
 
 **Planned**, as [Splitting by prefixes](../integration.md#splitting-by-prefixes)
 describes. `run-p --print-label` prefixes each line of a script's output,
-stdout and stderr alike, with the script's name, and names each script that
-failed at the end, as tried with npm-run-all2 9.1.0:
+stdout and stderr alike, with the script's name, and ends with an `ERROR:`
+line naming a script that failed, as tried with npm-run-all2 9.1.0:
 
 ```text
 [a] a1
@@ -72,15 +72,19 @@ ERROR: "b" exited with 3.
 ```
 
 So `checkmuxer run --split` around `run-p --print-label` could report each
-script as a check with no `checkmuxer run` in the scripts themselves.
+script as a check with no `checkmuxer run` in the scripts themselves. With
+several scripts failing, though, the `ERROR:` line names only one of them,
+`"b"` when `a` exited 2 and `b` 3, so the others can't be told from the
+scripts that passed.
 
 - **Benefits**: the scripts stay free of checkmuxer, and one `run` covers
   them all.
 - **Drawbacks**: a script that makes two checks, such as `test`, reports as
   one, and findings need `--findings-file` per check; wrapping each command
   is exact and needs nothing new.
-- **Each step passes or fails as its own check**: per script, from the
-  `ERROR:` lines.
+- **Each step passes or fails as its own check**: only while at most one
+  script fails; with more, `run-p`'s exit code says some failed but not
+  which.
 - **Each check's details and output**: per script, from the labels.
 
 ## Methods that don't work
