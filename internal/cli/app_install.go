@@ -834,6 +834,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	var installed bool
 	if pollKey != nil && pollKey.Fingerprint != "" {
 		inst, _, err := s.appClient(issuer(app), pollKey).Installation(s.ctx, org, "")
+		if isRateLimit(err) {
+			return err
+		}
+
 		installed = err == nil && inst != nil
 	} else {
 		inst, err := s.orgAppInstallationIfKnown(org, app)
