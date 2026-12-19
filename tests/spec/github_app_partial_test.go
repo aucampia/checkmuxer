@@ -18,6 +18,12 @@ func rateLimit(method, path string) githubfake.Failure {
 		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour}
 }
 
+// tooManyRequests is a 429 with no rate limit headers, and a message that
+// doesn't say rate limit.
+func tooManyRequests(method, path string) githubfake.Failure {
+	return githubfake.Failure{Method: method, Path: path, Times: 1, Status: http.StatusTooManyRequests, Body: "Too Many Requests"}
+}
+
 func TestGitHubAppStopsOnARateLimitWhereverItHitsOne(t *testing.T) {
 	t.Parallel()
 
@@ -84,6 +90,19 @@ func TestGitHubAppStopsOnARateLimitWhereverItHitsOne(t *testing.T) {
 			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.OrgAppOrgStore(t) },
 			fail:  rateLimit(http.MethodGet, "/orgs/acme/actions/variables"),
 			args:  []string{"key", "list"},
+		},
+		// A 429 is a rate limit whatever its message says.
+		{
+			name:  "a 429 through gh",
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.OrgAppOrgStore(t) },
+			fail:  tooManyRequests(http.MethodGet, "/orgs/acme/actions/variables"),
+			args:  []string{"key", "list"},
+		},
+		{
+			name:  "a 429 asking as the app",
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); orgAppFileStore(t, w) },
+			fail:  tooManyRequests(http.MethodGet, "/orgs/acme/installation"),
+			args:  []string{"install", "--org", spec.AppOrg},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

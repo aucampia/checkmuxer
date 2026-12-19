@@ -182,7 +182,7 @@ func rateLimited(resp *http.Response, message string) (time.Time, bool) {
 		return time.Time{}, true
 	}
 
-	return time.Time{}, strings.Contains(strings.ToLower(message), "rate limit")
+	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || strings.Contains(strings.ToLower(message), "rate limit")
 }
 
 // GetApp is GET /app: the app the key signs for. ErrKeyRefused is a key

@@ -132,10 +132,10 @@ func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
 	return nil, ge
 }
 
-// rateLimitedGH says whether gh failed on a rate limit: a 403 or 429 that
-// names one.
+// rateLimitedGH says whether gh failed on a rate limit: a 429, or a 403
+// that names one.
 func rateLimitedGH(e *ghError) bool {
-	return (e.status == 403 || e.status == 429) && strings.Contains(strings.ToLower(e.stderr), "rate limit")
+	return e.status == 429 || (e.status == 403 && strings.Contains(strings.ToLower(e.stderr), "rate limit"))
 }
 
 // read runs a command that only reads, traced with --verbose.
