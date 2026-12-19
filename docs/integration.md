@@ -87,9 +87,11 @@ stderr in the order they were written, and `set -o pipefail` keeps the
 command's own exit code. The `end` has to run after a failing command too,
 from the tool's own way of running something at the end, such as go-task's
 `defer:`, a shell's `EXIT` trap or Python's `finally:`, with the exit code of
-the command that failed.
+the command that failed. The script stops at its first failure, with
+`set -e`, so that failure's exit code is what the trap passes on.
 
 ```sh
+set -eu -o pipefail
 checkmuxer begin docs
 trap 'exit 129' HUP
 trap 'exit 130' INT
