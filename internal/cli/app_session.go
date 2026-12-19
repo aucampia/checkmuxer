@@ -36,6 +36,7 @@ const (
 // appFlags are the flags every `github app` command takes.
 type appFlags struct {
 	Hostname string `help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
+	DataDir  string `help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
 	Verbose  bool   `help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
 }
 
@@ -54,15 +55,16 @@ type appSession struct {
 	limits *github.RateLimits
 	echo   echoer
 	// self is how checkmuxer was run, to start the commands it suggests.
-	self string
-	host string
-	// hostArg says the host goes in suggested commands as --hostname.
-	hostArg bool
+	self    string
+	host    string
 	server  string
 	apiURL  string
 	login   string
 	scopes  []string
 	dataDir string
+	// dataDirArg says the data directory goes in suggested commands as
+	// --data-dir, since it isn't the default one.
+	dataDirArg bool
 
 	steps []string
 	done  int
@@ -439,10 +441,13 @@ func (s *appSession) changeRecord(desc string, change func()) {
 	change()
 }
 
-// cmd is a checkmuxer github app command, run the way checkmuxer was.
+// cmd is a checkmuxer github app command, run the way checkmuxer was,
+// with the host and data directory the session uses, so that it acts on
+// the same server and App record wherever it is run.
 func (s *appSession) cmd(args string) string {
-	if s.hostArg {
-		args += " --hostname " + s.host
+	args += " --hostname " + s.host
+	if s.dataDirArg {
+		args += " --data-dir " + shellWord(s.dataDir)
 	}
 
 	return s.self + " github app " + args
@@ -540,10 +545,6 @@ func (s *appSession) resolveHost(repoHint string) error {
 		host = s.lookup("GH_HOST")
 	}
 
-	// A host neither GH_HOST nor gh's default gives goes in the commands it
-	// suggests, so they reach the same server.
-	s.hostArg = host == "" && repoHint != "" || s.flags.Hostname != ""
-
 	if host == "" {
 		host = repoHint
 	}
@@ -578,17 +579,49 @@ func (s *appSession) resolveHost(repoHint string) error {
 		return err
 	}
 
-	dir := s.lookup("XDG_DATA_HOME")
-	if dir == "" {
-		home := s.lookup("HOME")
-		if home == "" {
-			return errors.New("neither XDG_DATA_HOME nor HOME is set")
-		}
+	return s.resolveDataDir()
+}
 
-		dir = filepath.Join(home, ".local", "share")
+// resolveDataDir finds the directory of the App record and key files, as
+// an absolute path, so it doesn't depend on the working directory.
+func (s *appSession) resolveDataDir() error {
+	dir := s.flags.DataDir
+	if dir == "" {
+		dir = s.lookup("CHECKMUXER_DATA_DIR")
 	}
 
-	s.dataDir = filepath.Join(dir, "checkmuxer")
+	if dir == "" {
+		if xdg := s.lookup("XDG_DATA_HOME"); xdg != "" {
+			dir = filepath.Join(xdg, "checkmuxer")
+		}
+	}
+
+	home := s.lookup("HOME")
+	if dir == "" && home == "" {
+		return errors.New("none of --data-dir, CHECKMUXER_DATA_DIR, XDG_DATA_HOME and HOME is set")
+	}
+
+	var def string
+	if home != "" {
+		abs, err := filepath.Abs(filepath.Join(home, ".local", "share", "checkmuxer"))
+		if err != nil {
+			return fmt.Errorf("the data directory: %w", err)
+		}
+
+		def = abs
+	}
+
+	if dir == "" {
+		dir = def
+	}
+
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("the data directory %s: %w", dir, err)
+	}
+
+	s.dataDir = abs
+	s.dataDirArg = abs != def
 
 	return nil
 }

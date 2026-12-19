@@ -318,10 +318,12 @@ func mergeSources(sources []appSource) (appSource, error) {
 }
 
 func (s *appSession) noAppError(owner string, isOrg bool) error {
-	create := s.cmd("create")
+	args := "create"
 	if isOrg {
-		create += " --owner " + owner
+		args += " --owner " + owner
 	}
+
+	create := s.cmd(args)
 
 	return &noAppError{fmt.Sprintf("found no app of %s on %s: create one with `%s`, or name one made elsewhere with --app-client-id or --app-id", owner, s.host, create)}
 }

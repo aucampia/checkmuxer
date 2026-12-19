@@ -18,7 +18,7 @@ import (
 const KeyringService = "checkmuxer"
 
 // DefaultKeyFile is store file's default path,
-// $XDG_DATA_HOME/checkmuxer/keys/HOST/OWNER.private-key.pem.
+// keys/HOST/OWNER.private-key.pem in dataDir.
 func DefaultKeyFile(dataDir, host, owner string) string {
 	return filepath.Join(dataDir, "keys", host, owner+".private-key.pem")
 }

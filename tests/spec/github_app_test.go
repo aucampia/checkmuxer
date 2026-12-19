@@ -3,6 +3,7 @@ package spec_test
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -105,4 +106,43 @@ func removeAtCleanup(t *testing.T, path string) {
 			t.Error(err)
 		}
 	})
+}
+
+// B14: a command a `github app` command suggests names the host and data
+// directory it used, the data directory as an absolute path, unless it is
+// the default under HOME, so it acts on the same ones from any directory.
+func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		env  []string
+		args []string
+		// want is the data directory in the command, relative to the
+		// working directory; none when empty.
+		want string
+	}{
+		{"the default under HOME", []string{"XDG_DATA_HOME", ""}, nil, ""},
+		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "xdg"}, nil, "xdg/checkmuxer"},
+		{"CHECKMUXER_DATA_DIR, relative", []string{"CHECKMUXER_DATA_DIR", "env"}, nil, "env"},
+		{"--data-dir, relative, over CHECKMUXER_DATA_DIR", []string{"CHECKMUXER_DATA_DIR", "env"}, []string{"--data-dir", "flag"}, "flag"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+			w.Env = w.Env.With(tt.env...)
+			res := w.App(t, append([]string{"install", "--repo", spec.OrgRepo}, tt.args...)...)
+
+			wantExit(t, res, 1)
+
+			// The host came from GH_HOST, and goes in the command all the same.
+			want := "github app create --owner acme --hostname " + spec.AppHost
+			if tt.want != "" {
+				want += " --data-dir " + filepath.Join(w.WorkDir(), tt.want)
+			}
+
+			wantContains(t, "stderr", res.Stderr, want+"`")
+		})
+	}
 }
