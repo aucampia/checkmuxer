@@ -319,6 +319,19 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 
 	for _, h := range holders {
 		if err := s.giveHolderKey(h, key); err != nil {
+			if stale, ok := errors.AsType[*staleFingerprintError](err); ok {
+				s.warnf("%s's secret holds the new key %s, but setting its %s failed, so it still names the old key; set it to %s: %v",
+					h, key.Fingerprint, varFingerprint, key.Fingerprint, stale.err)
+
+				if isRateLimit(err) {
+					return err
+				}
+
+				given = append(given, h)
+
+				continue
+			}
+
 			if isRateLimit(err) {
 				return err
 			}
@@ -397,7 +410,11 @@ func (s *appSession) giveHolderKey(holder string, key *ghapp.Key) error {
 			return err
 		}
 
-		return s.ghChange(gh("variable", "set", varFingerprint, "--repo", holder, "--body", key.Fingerprint))
+		if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", holder, "--body", key.Fingerprint)); err != nil {
+			return &staleFingerprintError{err: err}
+		}
+
+		return nil
 	}
 
 	sec, err := s.orgSecret(holder)
@@ -428,9 +445,20 @@ func (s *appSession) giveHolderKey(holder string, key *ghapp.Key) error {
 		return orgCallError(err, "setting "+holder+"'s secret")
 	}
 
-	return s.ghChange(gh("api", methodFlag, "PATCH", "orgs/"+holder+"/actions/variables/"+varFingerprint,
-		"-f", "name="+varFingerprint, "-f", "value="+key.Fingerprint, "--silent"))
+	if err := s.ghChange(gh("api", methodFlag, "PATCH", "orgs/"+holder+"/actions/variables/"+varFingerprint,
+		"-f", "name="+varFingerprint, "-f", "value="+key.Fingerprint, "--silent")); err != nil {
+		return &staleFingerprintError{err: err}
+	}
+
+	return nil
 }
+
+// staleFingerprintError is a holder whose secret got the new key, but whose
+// fingerprint variable still names the old one.
+type staleFingerprintError struct{ err error }
+
+func (e *staleFingerprintError) Error() string { return e.err.Error() }
+func (e *staleFingerprintError) Unwrap() error { return e.err }
 
 // selectedRepoNames names the repositories the organization's secret is
 // visible to.
