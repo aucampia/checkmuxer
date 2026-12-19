@@ -112,16 +112,33 @@ func TestGitHubAppStopsOnARateLimitWhereverItHitsOne(t *testing.T) {
 			tt.world(t, w)
 			w.Fake.Fail(tt.fail)
 
-			// B23: a rate limit stops the command at once.
+			// B23: a rate limit stops the command at once, with no call to
+			// GitHub after it.
 			res := w.App(t, tt.args...)
 			wantExit(t, res, 1)
 			wantContains(t, "stderr", res.Stderr, "rate limit")
 			wantNoChanges(t, w)
+			wantLastRequest(t, w, tt.fail)
 		})
 	}
 }
 
-func TestGitHubAppUninstallForAWholeOrganizationSavesTheRecordOnARateLimit(t *testing.T) {
+// wantLastRequest checks that the last request GitHub got is the one fail
+// answered, so nothing was asked of it after.
+func wantLastRequest(t *testing.T, w *spec.AppWorld, fail githubfake.Failure) {
+	t.Helper()
+
+	reqs := w.Fake.Requests()
+	if len(reqs) == 0 {
+		t.Fatal("GitHub got no request")
+	}
+
+	if last := reqs[len(reqs)-1]; last.Method != fail.Method || last.Path != fail.Path {
+		t.Errorf("last request = %s %s, want %s %s", last.Method, last.Path, fail.Method, fail.Path)
+	}
+}
+
+func TestGitHubAppUninstallForAWholeOrganizationLeavesTheRecordOnARateLimit(t *testing.T) {
 	t.Parallel()
 
 	// The organization holds the secret alone, with no variable naming its
@@ -133,13 +150,21 @@ func TestGitHubAppUninstallForAWholeOrganizationSavesTheRecordOnARateLimit(t *te
 	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 	w.Fake.Fail(rateLimit(http.MethodGet, "/repos/acme/api/actions/variables"))
 
+	before := readFile(t, w.RecordPath())
+
 	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "rate limit")
 
-	// The organization's credentials are gone, and the record says so.
-	if apps := w.Record(t); len(apps) != 1 || len(apps[0].Keys) != 1 || len(apps[0].Keys[0].Holders) != 0 {
-		t.Errorf("record = %+v", apps)
+	// The organization's credentials are gone, but nothing is written after
+	// a rate limit, so the record says what it did before; the next command
+	// that scans the holders puts it right.
+	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
+		t.Error("the organization's secret is still there")
+	}
+
+	if after := readFile(t, w.RecordPath()); after != before {
+		t.Errorf("record changed:\n%s\nwas:\n%s", after, before)
 	}
 }
 

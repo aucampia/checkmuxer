@@ -45,6 +45,9 @@ type appSession struct {
 	apply  bool
 	browse bool
 	gh     *ghRunner
+	// limits keeps the first rate limit any call hits, which cancels ctx
+	// and refuses every change after it.
+	limits *ghapp.RateLimits
 	echo   echoer
 	// self is how checkmuxer was run, to start the commands it suggests.
 	self string
@@ -78,23 +81,30 @@ type appSession struct {
 const browserGrace = 2 * time.Second
 
 // runApp runs fn in a session, and reports what was done and what wasn't
-// when it stops part way.
+// when it stops part way. A rate limit that any call hit is what it
+// returns, whatever fn returned.
 func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession) error) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self}
+	ctx, limits := ghapp.NewRateLimits(ctx)
+
+	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self, limits: limits}
 	if s.self == "" {
 		s.self = "checkmuxer"
 	}
 	s.echo = echoer{w: env.Stdout, paint: env.Out.Notice}
-	s.gh = &ghRunner{environ: env.environ()}
+	s.gh = &ghRunner{environ: env.environ(), limits: limits}
 
 	if flags.Verbose {
 		s.gh.trace = func(line string) { fmt.Fprintln(env.Stderr, env.Err.Dim(line)) }
 	}
 
 	err := fn(s)
+	if rl := s.limits.Err(); rl != nil {
+		err = rl
+	}
+
 	if err != nil && s.apply && len(s.steps) > 0 {
 		s.reportStop()
 	}
@@ -207,6 +217,10 @@ func (s *appSession) notice(v string) string { return s.env.Out.Notice(v) }
 // change runs a change, echoed first as desc; without --apply it only says
 // it would.
 func (s *appSession) change(desc string, run func() error) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
 	if !s.apply {
 		fmt.Fprintf(s.env.Stdout, "  would run: %s\n", desc)
 
@@ -235,6 +249,10 @@ func (s *appSession) ghChange(c ghCmd) error {
 // local makes a change on this computer, such as deleting a file; without
 // --apply it only says it would.
 func (s *appSession) local(desc string, run func() error) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
 	if !s.apply {
 		s.describe(desc)
 
@@ -361,8 +379,14 @@ var gerunds = map[string]string{
 }
 
 // openPage opens u in the browser, or with --no-browser prints it, and
-// says what the user is to do there, action, unless it is empty.
+// says what the user is to do there, action, unless it is empty. Once a
+// rate limit stopped the session, it does nothing, since nothing is left to
+// do there.
 func (s *appSession) openPage(page, action, u string) {
+	if s.limits.Err() != nil {
+		return
+	}
+
 	if !s.apply {
 		if action == "" {
 			s.sayf("  would open %s: %s", page, s.notice(u))
@@ -699,8 +723,13 @@ func (s *appSession) openRecord() (*appRecord, error) {
 	return &appRecord{Path: snap.Path, Record: &snap.Record}, nil
 }
 
-// saveRecord saves the record with --apply, which openRecord locked.
+// saveRecord saves the record with --apply, which openRecord locked, unless a
+// rate limit stopped the session, which leaves the record as it was.
 func (s *appSession) saveRecord(rec *appRecord) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
 	if !s.apply {
 		return nil
 	}
@@ -714,7 +743,7 @@ func (s *appSession) saveRecord(rec *appRecord) error {
 
 // appClient signs calls as the app with key.
 func (s *appSession) appClient(issuer string, key *ghapp.Key) *ghapp.AppClient {
-	c := &ghapp.AppClient{APIURL: s.apiURL, Issuer: issuer, Key: key}
+	c := &ghapp.AppClient{APIURL: s.apiURL, Issuer: issuer, Key: key, Limits: s.limits}
 	if s.gh.trace != nil {
 		c.Trace = func(call string, status int) { s.trace(fmt.Sprintf("%s: %d", call, status)) }
 	}
