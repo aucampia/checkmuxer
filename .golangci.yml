@@ -11,7 +11,7 @@ linters:
   # golangci-lint v2 has no linter presets, so the rest are listed. Left out:
   # linters for frameworks checkmuxer doesn't use (slog, SQL, testify,
   # zerolog, Prometheus, Ginkgo, protobuf, ...); linters that need project
-  # config (depguard, gomodguard_v2, importas, goheader, forbidigo);
+  # config (depguard, gomodguard_v2, importas, goheader);
   # complexity linters (cyclop, gocognit, gocyclo, funlen, nestif, maintidx;
   # a score threshold says little about whether code is clear); linters that
   # duplicate others (predeclared and godoclint report what revive does,
@@ -38,6 +38,7 @@ linters:
     - errorlint
     - exhaustive
     - fatcontext
+    - forbidigo
     - forcetypeassert
     - gochecksumtype # Type switches over sealed interfaces miss a case.
     - makezero
@@ -103,6 +104,20 @@ linters:
       # globals are set from outside it only where it says why.
       patterns:
         - ".*"
+    forbidigo:
+      # Every change the github app commands make goes through their session
+      # (app_session.go, app_gh.go), which says it, counts it and skips it
+      # without --apply. Scoped to those commands' files under exclusions.
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.(WriteFile|Remove|RemoveAll|Rename|Chmod)$
+          msg: change files through the github app session, such as s.removeFile
+        - pattern: ^ghapp\.Keyring\.(Set|Delete)$
+          msg: change the keyring through the github app session, s.keyringSet or s.keyringDelete
+        - pattern: ^exec\.Command(Context)?$
+          msg: run commands through the github app session, such as s.ghChange
+        - pattern: ^cli\.ghRunner\.run$
+          msg: run gh through the github app session, such as s.ghChange or s.gh.read
     gocritic:
       enabled-checks:
         - regexpSimplify
@@ -132,6 +147,16 @@ linters:
 
   exclusions:
     rules:
+      # forbidigo's refusals are for the github app commands only, whose files
+      # are internal/cli/app_*.go, and not their session's own files. The
+      # reporting commands, the fake and the tests write their state and run
+      # their commands directly.
+      - linters:
+          - forbidigo
+        path-except: ^internal/cli/app_[^/]+\.go$
+      - linters:
+          - forbidigo
+        path: ^internal/cli/app_(session|gh)\.go$
       # Deferred Close of files that are read, or of an append-only log:
       # nothing to do if it fails.
       - linters:
