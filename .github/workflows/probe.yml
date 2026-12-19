@@ -1,0 +1,49 @@
+name: Probe
+on:
+  pull_request:
+    branches:
+      - main
+permissions: {}
+jobs:
+  probe:
+    name: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: What GITHUB_TOKEN can tell about itself
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "token prefix: ${GH_TOKEN:0:4}"
+          for path in installation/repositories user "repos/${GITHUB_REPOSITORY}/installation" app; do
+            echo "== GET /${path}"
+            gh api -i "${path}" 2>&1 | grep -iE '^HTTP/|^x-oauth-scopes|^x-accepted-github-permissions|^x-github-sso|"total_count"|"full_name"|"message"' | head -8 || true
+          done
+          echo "== permissions header on the repository"
+          gh api -i "repos/${GITHUB_REPOSITORY}" 2>&1 | grep -iE '^HTTP/|^x-accepted' || true
+      - name: Upload SARIF with GITHUB_TOKEN, as checkmuxer does
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF%/merge}/head"
+          cat > probe.sarif <<'SARIF'
+          {"version":"2.1.0","$schema":"https://json.schemastore.org/sarif-2.1.0.json","runs":[{"tool":{"driver":{"name":"checkmuxer-fork-probe","rules":[{"id":"probe-rule","shortDescription":{"text":"probe"}}]}},"results":[{"ruleId":"probe-rule","level":"note","message":{"text":"fork PR SARIF probe"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"README.md"},"region":{"startLine":1}}}]}]}]}
+          SARIF
+          sarif="$(gzip -c probe.sarif | base64 -w0)"
+          echo "ref=${ref} sha=${HEAD_SHA}"
+          resp="$(jq -n --arg c "${HEAD_SHA}" --arg r "${ref}" --arg s "${sarif}" '{commit_sha:$c, ref:$r, sarif:$s, tool_name:"checkmuxer-fork-probe"}' \
+            | gh api -i -X POST "repos/${GITHUB_REPOSITORY}/code-scanning/sarifs" --input - 2>&1 || true)"
+          echo "${resp}" | grep -iE '^HTTP/|"id"|"url"|"message"|"status"' || echo "${resp}" | tail -5
+          id="$(echo "${resp}" | sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' | head -1)"
+          if [ -n "${id}" ]; then
+            for _ in 1 2 3 4 5 6; do
+              sleep 10
+              gh api "repos/${GITHUB_REPOSITORY}/code-scanning/sarifs/${id}" --jq '"processing_status=\(.processing_status) errors=\(.errors)"' || true
+            done
+          fi
