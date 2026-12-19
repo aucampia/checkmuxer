@@ -293,6 +293,12 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	problems = append(problems, tagged("B3", keysKept(before, after, base, res))...)
 	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, after))...)
 
+	// It exits 0 when done and 1 when it fails; anything else, such as a
+	// crash, is neither.
+	if res.ExitCode != 0 && res.ExitCode != 1 {
+		problems = append(problems, fmt.Sprintf("exit: exits %d after the fault, want 0 or 1", res.ExitCode))
+	}
+
 	if res.ExitCode != 0 {
 		problems = append(problems, tagged("B4", refusal(before, after, res))...)
 	}
