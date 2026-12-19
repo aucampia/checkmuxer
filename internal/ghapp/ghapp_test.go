@@ -245,7 +245,10 @@ func TestKeyWaitTakesADownloadMadeBetweenBeginAndWait(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	waiting := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: t.TempDir()}.Begin()
+	waiting, err := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: t.TempDir()}.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// The browser downloads the key before the wait polls.
 	if err := os.WriteFile(filepath.Join(dir, "app.2026-01-02.private-key.pem"), newPEM(t), 0o644); err != nil { //nolint:gosec // As a browser writes it.
@@ -260,6 +263,46 @@ func TestKeyWaitTakesADownloadMadeBetweenBeginAndWait(t *testing.T) {
 	}
 }
 
+func TestKeyWaitTakesADownloadIntoADirectoryMadeAfterBegin(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "Downloads")
+
+	waiting, err := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: t.TempDir()}.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "app.2026-01-02.private-key.pem"), newPEM(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	if _, err := waiting.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeyWaitFailsOnADownloadDirectoryItCantList(t *testing.T) {
+	t.Parallel()
+
+	// A file in place of the directory can't be listed, even by root.
+	dir := filepath.Join(t.TempDir(), "Downloads")
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := (ghapp.KeyWait{Dir: dir, Prefix: "app", Into: t.TempDir()}).Begin(); err == nil {
+		t.Fatal("Begin took an unlistable directory as empty")
+	}
+}
+
 func TestKeyWaitKeepsAKeyKeptFromAnEarlierRun(t *testing.T) {
 	t.Parallel()
 
@@ -270,7 +313,10 @@ func TestKeyWaitKeepsAKeyKeptFromAnEarlierRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waiting := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: into}.Begin()
+	waiting, err := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: into}.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	data := newPEM(t)
 	download := filepath.Join(dir, "app.2026-01-02.private-key.pem")

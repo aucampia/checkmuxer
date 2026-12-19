@@ -51,11 +51,26 @@ type KeyWaiting struct {
 
 // Begin notes the downloads there already. Call it before opening the
 // browser, so a key downloaded as soon as the page opens still counts as
-// new.
-func (w KeyWait) Begin() *KeyWaiting { return &KeyWaiting{w: w, before: w.existing()} }
+// new. A directory that doesn't exist yet has none; one that can't be read
+// is an error, since every key already in it would count as new.
+func (w KeyWait) Begin() (*KeyWaiting, error) {
+	before, err := w.existing()
+	if err != nil {
+		return nil, err
+	}
+
+	return &KeyWaiting{w: w, before: before}, nil
+}
 
 // Wait is Begin, then Wait.
-func (w KeyWait) Wait(ctx context.Context) (*Key, error) { return w.Begin().Wait(ctx) }
+func (w KeyWait) Wait(ctx context.Context) (*Key, error) {
+	waiting, err := w.Begin()
+	if err != nil {
+		return nil, err
+	}
+
+	return waiting.Wait(ctx)
+}
 
 // Wait waits for the key until ctx ends, and returns it moved into Into,
 // mode 0600.
@@ -76,7 +91,12 @@ func (k *KeyWaiting) Wait(ctx context.Context) (*Key, error) {
 	defer tick.Stop()
 
 	for {
-		if path := w.appeared(before); path != "" {
+		path, err := w.appeared(before)
+		if err != nil {
+			return nil, err
+		}
+
+		if path != "" {
 			return w.take(path)
 		}
 
@@ -98,21 +118,40 @@ func (w KeyWait) matches(name string) bool {
 	return strings.HasSuffix(name, ".private-key.pem") && (w.Prefix == "" || strings.HasPrefix(name, w.Prefix+"."))
 }
 
-func (w KeyWait) existing() map[string]time.Time {
+func (w KeyWait) existing() (map[string]time.Time, error) {
 	seen := map[string]time.Time{}
 
-	entries, _ := os.ReadDir(w.Dir)
+	entries, err := w.downloads()
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && w.matches(e.Name()) {
 			seen[e.Name()] = info.ModTime()
 		}
 	}
 
-	return seen
+	return seen, err
 }
 
-func (w KeyWait) appeared(before map[string]time.Time) string {
-	entries, _ := os.ReadDir(w.Dir)
+// downloads lists the download directory, which has nothing in it while it
+// doesn't exist.
+func (w KeyWait) downloads() ([]os.DirEntry, error) {
+	entries, err := os.ReadDir(w.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("listing the downloads: %w", err)
+	}
+
+	return entries, nil
+}
+
+func (w KeyWait) appeared(before map[string]time.Time) (string, error) {
+	entries, err := w.downloads()
+	if err != nil {
+		return "", err
+	}
+
 	for _, e := range entries {
 		if !e.Type().IsRegular() || !w.matches(e.Name()) {
 			continue
@@ -124,11 +163,11 @@ func (w KeyWait) appeared(before map[string]time.Time) string {
 		}
 
 		if old, ok := before[e.Name()]; !ok || info.ModTime().After(old) {
-			return filepath.Join(w.Dir, e.Name())
+			return filepath.Join(w.Dir, e.Name()), nil
 		}
 	}
 
-	return ""
+	return "", nil
 }
 
 // writeInto writes pem into Into as name, or, when a key kept from an
