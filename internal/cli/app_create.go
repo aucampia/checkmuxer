@@ -399,7 +399,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 				err, ferr, s.appSettingsURL(app, "key_pairs"))
 		}
 
-		app.KeyStore, app.KeyFile = ghapp.StoreFile, path
+		app.KeyStore, app.KeyFile = ghapp.StoreFile, ghapp.KeyPath(path)
 		app.Keys = nil
 		app.EnsureKey(key.Fingerprint).Stored = true
 		rec.Record.Apps = append(rec.Record.Apps, app)
@@ -441,7 +441,7 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 			return err
 		}
 
-		app.KeyFile = reg.keyFile
+		app.KeyFile = ghapp.KeyPath(reg.keyFile)
 		app.EnsureKey(key.Fingerprint).Stored = true
 	case ghapp.StoreKeyring:
 		account := ghapp.KeyringAccount(s.host, app.Owner)

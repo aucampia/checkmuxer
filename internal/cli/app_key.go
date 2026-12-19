@@ -354,7 +354,7 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 	if len(given) == 0 && len(holders) > 0 && !storeHolds {
 		kept := ""
 		if key.Path != "" {
-			kept = "; the new key is kept in " + key.Path
+			kept = "; the new key is kept in " + string(key.Path)
 		}
 
 		return fmt.Errorf("no holder took the new key %s, so the old key %s stays in use%s", key.Fingerprint, old, kept)
@@ -371,10 +371,10 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 	s.stepDone()
 
 	switch {
-	case key.Path != "" && !sameFile(key.Path, app.KeyFile) && len(staleFP) > 0:
+	case key.Path != "" && !key.Path.SameFile(app.KeyFile) && len(staleFP) > 0:
 		s.warnf("the new key's file %s is kept, since %s's %s still names the old key; delete it once that is set to %s",
 			key.Path, joinNames(staleFP), varFingerprint, key.Fingerprint)
-	case key.Path != "" && !sameFile(key.Path, app.KeyFile):
+	case key.Path != "" && !key.Path.SameFile(app.KeyFile):
 		if err := s.deleteKeyFile(key); err != nil {
 			return err
 		}
@@ -512,8 +512,8 @@ func (s *appSession) selectedRepoNames(org string) ([]string, error) {
 func (s *appSession) replaceStored(app *ghapp.App, key *ghapp.Key) error {
 	switch app.KeyStore {
 	case ghapp.StoreFile:
-		return s.local("replace the stored key "+app.KeyFile+" with "+key.Describe()+", mode 0600", func() error {
-			return ghapp.ReplaceKeyFile(app.KeyFile, key.PEM)
+		return s.local("replace the stored key "+string(app.KeyFile)+" with "+key.Describe()+", mode 0600", func() error {
+			return ghapp.ReplaceKeyFile(string(app.KeyFile), key.PEM)
 		})
 	case ghapp.StoreKeyring:
 		account := s.keyringAccount(app)

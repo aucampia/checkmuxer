@@ -124,7 +124,7 @@ func TestKeyFiles(t *testing.T) {
 	}
 
 	key, err := ghapp.ReadKeyFile(path)
-	if err != nil || !bytes.Equal(key.PEM, other) || key.Path != path {
+	if err != nil || !bytes.Equal(key.PEM, other) || string(key.Path) != path {
 		t.Errorf("ghapp.ReadKeyFile = %+v, %v", key, err)
 	}
 
@@ -229,11 +229,11 @@ func TestKeyWaitTakesTheDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !bytes.Equal(key.PEM, data) || filepath.Dir(key.Path) != into {
+	if !bytes.Equal(key.PEM, data) || filepath.Dir(string(key.Path)) != into {
 		t.Errorf("key = %+v", key)
 	}
 
-	if mode := perm(t, key.Path); mode != 0o600 {
+	if mode := perm(t, string(key.Path)); mode != 0o600 {
 		t.Errorf("mode = %v", mode)
 	}
 
@@ -338,7 +338,7 @@ func TestKeyWaitKeepsAKeyKeptFromAnEarlierRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if key.Path == kept || !bytes.Equal(key.PEM, data) || filepath.Dir(key.Path) != into {
+	if string(key.Path) == kept || !bytes.Equal(key.PEM, data) || filepath.Dir(string(key.Path)) != into {
 		t.Errorf("key = %+v", key)
 	}
 
@@ -356,7 +356,7 @@ func TestKeyWaitTakesATypedPath(t *testing.T) {
 	}
 
 	key, err := ghapp.KeyWait{Dir: t.TempDir(), Typed: strings.NewReader(path + "\n"), Into: t.TempDir()}.Wait(t.Context())
-	if err != nil || key.Path != path {
+	if err != nil || string(key.Path) != path {
 		t.Fatalf("key = %+v, %v", key, err)
 	}
 

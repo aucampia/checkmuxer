@@ -227,7 +227,7 @@ func (s *appSession) keptForDelete(app *ghapp.App, cause error) error {
 func (s *appSession) deleteStoredKey(app *ghapp.App) error {
 	switch app.KeyStore {
 	case ghapp.StoreFile:
-		return s.removeFileIfAny("delete the stored key "+app.KeyFile, app.KeyFile)
+		return s.removeFileIfAny("delete the stored key "+string(app.KeyFile), string(app.KeyFile))
 	case ghapp.StoreKeyring:
 		account := s.keyringAccount(app)
 

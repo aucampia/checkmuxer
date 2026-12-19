@@ -280,7 +280,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *ghapp.RecordFile, in insta
 			return nil, err
 		}
 
-		p.deleteKey = p.app.KeyStore != ghapp.StoreFile || !sameFile(p.key.Path, p.app.KeyFile)
+		p.deleteKey = p.app.KeyStore != ghapp.StoreFile || !p.key.Path.SameFile(p.app.KeyFile)
 	}
 
 	switch {
@@ -896,7 +896,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			return err
 		}
 
-		deleteKey = app.KeyStore != ghapp.StoreFile || !sameFile(key.Path, app.KeyFile)
+		deleteKey = app.KeyStore != ghapp.StoreFile || !key.Path.SameFile(app.KeyFile)
 	case sourceNew:
 		key, deleteKey = &ghapp.Key{}, true
 	}

@@ -206,7 +206,7 @@ func (w KeyWait) take(path string) (*Key, error) {
 		return nil, fmt.Errorf("deleting the download %s: %w", path, err)
 	}
 
-	key.Path = dst
+	key.Path = KeyPath(dst)
 
 	return key, nil
 }

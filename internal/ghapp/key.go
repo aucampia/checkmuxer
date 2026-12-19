@@ -9,6 +9,8 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -19,7 +21,30 @@ type Key struct {
 	Private     *rsa.PrivateKey
 	Fingerprint string
 	// Path is where the key is on disk, or empty when it is only in memory.
-	Path string
+	Path KeyPath
+}
+
+// KeyPath is the path of a key file. Two spellings, such as a/./b or a
+// symbolic link, can name one file, so key paths are compared with
+// SameFile rather than ==.
+type KeyPath string
+
+// SameFile says whether p and q name one file; paths that can't be read are
+// compared cleaned.
+func (p KeyPath) SameFile(q KeyPath) bool {
+	a, b := string(p), string(q)
+	if a == "" || b == "" {
+		return a == b
+	}
+
+	ai, aerr := os.Stat(a)
+	bi, berr := os.Stat(b)
+
+	if aerr == nil && berr == nil {
+		return os.SameFile(ai, bi)
+	}
+
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // ParseKey reads a PEM private key and fingerprints it.
@@ -38,7 +63,7 @@ func ParseKey(pem []byte, path string) (*Key, error) {
 		return nil, err
 	}
 
-	return &Key{PEM: pem, Private: priv, Fingerprint: fp, Path: path}, nil
+	return &Key{PEM: pem, Private: priv, Fingerprint: fp, Path: KeyPath(path)}, nil
 }
 
 // Fingerprint is the SHA-256 of the key's DER public key, as GitHub lists it
@@ -63,7 +88,7 @@ func (k *Key) Describe() string {
 	}
 
 	if k.Path != "" {
-		return k.Fingerprint + " (" + k.Path + ")"
+		return k.Fingerprint + " (" + string(k.Path) + ")"
 	}
 
 	return k.Fingerprint + " (in memory)"

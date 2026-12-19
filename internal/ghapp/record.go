@@ -43,7 +43,7 @@ type App struct {
 	Slug      string      `yaml:"slug"`
 	ClientID  string      `yaml:"client_id"`
 	KeyStore  string      `yaml:"key_store"`
-	KeyFile   string      `yaml:"key_file,omitempty"`
+	KeyFile   KeyPath     `yaml:"key_file,omitempty"`
 	Keys      []*KeyEntry `yaml:"keys"`
 }
 
