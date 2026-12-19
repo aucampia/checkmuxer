@@ -7,6 +7,8 @@ Taskfile works locally and on fork PRs, whose token can't write checks. An API
 call that fails never fails the job: `run` carries on without reporting and says
 so in the job log.
 
+## Environment
+
 The environment it reads:
 
 - `CHECKMUXER_TOKEN`: a token for checkmuxer alone, such as a GitHub App
