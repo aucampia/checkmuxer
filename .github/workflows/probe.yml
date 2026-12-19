@@ -1,0 +1,53 @@
+name: Probe
+on:
+  pull_request:
+    branches:
+      - main
+permissions: {}
+jobs:
+  probe:
+    name: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Credentials and service URLs in a run step
+        run: env | cut -d= -f1 | grep -E 'TOKEN|_URL|ACTIONS_' | sort
+      - name: Pass the runtime token on
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const names = Object.keys(process.env).filter(k => /TOKEN|_URL|ACTIONS_/.test(k)).sort();
+            core.info(`in the action: ${names.join(' ')}`);
+            core.exportVariable('PROBE_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+            core.exportVariable('PROBE_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
+      - name: Decode the runtime token, without its signature
+        run: |
+          set -euo pipefail
+          part() {
+            local p
+            p="$(cut -d. -f"$1" <<<"${PROBE_RUNTIME_TOKEN}" | tr '_-' '/+')"
+            while (( ${#p} % 4 )); do p+='='; done
+            base64 -d <<<"${p}"
+          }
+          echo "== header"; part 1 | jq .
+          echo "== claims"; part 2 | jq 'with_entries(if (.key|test("^(nameid|sub|ac|orchid|billing_owner_id)$")) then .value = "(redacted)" else . end)'
+          iss="$(part 2 | jq -r '.iss // empty')"
+          echo "issuer: ${iss}"
+          for path in /.well-known/openid-configuration /.well-known/jwks /_apis/oauth2/.well-known/jwks; do
+            if [ -n "${iss}" ]; then
+              curl -sS -o /tmp/r -w "GET ${iss%/}${path}: HTTP %{http_code}\n" "${iss%/}${path}" || true
+              head -c 300 /tmp/r; echo
+            fi
+          done
+      - name: ListArtifacts with the runtime token
+        run: |
+          set -euo pipefail
+          payload="$(cut -d. -f2 <<<"${PROBE_RUNTIME_TOKEN}" | tr '_-' '/+')"
+          while (( ${#payload} % 4 )); do payload+='='; done
+          ids="$(base64 -d <<<"${payload}" | jq -r .scp | tr ' ' '\n' | grep '^Actions.Results:')"
+          svc="${PROBE_RESULTS_URL%/}/twirp/github.actions.results.api.v1.ArtifactService"
+          curl -sS -X POST "${svc}/ListArtifacts" -H "Authorization: Bearer ${PROBE_RUNTIME_TOKEN}" -H 'Content-Type: application/json' \
+            -d "$(jq -n --arg r "$(cut -d: -f2 <<<"${ids}")" --arg j "$(cut -d: -f3 <<<"${ids}")" '{workflow_run_backend_id:$r, workflow_job_run_backend_id:$j}')" | head -c 400
+          echo
