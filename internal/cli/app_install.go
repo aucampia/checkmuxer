@@ -557,13 +557,15 @@ func (s *appSession) generateKey(app *ghapp.App) (*ghapp.Key, error) {
 		s.sayf("Click \"Generate a private key\" there.")
 	}
 
+	waiting := ghapp.KeyWait{Dir: dir, Prefix: app.Slug, Typed: s.stdinTerminal(), Into: s.keysDir()}.Begin()
+
 	s.openPage("the app's private keys", page)
 	s.sayf("Waiting for the key's download in %s, up to an hour%s.", dir, typedHint(s.stdinTerminal() != nil))
 
 	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
 	defer cancel()
 
-	key, err := ghapp.KeyWait{Dir: dir, Prefix: app.Slug, Typed: s.stdinTerminal(), Into: s.keysDir()}.Wait(ctx)
+	key, err := waiting.Wait(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -42,10 +42,25 @@ type KeyWait struct {
 	Into string
 }
 
+// KeyWaiting is a wait for the key, begun with the downloads there before
+// it.
+type KeyWaiting struct {
+	w      KeyWait
+	before map[string]time.Time
+}
+
+// Begin notes the downloads there already. Call it before opening the
+// browser, so a key downloaded as soon as the page opens still counts as
+// new.
+func (w KeyWait) Begin() *KeyWaiting { return &KeyWaiting{w: w, before: w.existing()} }
+
+// Wait is Begin, then Wait.
+func (w KeyWait) Wait(ctx context.Context) (*Key, error) { return w.Begin().Wait(ctx) }
+
 // Wait waits for the key until ctx ends, and returns it moved into Into,
 // mode 0600.
-func (w KeyWait) Wait(ctx context.Context) (*Key, error) {
-	before := w.existing()
+func (k *KeyWaiting) Wait(ctx context.Context) (*Key, error) {
+	w, before := k.w, k.before
 
 	typed := make(chan string, 1)
 	if w.Typed != nil {

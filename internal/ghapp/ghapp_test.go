@@ -233,6 +233,25 @@ func TestKeyWaitTakesTheDownload(t *testing.T) {
 	}
 }
 
+func TestKeyWaitTakesADownloadMadeBetweenBeginAndWait(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	waiting := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: t.TempDir()}.Begin()
+
+	// The browser downloads the key before the wait polls.
+	if err := os.WriteFile(filepath.Join(dir, "app.2026-01-02.private-key.pem"), newPEM(t), 0o644); err != nil { //nolint:gosec // As a browser writes it.
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	if _, err := waiting.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestKeyWaitTakesATypedPath(t *testing.T) {
 	t.Parallel()
 
