@@ -176,19 +176,24 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		name   string
-		record bool
-		args   []string
-		env    []string
-		want   string
+		name     string
+		record   bool
+		orgCreds bool
+		args     []string
+		env      []string
+		want     string
 	}{
-		{"a second app", true, []string{"create", "--key-store", "file"}, nil, "checkmuxer github app delete --owner octo-user"},
-		{"store org for a personal account", false, []string{"create", "--key-store", "org"}, nil, "--key-store org is for an organization"},
-		{"store org without admin:org", false, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
+		{"a second app", true, false, []string{"create", "--key-store", "file"}, nil, "checkmuxer github app delete --owner octo-user"},
+		{"store org for a personal account", false, false, []string{"create", "--key-store", "org"}, nil, "--key-store org is for an organization"},
+		{"store org without admin:org", false, false, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
 			[]string{"CHECKMUXER_SPEC_GH_SCOPES", "repo"}, "gh auth refresh -s admin:org"},
+		// The organization's credentials, with no record of them here,
+		// aren't written over.
+		{"store org where the organization holds an app's credentials", false, true, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
+			nil, "acme holds the app checkmuxer-acme's credentials already"},
 		// B24: keyring, the default on GitHub Free, which the test has none of.
-		{"no working keyring", false, []string{"create", "--owner", spec.FreeOrg}, nil, "the system keyring doesn't work"},
-		{"--owner a personal account", false, []string{"create", "--owner", spec.AppUser}, nil, "is a personal account"},
+		{"no working keyring", false, false, []string{"create", "--owner", spec.FreeOrg}, nil, "the system keyring doesn't work"},
+		{"--owner a personal account", false, false, []string{"create", "--owner", spec.AppUser}, nil, "is a personal account"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -196,6 +201,10 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 			w := spec.NewAppWorld(t, spec.WorldOptions{})
 			if tt.record {
 				w.UserAppFileStore(t)
+			}
+
+			if tt.orgCreds {
+				w.SetOrgCreds(t)
 			}
 
 			w.Env = w.Env.With(tt.env...)

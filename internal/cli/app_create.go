@@ -216,6 +216,22 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 			return orgCallError(err, "--key-store org")
 		}
 
+		sec, err := s.orgSecret(reg.owner)
+		if err != nil {
+			return orgCallError(err, "--key-store org")
+		}
+
+		if own := appOnly(vars); len(own) > 0 || sec != nil {
+			which := "an app's credentials"
+			if slug := own[varSlug]; slug != "" {
+				which = "the app " + slug + "'s credentials"
+			}
+
+			return fmt.Errorf("%s holds %s already, which --key-store org would write over: "+
+				"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
+				reg.owner, which, s.cmd("install --org "+reg.owner))
+		}
+
 		reg.orgVars = vars
 
 		if free {
