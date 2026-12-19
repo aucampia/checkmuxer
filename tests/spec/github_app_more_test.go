@@ -468,3 +468,17 @@ func TestGitHubAppInstallRefusesARepositoryItCantSetUp(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "there is no account nobody on github.example")
 	wantNoChanges(t, w)
 }
+
+func TestGitHubAppRefusesAnAppIDVariableThatIsntANumber(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+
+	// Given no App record, and an id variable that names no app.
+	w.Fake.SetRepoVariable(spec.UserSite, spec.VarID, "12x")
+	w.Fake.SetRepoVariable(spec.UserSite, spec.VarSlug, spec.UserAppSlug)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserSite)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, spec.UserSite+"'s variables: "+spec.VarID+` is "12x", not an app id`)
+}

@@ -108,7 +108,12 @@ func (s *appSession) findApp(rec *ghapp.RecordFile, o findOpts) (*foundApp, erro
 			return nil, orgCallError(err, "reading "+o.owner+"'s variables")
 		}
 
-		if src := varSource(o.owner+"'s variables", vars); !src.empty() {
+		src, err := varSource(o.owner+"'s variables", vars)
+		if err != nil {
+			return nil, err
+		}
+
+		if !src.empty() {
 			sources = append(sources, src)
 		}
 	}
@@ -119,7 +124,12 @@ func (s *appSession) findApp(rec *ghapp.RecordFile, o findOpts) (*foundApp, erro
 			return nil, err
 		}
 
-		if src := varSource(o.repo+"'s variables", vars); !src.empty() {
+		src, err := varSource(o.repo+"'s variables", vars)
+		if err != nil {
+			return nil, err
+		}
+
+		if !src.empty() {
 			sources = append(sources, src)
 		}
 	}
@@ -224,11 +234,21 @@ func orDash(s string) string {
 	return s
 }
 
-func varSource(from string, vars map[string]string) appSource {
+// varSource is the app that the variables name. An id that isn't a number
+// is an error, rather than taken as no id.
+func varSource(from string, vars map[string]string) (appSource, error) {
 	src := appSource{from: from, slug: vars[varSlug], clientID: vars[varClientID]}
-	src.id, _ = strconv.ParseInt(vars[varID], 10, 64)
 
-	return src
+	if v := vars[varID]; v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			return appSource{}, fmt.Errorf("%s: %s is %q, not an app id", from, varID, v)
+		}
+
+		src.id = id
+	}
+
+	return src, nil
 }
 
 // installedApp is the one app installed in org whose slug starts
