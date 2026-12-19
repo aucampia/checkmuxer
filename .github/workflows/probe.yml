@@ -51,3 +51,22 @@ jobs:
           curl -sS -X POST "${svc}/ListArtifacts" -H "Authorization: Bearer ${PROBE_RUNTIME_TOKEN}" -H 'Content-Type: application/json' \
             -d "$(jq -n --arg r "$(cut -d: -f2 <<<"${ids}")" --arg j "$(cut -d: -f3 <<<"${ids}")" '{workflow_run_backend_id:$r, workflow_job_run_backend_id:$j}')" | head -c 400
           echo
+      - name: Verify the runtime token against GitHub's published keys
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install 'pyjwt[crypto]==2.10.1'
+          /tmp/v/bin/python - <<'PY'
+          import os, jwt
+          tok = os.environ["PROBE_RUNTIME_TOKEN"]
+          jwks = jwt.PyJWKClient("https://token.actions.githubusercontent.com/.well-known/jwks")
+          key = jwks.get_signing_key_from_jwt(tok)
+          aud = jwt.decode(tok, options={"verify_signature": False})["aud"]
+          c = jwt.decode(tok, key.key, algorithms=["RS256"], audience=aud, issuer="https://token.actions.githubusercontent.com")
+          print("signature verified; run_id", c["run_id"], "repository_id", c["repository_id"], "job_workflow_ref", c["job_workflow_ref"])
+          bad = tok[:-4] + ("AAAA" if not tok.endswith("AAAA") else "BBBB")
+          try:
+              jwt.decode(bad, key.key, algorithms=["RS256"], audience=aud)
+              print("tampered token ACCEPTED (unexpected)")
+          except jwt.InvalidSignatureError:
+              print("tampered token rejected")
+          PY
