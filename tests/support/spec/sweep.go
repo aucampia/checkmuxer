@@ -826,20 +826,40 @@ func (s snapshot) writtenDirs(before snapshot) []string {
 	return slices.Sorted(maps.Keys(dirs))
 }
 
-// diffLines says which lines are only in a, with -, or only in b, with +;
-// empty when they hold the same.
+// diffLines is a's lines not in their longest common sequence with b's,
+// with -, and b's, with +, in order; empty when they are the same. Order
+// counts, so a file whose lines swap places differs.
 func diffLines(a, b []string) string {
-	var out []string
+	// common[i][j] is the length of the longest common sequence of a[i:]
+	// and b[j:].
+	common := make([][]int, len(a)+1)
+	for i := range common {
+		common[i] = make([]int, len(b)+1)
+	}
 
-	for _, l := range a {
-		if !slices.Contains(b, l) {
-			out = append(out, "- "+l)
+	for i, v := range slices.Backward(a) {
+		for j := len(b) - 1; j >= 0; j-- {
+			if v == b[j] {
+				common[i][j] = common[i+1][j+1] + 1
+			} else {
+				common[i][j] = max(common[i+1][j], common[i][j+1])
+			}
 		}
 	}
 
-	for _, l := range b {
-		if !slices.Contains(a, l) {
-			out = append(out, "+ "+l)
+	var out []string
+
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case j == len(b) || (i < len(a) && common[i+1][j] >= common[i][j+1]):
+			out = append(out, "- "+a[i])
+			i++
+		default:
+			out = append(out, "+ "+b[j])
+			j++
 		}
 	}
 
