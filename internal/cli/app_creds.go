@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -19,15 +20,27 @@ func appVarValues(app *ghapp.App, fingerprint string) [][2]string {
 	}
 }
 
-// setRepoCreds gives a repository the app's variables and key.
+// setRepoCreds gives a repository the app's variables and key. The
+// fingerprint variable is set last, once the secret holds the key it names,
+// so a failure never leaves it naming a key the secret doesn't hold.
 func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key) error {
-	for _, kv := range appVarValues(app, key.Fingerprint) {
+	vals := appVarValues(app, key.Fingerprint)
+	for _, kv := range vals[:len(vals)-1] {
 		if err := s.ghChange(gh("variable", "set", kv[0], "--repo", repo, "--body", kv[1])); err != nil {
 			return err
 		}
 	}
 
-	return s.ghChange(gh("secret", "set", secretKey, "--repo", repo).withKey(key))
+	if err := s.ghChange(gh("secret", "set", secretKey, "--repo", repo).withKey(key)); err != nil {
+		return err
+	}
+
+	if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", repo, "--body", key.Fingerprint)); err != nil {
+		return fmt.Errorf("%s's secret holds the key %s, but setting its %s failed, so it may name another key; run this again: %w",
+			repo, key.Fingerprint, varFingerprint, err)
+	}
+
+	return nil
 }
 
 // deleteRepoCreds takes the app's variables and secret away from a

@@ -107,8 +107,8 @@ func TestGitHubAppInstallWaitsForTheInstallationThenGivesTheRepositoryItsCredent
 		"GH_HOST=github.example gh variable set CHECKMUXER_APP_ID --repo octo-user/tools --body 11",
 		"GH_HOST=github.example gh variable set CHECKMUXER_APP_CLIENT_ID --repo octo-user/tools --body Iv23octo",
 		"GH_HOST=github.example gh variable set CHECKMUXER_APP_SLUG --repo octo-user/tools --body checkmuxer-octo",
-		"GH_HOST=github.example gh variable set CHECKMUXER_APP_KEY_FINGERPRINT --repo octo-user/tools --body " + fp,
 		"GH_HOST=github.example gh secret set CHECKMUXER_APP_PRIVATE_KEY --repo octo-user/tools (private key " + fp + " on stdin)",
+		"GH_HOST=github.example gh variable set CHECKMUXER_APP_KEY_FINGERPRINT --repo octo-user/tools --body " + fp,
 	}
 	if !slices.Equal(echoed, wantEchoed) {
 		t.Errorf("echoed:\n%s\nwant:\n%s", strings.Join(echoed, "\n"), strings.Join(wantEchoed, "\n"))
