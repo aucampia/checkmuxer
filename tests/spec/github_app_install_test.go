@@ -145,6 +145,29 @@ func TestGitHubAppInstallWarnsOfAnInstallationOnAllRepositories(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "on all of octo-user's repositories", spec.AppServer+"/settings/installations/")
 }
 
+func TestGitHubAppInstallRecordsTheRepositoryAsAHolderOfTheKeyItHoldsAlready(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "repo", "--apply")
+	wantExit(t, res, 0)
+
+	fp2 := spec.Fingerprint(t, w.Keys[2])
+	held := false
+
+	for _, k := range w.Record(t)[0].Keys {
+		held = held || (k.Fingerprint == fp2 && slices.Equal(k.Holders, []string{spec.UserRepo}))
+	}
+
+	if !held {
+		t.Errorf("record = %+v", w.Record(t))
+	}
+}
+
 func TestGitHubAppInstallWarnsOfAnInstallationOnAllRepositoriesThereAlready(t *testing.T) {
 	t.Parallel()
 

@@ -132,6 +132,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
 			full, p.app.Slug, orDash(p.repoVars[varFingerprint]), p.installed.ID)
 
+		p.recordHolder(full)
+
 		// The app may have been found elsewhere than the record just now.
 		return s.saveRecord(rec)
 	}
@@ -175,9 +177,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 
 	s.stepDone()
 
-	if p.key != nil && p.key.Fingerprint != "" {
-		p.app.AddHolder(p.key.Fingerprint, full)
-	}
+	p.recordHolder(full)
 
 	if err := s.saveRecord(rec); err != nil {
 		return err
@@ -194,6 +194,17 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 	s.sayf("Installed the app %s on %s, with the key from source %s%s.", s.bold(p.app.Slug), s.bold(full), p.source, keySuffix(p.key))
 
 	return nil
+}
+
+// recordHolder records full as a holder of the key its secret holds: the
+// key given it, or with source repo the one its variable names.
+func (p *repoPlan) recordHolder(full string) {
+	switch {
+	case p.key != nil && p.key.Fingerprint != "":
+		p.app.AddHolder(p.key.Fingerprint, full)
+	case p.source == sourceRepo && p.repoVars[varFingerprint] != "":
+		p.app.AddHolder(p.repoVars[varFingerprint], full)
+	}
 }
 
 // planInstall names install's steps, for the report when it stops.
