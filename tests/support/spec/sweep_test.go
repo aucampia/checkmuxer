@@ -123,6 +123,16 @@ func TestCredsProblemsSaysWhatKeepsARepositoryFromTheApp(t *testing.T) {
 	w := NewAppWorld(t, WorldOptions{})
 	w.SetRepoCreds(t, UserRepo, UserAppID, UserAppSlug, UserAppClientID, w.Keys[0])
 
+	// The app's installation selects another repository only.
+	w.Fake.Install(UserAppID, AppUser, "selected", UserSite)
+
+	if got := w.CredsProblems(UserRepo, UserApp); len(got) != 1 || !strings.Contains(got[0], "isn't installed on "+UserRepo) {
+		t.Errorf("CredsProblems = %v, want the app not installed", got)
+	}
+
+	// Another that selects it too.
+	w.Fake.Install(UserAppID, AppUser, "selected", UserRepo)
+
 	if got := w.CredsProblems(UserRepo, UserApp); len(got) != 0 {
 		t.Errorf("CredsProblems = %v, want none", got)
 	}
@@ -146,6 +156,7 @@ func TestCredsProblemsSaysWhatKeepsARepositoryFromTheApp(t *testing.T) {
 
 	// The organization's, visible to the repository, count.
 	w.SetOrgCreds(t)
+	w.Fake.Install(OrgAppID, AppOrg, "all")
 
 	if got := w.CredsProblems(OrgRepo, OrgApp); len(got) == 0 {
 		t.Error("CredsProblems = none, for credentials visible to no repository")
@@ -171,8 +182,8 @@ func TestCredsProblemsSaysWhatKeepsARepositoryFromTheApp(t *testing.T) {
 	// A deleted app's credentials are no use.
 	w.Fake.DeleteApp(OrgApp.ID)
 
-	if got := w.CredsProblems(OrgRepo, OrgApp); len(got) != 1 {
-		t.Errorf("CredsProblems = %v, want one, for a deleted app", got)
+	if got := strings.Join(w.CredsProblems(OrgRepo, OrgApp), "\n"); !strings.Contains(got, "isn't one of app 22's") {
+		t.Errorf("CredsProblems = %v, want the key refused, for a deleted app", got)
 	}
 }
 
