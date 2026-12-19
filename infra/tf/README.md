@@ -70,11 +70,12 @@ place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
 The provider can't manage these, so they're set in the repository's
 settings after the first full apply:
 
-- Install the checkmuxer GitHub App, `checkmuxer-e03f2d`, on the repository
-  and give it the app's variables and `CHECKMUXER_APP_PRIVATE_KEY` secret,
-  from a checkout of it:
+- Install a checkmuxer GitHub App on the repository and give it the app's
+  variables and `CHECKMUXER_APP_PRIVATE_KEY` secret, from a checkout of it,
+  with `setup` when the owner has no app yet, and `install` when it has:
 
   ```console
+  checkmuxer github app setup --current-repo --apply
   checkmuxer github app install --current-repo --apply
   ```
 
