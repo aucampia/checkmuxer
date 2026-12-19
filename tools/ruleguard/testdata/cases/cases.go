@@ -174,3 +174,13 @@ func rateLimitIsTheSessions(err error) {
 	_, _ = err.(*ghapp.StatusError)
 	_ = errors.Is(err, ghapp.ErrAppGone)
 }
+
+type session struct{}
+
+func (session) saveRecordOfChanges(*ghapp.LockedRecord) error { return nil }
+func (session) saveRecord(*ghapp.LockedRecord) error          { return nil }
+
+func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
+	_ = s.saveRecordOfChanges(rec) // want `only an app GitHub registered is saved after a rate limit`
+	_ = s.saveRecord(rec)
+}

@@ -179,4 +179,10 @@ func rateLimitIsTheSessions(m dsl.Matcher) {
 
 	m.Match(`isRateLimit($*_)`, `asRateLimit($*_)`).
 		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
+
+	// The one save after a rate limit is create and setup's, of the app
+	// GitHub registered; anywhere else, what it saves may come from a read.
+	m.Match(`$s.saveRecordOfChanges($*_)`).
+		Where(!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_create\.go$`))).
+		Report(`only an app GitHub registered is saved after a rate limit: use saveRecord`)
 }
