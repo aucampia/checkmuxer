@@ -4,11 +4,12 @@
 
 [mise](https://mise.jdx.dev/) runs the tasks of a `mise.toml`, each a
 command or a list of them, with dependencies run in parallel. Its tasks are
-commands, and it names the running task in `MISE_TASK_NAME`, so each check
-wraps its commands. [`examples/mise/`](../../examples/mise/) is its
+commands, and it names the running task in `MISE_TASK_NAME`, so all three
+[methods](../integration.md) work with it, the last two in a multi-line
+`run`. [`examples/mise/`](../../examples/mise/) is its
 example.
 
-## Wrapping each command
+## Wrapping a command
 
 mise sets `MISE_TASK_NAME` in each task's environment, so `run` takes the
 check name from it when `--name` isn't given:
@@ -32,12 +33,19 @@ failure, so every check reports, as `make -k` does. Without it, mise stops
 the other tasks running in parallel, whose checks then report as
 `cancelled`.
 
+- **Benefits**: the check's name comes from `MISE_TASK_NAME`, so a
+  one-command task needs only the bare prefix.
+- **Drawbacks**: a check of several commands needs one of the methods
+  below.
+
+## Bracketing commands
+
 mise has nothing like go-task's `defer:` to run an `end` after a failing
 command in a list. A multi-line `run` string runs as one script, so it can
-do the end with an `EXIT` trap instead, as in a shell script, as tried with
-mise 2026.12.3. Such a task runs under bash, with `shell = "bash -c"`, in
-strict mode. The traps for `HUP`, `INT` and `TERM` matter here, since mise sends
-`SIGTERM` to the other tasks when one fails, as
+bracket its commands and do the end with an `EXIT` trap instead, as in a
+shell script, as tried with mise 2026.12.3. Such a task runs under bash, with
+`shell = "bash -c"`, in strict mode. The traps for `HUP`, `INT` and `TERM`
+matter here, since mise sends `SIGTERM` to the other tasks when one fails, as
 [Cancelled runs](../integration.md#cancelled-runs) says:
 
 <!-- example: examples/mise/mise.toml -->
@@ -58,10 +66,16 @@ sphinx-build -b doctest docs build/doctest 2>&1 | checkmuxer tee docs
 """
 ```
 
-The same with FIFOs, where a whole stretch is redirected once with `exec`,
-since the script is a real shell with fds above 2. Since this runs under
-mise, the FIFOs' output reaches the job log when `end` prints it, rather
-than as it comes:
+- **Benefits**: the output keeps the order it was written in, through one
+  `tee`.
+- **Drawbacks**: the traps, and a `tee` on each command.
+
+## Redirecting a script
+
+A multi-line `run` is a real shell with fds above 2, so the whole script can
+be redirected into the FIFOs once, with `exec`. Since this runs under mise,
+the FIFOs' output reaches the job log when `end` prints it, rather than as
+it comes:
 
 <!-- example: examples/mise/mise.toml -->
 
@@ -100,12 +114,10 @@ sphinx-build -b doctest docs build/doctest
 """
 ```
 
-- **Benefits**: exact status and output per check, with the check's name
-  from `MISE_TASK_NAME`, so a one-command task needs only the bare prefix.
-- **Drawbacks**: a check of several commands needs a script with traps, and
-  under mise the FIFOs' output reaches the job log only at the end.
-- **Each step passes or fails as its own check**: exactly.
-- **Each check's details and output**: exactly.
+- **Benefits**: with `eval`, the commands are written as they are, after
+  one line of setup.
+- **Drawbacks**: under mise, the output reaches the job log only when the
+  check ends.
 
 ## The example
 

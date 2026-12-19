@@ -3,26 +3,31 @@
 How a tool's steps reach checkmuxer, and what that gives for its two main
 goals in [`SPEC.md`](../SPEC.md#goals): each step passing or failing as its
 own check, and each check showing its failure's details and its own output.
-[`tools/`](tools/) has a page per tool. The command line is in
-[`cli.md`](cli.md).
+[`tools/`](tools/) has a page per tool, with each method as that tool uses
+it. The command line is in [`cli.md`](cli.md).
 
-Today a tool's steps reach checkmuxer one way: by wrapping each command,
-with `run` around a command, or `begin`, `tee`, `fifo` and `end` around
-several. That works with anything that runs commands.
+checkmuxer supports three methods today. Each works with anything that runs
+commands, and needs nothing of checkmuxer's in the tool itself, but each step
+that should be a check has to be a command, or commands, the tool runs:
 
-## Wrapping each command
+- **[Wrapping a command](#wrapping-a-command)**: `checkmuxer run -- COMMAND`
+  makes one command a check.
+- **[Bracketing commands](#bracketing-commands)**: `checkmuxer begin` and
+  `checkmuxer end` around several commands make them one check, with their
+  output piped into `checkmuxer tee` or redirected into FIFOs.
+- **[Redirecting a script](#redirecting-a-script)**: one line at the top of a
+  script, `eval "$(checkmuxer begin --fifo --eval NAME)"`, makes the rest of
+  the script one check.
 
-The tool runs each step as a command of its own, and the command, or the
-commands around it, call checkmuxer. Nothing of checkmuxer's is in the tool
-itself, but each step that should be a check has to be a command the tool
-runs, rather than a step the tool runs inside itself.
+All three give the same for both goals:
 
-- **Each step passes or fails as its own check**: exactly, from the
-  command's exit code.
-- **Each check's details and output**: exactly, the command's own output,
-  with findings from SARIF or GitLab Code Quality as annotations.
+- **Each step passes or fails as its own check**: exactly, from the exit code
+  of the command, or of the commands, that make the check.
+- **Each check's details and output**: exactly, their own output, with
+  findings from SARIF or GitLab Code Quality as annotations when wrapping a
+  command.
 
-### One command: `run`
+## Wrapping a command
 
 `checkmuxer run --name NAME -- COMMAND...` runs the command as a check of its
 own. Under GitHub Actions it reports the check when the command starts and
@@ -45,6 +50,9 @@ stdin, under one `run`:
 checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
 
+This is the simplest method, and the one to reach for first; the other two
+are for a check that is several commands the tool runs one by one.
+
 ### Findings
 
 A tool that writes SARIF to stdout, as zizmor does, is run with
@@ -66,17 +74,28 @@ SARIF to code scanning, which needs `security-events: write`, and on a private
 repository GitHub Code Security; without it, the annotations still show in the
 pull request.
 
-### Several commands: `begin`, `tee` and `end`
+### Nesting
+
+`run` inside another `run`, such as a `validate` task wrapped in a check that
+calls wrapped subtasks, reports both: the outer check covers the whole run,
+and each inner one its own step. Only the leaves are usually wanted, so only
+the leaves should be wrapped.
+
+## Bracketing commands
 
 `checkmuxer begin NAME` and `checkmuxer end NAME EXIT_CODE` bracket any
-number of commands as one check. The commands pipe their output into
-`checkmuxer tee NAME` to put it in the check run. One pipe keeps stdout and
-stderr in the order they were written, and `set -o pipefail` keeps the
-command's own exit code. The `end` has to run after a failing command too,
-from the tool's own way of running something at the end, such as go-task's
-`defer:`, a shell's `EXIT` trap or Python's `finally:`, with the exit code of
-the command that failed. The script stops at its first failure, with
-`set -e`, so that failure's exit code is what the trap passes on.
+number of commands as one check. The `end` has to run after a failing command
+too, from the tool's own way of running something at the end, such as
+go-task's `defer:`, a shell's `EXIT` trap or Python's `finally:`, with the
+exit code of the command that failed. A script stops at its first failure,
+with `set -e`, so that failure's exit code is what the trap passes on.
+
+Each command between them sends its output to the check one of two ways.
+
+**Piped into `tee`**: the commands pipe their output into
+`checkmuxer tee NAME`, which puts it in the check run. One pipe keeps stdout
+and stderr in the order they were written, and `set -o pipefail` keeps the
+command's own exit code:
 
 ```sh
 set -Eeuo pipefail
@@ -91,16 +110,18 @@ trap 'checkmuxer end docs "$?"' EXIT
 } 2>&1 | checkmuxer tee docs
 ```
 
-### FIFOs: `begin --fifo` and `fifo`
+**Redirected into FIFOs**: `begin --fifo NAME` instead opens a FIFO for
+stdout and one for stderr, which `checkmuxer fifo NAME stdout|stderr` names,
+and a collector reads them in the background. Each command redirects into
+them, which keeps stdout and stderr apart and needs no pipe, so no
+`pipefail`. Their order relative to each other is only kept as checkmuxer
+reads them. The redirects append, with `>>`: outside GitHub Actions there is
+no collector, `checkmuxer fifo` names `/dev/stdout` and `/dev/stderr`, and
+`>` onto those would truncate a file the output goes to:
 
-`begin --fifo NAME` instead opens a FIFO for stdout and one for stderr, which
-`checkmuxer fifo NAME stdout|stderr` names, and a collector reads them in the
-background. Commands redirect into them, which keeps stdout and stderr apart
-and needs no pipe, so no `pipefail`. Their order relative to each other is
-only kept as checkmuxer reads them. The redirects append, with `>>`: outside
-GitHub Actions there is no collector, `checkmuxer fifo` names `/dev/stdout`
-and `/dev/stderr`, and `>` onto those would truncate a file the output goes
-to.
+```sh
+uv sync --group docs >>"$(checkmuxer fifo docs stdout)" 2>>"$(checkmuxer fifo docs stderr)"
+```
 
 The collector echoes the output to the job log as it reads it, through the
 output `begin` was given. Under mise, which waits for a command's output to
@@ -108,11 +129,33 @@ close before running the next `run` entry when it runs tasks in parallel,
 that would hang, so there the collector holds no pipe and `end` prints the
 output instead. `--job-log live` or `--job-log at-end` chooses either.
 
-### One line: `begin --fifo --eval`
+Bracketing suits a tool that runs each command in a shell of its own, such
+as go-task, where `{{.EXIT_CODE}}` in a `defer:` passes the failing command's
+code to `end`, or a runner in another language, such as Python.
 
-`begin --fifo --eval NAME` prints the shell code that sets the FIFOs up for
-the rest of a script, with `exec`, and ends the check from an `EXIT` trap, so
-`eval` does the setup in one line. It sets no shell options, so `set -e`
+## Redirecting a script
+
+A script that is one check can point its own stdout and stderr at the FIFOs
+once, for the rest of the script, rather than on each command. After
+`begin --fifo`, it saves the streams on fds 3 and 4, redirects them with
+`exec`, and puts them back in the `EXIT` trap before `end`. There is no pipe
+and no subshell, so variables survive and no `pipefail` is needed:
+
+```sh
+checkmuxer begin --fifo docs
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs "$rc"' EXIT
+exec 3>&1 4>&2 \
+    >>"$(checkmuxer fifo docs stdout)" \
+    2>>"$(checkmuxer fifo docs stderr)"
+uv sync --group docs
+sphinx-build -W -b html docs build/html
+```
+
+`begin --fifo --eval NAME` prints that `exec` and those traps as shell code,
+so `eval` does the setup in one line. It sets no shell options, so `set -e`
 stops the script at its first failure, whose exit code the trap passes on:
 
 ```sh
@@ -122,22 +165,19 @@ uv sync --group docs
 sphinx-build -W -b html docs build/html
 ```
 
-It needs a real shell, and its traps replace any the script already has;
-[`tools/bash.md`](tools/bash.md) shows what it prints.
+It needs a real shell, with fds above 2, and its traps replace any the
+script already has; [`tools/bash.md`](tools/bash.md) shows what it prints.
+It suits a tool that hands a whole script to a shell, such as a mise task
+with a multi-line `run`, a make recipe under `.ONESHELL:` or a function in a
+shell script.
 
-### Cancelled runs
+## Cancelled runs
 
-A check ended from an `EXIT` trap also traps `HUP`, `INT` and `TERM`, with
-`exit 129`, `exit 130` and `exit 143`, so a cancelled run reports as
-`cancelled`: without them, bash runs the `EXIT` trap with `$?` 0 when a
-signal stops the script, which `end` would report as `success`, and busybox
-`sh` doesn't run it at all. mise sends `SIGTERM` to a task's process group
-when another task fails, so this matters there too. A Python runner passes
-130 to `end` on `KeyboardInterrupt` for the same reason.
-
-### Nesting
-
-`run` inside another `run`, such as a `validate` task wrapped in a check that
-calls wrapped subtasks, reports both: the outer check covers the whole run,
-and each inner one its own step. Only the leaves are usually wanted, so only
-the leaves should be wrapped.
+A check ended from an `EXIT` trap, when bracketing commands in a script or
+redirecting a script, also traps `HUP`, `INT` and `TERM`, with `exit 129`,
+`exit 130` and `exit 143`, so a cancelled run reports as `cancelled`: without
+them, bash runs the `EXIT` trap with `$?` 0 when a signal stops the script,
+which `end` would report as `success`, and busybox `sh` doesn't run it at
+all. mise sends `SIGTERM` to a task's process group when another task fails,
+so this matters there too. A Python runner passes 130 to `end` on
+`KeyboardInterrupt` for the same reason.

@@ -1,18 +1,17 @@
 # Tools
 
 How to use checkmuxer with each tool that has an example in
-[`examples/`](../../examples/), by [wrapping](../integration.md) each command
-that should be a check, and the tool's example.
+[`examples/`](../../examples/): each of the [methods](../integration.md),
+wrapping a command, bracketing commands and redirecting a script, as the tool
+uses it, and the tool's example.
 
-- [**go-task**](go-task.md): wrapping each command, with `defer:` for
-  `begin` and `end`.
-- [**make**](make.md): wrapping each command, with `.ONESHELL:` for `begin`
-  and `end`.
-- [**mise**](mise.md): wrapping each command, with the check's name from
+- [**go-task**](go-task.md): all three, with `defer:` to end a bracketed
+  check.
+- [**make**](make.md): all three, the last two under `.ONESHELL:`.
+- [**mise**](mise.md): all three, with the check's name from
   `MISE_TASK_NAME`.
-- [**npm**](npm.md): wrapping each command, with the check's name from
-  `npm_lifecycle_event`.
-- [**Bash scripts**](bash.md): wrapping each command, with `EXIT` traps
-  for `begin` and `end`.
-- [**Python runners**](python.md): wrapping each command, with `finally:`
-  for `begin` and `end`.
+- [**npm**](npm.md): wrapping a command and redirecting a script, with the
+  check's name from `npm_lifecycle_event`.
+- [**Bash scripts**](bash.md): all three, with `EXIT` traps to end a check.
+- [**Python runners**](python.md): all three, with `finally:` to end a
+  bracketed check.

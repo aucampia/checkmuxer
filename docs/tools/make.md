@@ -4,10 +4,11 @@
 
 [GNU make](https://www.gnu.org/software/make/) runs the recipes of a
 `Makefile`'s targets, each line in a shell of its own, with `-j` running
-targets in parallel. Its recipes are commands, so each check wraps its
-commands. [`examples/make/`](../../examples/make/) is its example.
+targets in parallel. Its recipes are commands, so all three
+[methods](../integration.md) work with it, the last two under
+`.ONESHELL:`. [`examples/make/`](../../examples/make/) is its example.
 
-## Wrapping each command
+## Wrapping a command
 
 `$@` names the target, and a recursively expanded variable (`=`, not `:=`)
 expands it inside each recipe. A pipeline goes through `bash -c`:
@@ -31,11 +32,18 @@ shellcheck:
 `make -k lint typecheck ...` keeps going after a failure, so every check
 reports rather than only those before the first failure.
 
-A recipe of several lines that make one check needs an `end` after a failing
-line, and each line runs in its own shell, with nothing like go-task's
-`defer:`. GNU make's `.ONESHELL:` runs each recipe as one script, so an
-`EXIT` trap can do the end, as in a shell script. It applies to every recipe
-in the makefile, which changes how the others run. `SHELL := bash` with
+- **Benefits**: the check's name comes from the target's, with `$@`, and
+  nothing but the prefix is in the recipes.
+- **Drawbacks**: a check of several lines needs one of the methods below.
+
+## Bracketing commands
+
+A recipe of several lines that make one check brackets them with `begin` and
+`end`, and needs the `end` after a failing line. Each line runs in a shell of
+its own, with nothing like go-task's `defer:`. GNU make's `.ONESHELL:` runs
+each recipe as one script, so an `EXIT` trap can do the end, as in a shell
+script. It applies to every recipe in the makefile, which changes how the
+others run. `SHELL := bash` with
 `-Eeuo pipefail` in `.SHELLFLAGS` runs each recipe in bash's strict mode:
 `pipefail` keeps a command's exit code when it pipes into `tee`, and `-e`
 stops the recipe at its first failing line. The traps for `HUP`, `INT`
@@ -62,9 +70,17 @@ docs:
 	sphinx-build -b doctest docs build/doctest $(TEE)
 ```
 
-`docs-fifo` is the same with `$(IO)` in place of
-`$(TEE)` and `begin --fifo`, and needs no `pipefail`. Under `.ONESHELL:`,
-`eval` can also redirect the rest of the recipe at once:
+`docs-fifo` is the same with `$(IO)` in place of `$(TEE)` and
+`begin --fifo`, redirecting each line into the FIFOs, and needs no
+`pipefail`.
+
+- **Benefits**: each line of the recipe stays a line of its own.
+- **Drawbacks**: `.ONESHELL:` changes every recipe in the makefile, and each
+  line carries its `$(TEE)` or `$(IO)`.
+
+## Redirecting a script
+
+Under `.ONESHELL:`, `eval` can also redirect the rest of the recipe at once:
 
 <!-- example: examples/make/Makefile -->
 
@@ -76,12 +92,9 @@ docs-eval:
 	sphinx-build -b doctest docs build/doctest
 ```
 
-- **Benefits**: exact status and output per check, from a target's name
-  with `$@`, with nothing but the prefix in the recipes.
-- **Drawbacks**: a check of several lines needs `.ONESHELL:`, which changes
-  every recipe in the makefile.
-- **Each step passes or fails as its own check**: exactly.
-- **Each check's details and output**: exactly.
+- **Benefits**: the recipe's lines are written as they are, with one line
+  of setup.
+- **Drawbacks**: it needs `.ONESHELL:`, as bracketing does.
 
 ## The example
 

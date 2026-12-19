@@ -3,12 +3,13 @@
 ## Summary
 
 A bash script that runs a project's checks, one after another, is the tool
-here: each check is a command or a stretch of commands in the script, so
-each check wraps its commands. [`examples/bash/`](../../examples/bash/) is
-its example, and the other pages point here for `begin`, `tee` and `end`
-in a script, which a shell script shows most plainly.
+here: each check is a command or a stretch of commands in the script, and all
+three [methods](../integration.md) work in it.
+[`examples/bash/`](../../examples/bash/) is its example, and the other pages
+point here for `begin`, `tee` and `end` in a script, which a shell script
+shows most plainly.
 
-## Wrapping each command
+## Wrapping a command
 
 The script runs in strict mode, `set -Eeuo pipefail`, makes each check a
 function and runs each in a subshell, carrying on after a failure so every
@@ -46,6 +47,12 @@ trap when the check ends. `set -e` is switched back on inside it, since bash
 ignores `-e` in a function called as `f || status=1`, so a failing command
 wouldn't stop the check.
 
+- **Benefits**: one prefix per command.
+- **Drawbacks**: the script carries the error handling a task runner would
+  do for it: a subshell per check, and `set -e` again inside it.
+
+## Bracketing commands
+
 A stretch of commands makes one check with `begin` and `end`. An `EXIT`
 trap does the end, and a brace group sends the whole stretch through one
 `tee`, and the script's `pipefail` keeps a failing command's exit code
@@ -70,13 +77,17 @@ docs() {
 }
 ```
 
-A brace group on the left of a pipe runs in a subshell, so variables it sets
-are gone after it.
+- **Benefits**: stdout and stderr keep the order they were written in.
+- **Drawbacks**: a brace group on the left of a pipe runs in a subshell, so
+  variables it sets are gone after it.
 
-With FIFOs, the check saves its stdout and stderr on fds 3 and 4, points
-them at the FIFOs with `exec` for the whole stretch, and puts them back
-before `end`. There is no pipe and no subshell, so variables survive and no
-`pipefail` is needed. The redirects append, with `>>`:
+## Redirecting a script
+
+A function that is one check can redirect the rest of itself instead. It
+saves its stdout and stderr on fds 3 and 4, points them at the FIFOs with
+`exec`, and puts them back before `end`. There is no pipe and no subshell, so
+variables survive and no `pipefail` is needed. The redirects append, with
+`>>`:
 
 <!-- example: examples/bash/checks.sh -->
 
@@ -128,12 +139,10 @@ writes the lines itself. Since `$(...)` captures `begin`'s
 stdout, the collector writes both streams to the job log through `begin`'s
 stderr, or `$(...)` would wait for it to exit.
 
-- **Benefits**: exact status and output per check, and the script shows
-  each of checkmuxer's forms with nothing between them and the shell.
-- **Drawbacks**: the script carries the error handling a task runner would
-  do for it: a subshell per check, `set -e` again inside it, and traps.
-- **Each step passes or fails as its own check**: exactly.
-- **Each check's details and output**: exactly.
+- **Benefits**: the commands are written as they are, after one line of
+  setup, and variables they set survive.
+- **Drawbacks**: stdout and stderr keep their order only as checkmuxer reads
+  them, and the traps replace the script's own.
 
 ## The example
 
