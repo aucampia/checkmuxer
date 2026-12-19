@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -44,7 +45,14 @@ func (c *GitHubAppDeleteCmd) Run(env *Env) error {
 
 func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCreds bool) error {
 	isOrg := app.OwnerType == ghapp.OwnerOrganization
-	key := s.keyAtHandIfStored(app)
+
+	key, keyErr := s.storedKey(app)
+	if keyErr != nil {
+		s.warnf("can't read the stored key, so the steps that need it are done in the browser: %v", keyErr)
+	}
+
+	// A stored key that is there but can't be read may be the only copy.
+	unreadable := keyErr != nil && !ghapp.IsKeyMissing(keyErr)
 
 	gone := false
 
@@ -108,6 +116,11 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 			if err := s.waitAppGone(app, key); err != nil {
 				return err
 			}
+		}
+
+		if unreadable {
+			return fmt.Errorf("can't tell when the app is gone without the stored key, which can't be read, so the stored key and the app's record are kept: "+
+				"once the app is deleted, delete the stored key yourself and run `%s`", s.cmd("delete --owner "+app.Owner))
 		}
 	}
 

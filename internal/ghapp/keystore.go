@@ -67,6 +67,12 @@ func ReadKeyFile(path string) (*Key, error) {
 	return ParseKey(pem, path)
 }
 
+// IsKeyMissing says whether err is reading a stored key that isn't there,
+// rather than one that is there but can't be read.
+func IsKeyMissing(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, keyring.ErrNotFound)
+}
+
 // Keyring is the system keyring.
 type Keyring struct{}
 

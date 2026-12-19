@@ -239,6 +239,44 @@ func TestGitHubAppDeleteWaitsForTheAppToGoBeforeDeletingItsKey(t *testing.T) {
 	}
 }
 
+func TestGitHubAppDeleteKeepsAStoredKeyItCantRead(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t)
+
+	if err := os.WriteFile(keyFile, []byte("not a key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := w.App(t, "delete", "--apply", "--no-browser")
+	wantExit(t, res, 1)
+	wantContains(t, "stdout", res.Stdout, "Required user action: delete the app there")
+	wantContains(t, "stderr", res.Stderr, "the stored key and the app's record are kept", "checkmuxer github app delete --owner octo-user")
+
+	if _, err := os.Stat(keyFile); err != nil {
+		t.Errorf("deleted the stored key: %v", err)
+	}
+
+	if len(w.Record(t)) != 1 {
+		t.Errorf("record = %+v", w.Record(t))
+	}
+
+	// Once the operator has deleted the app and the key, delete finishes.
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
+
+	res = w.App(t, "delete", "--apply", "--no-browser")
+	wantExit(t, res, 0)
+
+	if len(w.Record(t)) != 0 {
+		t.Errorf("record = %+v", w.Record(t))
+	}
+}
+
 func TestGitHubAppDeleteSkipsTheBrowserForAnAppAlreadyGone(t *testing.T) {
 	t.Parallel()
 
