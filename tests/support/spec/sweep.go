@@ -251,8 +251,10 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	w, args := c.world(t)
 	before := w.snapshot(t)
 
-	// What was on this computer when the rate limit hit.
+	// What was on this computer when the rate limit hit, taken in the
+	// fake's handler goroutine.
 	var (
+		atLimitMu  sync.Mutex
 		atLimit    map[string]string
 		atLimitErr error
 	)
@@ -260,7 +262,14 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	if f.fail != nil {
 		fail := *f.fail
 		if fail.ResetIn > 0 {
-			fail.OnFail = func() { atLimit, atLimitErr = w.files() }
+			fail.OnFail = func() {
+				files, err := w.files()
+
+				atLimitMu.Lock()
+				defer atLimitMu.Unlock()
+
+				atLimit, atLimitErr = files, err
+			}
 		}
 
 		w.Fake.Fail(fail)
@@ -291,11 +300,15 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	if f.fail != nil && f.fail.ResetIn > 0 {
 		problems = append(problems, tagged("B1", stoppedAtRateLimit(w, f, res))...)
 
-		if atLimitErr != nil {
-			t.Fatal(atLimitErr)
+		atLimitMu.Lock()
+		files, err := atLimit, atLimitErr
+		atLimitMu.Unlock()
+
+		if err != nil {
+			t.Fatal(err)
 		}
 
-		problems = append(problems, tagged("B1", keptStillAtRateLimit(w, atLimit, after.files, res))...)
+		problems = append(problems, tagged("B1", keptStillAtRateLimit(w, files, after.files, res))...)
 	}
 
 	if res.ExitCode == 0 {
