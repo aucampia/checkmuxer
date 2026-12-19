@@ -75,7 +75,7 @@ func TestGitHubAppKeyRotateWithoutApplyChangesNothing(t *testing.T) {
 	wantContains(t, "stdout", res.Stdout, "Would replace the key "+spec.Fingerprint(t, w.Keys[0]), spec.UserRepo, "Nothing was changed")
 	wantNoChanges(t, w)
 
-	if got, _ := os.ReadFile(keyFile); string(got) != w.Keys[0].KeyPEM {
+	if got := readFile(t, keyFile); got != w.Keys[0].KeyPEM {
 		t.Error("the stored key changed")
 	}
 }
@@ -102,7 +102,7 @@ func TestGitHubAppKeyRotateGeneratesTheNewKey(t *testing.T) {
 	wantExit(t, res, 0)
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 
-	if got, _ := os.ReadFile(keyFile); string(got) != w.Keys[2].KeyPEM {
+	if got := readFile(t, keyFile); got != w.Keys[2].KeyPEM {
 		t.Error("the stored key isn't the new one")
 	}
 
@@ -225,7 +225,7 @@ func TestGitHubAppCreateKeepsTheKeyWhenStoringItFails(t *testing.T) {
 	// The key goes to a file rather than being lost, and the app is
 	// recorded with store file.
 	keyFile := filepath.Join(reg.World.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
-	if got, _ := os.ReadFile(keyFile); string(got) != spec.Keys(t)[3].KeyPEM {
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
 		t.Errorf("the key isn't in %s", keyFile)
 	}
 

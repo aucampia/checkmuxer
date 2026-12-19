@@ -59,8 +59,13 @@ func write(t *testing.T, path, text string) {
 		t.Fatal(err)
 	}
 
-	_, _ = f.WriteString(text)
-	_ = f.Close()
+	if _, err := f.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCollectorReadsEverythingAcrossPausesAndWriters(t *testing.T) {
@@ -92,7 +97,7 @@ func TestCollectorReadsEverythingAcrossPausesAndWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	logged, _ := os.ReadFile(logPath)
+	logged := readFile(t, logPath)
 	if out.String() != "one\ntwo, no newline" || errOut.String() != "warn\n" {
 		t.Errorf("echoed %q and %q", out.String(), errOut.String())
 	}

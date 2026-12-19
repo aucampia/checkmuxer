@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,7 +18,11 @@ func Journal(t *testing.T, env Env) ([]state.Record, []error) {
 		errs    []error
 	)
 
-	dirs, _ := filepath.Glob(filepath.Join(env["CHECKMUXER_STATE_DIR"], "*"))
+	dirs, err := filepath.Glob(filepath.Join(env["CHECKMUXER_STATE_DIR"], "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	for _, dir := range dirs {
 		r, e := state.Journal{Dir: dir}.Read()
 		records = append(records, r...)
@@ -33,13 +38,25 @@ func StateFiles(t *testing.T, env Env) []string {
 
 	var files []string
 
-	_ = filepath.WalkDir(env["CHECKMUXER_STATE_DIR"], func(path string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
+	if err := filepath.WalkDir(env["CHECKMUXER_STATE_DIR"], func(path string, d os.DirEntry, err error) error {
+		// A file deleted while the walk runs, or no state directory, has
+		// nothing to list.
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if !d.IsDir() {
 			files = append(files, path)
 		}
 
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	return files
 }

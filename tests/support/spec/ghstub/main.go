@@ -39,10 +39,15 @@ func main() {
 
 	var stdin []byte
 	if reads(args) {
-		stdin, _ = io.ReadAll(os.Stdin)
+		var err error
+		if stdin, err = io.ReadAll(os.Stdin); err != nil {
+			stubFailed(err)
+		}
 	}
 
-	logRun(args, stdin)
+	if err := logRun(args, stdin); err != nil {
+		stubFailed(err)
+	}
 
 	out, err := run(args, stdin)
 	if err != nil {
@@ -57,7 +62,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	_, _ = os.Stdout.Write(out)
+	if _, err := os.Stdout.Write(out); err != nil {
+		stubFailed(err)
+	}
+}
+
+// stubFailed stops the stub on a failure of its own rather than of the
+// command it stands in for.
+func stubFailed(err error) {
+	fmt.Fprintln(os.Stderr, "gh stub: "+err.Error())
+	os.Exit(1)
 }
 
 // reads says whether the command reads stdin.
@@ -65,25 +79,29 @@ func reads(args []string) bool {
 	return len(args) >= 2 && args[0] == cmdSecret && args[1] == subSet
 }
 
-func logRun(args []string, stdin []byte) {
+func logRun(args []string, stdin []byte) error {
 	path := os.Getenv("CHECKMUXER_SPEC_GH_LOG")
 	if path == "" {
-		return
+		return nil
 	}
 
-	line, _ := json.Marshal(struct { //nolint:errchkjson // Strings only.
+	line, err := json.Marshal(struct {
 		Args   []string `json:"args"`
 		Stdin  string   `json:"stdin"`
 		GHHost string   `json:"gh_host"`
 	}{args, string(stdin), os.Getenv("GH_HOST")})
+	if err != nil {
+		return err
+	}
 
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
-		return
+		return err
 	}
-	defer f.Close()
 
-	_, _ = f.Write(append(line, '\n'))
+	_, err = f.Write(append(line, '\n'))
+
+	return errors.Join(err, f.Close())
 }
 
 // flags splits args into the positional ones and the flags, each flag's
@@ -237,14 +255,19 @@ func call(method, path string, body any) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 
-	data, _ := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		var msg struct {
 			Message string `json:"message"`
 		}
 
-		_ = json.Unmarshal(data, &msg)
+		if err := json.Unmarshal(data, &msg); err != nil {
+			msg.Message = strings.TrimSpace(string(data))
+		}
 
 		return nil, &httpError{status: resp.StatusCode, message: msg.Message, url: req.URL.String()}
 	}
@@ -354,7 +377,10 @@ func secretSet(name string, fl map[string][]string, stdin []byte) error {
 					ID int64 `json:"id"`
 				}
 
-				_ = json.Unmarshal(data, &repo)
+				if err := json.Unmarshal(data, &repo); err != nil {
+					return err
+				}
+
 				ids = append(ids, repo.ID)
 			}
 

@@ -54,7 +54,11 @@ func run() int {
 		return fail("a gh run hit GitHub's rate limit earlier, so no more run")
 	}
 
-	count, last := readState(filepath.Join(dir, "state"))
+	count, last, err := readState(filepath.Join(dir, "state"))
+	if err != nil {
+		return fail("%v", err)
+	}
+
 	if count >= maxCalls {
 		return fail("this run made %d gh calls, its most; a test may be looping", count)
 	}
@@ -69,11 +73,17 @@ func run() int {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, io.MultiWriter(os.Stderr, &stderr)
 	runErr := cmd.Run()
 
-	writeState(filepath.Join(dir, "state"), count+1, time.Now())
+	// Without its state, the next run would neither wait nor count this one.
+	if err := writeState(filepath.Join(dir, "state"), count+1, time.Now()); err != nil {
+		return fail("%v", err)
+	}
+
 	appendLog(filepath.Join(dir, "calls.log"), os.Args[1:], runErr)
 
 	if runErr != nil && rateLimited.Match(stderr.Bytes()) {
-		_ = os.WriteFile(filepath.Join(dir, "rate-limited"), stderr.Bytes(), 0o600)
+		if err := os.WriteFile(filepath.Join(dir, "rate-limited"), stderr.Bytes(), 0o600); err != nil {
+			return fail("recording the rate limit: %v", err)
+		}
 	}
 
 	if exitErr, ok := errors.AsType[*exec.ExitError](runErr); ok {
@@ -87,21 +97,35 @@ func run() int {
 	return 0
 }
 
-func readState(path string) (int, time.Time) {
+// readState reads the calls made and when the last ended, none before the
+// first call.
+func readState(path string) (int, time.Time, error) {
 	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, time.Time{}, nil
+	}
+
 	if err != nil {
-		return 0, time.Time{}
+		return 0, time.Time{}, err
 	}
 
 	count, nanos, _ := strings.Cut(strings.TrimSpace(string(data)), " ")
-	n, _ := strconv.Atoi(count)
-	ns, _ := strconv.ParseInt(nanos, 10, 64)
 
-	return n, time.Unix(0, ns)
+	n, err := strconv.Atoi(count)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("%s: %w", path, err)
+	}
+
+	ns, err := strconv.ParseInt(nanos, 10, 64)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("%s: %w", path, err)
+	}
+
+	return n, time.Unix(0, ns), nil
 }
 
-func writeState(path string, count int, last time.Time) {
-	_ = os.WriteFile(path, fmt.Appendf(nil, "%d %d\n", count, last.UnixNano()), 0o600)
+func writeState(path string, count int, last time.Time) error {
+	return os.WriteFile(path, fmt.Appendf(nil, "%d %d\n", count, last.UnixNano()), 0o600)
 }
 
 func appendLog(path string, args []string, err error) {

@@ -283,8 +283,13 @@ func TestSARIFUpload(t *testing.T) {
 	var buf bytes.Buffer
 
 	zw := gzip.NewWriter(&buf)
-	_, _ = zw.Write([]byte(`{"runs":[]}`))
-	_ = zw.Close()
+	if _, err := zw.Write([]byte(`{"runs":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	_, _, err := client.CodeScanning.UploadSarif(t.Context(), "o", "r", gh.SarifAnalysis{
 		CommitSHA:   "abc123",

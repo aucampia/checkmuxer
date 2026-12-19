@@ -28,7 +28,11 @@ func TestKillGroupOnCancelKillsTheChildrenToo(t *testing.T) {
 	killGroupOnCancel(cmd)
 
 	start := time.Now()
-	_ = cmd.Run()
+
+	// Its context ends it, so it fails; what counts is how long it took.
+	if err := cmd.Run(); err == nil {
+		t.Error("the run ended without its context ending it")
+	}
 
 	if took := time.Since(start); took > outputWait+5*time.Second {
 		t.Errorf("the run took %s after its context ended", took)
@@ -43,7 +47,9 @@ func TestKillGroupOnCancelKillsTheChildrenToo(t *testing.T) {
 	// signal 0 says so within a moment.
 	deadline := time.Now().Add(5 * time.Second)
 	for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
-		if out, _ := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output(); strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+		// ps fails once the pid is gone, which the loop then sees.
+		out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+		if err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
 			return
 		}
 
@@ -51,9 +57,11 @@ func TestKillGroupOnCancelKillsTheChildrenToo(t *testing.T) {
 	}
 
 	if syscall.Kill(pid, 0) == nil {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-
 		t.Errorf("the child %d still runs", pid)
+
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

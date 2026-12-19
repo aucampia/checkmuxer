@@ -30,7 +30,7 @@ var sourcesRead sync.Once
 
 // Build builds checkmuxer into a temporary directory, for TestMain, and
 // returns a function that removes it.
-func Build() (func(), error) {
+func Build() (func() error, error) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		return nil, errors.New("can't find the spec helpers' source")
@@ -59,9 +59,7 @@ func Build() (func(), error) {
 	cmd.Dir = repoRoot
 
 	if output, err := cmd.CombinedOutput(); err != nil {
-		_ = os.RemoveAll(dir)
-
-		return nil, fmt.Errorf("go build: %w\n%s", err, output)
+		return nil, errors.Join(fmt.Errorf("go build: %w\n%s", err, output), os.RemoveAll(dir))
 	}
 
 	ghStubDir = filepath.Join(dir, "ghstub")
@@ -70,12 +68,10 @@ func Build() (func(), error) {
 	stub.Dir = repoRoot
 
 	if output, err := stub.CombinedOutput(); err != nil {
-		_ = os.RemoveAll(dir)
-
-		return nil, fmt.Errorf("go build the gh stub: %w\n%s", err, output)
+		return nil, errors.Join(fmt.Errorf("go build the gh stub: %w\n%s", err, output), os.RemoveAll(dir))
 	}
 
-	return func() { _ = os.RemoveAll(dir) }, nil
+	return func() error { return os.RemoveAll(dir) }, nil
 }
 
 // readSources reads the Go sources the binaries are built from, once, from

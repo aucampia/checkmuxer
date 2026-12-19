@@ -162,7 +162,10 @@ func get(t *testing.T, u string) (string, int) {
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	return string(body), resp.StatusCode
 }

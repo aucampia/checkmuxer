@@ -131,7 +131,7 @@ func TestFinalizeTwiceChangesNothingTheSecondTime(t *testing.T) {
 		t.Errorf("the second finalize made %d API requests, want none", after-before)
 	}
 
-	if data, _ := os.ReadFile(summary); strings.Count(string(data), "## Checks") != 1 {
+	if data := readFile(t, summary); strings.Count(data, "## Checks") != 1 {
 		t.Errorf("summary = %q, want it written once", data)
 	}
 }

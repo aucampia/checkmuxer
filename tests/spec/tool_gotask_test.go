@@ -101,7 +101,9 @@ func TestGoTaskDeferredEndCancelsOnInterrupt(t *testing.T) {
 	proc, dir := startDeferredEnd(t, fake, ": > started; exec sleep 30")
 	spec.WaitForFile(t, filepath.Join(dir, "started"))
 
-	_ = proc.SignalGroup(syscall.SIGINT)
+	if err := proc.SignalGroup(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
 
 	if res := proc.Wait(); res.TimedOut || res.ExitCode == 0 {
 		t.Fatalf("task = %+v, want it interrupted", res)

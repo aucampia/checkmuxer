@@ -55,7 +55,7 @@ func TestGitHubAppCreateRegistersTheAppAndStoresItsKey(t *testing.T) {
 		t.Fatalf("key file %s: %v, %v", keyFile, info, err)
 	}
 
-	if got, _ := os.ReadFile(keyFile); string(got) != key.KeyPEM {
+	if got := readFile(t, keyFile); got != key.KeyPEM {
 		t.Error("the key file isn't the app's key")
 	}
 
@@ -247,7 +247,7 @@ func TestGitHubAppCreateNeverWritesOverAKeyFile(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, keyFile+" is there already")
 	wantLacks(t, "stderr", res.Stderr, "registration page")
 
-	if got, _ := os.ReadFile(keyFile); string(got) != "keep me" {
+	if got := readFile(t, keyFile); got != "keep me" {
 		t.Errorf("key file = %q, overwritten", got)
 	}
 }
@@ -269,13 +269,19 @@ func TestGitHubAppSetupKeepsTheKeyInMemory(t *testing.T) {
 	// B11: with store none, the key ends up in the repository's secret alone.
 	wantRepoCreds(t, reg.World, spec.UserRepo, 33, "checkmuxer-new", "Iv23new", key)
 
-	_ = filepath.WalkDir(filepath.Dir(reg.World.DataDir()), func(path string, d os.DirEntry, _ error) error {
-		if d != nil && !d.IsDir() && strings.HasSuffix(path, ".pem") {
+	if err := filepath.WalkDir(filepath.Dir(reg.World.DataDir()), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if !d.IsDir() && strings.HasSuffix(path, ".pem") {
 			t.Errorf("the key touched the disk: %s", path)
 		}
 
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	wantContains(t, "stdout", res.Stdout, "(private key "+fp+" on stdin)")
 
@@ -301,7 +307,7 @@ func TestGitHubAppSetupWritesTheKeyWhenTheInstallFails(t *testing.T) {
 	wantExit(t, res, 1)
 
 	keyFile := reg.World.UserKeyFile()
-	if got, _ := os.ReadFile(keyFile); string(got) != spec.Keys(t)[3].KeyPEM {
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
 		t.Errorf("the key isn't in %s", keyFile)
 	}
 

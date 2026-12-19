@@ -79,8 +79,13 @@ func TestMalformedLinesAreSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _ = f.WriteString("{\"event\":\"sta\n")
-	_ = f.Close()
+	if _, err := f.WriteString("{\"event\":\"sta\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := j.Append(state.Record{Event: state.EventStart, Key: "b"}); err != nil {
 		t.Fatal(err)

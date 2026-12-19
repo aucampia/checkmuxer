@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +20,7 @@ func TestGitHubAppInstallWithoutApplyChangesNothing(t *testing.T) {
 
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
 	keyFile := w.UserAppFileStore(t)
-	before, _ := os.ReadFile(w.RecordPath())
+	before := readFile(t, w.RecordPath())
 
 	res := w.App(t, "install", "--repo", spec.UserRepo)
 	wantExit(t, res, 0)
@@ -35,7 +36,7 @@ func TestGitHubAppInstallWithoutApplyChangesNothing(t *testing.T) {
 	wantLacks(t, "stdout", res.Stdout, "PRIVATE KEY-----")
 	wantNoChanges(t, w)
 
-	if after, _ := os.ReadFile(w.RecordPath()); string(after) != string(before) {
+	if after := readFile(t, w.RecordPath()); after != before {
 		t.Error("the App record changed")
 	}
 
@@ -407,7 +408,11 @@ func TestGitHubAppInstallGeneratesANewKeyForOneRepository(t *testing.T) {
 
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 
-	entries, _ := os.ReadDir(filepath.Join(w.DataDir(), "keys", spec.AppHost))
+	entries, err := os.ReadDir(filepath.Join(w.DataDir(), "keys", spec.AppHost))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+
 	if len(entries) != 0 {
 		t.Errorf("the key is still on disk: %v", entries)
 	}

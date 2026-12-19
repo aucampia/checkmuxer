@@ -56,9 +56,9 @@ type Run struct {
 // Setup builds checkmuxer and the gh wrapper and checks the rate limits, for
 // TestMain. It returns a Run whose tests are all skipped, saying why, unless
 // CHECKMUXER_TEST_GITHUB=1 is set.
-func Setup() (*Run, func(), error) {
+func Setup() (*Run, func() error, error) {
 	r := &Run{tokens: map[string]string{}}
-	cleanup := func() {}
+	cleanup := func() error { return nil }
 
 	if os.Getenv("CHECKMUXER_TEST_GITHUB") != "1" {
 		r.skip = "CHECKMUXER_TEST_GITHUB isn't 1: run them with task test:integration"
@@ -101,7 +101,7 @@ func Setup() (*Run, func(), error) {
 		return nil, cleanup, err
 	}
 
-	cleanup = func() { _ = os.RemoveAll(dir) }
+	cleanup = func() error { return os.RemoveAll(dir) }
 	r.binDir, r.stateDir = filepath.Join(dir, "bin"), filepath.Join(dir, "state")
 	r.binary = filepath.Join(dir, "checkmuxer")
 

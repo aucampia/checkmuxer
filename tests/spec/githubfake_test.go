@@ -233,7 +233,7 @@ func TestGitHubFakeRunWritesTheReportToATemporaryFileByDefault(t *testing.T) {
 		t.Fatalf("exit code = %d, report path = %q, want 2 and a checkmuxer-fake-report-*.md file: %s", res.ExitCode, path, res.Stderr)
 	}
 
-	t.Cleanup(func() { _ = os.Remove(path) })
+	removeAtCleanup(t, path)
 
 	given := filepath.Join(t.TempDir(), "report.md")
 	if res := spec.GitHubFake(t, opts, "run", "-C", dir, "--report", given, "--", "sh", "-c", script); reportPath(res.Stderr) != given {
@@ -421,7 +421,7 @@ func TestGitHubFakeJSONReportIsTheSameOnEveryRun(t *testing.T) {
 			t.Fatalf("run %d: report path = %q, want a .json file: %s", i, path, res.Stderr)
 		}
 
-		t.Cleanup(func() { _ = os.Remove(path) })
+		removeAtCleanup(t, path)
 
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -476,7 +476,7 @@ func TestGitHubFakePosesAsTheRepositoryAndCommitGiven(t *testing.T) {
 		t.Fatalf("github fake: %+v", res)
 	}
 
-	t.Cleanup(func() { _ = os.Remove(reportPath(res.Stderr)) })
+	removeAtCleanup(t, reportPath(res.Stderr))
 
 	env, err := os.ReadFile(filepath.Join(dir, "env"))
 	if err != nil {

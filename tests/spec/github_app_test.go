@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"maps"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -82,3 +83,26 @@ func orgItem(visibility string) githubfake.OrgItem {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// readFile is the file's content, failing the test when it can't be read.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(data)
+}
+
+// removeAtCleanup deletes path once the test is done.
+func removeAtCleanup(t *testing.T, path string) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		if err := os.Remove(path); err != nil {
+			t.Error(err)
+		}
+	})
+}

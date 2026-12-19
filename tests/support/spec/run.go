@@ -49,6 +49,7 @@ type Result struct {
 
 // Process is a started command.
 type Process struct {
+	t              *testing.T
 	cmd            *exec.Cmd
 	stdout, stderr lockedBuffer
 	timer          *time.Timer
@@ -62,7 +63,7 @@ type Process struct {
 func Start(t *testing.T, opts Options, argv ...string) *Process {
 	t.Helper()
 
-	p := &Process{timedOut: make(chan struct{})}
+	p := &Process{t: t, timedOut: make(chan struct{})}
 
 	p.cmd = exec.Command(argv[0], argv[1:]...)
 	p.cmd.Dir = opts.Dir
@@ -85,13 +86,12 @@ func Start(t *testing.T, opts Options, argv ...string) *Process {
 	p.timer = time.AfterFunc(timeout, func() {
 		p.left = groupProcesses(p.cmd.Process.Pid)
 		close(p.timedOut)
-
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+		p.KillSession()
 	})
 
 	t.Cleanup(func() {
 		if p.timer.Stop() {
-			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+			p.KillSession()
 		}
 	})
 
@@ -168,9 +168,11 @@ func (p *Process) SignalGroup(sig syscall.Signal) error {
 }
 
 // KillSession kills every process in the command's session, as a cancelled
-// job's runner does.
+// job's runner does. A session that has ended already is no error.
 func (p *Process) KillSession() {
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		p.t.Errorf("killing the session of %v: %v", p.cmd.Args, err)
+	}
 }
 
 // Wait waits for the command and for its output to close.

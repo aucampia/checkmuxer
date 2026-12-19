@@ -24,7 +24,11 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 
-	cleanup()
+	if err := cleanup(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = max(code, 1)
+	}
+
 	os.Exit(code)
 }
 

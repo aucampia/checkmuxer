@@ -690,12 +690,16 @@ func TestGitHubAppSetupWritesTheKeyWhenRecordingTheAppFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(reg.World.DataDir(), 0o700) }) //nolint:gosec // A directory.
+	t.Cleanup(func() {
+		if err := os.Chmod(reg.World.DataDir(), 0o700); err != nil { //nolint:gosec // A directory.
+			t.Error(err)
+		}
+	})
 
 	res := reg.Finish(t)
 	wantExit(t, res, 1)
 
-	if got, _ := os.ReadFile(keyFile); string(got) != spec.Keys(t)[3].KeyPEM {
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
 		t.Errorf("the key isn't in %s", keyFile)
 	}
 

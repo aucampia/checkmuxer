@@ -288,7 +288,9 @@ func TestManyTerminalsAtOnceEachGetTheirOwnCheckRun(t *testing.T) {
 
 		var i int
 		for o := range owners {
-			_, _ = fmt.Sscan(o, &i)
+			if _, err := fmt.Sscan(o, &i); err != nil {
+				t.Fatal(err)
+			}
 		}
 
 		want := map[int]string{0: "success", 1: "failure"}[i%2]

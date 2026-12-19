@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"errors"
 	"maps"
 	"os/exec"
 	"slices"
@@ -303,9 +304,16 @@ func (tool toolExample) checkCancelled(t *testing.T) {
 	fake := spec.Fake(t)
 	proc, _ := tool.startSlow(t, fake)
 
-	_ = proc.SignalGroup(syscall.SIGINT)
+	if err := proc.SignalGroup(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
 
-	time.AfterFunc(3*time.Second, func() { _ = proc.SignalGroup(syscall.SIGTERM) })
+	// Once the tool has exited, its process group is gone: ESRCH.
+	time.AfterFunc(3*time.Second, func() {
+		if err := proc.SignalGroup(syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Error(err)
+		}
+	})
 
 	if res := proc.Wait(); res.TimedOut {
 		t.Fatalf("timed out after SIGINT and SIGTERM: %+v", res)
