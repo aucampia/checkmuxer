@@ -82,12 +82,21 @@ func ParseScope(v string) (Scope, bool) {
 // or whose start time couldn't be read is never stale, since that can't be
 // told.
 func (s Scope) Stale() bool {
-	host, _ := os.Hostname()
-	if s.Override != "" || s.Host != host || s.Start == "" || s.SID <= 0 {
+	if s.Override != "" || !OnThisHost(s.Host) || s.Start == "" || s.SID <= 0 {
 		return false
 	}
 
 	start, err := processStart(s.SID)
 
 	return err != nil || start != s.Start
+}
+
+// OnThisHost says host is this computer's name. An empty name, recorded
+// when it couldn't be read, is never this host, nor is any name while this
+// computer's can't be read: two computers without one would otherwise take
+// each other's processes for their own.
+func OnThisHost(host string) bool {
+	this, err := os.Hostname()
+
+	return err == nil && this != "" && host == this
 }

@@ -151,9 +151,7 @@ func collectorRunning(s *state.Session) bool {
 		return false
 	}
 
-	host, _ := os.Hostname()
-
-	return s.CollectorHost != host || unix.Kill(s.CollectorPID, 0) == nil
+	return !state.OnThisHost(s.CollectorHost) || unix.Kill(s.CollectorPID, 0) == nil
 }
 
 // waitForCollector waits for the session's opening begin to start its
@@ -174,7 +172,7 @@ func (sc *sessionContext) stopCollector(s *state.Session) {
 		return
 	}
 
-	if host, _ := os.Hostname(); s.CollectorHost == host {
+	if state.OnThisHost(s.CollectorHost) {
 		if err := unix.Kill(s.CollectorPID, unix.SIGTERM); err != nil && err != unix.ESRCH {
 			sc.warnf("could not stop the collector: %v", err)
 		}

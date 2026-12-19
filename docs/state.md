@@ -163,7 +163,9 @@ and the host name keeps two containers apart, whose session ids are often
 both small numbers from a pid namespace of their own.
 
 A session is stale when its scope's leader, on this host, no longer runs
-with that start time. Such a session can't be ended, so `begin` doesn't
+with that start time. A host name that can't be read is never this host, so
+two computers without one don't take each other's sessions or collectors for
+their own. Such a session can't be ended, so `begin` doesn't
 join it, and `finalize` cancels its check run.
 
 Two runs of the same check within one scope, such as a task run twice in
