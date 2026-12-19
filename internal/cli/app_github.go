@@ -356,11 +356,18 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	return scan, nil
 }
 
-// namesApp says whether a holder's variables are app's, or name no app.
+// namesApp says whether a holder's variables are app's, or name no app. An
+// id or client id of another app rules it out, and so does another slug,
+// unless an id or client id says it is app's.
 func (s *appSession) namesApp(holder string, vars map[string]string, app *ghapp.App) bool {
-	id, clientID := vars[varID], vars[varClientID]
-	if (id != "" && app.ID != 0 && id != strconv.FormatInt(app.ID, 10)) || (clientID != "" && app.ClientID != "" && clientID != app.ClientID) {
-		s.trace(fmt.Sprintf("%s's variables name another app (id %s, client id %s); left out", holder, orDash(id), orDash(clientID)))
+	id, clientID, slug := vars[varID], vars[varClientID], vars[varSlug]
+	appID := strconv.FormatInt(app.ID, 10)
+
+	other := (id != "" && app.ID != 0 && id != appID) || (clientID != "" && app.ClientID != "" && clientID != app.ClientID)
+	confirmed := names(id, appID, app.ID != 0) || names(clientID, app.ClientID, app.ClientID != "")
+
+	if other || (slug != "" && app.Slug != "" && slug != app.Slug && !confirmed) {
+		s.trace(fmt.Sprintf("%s's variables name another app (id %s, client id %s, slug %s); left out", holder, orDash(id), orDash(clientID), orDash(slug)))
 
 		return false
 	}

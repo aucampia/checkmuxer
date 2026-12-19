@@ -576,6 +576,38 @@ func TestGitHubAppLeavesAnotherAppsCredentialsAlone(t *testing.T) {
 	}
 }
 
+func TestGitHubAppLeavesAloneAHolderThatNamesAnotherAppBySlugAlone(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+
+	// UserSite holds another app's key, naming it by slug only.
+	w.Fake.SetRepoSecret(spec.UserSite, spec.SecretKey, w.Keys[3].KeyPEM)
+	w.Fake.SetRepoVariable(spec.UserSite, spec.VarSlug, "other-app")
+	w.Fake.SetRepoVariable(spec.UserSite, spec.VarFingerprint, spec.Fingerprint(t, w.Keys[3]))
+	fp3 := spec.Fingerprint(t, w.Keys[3])
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, fp3, spec.UserSite)
+
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == fp3 {
+			t.Errorf("recorded the other app's key: %+v", k)
+		}
+	}
+
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res = w.App(t, "delete", "--remove-credentials", "--apply")
+	wantExit(t, res, 0)
+
+	if got, _ := w.Fake.RepoSecret(spec.UserSite, spec.SecretKey); got != w.Keys[3].KeyPEM {
+		t.Error("deleted the other app's secret")
+	}
+}
+
 func TestGitHubAppSaysWhenItStoppedPartWayThroughAStep(t *testing.T) {
 	t.Parallel()
 
