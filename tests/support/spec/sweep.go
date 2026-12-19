@@ -40,7 +40,13 @@ type SweepCase struct {
 	// Exit is what the command exits with without a fault: 0, or 1 in a
 	// world it refuses.
 	Exit int
+	// secondHost says the world's host is reached only by --hostname, as
+	// OnSecondHost makes it.
+	secondHost bool
 }
+
+// onSecondHost ends the name of a case on the second host.
+const onSecondHost = ", on a second host"
 
 // The failures the sweep makes at each changing request.
 const (
@@ -72,10 +78,16 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	sweep := newKnownRuns(t, known)
 
 	for _, c := range cases {
-		t.Run(c.Name, func(t *testing.T) {
-			t.Parallel()
-			sweepCase(t, c, sweep)
-		})
+		on := c
+		on.Name += onSecondHost
+		on.secondHost = true
+
+		for _, c := range []SweepCase{c, on} {
+			t.Run(c.Name, func(t *testing.T) {
+				t.Parallel()
+				sweepCase(t, c, sweep)
+			})
+		}
 	}
 }
 
@@ -136,6 +148,10 @@ func (k *knownRuns) makes(c string, runs []string) {
 func (k *knownRuns) judge(t *testing.T, name string, problems []string) {
 	t.Helper()
 
+	// A case on the second host breaks what it does on the first, so they
+	// share their known failures.
+	run := strings.Replace(name, onSecondHost+" | ", " | ", 1)
+
 	byRule := map[string][]string{}
 
 	for _, p := range problems {
@@ -144,14 +160,14 @@ func (k *knownRuns) judge(t *testing.T, name string, problems []string) {
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(k.known)) {
-		run, rule := splitKnown(key)
-		if run == name && len(byRule[rule]) == 0 {
+		knownRun, rule := splitKnown(key)
+		if knownRun == run && len(byRule[rule]) == 0 {
 			t.Errorf("%q is listed as a known failure (%s), but doesn't break %s now: take it off the list", name, k.known[key], rule)
 		}
 	}
 
 	for _, rule := range slices.Sorted(maps.Keys(byRule)) {
-		if why, ok := k.known[name+" | "+rule]; ok {
+		if why, ok := k.known[run+" | "+rule]; ok {
 			t.Logf("known failure (%s):\n  %s", why, strings.Join(byRule[rule], "\n  "))
 		} else {
 			t.Errorf("%s breaks %s:\n  %s", name, rule, strings.Join(byRule[rule], "\n  "))
@@ -211,6 +227,7 @@ func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
 	}
 
 	problems := tagged("B8", otherAppsLeftAlone(t, w, c.App, before, base))
+	problems = append(problems, tagged("B14", onTheHost(t, w))...)
 	if res.ExitCode == 0 {
 		problems = append(problems, c.succeeded(t, w, before)...)
 	} else {
@@ -377,9 +394,11 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	}
 
 	// Running it again, the command the output names or the same one,
-	// finishes the job.
-	again := c.run(t, w, c.nextArgs(res, args))
+	// from outside any repository, finishes the job, on the same host.
+	again := c.run(t, w.Elsewhere(t), c.nextArgs(res, args))
 	end := w.snapshot(t)
+
+	problems = append(problems, tagged("B14", onTheHost(t, w))...)
 
 	// Running it again mustn't touch another app's credentials either.
 	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, end))...)
@@ -455,7 +474,12 @@ func (c SweepCase) world(t *testing.T) (*AppWorld, []string) {
 		t.Fatal(err)
 	}
 
-	return w, c.Setup(t, w)
+	args := c.Setup(t, w)
+	if c.secondHost {
+		args = w.OnSecondHost(args)
+	}
+
+	return w, args
 }
 
 // run runs the command with args in w, logging what it printed.
@@ -549,6 +573,23 @@ func shellFields(line string) []string {
 	}
 
 	return out
+}
+
+// onTheHost checks "Suggested commands act on the same server" (B14):
+// every gh command the world's runs made but `gh auth status`, which
+// looks for the host, went to the world's host.
+func onTheHost(t *testing.T, w *AppWorld) []string {
+	t.Helper()
+
+	var problems []string
+
+	for _, r := range w.GHRuns(t) {
+		if r.GHHost != AppHost && !strings.HasPrefix(r.Line(), "gh auth status") {
+			problems = append(problems, fmt.Sprintf("%s ran against %q, not %s", r.Line(), r.GHHost, AppHost))
+		}
+	}
+
+	return problems
 }
 
 // stoppedAtRateLimit checks "A rate limit stops the session" (B1): the
