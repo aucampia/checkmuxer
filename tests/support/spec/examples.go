@@ -64,15 +64,16 @@ func Example(t *testing.T, name string) string {
 }
 
 // exampleFiles leaves out what running an example in place leaves behind,
-// such as checkmuxer's state, whose FIFOs os.CopyFS can't copy, and the
-// Maven and Gradle examples' build output.
+// such as checkmuxer's state, whose FIFOs os.CopyFS can't copy, the
+// Maven and Gradle examples' build output and the npm example's
+// node_modules, which each copy installs for itself.
 type exampleFiles struct{ fs.FS }
 
 func (f exampleFiles) ReadDir(name string) ([]fs.DirEntry, error) {
 	entries, err := fs.ReadDir(f.FS, name)
 
 	return slices.DeleteFunc(entries, func(e fs.DirEntry) bool {
-		return slices.Contains([]string{".cache", ".task", ".tmp", ".gradle", "build", "target"}, e.Name()) || (!e.Type().IsRegular() && !e.IsDir() && e.Type()&fs.ModeSymlink == 0)
+		return slices.Contains([]string{".cache", ".task", ".tmp", ".gradle", "build", "target", "node_modules"}, e.Name()) || (!e.Type().IsRegular() && !e.IsDir() && e.Type()&fs.ModeSymlink == 0)
 	}), err
 }
 
@@ -104,4 +105,23 @@ func JVMCaches(t *testing.T) Env {
 		"GRADLE_USER_HOME": filepath.Join(home, ".gradle"),
 		"GRADLE_OPTS":      "-Dorg.gradle.daemon.idletimeout=10000",
 	}
+}
+
+// NpmCache points npm at the user's own cache, which a test's HOME of its
+// own would hide, so the npm example's npm ci downloads its packages once
+// rather than in every test.
+func NpmCache(t *testing.T) []string {
+	t.Helper()
+
+	cache := os.Getenv("npm_config_cache")
+	if cache == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatalf("finding HOME: %v", err)
+		}
+
+		cache = filepath.Join(home, ".npm")
+	}
+
+	return []string{"npm_config_cache", cache}
 }

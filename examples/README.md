@@ -8,7 +8,7 @@ each holds:
 - [`go-task/`](go-task/): `Taskfile.yml`
 - [`make/`](make/): `Makefile`, for GNU make
 - [`mise/`](mise/): `mise.toml`
-- [`npm/`](npm/): `package.json`, with `scripts/` for what a script can't do
+- [`npm/`](npm/): `package.json`, with `npm-run-all2` to run every script
 - [`shell/`](shell/): `checks.sh`, a POSIX shell script with a function for
   each check
 - [`python/`](python/): `checks.py`, a Python runner
@@ -162,7 +162,7 @@ task example:mise:gha:exec -- mise run --continue-on-error validate
 task example:mise:gha:exec -- mise run docs-fifo
 ```
 
-npm, whose docs checks run the shell example's `checks.sh`:
+npm, whose tasks run `npm ci` first to install `npm-run-all2`:
 
 ```sh
 task example:npm:gha:exec -- npm run -s validate

@@ -18,6 +18,11 @@ vars:
       python: python3 checks.py
       maven: ./checks.sh
       gradle: ./checks.sh
+  # What an example needs done in it before it runs, such as installing
+  # its dependencies.
+  EXAMPLE_SETUP:
+    map:
+      npm: npm ci --no-audit --no-fund
   # The examples that build a real Java project, which their failing.patch
   # breaks in place of a fake tool, and whose reports are written from a
   # copy of the example, so their build output stays out of examples/.
@@ -63,6 +68,8 @@ tasks:
           enum: {ref: .EXAMPLES}
     dir: examples/{{.EXAMPLE}}
     cmds:
+      - task: _setup
+        vars: {EXAMPLE: '{{.EXAMPLE}}'}
       - >-
         env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} npm_config_update_notifier=false {{.COMMAND}}
 
@@ -85,8 +92,6 @@ tasks:
       - '{{.CM_BEGIN}}'
       - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}{{end}}'
       - defer: rm -rf {{.REPORTS_CHECK_DIR | q}}
-      - cmd: >-
-          { tail -n +3 examples/npm/scripts/checks.sh | cmp - <(tail -n +3 examples/shell/checks.sh) || { echo 'examples/npm/scripts/checks.sh differs from examples/shell/checks.sh' >&2; exit 1; }; } {{.CM_TEE}}
       - for: {var: CHECKED_EXAMPLES}
         task: _reports
         vars: {EXAMPLE: '{{.ITEM}}', OUT_DIR: '{{.REPORTS_CHECK_DIR}}'}
@@ -152,8 +157,18 @@ tasks:
           sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' "${report}" > "${report}.tmp" &&
           mv "${report}.tmp" "${report}"
 
+  _setup:
+    internal: true
+    run: when_changed
+    dir: examples/{{.EXAMPLE}}
+    cmds:
+      - cmd: npm_config_update_notifier=false {{get .EXAMPLE_SETUP .EXAMPLE}}
+        if: '{{hasKey .EXAMPLE_SETUP .EXAMPLE}}'
+
   _fake:
     internal: true
     cmds:
+      - task: _setup
+        vars: {EXAMPLE: '{{.EXAMPLE}}'}
       - cmd: >-
           {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
