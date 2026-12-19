@@ -59,7 +59,7 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 		}
 	}
 
-	scan, err := s.scanHolders(app.Owner, isOrg)
+	scan, err := s.scanHolders(app, app.Owner, isOrg)
 	if err != nil {
 		return err
 	}

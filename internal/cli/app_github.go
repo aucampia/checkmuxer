@@ -303,8 +303,10 @@ type holderScan struct {
 }
 
 // scanHolders reads the variables of owner, when an organization, and of
-// each of its repositories, one call at a time.
-func (s *appSession) scanHolders(owner string, isOrg bool) (*holderScan, error) {
+// each of its repositories, one call at a time. Those whose variables name
+// another app than app are left out, so another app's credentials are
+// never taken for app's.
+func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*holderScan, error) {
 	scan := &holderScan{owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}}
 
 	if isOrg {
@@ -319,8 +321,8 @@ func (s *appSession) scanHolders(owner string, isOrg bool) (*holderScan, error) 
 			}
 
 			scan.unreadable = append(scan.unreadable, owner)
-		} else if app := appOnly(vars); len(app) > 0 {
-			scan.vars[owner] = app
+		} else if own := appOnly(vars); len(own) > 0 && s.namesApp(owner, own, app) {
+			scan.vars[owner] = own
 		}
 	}
 
@@ -341,12 +343,24 @@ func (s *appSession) scanHolders(owner string, isOrg bool) (*holderScan, error) 
 			continue
 		}
 
-		if app := appOnly(vars); len(app) > 0 {
-			scan.vars[r.FullName] = app
+		if own := appOnly(vars); len(own) > 0 && s.namesApp(r.FullName, own, app) {
+			scan.vars[r.FullName] = own
 		}
 	}
 
 	return scan, nil
+}
+
+// namesApp says whether a holder's variables are app's, or name no app.
+func (s *appSession) namesApp(holder string, vars map[string]string, app *ghapp.App) bool {
+	id, clientID := vars[varID], vars[varClientID]
+	if (id != "" && app.ID != 0 && id != strconv.FormatInt(app.ID, 10)) || (clientID != "" && app.ClientID != "" && clientID != app.ClientID) {
+		s.trace(fmt.Sprintf("%s's variables name another app (id %s, client id %s); left out", holder, orDash(id), orDash(clientID)))
+
+		return false
+	}
+
+	return true
 }
 
 func appOnly(vars map[string]string) map[string]string {

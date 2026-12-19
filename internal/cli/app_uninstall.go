@@ -324,7 +324,7 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 		return nil
 	}
 
-	scan, err := s.scanHolders(app.Owner, app.OwnerType == ghapp.OwnerOrganization)
+	scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
 	if err != nil {
 		return err
 	}
@@ -446,7 +446,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 			s.sayf("The App record keeps key store org for %s; install --org sets the organization's secret again.", app.Slug)
 		}
 
-		scan, err := s.scanHolders(org, true)
+		scan, err := s.scanHolders(app, org, true)
 		if isRateLimit(err) {
 			return errors.Join(err, s.saveRecord(rec))
 		}

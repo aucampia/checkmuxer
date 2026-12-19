@@ -41,7 +41,7 @@ func (c *GitHubAppKeyListCmd) Run(env *Env) error {
 			return err
 		}
 
-		scan, err := s.scanHolders(app.Owner, app.OwnerType == ghapp.OwnerOrganization)
+		scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
 		if err != nil {
 			return err
 		}
@@ -166,7 +166,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 			return fmt.Errorf("the key %s is the one in key store %s; rotate it first with `checkmuxer github app key rotate`", c.Key, app.KeyStore)
 		}
 
-		scan, err := s.scanHolders(app.Owner, app.OwnerType == ghapp.OwnerOrganization)
+		scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
 		if err != nil {
 			return err
 		}
@@ -267,7 +267,7 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 
 	storeHolds := entry != nil && entry.Stored && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring)
 
-	scan, err := s.scanHolders(app.Owner, app.OwnerType == ghapp.OwnerOrganization)
+	scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
 	if err != nil {
 		return err
 	}

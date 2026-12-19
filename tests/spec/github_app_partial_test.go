@@ -543,3 +543,34 @@ func TestGitHubAppInstallRestoresTheOrganizationsMissingIdentityVariables(t *tes
 		tt.want(t, v)
 	}
 }
+
+func TestGitHubAppLeavesAnotherAppsCredentialsAlone(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	// UserSite holds another app's credentials.
+	w.SetRepoCreds(t, spec.UserSite, 99, "other-app", "Iv23other", w.Keys[3])
+	fp3 := spec.Fingerprint(t, w.Keys[3])
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, fp3, spec.UserSite)
+
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == fp3 {
+			t.Errorf("recorded the other app's key: %+v", k)
+		}
+	}
+
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res = w.App(t, "delete", "--remove-credentials", "--apply")
+	wantExit(t, res, 0)
+
+	if got, _ := w.Fake.RepoSecret(spec.UserSite, spec.SecretKey); got != w.Keys[3].KeyPEM {
+		t.Error("deleted the other app's secret")
+	}
+}
