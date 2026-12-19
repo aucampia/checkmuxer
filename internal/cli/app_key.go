@@ -109,9 +109,10 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 			}
 		}
 
-		if len(k.Holders) == 0 && !k.Stored {
-			k.Orphaned = true
-		}
+		// Recomputed from this scan, so a key GitHub shows held again is no
+		// longer orphaned, and one an unreadable holder may hold isn't
+		// called orphaned.
+		k.Orphaned = len(k.Holders) == 0 && !k.Stored && len(scan.unreadable) == 0
 
 		if k.Orphaned {
 			orphans = append(orphans, fp)
