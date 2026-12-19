@@ -78,7 +78,7 @@ type foundApp struct {
 // the App record, the organization's and the repository's variables, and the
 // organization's installations, and adds it to rec when it came from
 // elsewhere.
-func (s *appSession) findApp(rec *ghapp.RecordFile, o findOpts) (*foundApp, error) {
+func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	var sources []appSource
 
 	if o.flags.given() {
@@ -342,7 +342,7 @@ func (e *noAppError) Error() string { return e.msg }
 
 // pickApp is the recorded app for --owner, or the only one on the server,
 // for the commands that take --owner.
-func (s *appSession) pickApp(rec *ghapp.RecordFile, owner string) (*ghapp.App, error) {
+func (s *appSession) pickApp(rec *appRecord, owner string) (*ghapp.App, error) {
 	if owner != "" {
 		if app := rec.Record.Find(s.server, owner); app != nil {
 			return app, nil

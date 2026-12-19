@@ -114,7 +114,7 @@ linters:
           msg: change files through the github app session, such as s.removeFile
         - pattern: ^atomicfile\.WriteFile$
           msg: change files through the github app session, such as s.removeFile
-        - pattern: ^ghapp\.(WriteNewKeyFile|ReplaceKeyFile|RecordFile\.Save)$
+        - pattern: ^ghapp\.(WriteNewKeyFile|ReplaceKeyFile|LockedRecord\.Save)$
           msg: write key files and the App record through the github app session, s.writeKeyFile, s.replaceKeyFile or s.saveRecord
         - pattern: ^ghapp\.Keyring\.(Set|Delete)$
           msg: change the keyring through the github app session, s.keyringSet or s.keyringDelete

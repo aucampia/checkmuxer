@@ -46,25 +46,21 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 			return err
 		}
 
-		reg, err := s.prepareRegistration(regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile})
+		// With --apply the lock is held from here through the browser flow,
+		// so no other command records an app meanwhile.
+		rec, err := s.openRecord()
+		if err != nil {
+			return err
+		}
+		defer rec.Close()
+
+		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile})
 		if err != nil {
 			return err
 		}
 
 		if !s.apply {
 			return s.describeRegistration(reg)
-		}
-
-		rec, err := s.lockRecord()
-		if err != nil {
-			return err
-		}
-		defer rec.Close()
-
-		// Another command may have recorded an app while this one waited for
-		// the lock.
-		if err := s.noAppYet(rec, reg.owner); err != nil {
-			return err
 		}
 
 		app, key, err := s.register(reg)
@@ -120,7 +116,7 @@ type registration struct {
 }
 
 // noAppYet stops when the record has an app of owner already.
-func (s *appSession) noAppYet(rec *ghapp.RecordFile, owner string) error {
+func (s *appSession) noAppYet(rec *appRecord, owner string) error {
 	if app := rec.Record.Find(s.server, owner); app != nil {
 		return fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `%s`",
 			owner, app.Slug, s.host, s.cmd("delete --owner "+owner))
@@ -131,7 +127,7 @@ func (s *appSession) noAppYet(rec *ghapp.RecordFile, owner string) error {
 
 // prepareRegistration checks everything that can be checked before the app
 // is registered, so no key is made with nowhere to go.
-func (s *appSession) prepareRegistration(o regOpts) (*registration, error) {
+func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registration, error) {
 	reg := &registration{owner: o.owner, store: o.store, keyFile: o.keyFile}
 
 	if reg.owner == "" {
@@ -149,14 +145,11 @@ func (s *appSession) prepareRegistration(o regOpts) (*registration, error) {
 		reg.isOrg = true
 	}
 
-	rec, err := ghapp.ReadRecord(ghapp.RecordPath(s.dataDir))
-	if err != nil {
-		return nil, err
-	}
-
 	if err := s.noAppYet(rec, reg.owner); err != nil {
 		return nil, err
 	}
+
+	var err error
 
 	free := false
 	if reg.isOrg {
@@ -383,7 +376,7 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 // storing fails, or is interrupted, the key goes to the default file path
 // rather than being lost, the app is recorded with store file, and it
 // stops.
-func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key, rec *ghapp.RecordFile) error {
+func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key, rec *appRecord) error {
 	err := s.putInStore(reg, app, key)
 
 	// With store none there is nothing to store: the app is recorded, and an

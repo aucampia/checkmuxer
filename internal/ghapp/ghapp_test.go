@@ -445,10 +445,6 @@ func TestRecordLocking(t *testing.T) {
 		t.Fatalf("ghapp.ReadRecord = %+v, %v", f, err)
 	}
 
-	if err := f.Save(); err == nil {
-		t.Error("saved without the lock")
-	}
-
 	locked, err := ghapp.LockRecord(t.Context(), path, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -460,7 +456,7 @@ func TestRecordLocking(t *testing.T) {
 	}
 
 	waited := make(chan struct{})
-	done := make(chan *ghapp.RecordFile)
+	done := make(chan *ghapp.LockedRecord)
 
 	go func() {
 		second, err := ghapp.LockRecord(t.Context(), path, func() { close(waited) })
@@ -482,6 +478,10 @@ func TestRecordLocking(t *testing.T) {
 
 	if err := locked.Close(); err != nil {
 		t.Fatal(err)
+	}
+
+	if err := locked.Save(); err == nil {
+		t.Error("saved after the lock was released")
 	}
 
 	second := <-done

@@ -42,7 +42,7 @@ func (c *GitHubAppDeleteCmd) Run(env *Env) error {
 	})
 }
 
-func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCreds bool) error {
+func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool) error {
 	isOrg := app.OwnerType == ghapp.OwnerOrganization
 
 	key, keyErr := s.storedKey(app)

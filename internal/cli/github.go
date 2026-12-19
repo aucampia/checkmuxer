@@ -71,7 +71,15 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			return err
 		}
 
-		reg, err := s.prepareRegistration(regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile, repo: repo})
+		// With --apply the lock is held from here through the browser flow,
+		// so no other command records an app meanwhile.
+		rec, err := s.openRecord()
+		if err != nil {
+			return err
+		}
+		defer rec.Close()
+
+		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile, repo: repo})
 		if err != nil {
 			return err
 		}
@@ -92,16 +100,6 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			}
 
 			return nil
-		}
-
-		rec, err := s.lockRecord()
-		if err != nil {
-			return err
-		}
-		defer rec.Close()
-
-		if err := s.noAppYet(rec, reg.owner); err != nil {
-			return err
 		}
 
 		s.plan("register the app", "store its key")

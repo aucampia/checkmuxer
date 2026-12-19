@@ -257,7 +257,7 @@ func (s *appSession) oldKey(app *ghapp.App, flag string) (string, error) {
 	return "", fmt.Errorf("the app %s keeps no key (key store none), so there is no stored key to rotate; give --key", app.Slug)
 }
 
-func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppKeyRotateCmd) error {
+func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotateCmd) error {
 	old, err := s.oldKey(app, c.Key)
 	if err != nil {
 		return err

@@ -143,8 +143,17 @@ func (a *App) RemoveHolder(holder string) {
 	}
 }
 
-// RecordFile is the App record open for reading and, when locked, writing.
-type RecordFile struct {
+// RecordSnapshot is the App record read without its lock, for a command
+// that doesn't write it. It has no Save: what a command writes is decided
+// from a LockedRecord.
+type RecordSnapshot struct {
+	Path   string
+	Record Record
+}
+
+// LockedRecord is the App record read under its lock, held until Close, so
+// what a command decides from it is still so when it saves it.
+type LockedRecord struct {
 	Path   string
 	Record Record
 	lock   *os.File
@@ -153,12 +162,12 @@ type RecordFile struct {
 // RecordPath is apps.yaml in dataDir, $XDG_DATA_HOME/checkmuxer.
 func RecordPath(dataDir string) string { return filepath.Join(dataDir, "apps.yaml") }
 
-// ReadRecord reads the record at path without locking it, for commands that
-// don't write it. A record that isn't there is empty.
-func ReadRecord(path string) (*RecordFile, error) {
-	f := &RecordFile{Path: path}
+// ReadRecord reads the record at path without locking it. A record that
+// isn't there is empty.
+func ReadRecord(path string) (*RecordSnapshot, error) {
+	f := &RecordSnapshot{Path: path}
 
-	return f, f.read()
+	return f, readRecord(path, &f.Record)
 }
 
 // lockPoll is how often LockRecord tries the lock again while another
@@ -168,7 +177,7 @@ const lockPoll = 200 * time.Millisecond
 // LockRecord takes the record's lock, held until Close, then reads it.
 // waiting is called when another command holds the lock; it then tries
 // again until it gets it, or ctx ends.
-func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, error) {
+func LockRecord(ctx context.Context, path string, waiting func()) (*LockedRecord, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -199,8 +208,8 @@ func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, 
 		}
 	}
 
-	f := &RecordFile{Path: path, lock: lock}
-	if err := f.read(); err != nil {
+	f := &LockedRecord{Path: path, lock: lock}
+	if err := readRecord(path, &f.Record); err != nil {
 		return nil, errors.Join(err, f.Close())
 	}
 
@@ -208,7 +217,7 @@ func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, 
 }
 
 // Close releases the lock.
-func (f *RecordFile) Close() error {
+func (f *LockedRecord) Close() error {
 	if f.lock == nil {
 		return nil
 	}
@@ -220,10 +229,10 @@ func (f *RecordFile) Close() error {
 }
 
 // Save writes the record, mode 0600, to a temporary file renamed into
-// place. It needs the lock.
-func (f *RecordFile) Save() error {
+// place. It refuses once the lock is released.
+func (f *LockedRecord) Save() error {
 	if f.lock == nil {
-		return errors.New("saving the App record without its lock")
+		return errors.New("saving the App record after its lock was released")
 	}
 
 	data, err := yaml.Marshal(&f.Record)
@@ -234,8 +243,8 @@ func (f *RecordFile) Save() error {
 	return atomicfile.WriteFile(f.Path, data)
 }
 
-func (f *RecordFile) read() error {
-	data, err := os.ReadFile(f.Path)
+func readRecord(path string, rec *Record) error {
+	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -244,8 +253,8 @@ func (f *RecordFile) read() error {
 		return err
 	}
 
-	if err := yaml.Unmarshal(data, &f.Record); err != nil {
-		return fmt.Errorf("reading %s: %w", f.Path, err)
+	if err := yaml.Unmarshal(data, rec); err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
 	}
 
 	return nil

@@ -83,7 +83,7 @@ type installOpts struct {
 	key *ghapp.Key
 	// app is setup's app, just registered.
 	app *ghapp.App
-	rec *ghapp.RecordFile
+	rec *appRecord
 }
 
 // repoPlan is what install decided for one repository.
@@ -227,7 +227,7 @@ func keySuffix(key *ghapp.Key) string {
 
 // planRepoInstall finds the app and picks the key, as B13, B14 and B15
 // say, changing nothing.
-func (s *appSession) planRepoInstall(r repoInfo, rec *ghapp.RecordFile, in installOpts) (*repoPlan, error) {
+func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts) (*repoPlan, error) {
 	full, owner, isOrg := r.FullName, r.ownerName(), r.ownerIsOrg()
 	p := &repoPlan{repo: r, source: in.source}
 

@@ -39,7 +39,7 @@ func (c *GitHubAppUninstallCmd) Run(env *Env) error {
 }
 
 // findAppOrNone is findApp for commands that go on without an app.
-func (s *appSession) findAppOrNone(rec *ghapp.RecordFile, o findOpts) (*ghapp.App, error) {
+func (s *appSession) findAppOrNone(rec *appRecord, o findOpts) (*ghapp.App, error) {
 	o.partial = true
 
 	found, err := s.findApp(rec, o)

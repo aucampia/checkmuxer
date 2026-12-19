@@ -651,30 +651,65 @@ func remoteHost(remote string) string {
 	return ""
 }
 
-// lockRecord takes the App record's lock for a command that writes it.
-func (s *appSession) lockRecord() (*ghapp.RecordFile, error) {
-	return ghapp.LockRecord(s.ctx, ghapp.RecordPath(s.dataDir), func() {
-		s.warnf("another checkmuxer command has the App record open; waiting for it")
-	})
+// appRecord is the App record a command works from: read under its lock
+// with --apply, so what the command decides from it holds until it saves it,
+// and a snapshot in a dry run, which is never saved. Only openRecord and
+// lockRecord make one.
+type appRecord struct {
+	Path   string
+	Record *ghapp.Record
+	locked *ghapp.LockedRecord
 }
 
-// openRecord opens the App record: locked with --apply, since the command
-// writes it then, and read only otherwise.
-func (s *appSession) openRecord() (*ghapp.RecordFile, error) {
+// Close releases the lock, if the record has it.
+func (r *appRecord) Close() error {
+	if r.locked == nil {
+		return nil
+	}
+
+	return r.locked.Close()
+}
+
+// lockRecord takes the App record's lock for a command that writes it,
+// saying so while another command holds it.
+func (s *appSession) lockRecord() (*appRecord, error) {
+	locked, err := ghapp.LockRecord(s.ctx, ghapp.RecordPath(s.dataDir), func() {
+		s.warnf("another checkmuxer command has the App record open; waiting for it")
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &appRecord{Path: locked.Path, Record: &locked.Record, locked: locked}, nil
+}
+
+// openRecord opens the App record before the command decides anything from
+// it: locked with --apply, since the command writes it then, and read only
+// otherwise.
+func (s *appSession) openRecord() (*appRecord, error) {
 	if s.apply {
 		return s.lockRecord()
 	}
 
-	return ghapp.ReadRecord(ghapp.RecordPath(s.dataDir))
+	snap, err := ghapp.ReadRecord(ghapp.RecordPath(s.dataDir))
+	if err != nil {
+		return nil, err
+	}
+
+	return &appRecord{Path: snap.Path, Record: &snap.Record}, nil
 }
 
-// saveRecord saves the record with --apply.
-func (s *appSession) saveRecord(rec *ghapp.RecordFile) error {
+// saveRecord saves the record with --apply, which openRecord locked.
+func (s *appSession) saveRecord(rec *appRecord) error {
 	if !s.apply {
 		return nil
 	}
 
-	return rec.Save()
+	if rec.locked == nil {
+		return errors.New("saving the App record without its lock")
+	}
+
+	return rec.locked.Save()
 }
 
 // appClient signs calls as the app with key.
