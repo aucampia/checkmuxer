@@ -127,7 +127,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
 			full, p.app.Slug, orDash(p.repoVars[varFingerprint]), p.installed.ID)
 
-		return nil
+		// The app may have been found elsewhere than the record just now.
+		return s.saveRecord(rec)
 	}
 
 	if !s.apply {

@@ -414,3 +414,21 @@ func TestGitHubAppInstallRestoresARepositorysMissingIdentityVariables(t *testing
 	wantLacks(t, "stdout", res.Stdout, "set up already")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 }
+
+func TestGitHubAppInstallRecordsTheAppItFindsOnARepositorySetUpAlready(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+
+	// No App record: the repository's variables name the app, which is
+	// installed on it already, and it is recorded.
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "set up already")
+
+	if apps := w.Record(t); len(apps) != 1 || apps[0].Slug != spec.OrgAppSlug {
+		t.Errorf("record = %+v", apps)
+	}
+}
