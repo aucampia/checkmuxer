@@ -131,6 +131,13 @@ func TestCredsProblemsSaysWhatKeepsARepositoryFromTheApp(t *testing.T) {
 		}
 	}
 
+	// A key whose fingerprint the variable names, but that isn't the app's.
+	w.SetRepoCreds(t, UserRepo, UserAppID, UserAppSlug, UserAppClientID, w.Keys[3])
+
+	if got := w.CredsProblems(UserRepo, UserApp); len(got) != 1 || !strings.Contains(got[0], "isn't one of app 11's") {
+		t.Errorf("CredsProblems = %v, want the key refused", got)
+	}
+
 	// The organization's, visible to the repository, count.
 	w.SetOrgCreds(t)
 
