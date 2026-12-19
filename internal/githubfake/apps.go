@@ -3,6 +3,7 @@ package githubfake
 import (
 	"context"
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"maps"
@@ -1153,4 +1154,195 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	}
 
 	return id, true
+}
+
+// State is a copy of what the `github app` commands change on GitHub.
+type State struct {
+	// DeletedApps are the ids of the apps deleted, in order.
+	DeletedApps   []int64
+	Installations []Installation
+	// RepoSecrets and RepoVars are by repository, then name.
+	RepoSecrets map[string]map[string]string
+	RepoVars    map[string]map[string]string
+	// OrgSecrets and OrgVars are by organization, then name, each with
+	// its selected repositories in order.
+	OrgSecrets map[string]map[string]OrgItem
+	OrgVars    map[string]map[string]OrgItem
+}
+
+// State is a copy of the apps' state, the installations and the Actions
+// secrets and variables.
+func (s *Server) State() State {
+	inst := s.Installations()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	st := State{
+		Installations: inst,
+		RepoSecrets:   copyNested(s.repoSecrets, func(v string) string { return v }),
+		RepoVars:      copyNested(s.repoVars, func(v string) string { return v }),
+		OrgSecrets:    copyNested(s.orgSecrets, copyOrgItem),
+		OrgVars:       copyNested(s.orgVars, copyOrgItem),
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(s.apps)) {
+		if s.apps[id].deleted {
+			st.DeletedApps = append(st.DeletedApps, id)
+		}
+	}
+
+	return st
+}
+
+func copyOrgItem(item *OrgItem) OrgItem {
+	c := *item
+	c.Repos = slices.Sorted(slices.Values(item.Repos))
+
+	return c
+}
+
+// copyNested copies m, leaving out its empty inner maps.
+func copyNested[V, W any](m map[string]map[string]V, f func(V) W) map[string]map[string]W {
+	out := map[string]map[string]W{}
+
+	for k, inner := range m {
+		if len(inner) == 0 {
+			continue
+		}
+
+		out[k] = map[string]W{}
+		for name, v := range inner {
+			out[k][name] = f(v)
+		}
+	}
+
+	return out
+}
+
+// Lines are the state one item a line, in order, for comparing states and
+// showing how they differ; values are shown by length and a hash, so a key
+// in a secret isn't shown.
+func (st State) Lines() []string {
+	var out []string
+
+	for _, id := range st.DeletedApps {
+		out = append(out, fmt.Sprintf("app %d deleted", id))
+	}
+
+	for _, in := range st.Installations {
+		out = append(out, in.String())
+	}
+
+	add := func(kind string, m map[string]map[string]string) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			for _, name := range slices.Sorted(maps.Keys(m[k])) {
+				out = append(out, fmt.Sprintf("%s %s %s = %s", kind, k, name, digest(m[k][name])))
+			}
+		}
+	}
+
+	addOrg := func(kind string, m map[string]map[string]OrgItem) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			for _, name := range slices.Sorted(maps.Keys(m[k])) {
+				it := m[k][name]
+				out = append(out, fmt.Sprintf("%s %s %s = %s, %s %v", kind, k, name, digest(it.Value), it.Visibility, it.Repos))
+			}
+		}
+	}
+
+	add("repository secret", st.RepoSecrets)
+	add("repository variable", st.RepoVars)
+	addOrg("organization secret", st.OrgSecrets)
+	addOrg("organization variable", st.OrgVars)
+
+	return out
+}
+
+// digest is v when it is short and on one line, and otherwise its length
+// and the start of its SHA-256.
+func digest(v string) string {
+	if len(v) <= 64 && !strings.ContainsAny(v, "\n") {
+		return strconv.Quote(v)
+	}
+
+	sum := sha256.Sum256([]byte(v))
+
+	return fmt.Sprintf("(%d bytes, sha256 %x)", len(v), sum[:6])
+}
+
+// SeenBy are the Actions secrets and variables a workflow in repo sees, by
+// name: the repository's own, and its organization's that are visible to
+// it, the repository's own winning where both have one.
+func (s *Server) SeenBy(repo string) (secrets, vars map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	seen := func(own map[string]string, org map[string]*OrgItem) map[string]string {
+		out := map[string]string{}
+
+		// On GitHub Free, an organization's secrets and variables reach
+		// public repositories only.
+		acct, r := s.repoOf(repo)
+		if acct != nil && r != nil && acct.Type == orgType && (acct.Plan != "free" || r.Visibility == "public") {
+			for name, it := range org {
+				if visibleTo(it, r) {
+					out[name] = it.Value
+				}
+			}
+		}
+
+		maps.Copy(out, own)
+
+		return out
+	}
+
+	owner, _, _ := strings.Cut(repo, "/")
+	repo = strings.ToLower(repo)
+
+	return seen(s.repoSecrets[repo], s.orgSecrets[strings.ToLower(owner)]),
+		seen(s.repoVars[repo], s.orgVars[strings.ToLower(owner)])
+}
+
+func visibleTo(it *OrgItem, r *Repo) bool {
+	switch it.Visibility {
+	case selectionAll:
+		return true
+	case "private":
+		return r.Visibility != "public"
+	case visSelected:
+		return slices.Contains(it.Repos, r.ID)
+	default:
+		return false
+	}
+}
+
+// DeleteRepoVariable deletes a repository's variable.
+func (s *Server) DeleteRepoVariable(repo, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.repoVars[strings.ToLower(repo)], name)
+}
+
+// DeleteOrgVariable deletes an organization's variable.
+func (s *Server) DeleteOrgVariable(org, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.orgItems(kindVariables, org), name)
+}
+
+// AppKeys are the public halves of app appID's keys, those GitHub accepts
+// its JWTs signed with; none for an app it doesn't know or that was
+// deleted.
+func (s *Server) AppKeys(appID int64) []*rsa.PublicKey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if a := s.apps[appID]; a != nil && !a.deleted {
+		return slices.Clone(a.Keys)
+	}
+
+	return nil
 }

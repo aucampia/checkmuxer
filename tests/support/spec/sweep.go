@@ -1,0 +1,976 @@
+package spec
+
+import (
+	"fmt"
+	"io/fs"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aucampia/checkmuxer/internal/githubfake"
+)
+
+// SweepCase is a `github app` command the fault sweep runs, from a world.
+type SweepCase struct {
+	// Name names the command and its world.
+	Name string
+	// Registers, when set, is the owner type, "User" or "Organization",
+	// of the app the command registers for App's owner by the manifest
+	// flow; only the steps after the registration are swept.
+	Registers string
+	// Setup sets the world up and returns the command's arguments after
+	// `github app`, which include --apply.
+	Setup func(t *testing.T, w *AppWorld) []string
+	// App is the app the command acts on.
+	App AppIdentity
+	// Given are the repositories the command gives the app, which must
+	// see credentials they can use once it succeeds.
+	Given []string
+	// Forgets says the command takes the app out of the App record.
+	Forgets bool
+	// Exit is what the command exits with without a fault: 0, or 1 in a
+	// world it refuses.
+	Exit int
+}
+
+// The failures the sweep makes at each changing request.
+const (
+	faultStatus    = "500"
+	faultRateLimit = "rate limit"
+	faultReadOnly  = "read-only"
+)
+
+// sweepDirs are the world's directories whose files the sweep tracks: the
+// App record and key files are in them.
+var sweepDirs = []string{"data", "downloads", "home", "given"}
+
+// Sweep is the fault sweep of the `github app` commands. It runs each case
+// once in its world, recording its changing requests to GitHub, any
+// method but GET and HEAD, and the directories it writes to on this
+// computer. Then, each in a fresh copy of the world, it runs the command
+// again failing one of them: each request once with a 500 and once as a
+// spent rate limit, and each directory by making it read-only. After each
+// run it checks the rules of every `github app` command, and lists what
+// breaks them.
+//
+// A run breaking a rule fails the test, unless known names the run and
+// the rule, as "CASE | FAULT | RULE", such as "... | 500 at PUT ... | B5",
+// with the bug; a run and rule known names that no longer breaks fails it
+// too, so the list keeps up with the fixes.
+func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
+	t.Helper()
+
+	var (
+		mu   sync.Mutex
+		seen = map[string]bool{}
+	)
+
+	judge := func(t *testing.T, name string, problems []string) {
+		t.Helper()
+
+		mu.Lock()
+		seen[name] = true
+		mu.Unlock()
+
+		byRule := map[string][]string{}
+
+		for _, p := range problems {
+			rule, _, _ := strings.Cut(p, ":")
+			byRule[rule] = append(byRule[rule], p)
+		}
+
+		for _, key := range slices.Sorted(maps.Keys(known)) {
+			run, rule := splitKnown(key)
+			if run == name && len(byRule[rule]) == 0 {
+				t.Errorf("%q is listed as a known failure (%s), but doesn't break %s now: take it off the list", name, known[key], rule)
+			}
+		}
+
+		for _, rule := range slices.Sorted(maps.Keys(byRule)) {
+			if why, ok := known[name+" | "+rule]; ok {
+				t.Logf("known failure (%s):\n  %s", why, strings.Join(byRule[rule], "\n  "))
+			} else {
+				t.Errorf("%s breaks %s:\n  %s", name, rule, strings.Join(byRule[rule], "\n  "))
+			}
+		}
+	}
+
+	t.Cleanup(func() {
+		for _, key := range slices.Sorted(maps.Keys(known)) {
+			run, _ := splitKnown(key)
+
+			// Root makes no read-only fault, as faults says.
+			if !seen[run] && (os.Geteuid() != 0 || !strings.Contains(run, " | "+faultReadOnly+" ")) {
+				t.Errorf("%q is listed as a known failure, but no run has that name", key)
+			}
+		}
+	})
+
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			sweepCase(t, c, judge)
+		})
+	}
+}
+
+// splitKnown splits a known failure's name into its run's and its rule.
+func splitKnown(key string) (run, rule string) {
+	before, after, ok := strings.CutLast(key, " | ")
+	if !ok {
+		return key, ""
+	}
+
+	return before, after
+}
+
+// tagged are problems, each prefixed with the rule it breaks.
+func tagged(rule string, problems []string) []string {
+	out := make([]string, 0, len(problems))
+	for _, p := range problems {
+		out = append(out, rule+": "+p)
+	}
+
+	return out
+}
+
+type judgeFunc func(t *testing.T, name string, problems []string)
+
+// fault is one failure the sweep makes.
+type fault struct {
+	// name says what fails, as in "500 at PUT /repos/o/r/actions/secrets/S".
+	name string
+	// fail, when set, fails a request.
+	fail *githubfake.Failure
+	// step is the request fail fails, as its index among the run's
+	// changing requests.
+	step int
+	// dir, when set, is the directory, relative to the world's, made
+	// read-only.
+	dir string
+}
+
+func sweepCase(t *testing.T, c SweepCase, judge judgeFunc) {
+	t.Helper()
+
+	w, args := c.world(t)
+	before := w.snapshot(t)
+	res := c.run(t, w, args)
+	base := w.snapshot(t)
+	base.exit = res.ExitCode
+
+	// A base run that stops early leaves nothing to sweep.
+	if res.ExitCode != c.Exit {
+		t.Fatalf("without a fault, it exits %d, want %d", res.ExitCode, c.Exit)
+	}
+
+	problems := tagged("B8", otherAppsLeftAlone(t, w, c.App, before, base))
+	if res.ExitCode == 0 {
+		problems = append(problems, c.succeeded(t, w, before)...)
+	} else {
+		problems = append(problems, tagged("B4", refusal(before, base, res))...)
+	}
+
+	judge(t, c.Name+" | base", problems)
+
+	for _, f := range c.faults(w, before, base) {
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			judge(t, c.Name+" | "+f.name, c.sweepFault(t, f, base))
+		})
+	}
+}
+
+// faults are the failures to make, from the base run in w.
+func (c SweepCase) faults(w *AppWorld, before, base snapshot) []fault {
+	var (
+		out      []fault
+		changing []githubfake.Request
+	)
+
+	for _, r := range w.Fake.Requests() {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			changing = append(changing, r)
+		}
+	}
+
+	from := 0
+
+	if c.Registers != "" {
+		for i, r := range changing {
+			if strings.HasPrefix(r.Path, "/app-manifests/") {
+				from = i + 1
+			}
+		}
+	}
+
+	times := map[string]int{}
+
+	for k := from; k < len(changing); k++ {
+		r := changing[k]
+		at := r.Method + " " + r.Path
+
+		times[at]++
+		if times[at] > 1 {
+			at += fmt.Sprintf(" #%d", times[at])
+		}
+
+		out = append(out,
+			fault{name: faultStatus + " at " + at, step: k, fail: &githubfake.Failure{
+				Changing: true, After: k, Times: 1, Status: http.StatusInternalServerError, Body: "Internal Server Error",
+			}},
+			fault{name: faultRateLimit + " at " + at, step: k, fail: &githubfake.Failure{
+				Changing: true, After: k, Times: 1, Status: http.StatusForbidden,
+				Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+			}})
+	}
+
+	// A read-only directory fails writes in it, but not for root.
+	if os.Geteuid() != 0 {
+		for _, dir := range base.writtenDirs(before) {
+			out = append(out, fault{name: faultReadOnly + " " + dir, dir: dir})
+		}
+	}
+
+	return out
+}
+
+// sweepFault runs the command in a fresh world, failing f, and returns the
+// rules it breaks.
+func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
+	t.Helper()
+
+	w, args := c.world(t)
+	before := w.snapshot(t)
+
+	// What was on this computer when the rate limit hit, taken in the
+	// fake's handler goroutine.
+	var (
+		atLimitMu  sync.Mutex
+		atLimit    map[string]string
+		atLimitErr error
+	)
+
+	if f.fail != nil {
+		fail := *f.fail
+		if fail.ResetIn > 0 {
+			fail.OnFail = func() {
+				files, err := w.files()
+
+				atLimitMu.Lock()
+				defer atLimitMu.Unlock()
+
+				atLimit, atLimitErr = files, err
+			}
+		}
+
+		w.Fake.Fail(fail)
+	} else {
+		dir := filepath.Join(w.dir, f.dir)
+		chmod(t, dir, 0o500)
+		t.Cleanup(func() { chmod(t, dir, 0o700) })
+	}
+
+	res := c.run(t, w, args)
+
+	if f.dir != "" {
+		chmod(t, filepath.Join(w.dir, f.dir), 0o700)
+	}
+
+	after := w.snapshot(t)
+
+	var problems []string
+
+	problems = append(problems, tagged("B2", fingerprintsHeld(before, after, res))...)
+	problems = append(problems, tagged("B3", keysKept(before, after, base, res))...)
+	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, after))...)
+
+	// It exits 0 when done and 1 when it fails; anything else, such as a
+	// crash, is neither.
+	if res.ExitCode != 0 && res.ExitCode != 1 {
+		problems = append(problems, fmt.Sprintf("exit: exits %d after the fault, want 0 or 1", res.ExitCode))
+	}
+
+	if res.ExitCode != 0 {
+		problems = append(problems, tagged("B4", refusal(before, after, res))...)
+	}
+
+	if f.fail != nil && f.fail.ResetIn > 0 {
+		problems = append(problems, tagged("B1", stoppedAtRateLimit(w, f, res))...)
+
+		atLimitMu.Lock()
+		files, err := atLimit, atLimitErr
+		atLimitMu.Unlock()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		problems = append(problems, tagged("B1", keptStillAtRateLimit(w, files, after.files, res))...)
+	}
+
+	if res.ExitCode == 0 {
+		return append(problems, c.finished(t, w, before, after, base, "exits 0 despite the fault")...)
+	}
+
+	// Running it again, the command the output names or the same one,
+	// finishes the job.
+	again := c.run(t, w, c.nextArgs(res, args))
+	end := w.snapshot(t)
+
+	// Running it again mustn't touch another app's credentials either.
+	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, end))...)
+
+	if again.ExitCode != base.exit {
+		return append(problems, fmt.Sprintf("B5: running it again exits %d, not %d as without the fault:\n%s",
+			again.ExitCode, base.exit, indent(again.Stdout+again.Stderr)))
+	}
+
+	return append(problems, c.finished(t, w, before, end, base, "running it again exits 0")...)
+}
+
+// finished checks a run that exited 0 after a fault, as how says, left the
+// same state as the base run, and the rules of a command that succeeds.
+func (c SweepCase) finished(t *testing.T, w *AppWorld, before, got, base snapshot, how string) []string {
+	t.Helper()
+
+	var problems []string
+	if base.exit == 0 {
+		problems = c.succeeded(t, w, before)
+	}
+
+	if d := diffLines(base.lines(), got.lines()); d != "" {
+		problems = append(problems, "B5: "+how+", but the end state isn't the one a run without the fault leaves:\n"+indent(d))
+	}
+
+	return problems
+}
+
+// succeeded checks the rules of a command that exits 0, from a world that
+// was as before. A repository holding another app's credentials isn't
+// given the app.
+func (c SweepCase) succeeded(t *testing.T, w *AppWorld, before snapshot) []string {
+	t.Helper()
+
+	var problems []string
+
+	others := otherAppsHolders(c.App, before)
+
+	for _, repo := range c.Given {
+		if !others[repo] {
+			problems = append(problems, tagged("B7", w.CredsProblems(repo, c.App))...)
+		}
+	}
+
+	if !c.Forgets {
+		problems = append(problems, tagged("B9", w.RecordProblems(t, c.App))...)
+	}
+
+	return problems
+}
+
+// world makes a fresh copy of the case's world.
+func (c SweepCase) world(t *testing.T) (*AppWorld, []string) {
+	t.Helper()
+
+	var w *AppWorld
+	if c.Registers != "" {
+		w = NewRegistrationWorld(t, c.App.Owner, c.Registers)
+	} else {
+		w = NewAppWorld(t, WorldOptions{})
+	}
+
+	// The keys directory and the record's lock file are there from the
+	// start, so a read-only directory fails the record's and keys' writes
+	// rather than taking the lock or making the directory.
+	keys := filepath.Join(w.DataDir(), "keys", AppHost)
+	if err := os.MkdirAll(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(w.RecordPath()+".lock", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return w, c.Setup(t, w)
+}
+
+// run runs the command with args in w, logging what it printed.
+func (c SweepCase) run(t *testing.T, w *AppWorld, args []string) Result {
+	t.Helper()
+
+	var res Result
+	if c.Registers != "" && len(args) > 0 && (args[0] == "create" || args[0] == "setup") {
+		res = w.RegisterOrEnd(t, args...)
+	} else {
+		res = w.App(t, args...)
+	}
+
+	t.Logf("github app %s: exit %d\n%s", strings.Join(args, " "), res.ExitCode, indent(res.Stdout+res.Stderr))
+
+	// A command killed for hanging didn't refuse or fail.
+	if res.TimedOut {
+		t.Fatalf("github app %s hung, and was killed", strings.Join(args, " "))
+	}
+
+	return res
+}
+
+// suggested is a command the output suggests that makes changes, in
+// backquotes or on a line of its own.
+var suggested = regexp.MustCompile("(?:`|^[ \t]+)\\S*checkmuxer github app ([^`\n]*--apply[^`\n]*)")
+
+// nextArgs are the arguments of the command a failed run's output names to
+// finish the job, or else of the same command. A command named for after a
+// required user action isn't one.
+func (c SweepCase) nextArgs(res Result, args []string) []string {
+	for _, out := range []string{res.Stderr, res.Stdout} {
+		afterAction := false
+
+		for line := range strings.Lines(out) {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+
+			if m := suggested.FindStringSubmatch(line); m != nil && !afterAction && !strings.Contains(line, requiredAction) {
+				return shellFields(m[1])
+			}
+
+			afterAction = strings.HasPrefix(line, requiredAction)
+		}
+	}
+
+	return args
+}
+
+const requiredAction = "Required user action:"
+
+// shellFields splits a command line as a POSIX shell does, for words that
+// are plain, single-quoted or backslash-escaped.
+func shellFields(line string) []string {
+	var (
+		out    []string
+		word   strings.Builder
+		inWord bool
+		quoted bool
+	)
+
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+
+		switch {
+		case quoted && ch == '\'':
+			quoted = false
+		case quoted:
+			word.WriteByte(ch)
+		case ch == '\'':
+			quoted, inWord = true, true
+		case ch == '\\' && i+1 < len(line):
+			i++
+			word.WriteByte(line[i])
+			inWord = true
+		case ch == ' ' || ch == '\t':
+			if inWord {
+				out = append(out, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteByte(ch)
+			inWord = true
+		}
+	}
+
+	if inWord {
+		out = append(out, word.String())
+	}
+
+	return out
+}
+
+// stoppedAtRateLimit checks "A rate limit stops the session" (B1): the
+// command exits 1, saying so, with no request to GitHub after the one the
+// rate limit answered.
+func stoppedAtRateLimit(w *AppWorld, f fault, res Result) []string {
+	var problems []string
+
+	if res.ExitCode != 1 {
+		problems = append(problems, fmt.Sprintf("exits %d after a rate limit, want 1", res.ExitCode))
+	}
+
+	if !strings.Contains(res.Stderr, "rate limit") {
+		problems = append(problems, "doesn't say it stopped for a rate limit:\n"+indent(res.Stderr))
+	}
+
+	reqs := w.Fake.Requests()
+	k := -1
+
+	for i, r := range reqs {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			continue
+		}
+
+		k++
+		if k == f.step {
+			for _, after := range reqs[i+1:] {
+				problems = append(problems, fmt.Sprintf("GitHub got %s %s after the rate limit", after.Method, after.Path))
+			}
+
+			return problems
+		}
+	}
+
+	return append(problems, "the run made no request for the rate limit to answer")
+}
+
+// keptStillAtRateLimit checks a run a rate limit stopped changed nothing
+// on this computer after it, from the files at the limit to those after,
+// but for saving the App record and writing a key to a file the output
+// names.
+func keptStillAtRateLimit(w *AppWorld, atLimit, after map[string]string, res Result) []string {
+	if atLimit == nil {
+		return nil
+	}
+
+	out := res.Stdout + res.Stderr
+
+	var problems []string
+
+	paths := maps.Clone(atLimit)
+	maps.Copy(paths, after)
+
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		was, now := atLimit[path], after[path]
+
+		switch {
+		case was == now, filepath.Join(w.dir, path) == w.RecordPath():
+		case strings.Contains(now, " key ") && strings.Contains(out, filepath.Join(w.dir, path)):
+		case now == "":
+			problems = append(problems, "deleted "+path+" after the rate limit")
+		default:
+			problems = append(problems, "changed "+path+" after the rate limit")
+		}
+	}
+
+	return problems
+}
+
+// refusal checks "A refusal changes nothing" (B4) for a run that exited 1:
+// it says "Stopped before changing anything" only when nothing changed,
+// and lists what it did when something did.
+func refusal(before, after snapshot, res Result) []string {
+	changed := diffLines(before.lines(), after.lines())
+
+	switch {
+	case changed != "" && strings.Contains(res.Stderr, "Stopped before changing anything"):
+		return []string{"says it stopped before changing anything, but changed:\n" + indent(changed)}
+	case changed != "" && !listsDone(res.Stderr):
+		return []string{"changed something, but doesn't list what it did:\n" + indent(changed) + "\n  stderr:\n" + indent(res.Stderr)}
+	}
+
+	return nil
+}
+
+// listsDone says whether out says it stopped part way, listing at least
+// one step under "Done:" or "Partly done:".
+func listsDone(out string) bool {
+	_, report, ok := strings.Cut(out, "Stopped part way.")
+	if !ok {
+		return false
+	}
+
+	inDone := false
+
+	for line := range strings.Lines(report) {
+		switch line = strings.TrimRight(line, "\n"); {
+		case line == "Done:" || line == "Partly done:":
+			inDone = true
+		case strings.HasPrefix(line, "  - "):
+			if inDone {
+				return true
+			}
+		default:
+			inDone = false
+		}
+	}
+
+	return false
+}
+
+// fingerprintsHeld checks "A fingerprint variable never names a key its
+// secret doesn't hold, unless the output says so" (B2), for each holder
+// the run left that way.
+func fingerprintsHeld(before, after snapshot, res Result) []string {
+	was := mismatches(before.fake)
+	out := res.Stdout + res.Stderr
+
+	var problems []string
+
+	for holder, why := range mismatches(after.fake) {
+		if was[holder] == why {
+			continue
+		}
+
+		if namesFix(out, holder, after.fake) {
+			continue
+		}
+
+		problems = append(problems, why)
+	}
+
+	slices.Sort(problems)
+
+	return problems
+}
+
+// mismatches are the holders whose fingerprint variable doesn't name the
+// key in their secret, each with how.
+func mismatches(st githubfake.State) map[string]string {
+	out := map[string]string{}
+
+	check := func(holder, fp string, hasFP bool, secret string, hasSecret bool) {
+		if !hasFP {
+			return
+		}
+
+		got, ok := PEMFingerprint(secret)
+
+		switch {
+		case !hasSecret:
+			out[holder] = fmt.Sprintf("%s's %s names %s, but it has no %s", holder, VarFingerprint, fp, SecretKey)
+		case !ok:
+			out[holder] = fmt.Sprintf("%s's %s names %s, but its %s isn't a key", holder, VarFingerprint, fp, SecretKey)
+		case got != fp:
+			out[holder] = fmt.Sprintf("%s's %s names %s, but its %s holds %s", holder, VarFingerprint, fp, SecretKey, got)
+		}
+	}
+
+	for repo, vars := range st.RepoVars {
+		fp, hasFP := vars[VarFingerprint]
+		secret, hasSecret := st.RepoSecrets[repo][SecretKey]
+		check(repo, fp, hasFP, secret, hasSecret)
+	}
+
+	for org, vars := range st.OrgVars {
+		fp, hasFP := vars[VarFingerprint]
+		secret, hasSecret := st.OrgSecrets[org][SecretKey]
+		check(org, fp.Value, hasFP, secret.Value, hasSecret)
+	}
+
+	return out
+}
+
+// heldKey is the fingerprint of the key in holder's secret.
+// namesFix says whether a line of out names holder and the fingerprint to
+// set, that of the key holder's secret holds; when it holds none, there is
+// none to set, and naming holder is enough.
+func namesFix(out, holder string, st githubfake.State) bool {
+	want, _ := heldKey(st, holder)
+
+	for line := range strings.Lines(out) {
+		if strings.Contains(line, holder) && strings.Contains(line, want) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func heldKey(st githubfake.State, holder string) (string, bool) {
+	if secret, ok := st.RepoSecrets[holder][SecretKey]; ok {
+		return PEMFingerprint(secret)
+	}
+
+	if secret, ok := st.OrgSecrets[holder][SecretKey]; ok {
+		return PEMFingerprint(secret.Value)
+	}
+
+	return "", false
+}
+
+// keysKept checks "No key is lost" (B3): each key a secret or a file held
+// before the run, and that the run without the fault keeps, is still held
+// by one, or is in a file the output names.
+func keysKept(before, after, base snapshot, res Result) []string {
+	held := after.keys()
+	kept := base.keys()
+
+	for _, path := range pemPath.FindAllString(res.Stdout+res.Stderr, -1) {
+		if data, err := os.ReadFile(path); err == nil {
+			if fp, ok := PEMFingerprint(string(data)); ok {
+				held[fp] = append(held[fp], path)
+			}
+		}
+	}
+
+	var problems []string
+
+	for fp, places := range before.keys() {
+		if len(held[fp]) == 0 && len(kept[fp]) > 0 {
+			problems = append(problems, fmt.Sprintf("lost the key %s, which %s held", fp, strings.Join(places, " and ")))
+		}
+	}
+
+	slices.Sort(problems)
+
+	return problems
+}
+
+var pemPath = regexp.MustCompile(`/[^\s'"` + "`" + `]+\.pem`)
+
+// otherAppsLeftAlone checks "Another app's credentials are left alone"
+// (B8): a holder whose id or client id variable names another app keeps
+// its credentials as they were, and isn't recorded as a holder.
+func otherAppsLeftAlone(t *testing.T, w *AppWorld, app AppIdentity, before, after snapshot) []string {
+	t.Helper()
+
+	var problems []string
+
+	for holder := range otherAppsHolders(app, before) {
+		if !slices.Equal(credLines(before.fake, holder), credLines(after.fake, holder)) {
+			problems = append(problems, fmt.Sprintf("changed %s, which holds another app's credentials", holder))
+		}
+
+		for _, a := range w.Record(t) {
+			// Another app's entry may hold it.
+			if a.ServerURL != AppServer || a.Owner != app.Owner {
+				continue
+			}
+
+			for _, k := range a.Keys {
+				if slices.Contains(k.Holders, holder) {
+					problems = append(problems, fmt.Sprintf("recorded %s, which holds another app's credentials, as a holder", holder))
+				}
+			}
+		}
+	}
+
+	slices.Sort(problems)
+
+	return problems
+}
+
+// otherAppsHolders are the repositories and organizations whose own id or
+// client id variable names another app than app.
+func otherAppsHolders(app AppIdentity, s snapshot) map[string]bool {
+	others := map[string]bool{}
+
+	names := func(vars map[string]string) bool {
+		id, hasID := vars[VarID]
+		clientID, hasClientID := vars[VarClientID]
+
+		return (hasID && id != strconv.FormatInt(app.ID, 10)) || (hasClientID && clientID != app.ClientID)
+	}
+
+	for repo, vars := range s.fake.RepoVars {
+		if names(vars) {
+			others[repo] = true
+		}
+	}
+
+	for org, items := range s.fake.OrgVars {
+		vars := map[string]string{}
+		for name, it := range items {
+			vars[name] = it.Value
+		}
+
+		if names(vars) {
+			others[org] = true
+		}
+	}
+
+	return others
+}
+
+// credLines are holder's own credentials, as State.Lines shows them.
+func credLines(st githubfake.State, holder string) []string {
+	var out []string
+
+	for _, l := range st.Lines() {
+		if strings.Contains(l, " "+holder+" CHECKMUXER_APP_") {
+			out = append(out, l)
+		}
+	}
+
+	return out
+}
+
+// snapshot is a world's state: GitHub's, and the files in its directories.
+type snapshot struct {
+	fake githubfake.State
+	// files are the tracked files, by path relative to the world's
+	// directory, each with its mode and content, a key's by its
+	// fingerprint.
+	files map[string]string
+	// exit is the base run's exit code, in its snapshot.
+	exit int
+}
+
+func (w *AppWorld) snapshot(t *testing.T) snapshot {
+	t.Helper()
+
+	files, err := w.files()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return snapshot{fake: w.Fake.State(), files: files}
+}
+
+// files are the world's files, by path, each as its mode and content, with
+// a key as its fingerprint.
+func (w *AppWorld) files() (map[string]string, error) {
+	out := map[string]string{}
+
+	root, err := os.OpenRoot(w.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
+	files := root.FS()
+
+	for _, d := range sweepDirs {
+		err := fs.WalkDir(files, d, func(path string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() || strings.HasSuffix(path, ".lock") {
+				return err
+			}
+
+			info, err := e.Info()
+			if err != nil {
+				return err
+			}
+
+			data, err := fs.ReadFile(files, path)
+			if err != nil {
+				return err
+			}
+
+			content := strings.ReplaceAll(string(data), w.dir, "$WORLD")
+			if fp, ok := PEMFingerprint(content); ok {
+				content = "key " + fp
+			}
+
+			out[path] = fmt.Sprintf("%v %s", info.Mode().Perm(), content)
+
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return out, nil
+}
+
+// lines are the snapshot one item a line, in order.
+func (s snapshot) lines() []string {
+	out := s.fake.Lines()
+
+	for _, path := range slices.Sorted(maps.Keys(s.files)) {
+		for l := range strings.Lines(s.files[path]) {
+			out = append(out, "file "+path+": "+strings.TrimSuffix(l, "\n"))
+		}
+	}
+
+	return out
+}
+
+// keys are the places that hold each key, by fingerprint.
+func (s snapshot) keys() map[string][]string {
+	out := map[string][]string{}
+
+	for repo, secrets := range s.fake.RepoSecrets {
+		if fp, ok := PEMFingerprint(secrets[SecretKey]); ok {
+			out[fp] = append(out[fp], repo+"'s secret")
+		}
+	}
+
+	for org, secrets := range s.fake.OrgSecrets {
+		if fp, ok := PEMFingerprint(secrets[SecretKey].Value); ok {
+			out[fp] = append(out[fp], org+"'s secret")
+		}
+	}
+
+	for path, content := range s.files {
+		if _, fp, ok := strings.Cut(content, " key "); ok {
+			out[fp] = append(out[fp], path)
+		}
+	}
+
+	return out
+}
+
+// writtenDirs are the directories, relative to the world's, whose files
+// differ from before's.
+func (s snapshot) writtenDirs(before snapshot) []string {
+	dirs := map[string]bool{}
+
+	for _, path := range slices.Concat(slices.Collect(maps.Keys(s.files)), slices.Collect(maps.Keys(before.files))) {
+		if s.files[path] != before.files[path] {
+			dirs[filepath.Dir(path)] = true
+		}
+	}
+
+	return slices.Sorted(maps.Keys(dirs))
+}
+
+// diffLines is a's lines not in their longest common sequence with b's,
+// with -, and b's, with +, in order; empty when they are the same. Order
+// counts, so a file whose lines swap places differs.
+func diffLines(a, b []string) string {
+	// common[i][j] is the length of the longest common sequence of a[i:]
+	// and b[j:].
+	common := make([][]int, len(a)+1)
+	for i := range common {
+		common[i] = make([]int, len(b)+1)
+	}
+
+	for i, v := range slices.Backward(a) {
+		for j := len(b) - 1; j >= 0; j-- {
+			if v == b[j] {
+				common[i][j] = common[i+1][j+1] + 1
+			} else {
+				common[i][j] = max(common[i+1][j], common[i][j+1])
+			}
+		}
+	}
+
+	var out []string
+
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case j == len(b) || (i < len(a) && common[i+1][j] >= common[i][j+1]):
+			out = append(out, "- "+a[i])
+			i++
+		default:
+			out = append(out, "+ "+b[j])
+			j++
+		}
+	}
+
+	return strings.Join(out, "\n")
+}
+
+func indent(s string) string {
+	return "    " + strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", "\n    ")
+}
+
+func chmod(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,0 +1,328 @@
+package spec
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The sweep's checks, each shown catching the case it is for.
+
+func TestSweepChecksCatchALostKey(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	w.SetRepoCreds(t, UserRepo, UserAppID, UserAppSlug, UserAppClientID, w.Keys[2])
+	before := w.snapshot(t)
+
+	w.Fake.SetRepoSecret(UserRepo, SecretKey, "gone")
+	after := w.snapshot(t)
+
+	if got := keysKept(before, after, before, Result{}); len(got) != 1 || !strings.Contains(got[0], "lost the key") {
+		t.Errorf("keysKept = %v, want the key lost", got)
+	}
+
+	// A key the run without the fault drops too isn't lost.
+	if got := keysKept(before, after, after, Result{}); len(got) != 0 {
+		t.Errorf("keysKept = %v, want none", got)
+	}
+
+	// Nor is one in a file the output names.
+	path := w.WriteKey(t, "kept.pem", w.Keys[2])
+	if got := keysKept(before, after, before, Result{Stderr: "it is in " + path + ", so it isn't lost"}); len(got) != 0 {
+		t.Errorf("keysKept = %v, want none", got)
+	}
+}
+
+func TestSweepChecksCatchAFingerprintThatNamesAnotherKey(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	w.SetRepoCreds(t, UserRepo, UserAppID, UserAppSlug, UserAppClientID, w.Keys[0])
+	before := w.snapshot(t)
+
+	w.Fake.SetRepoSecret(UserRepo, SecretKey, w.Keys[2].KeyPEM)
+	after := w.snapshot(t)
+
+	if got := fingerprintsHeld(before, after, Result{}); len(got) != 1 || !strings.Contains(got[0], UserRepo) {
+		t.Errorf("fingerprintsHeld = %v, want %s named", got, UserRepo)
+	}
+
+	// Unless the output names the holder and the fingerprint to set.
+	out := Result{Stderr: UserRepo + " keeps " + Fingerprint(t, w.Keys[2])}
+	if got := fingerprintsHeld(before, after, out); len(got) != 0 {
+		t.Errorf("fingerprintsHeld = %v, want none", got)
+	}
+
+	// On one line: the two apart don't say what to set where.
+	apart := Result{Stderr: "Partly done:\n  - " + UserRepo + "\nThe key " + Fingerprint(t, w.Keys[2]) + " is stored.\n"}
+	if got := fingerprintsHeld(before, after, apart); len(got) != 1 {
+		t.Errorf("fingerprintsHeld = %v, want one", got)
+	}
+
+	// Nor one out of step from the start.
+	if got := fingerprintsHeld(after, after, Result{}); len(got) != 0 {
+		t.Errorf("fingerprintsHeld = %v, want none", got)
+	}
+}
+
+func TestSweepChecksCatchAChangeToAnotherAppsCredentials(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	w.SetRepoCreds(t, UserSite, 9, "other", "Iv23other", w.Keys[3])
+	before := w.snapshot(t)
+
+	w.Fake.DeleteRepoVariable(UserSite, VarSlug)
+	w.WriteRecord(t, AppRecord(AppUser, "user", UserAppID, UserAppSlug, UserAppClientID, "none", "",
+		KeyRecord{FP: Fingerprint(t, w.Keys[3]), Holders: []string{UserSite}}))
+
+	got := otherAppsLeftAlone(t, w, UserApp, before, w.snapshot(t))
+	if len(got) != 2 || !strings.Contains(got[0], "changed "+UserSite) || !strings.Contains(got[1], "recorded "+UserSite) {
+		t.Errorf("otherAppsLeftAlone = %v, want %s changed and recorded", got, UserSite)
+	}
+
+	// Recorded as a holder of another owner's app is that app's business.
+	w.WriteRecord(t, AppRecord(AppOrg, "organization", OrgAppID, OrgAppSlug, OrgAppClientID, "none", "",
+		KeyRecord{FP: Fingerprint(t, w.Keys[3]), Holders: []string{UserSite}}))
+	w.Fake.SetRepoVariable(UserSite, VarSlug, "other")
+
+	if got := otherAppsLeftAlone(t, w, UserApp, before, w.snapshot(t)); len(got) != 0 {
+		t.Errorf("otherAppsLeftAlone = %v, want none", got)
+	}
+}
+
+func TestSweepChecksCatchARefusalThatSaysItChangedNothing(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	before := w.snapshot(t)
+
+	w.Fake.SetRepoVariable(UserRepo, VarID, "11")
+	after := w.snapshot(t)
+
+	if got := refusal(before, after, Result{Stderr: "Stopped before changing anything."}); len(got) != 1 {
+		t.Errorf("refusal = %v, want one", got)
+	}
+
+	if got := refusal(before, after, Result{Stderr: "checkmuxer: failed"}); len(got) != 1 {
+		t.Errorf("refusal = %v, want one", got)
+	}
+
+	// Stopping part way lists at least a step done.
+	if got := refusal(before, after, Result{Stderr: "Stopped part way.\nDone:\nNot done:\n  - record it\n"}); len(got) != 1 {
+		t.Errorf("refusal = %v, want one", got)
+	}
+
+	for _, done := range []string{"Done:\n  - set it\n", "Partly done:\n  - set it\nNot done:\n  - record it\n"} {
+		if got := refusal(before, after, Result{Stderr: "Stopped part way.\n" + done}); len(got) != 0 {
+			t.Errorf("refusal = %v, want none, for %q", got, done)
+		}
+	}
+
+	if got := refusal(before, before, Result{Stderr: "Stopped before changing anything."}); len(got) != 0 {
+		t.Errorf("refusal = %v, want none", got)
+	}
+}
+
+func TestCredsProblemsSaysWhatKeepsARepositoryFromTheApp(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	w.SetRepoCreds(t, UserRepo, UserAppID, UserAppSlug, UserAppClientID, w.Keys[0])
+
+	// The app's installation selects another repository only.
+	w.Fake.Install(UserAppID, AppUser, "selected", UserSite)
+
+	if got := w.CredsProblems(UserRepo, UserApp); len(got) != 1 || !strings.Contains(got[0], "isn't installed on "+UserRepo) {
+		t.Errorf("CredsProblems = %v, want the app not installed", got)
+	}
+
+	// Another that selects it too.
+	w.Fake.Install(UserAppID, AppUser, "selected", UserRepo)
+
+	if got := w.CredsProblems(UserRepo, UserApp); len(got) != 0 {
+		t.Errorf("CredsProblems = %v, want none", got)
+	}
+
+	w.Fake.DeleteRepoVariable(UserRepo, VarSlug)
+	w.Fake.SetRepoSecret(UserRepo, SecretKey, w.Keys[2].KeyPEM)
+
+	got := strings.Join(w.CredsProblems(UserRepo, UserApp), "\n")
+	for _, want := range []string{"sees no " + VarSlug, "but its " + SecretKey + " holds " + Fingerprint(t, w.Keys[2])} {
+		if !strings.Contains(got, want) {
+			t.Errorf("CredsProblems lacks %q:\n%s", want, got)
+		}
+	}
+
+	// A key whose fingerprint the variable names, but that isn't the app's.
+	w.SetRepoCreds(t, UserRepo, UserAppID, UserAppSlug, UserAppClientID, w.Keys[3])
+
+	if got := w.CredsProblems(UserRepo, UserApp); len(got) != 1 || !strings.Contains(got[0], "isn't one of app 11's") {
+		t.Errorf("CredsProblems = %v, want the key refused", got)
+	}
+
+	// The organization's, visible to the repository, count.
+	w.SetOrgCreds(t)
+	w.Fake.Install(OrgAppID, AppOrg, "all")
+
+	if got := w.CredsProblems(OrgRepo, OrgApp); len(got) == 0 {
+		t.Error("CredsProblems = none, for credentials visible to no repository")
+	}
+
+	for _, name := range append(AppVars(), SecretKey) {
+		get := w.Fake.OrgVariable
+		set := w.Fake.SetOrgVariable
+
+		if name == SecretKey {
+			get, set = w.Fake.OrgSecret, w.Fake.SetOrgSecret
+		}
+
+		item, _ := get(AppOrg, name)
+		item.Repos = []int64{201}
+		set(AppOrg, name, item)
+	}
+
+	if got := w.CredsProblems(OrgRepo, OrgApp); len(got) != 0 {
+		t.Errorf("CredsProblems = %v, want none", got)
+	}
+
+	// A deleted app's credentials are no use.
+	w.Fake.DeleteApp(OrgApp.ID)
+
+	if got := strings.Join(w.CredsProblems(OrgRepo, OrgApp), "\n"); !strings.Contains(got, "isn't one of app 22's") {
+		t.Errorf("CredsProblems = %v, want the key refused, for a deleted app", got)
+	}
+}
+
+func TestRecordProblemsSaysWhenTheAppIsntRecorded(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+
+	if got := w.RecordProblems(t, UserApp); len(got) != 1 {
+		t.Errorf("RecordProblems = %v, want one", got)
+	}
+
+	w.WriteRecord(t, AppRecord(AppUser, "user", 9, "other", "Iv23other", "none", ""))
+
+	if got := w.RecordProblems(t, UserApp); len(got) != 1 || !strings.Contains(got[0], "app 9") {
+		t.Errorf("RecordProblems = %v, want the other app named", got)
+	}
+
+	w.WriteRecord(t, AppRecord(AppUser, "user", UserAppID, UserAppSlug, UserAppClientID, "none", ""))
+
+	if got := w.RecordProblems(t, UserApp); len(got) != 0 {
+		t.Errorf("RecordProblems = %v, want none", got)
+	}
+}
+
+func TestSweepFindsTheCommandTheOutputNames(t *testing.T) {
+	t.Parallel()
+
+	same := []string{"install", "--apply"}
+
+	for _, tt := range []struct {
+		name string
+		res  Result
+		want []string
+	}{
+		{"none", Result{Stderr: "checkmuxer: failed"}, same},
+		{
+			"on a line of its own",
+			Result{Stderr: "Finish the install with:\n  /tmp/x/checkmuxer github app install --key-file '/tmp/it'\\''s.pem' --apply\n"},
+			[]string{"install", "--key-file", "/tmp/it's.pem", "--apply"},
+		},
+		{
+			"in backquotes",
+			Result{Stderr: "checkmuxer: run `checkmuxer github app key rotate --apply` next"},
+			[]string{"key", "rotate", "--apply"},
+		},
+		{
+			"after a required user action",
+			Result{Stdout: "Required user action: once it is deleted there, drop it with:\n  checkmuxer github app key forget --apply\n"},
+			same,
+		},
+		{"without --apply", Result{Stderr: "Delete it first with `checkmuxer github app delete --owner acme`"}, same},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := (SweepCase{}).nextArgs(tt.res, same); strings.Join(got, "|") != strings.Join(tt.want, "|") {
+				t.Errorf("nextArgs = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSnapshotTracksFilesByContent(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	before := w.snapshot(t)
+
+	path := w.UserAppFileStore(t)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "x.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	after := w.snapshot(t)
+
+	want := []string{"data/checkmuxer", "data/checkmuxer/keys/" + AppHost}
+	if got := after.writtenDirs(before); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("writtenDirs = %v, want %v", got, want)
+	}
+
+	if fps := after.keys()[Fingerprint(t, w.Keys[0])]; len(fps) != 1 {
+		t.Errorf("keys = %v, want the stored key", after.keys())
+	}
+}
+
+func TestSnapshotsDifferWhenTheirKeysSwapWhatTheyAre(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	old, cur := Fingerprint(t, w.Keys[0]), Fingerprint(t, w.Keys[2])
+
+	w.WriteRecord(t, AppRecord(AppUser, "user", UserAppID, UserAppSlug, UserAppClientID, "none", "",
+		KeyRecord{FP: old, Orphaned: true}, KeyRecord{FP: cur, Stored: true, Holders: []string{UserRepo}}))
+	a := w.snapshot(t)
+
+	w.WriteRecord(t, AppRecord(AppUser, "user", UserAppID, UserAppSlug, UserAppClientID, "none", "",
+		KeyRecord{FP: old, Stored: true, Holders: []string{UserRepo}}, KeyRecord{FP: cur, Orphaned: true}))
+	b := w.snapshot(t)
+
+	if d := diffLines(a.lines(), b.lines()); d == "" {
+		t.Error("diffLines = none, for keys that swapped what they are")
+	}
+
+	if d := diffLines(a.lines(), a.lines()); d != "" {
+		t.Errorf("diffLines = %s, want none", d)
+	}
+}
+
+func TestSweepChecksCatchAChangeOnThisComputerAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	record, err := filepath.Rel(w.dir, w.RecordPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	saved := "home/kept.pem"
+
+	atLimit := map[string]string{record: "0600 apps: []", "given/new.pem": "0600 key SHA256:new"}
+	after := map[string]string{record: "0600 apps: [one]", saved: "0600 key SHA256:old"}
+
+	got := keptStillAtRateLimit(w, atLimit, after, Result{Stderr: "kept the key in " + filepath.Join(w.dir, saved)})
+	if len(got) != 1 || got[0] != "deleted given/new.pem after the rate limit" {
+		t.Errorf("keptStillAtRateLimit = %v, want given/new.pem deleted", got)
+	}
+
+	// A key written to a file the output doesn't name is a change too.
+	if got := keptStillAtRateLimit(w, atLimit, after, Result{}); len(got) != 2 {
+		t.Errorf("keptStillAtRateLimit = %v, want two", got)
+	}
+}

@@ -84,21 +84,61 @@ func StartRegistrationWithBrowser(t *testing.T, browser, owner, ownerType string
 func startRegistration(t *testing.T, browser, owner, ownerType string, args ...string) *Registration {
 	t.Helper()
 
+	w := NewRegistrationWorld(t, owner, ownerType)
+	w.Env["BROWSER"] = browser
+
+	if browser == "" {
+		args = append(args, "--no-browser")
+	}
+
+	return w.StartRegistration(t, args...)
+}
+
+// NewRegistrationWorld is a world whose manifest flow registers the app
+// NewAppID for owner.
+func NewRegistrationWorld(t *testing.T, owner, ownerType string) *AppWorld {
+	t.Helper()
+
 	key := Keys(t)[3]
 	m := &githubfake.ManifestApp{Code: manifestCode, ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, PEM: key.KeyPEM}
 	app := githubfake.App{
 		ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, Owner: owner, OwnerType: ownerType, Keys: PublicKeys(key),
 	}
 
-	reg := &Registration{World: NewAppWorld(t, WorldOptions{Manifest: m, ExtraApps: []githubfake.App{app}})}
-	reg.World.Env["BROWSER"] = browser
+	return NewAppWorld(t, WorldOptions{Manifest: m, ExtraApps: []githubfake.App{app}})
+}
 
-	if browser == "" {
-		args = append(args, "--no-browser")
+// StartRegistration starts `github app ARGS` in a world from
+// NewRegistrationWorld, and plays the browser up to GitHub's form: it
+// opens the local page and reads the form it would post.
+func (w *AppWorld) StartRegistration(t *testing.T, args ...string) *Registration {
+	t.Helper()
+
+	proc := w.StartApp(t, args...)
+
+	return w.playRegistration(t, proc, proc.WaitForStderr(t, openURL)[1])
+}
+
+// RegisterOrEnd runs `github app ARGS` in a world from
+// NewRegistrationWorld, registering the app if it opens the registration
+// page, and waits for it to end.
+func (w *AppWorld) RegisterOrEnd(t *testing.T, args ...string) Result {
+	t.Helper()
+
+	proc := w.StartApp(t, args...)
+	if m := proc.WaitForStderrOrExit(t, openURL); m != nil {
+		return w.playRegistration(t, proc, m[1]).Finish(t)
 	}
 
-	reg.Proc = reg.World.StartApp(t, args...)
-	start := reg.Proc.WaitForStderr(t, openURL)[1]
+	return proc.Wait()
+}
+
+// playRegistration plays the browser up to GitHub's form, from the local
+// page at start.
+func (w *AppWorld) playRegistration(t *testing.T, proc *Process, start string) *Registration {
+	t.Helper()
+
+	reg := &Registration{World: w, Proc: proc}
 
 	page, status := get(t, start)
 	if status != http.StatusOK {
