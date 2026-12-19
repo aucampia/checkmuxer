@@ -3,6 +3,7 @@ package spec_test
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -429,6 +430,34 @@ func TestGitHubAppInstallRecordsTheAppItFindsOnARepositorySetUpAlready(t *testin
 	wantContains(t, "stdout", res.Stdout, "set up already")
 
 	if apps := w.Record(t); len(apps) != 1 || apps[0].Slug != spec.OrgAppSlug {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppInstallRefusesAnAppOfAnotherOwnerNamedByFlag(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	opts := w.Options()
+	opts.Timeout = installTimeout
+
+	// The flag names acme's app for octo-user's repository, and the browser
+	// downloads a new key of acme's app.
+	proc := spec.StartCheckmuxer(t, opts, "github", "app", "install", "--repo", spec.UserRepo,
+		"--app-client-id", spec.OrgAppClientID, "--key-source", "new", "--apply")
+	proc.WaitForStdout(t, regexpQuote("Waiting for the key's download"))
+
+	download := filepath.Join(w.Downloads(), spec.OrgAppSlug+".2026-12-19.private-key.pem")
+	if err := os.WriteFile(download, []byte(w.Keys[1].KeyPEM), 0o644); err != nil { //nolint:gosec // As the browser writes it.
+		t.Fatal(err)
+	}
+
+	res := proc.Wait()
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "belongs to acme, not octo-user")
+	wantNoChanges(t, w)
+
+	if apps := w.Record(t); len(apps) != 0 {
 		t.Errorf("record = %+v", apps)
 	}
 }

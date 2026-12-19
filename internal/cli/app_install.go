@@ -408,6 +408,10 @@ func (s *appSession) verifyKey(app *ghapp.App, key *ghapp.Key) error {
 		return fmt.Errorf("the key %s is the app %s's (id %d), not %s's (id %d)", key.Fingerprint, info.Slug, info.ID, app.Slug, app.ID)
 	}
 
+	if app.Owner != "" && !strings.EqualFold(info.Owner.Login, app.Owner) {
+		return fmt.Errorf("the key %s is the app %s's, which belongs to %s, not %s", key.Fingerprint, info.Slug, info.Owner.Login, app.Owner)
+	}
+
 	app.ID, app.Slug, app.ClientID = info.ID, info.Slug, info.ClientID
 
 	return nil
