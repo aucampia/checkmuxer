@@ -270,7 +270,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	}
 
 	if f.fail != nil && f.fail.ResetIn > 0 {
-		return append(problems, tagged("B1", stoppedAtRateLimit(w, f, res))...)
+		problems = append(problems, tagged("B1", stoppedAtRateLimit(w, f, res))...)
 	}
 
 	if res.ExitCode == 0 {
