@@ -3,11 +3,11 @@
 ## Summary
 
 A Python script that runs a project's checks with `subprocess` is the tool
-here: each check is a command or several the script runs, so each check
-wraps its commands. [`examples/python/`](../../examples/python/) is its
-example.
+here: each check is a command or several the script runs, so all three
+[methods](../integration.md) work with it, the last one through a shell.
+[`examples/python/`](../../examples/python/) is its example.
 
-## Wrapping each command
+## Wrapping a command
 
 The runner is a script that [uv](https://docs.astral.sh/uv/) runs, with its
 Python version and dependencies, none here, in its
@@ -29,6 +29,12 @@ type Command = list[str]
 def checked(name: str, command: Command) -> Command:
     return ["checkmuxer", "run", "--name", name, "--", *command]
 ```
+
+- **Benefits**: uv runs the script with no environment to set up, and a
+  check is one list.
+- **Drawbacks**: none beyond the prefix on each command.
+
+## Bracketing commands
 
 Several commands as one check run `checkmuxer begin` before them and
 `checkmuxer end` in a `finally:`, passing the exit code of the command that
@@ -80,16 +86,27 @@ def docs_check_fifo() -> int:
                 exit_code = subprocess.run(command, stdout=stdout, stderr=stderr, check=False).returncode
 ```
 
-The `eval` form needs a shell, so a Python runner hands bash the script,
-starting with `set -Eeuo pipefail`.
+- **Benefits**: `finally:` makes the `end` after a failure plain.
+- **Drawbacks**: the runner pipes or redirects each command's output itself.
 
-- **Benefits**: exact status and output per check; `finally:` makes the
-  `end` after a failure plain; uv runs the script with no environment to
-  set up.
-- **Drawbacks**: the runner pipes or redirects each command's output
-  itself.
-- **Each step passes or fails as its own check**: exactly.
-- **Each check's details and output**: exactly.
+## Redirecting a script
+
+`eval` needs a shell, so a Python runner hands bash the script, starting with
+`set -Eeuo pipefail`:
+
+<!-- example: examples/python/checks.py -->
+
+```python
+def docs_check_eval() -> int:
+    script = "set -Eeuo pipefail\n"
+    script += 'eval "$(checkmuxer begin --fifo --eval docs-eval)"\n'
+    script += "".join(" ".join(command) + "\n" for command in DOCS)
+    return subprocess.run(["bash", "-c", script], check=False).returncode
+```
+
+- **Benefits**: the shell sets up and ends the check, with nothing to do in
+  Python.
+- **Drawbacks**: the commands become a shell script, quoted from Python.
 
 ## The example
 

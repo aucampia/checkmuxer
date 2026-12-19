@@ -4,10 +4,11 @@
 
 [go-task](https://taskfile.dev/) runs the tasks of a `Taskfile.yml`, each a
 list of shell commands, with dependencies run in parallel. Its tasks are
-commands, so each check wraps its commands.
+commands, so all three [methods](../integration.md) work with it, and
+`defer:` makes bracketing commands simplest.
 [`examples/go-task/`](../../examples/go-task/) is its example.
 
-## Wrapping each command
+## Wrapping a command
 
 go-task doesn't export the task's name to the environment, so the prefix is a
 var that takes it from `{{.TASK}}`. The top-level `set:` applies to every
@@ -65,7 +66,19 @@ tasks:
 
 go-task still expands `{{...}}` in the heredoc before the shell sees it.
 
-A task whose `cmds:` together make one check uses `begin` and `end`.
+A go-task `sh:` var runs while the task's vars are resolved, before any of
+its `cmds:`, so a failure there can't be reported. Moving the command from
+the var into `cmds:` makes it reportable.
+
+- **Benefits**: one prefix per command, which can be made conditional on
+  `GITHUB_ACTIONS`, as checkmuxer's own Taskfile does.
+- **Drawbacks**: a check of several commands needs one of the methods
+  below.
+
+## Bracketing commands
+
+A task whose `cmds:` together make one check brackets them with `begin` and
+`end`.
 `defer:` runs the end even when a command fails, and `{{.EXIT_CODE}}` holds
 the failing command's code:
 
@@ -109,8 +122,15 @@ tasks:
       - sphinx-build -b doctest docs build/doctest {{.IO}}
 ```
 
-The `eval` form needs a real shell, so the commands go to `bash` through a
-heredoc as one `cmds:` entry:
+- **Benefits**: `defer:` and `{{.EXIT_CODE}}` end the check after a
+  failing command, with no traps.
+- **Drawbacks**: every command carries its `{{.TEE}}` or `{{.IO}}`, since
+  each `cmds:` entry is a fresh shell.
+
+## Redirecting a script
+
+go-task's own shell rejects fds above 2, so a script redirected as a whole
+goes to `bash` through a heredoc as one `cmds:` entry:
 
 <!-- example: examples/go-task/Taskfile.yml -->
 
@@ -128,17 +148,10 @@ tasks:
         SCRIPT
 ```
 
-A go-task `sh:` var runs while the task's vars are resolved, before any of
-its `cmds:`, so a failure there can't be reported. Moving the command from
-the var into `cmds:` makes it reportable.
-
-- **Benefits**: exact status and output per check; `defer:` and
-  `{{.EXIT_CODE}}` make `begin` and `end` straightforward; the prefix can be
-  made conditional on `GITHUB_ACTIONS`, as checkmuxer's own Taskfile does.
-- **Drawbacks**: every command that should be a check carries the prefix,
-  and a task of several commands carries a redirect on each.
-- **Each step passes or fails as its own check**: exactly.
-- **Each check's details and output**: exactly.
+- **Benefits**: the commands are written as they are, with one line of
+  setup.
+- **Drawbacks**: the commands become a script in a heredoc rather than
+  `cmds:` entries of their own.
 
 ## The example
 

@@ -4,10 +4,11 @@
 
 [npm](https://docs.npmjs.com/) runs the `scripts` of a `package.json`, each
 a shell command line, with `npm run`. Its scripts are commands, and it names
-the running script in `npm_lifecycle_event`, so each check wraps its
-commands. [`examples/npm/`](../../examples/npm/) is its example.
+the running script in `npm_lifecycle_event`, so wrapping a
+command and redirecting a script work with it; bracketing commands doesn't
+fit in one line. [`examples/npm/`](../../examples/npm/) is its example.
 
-## Wrapping each command
+## Wrapping a command
 
 npm sets `npm_lifecycle_event` to the script's name, which `run` also takes
 as the check name. A script that makes two checks names them:
@@ -36,11 +37,7 @@ as the check name. A script that makes two checks names them:
 Several commands make one check by going in a script of their own,
 `docs:build` here, which the check's script runs under `checkmuxer run`.
 `run` takes the check name from the outer script, and keeps stdout and
-stderr apart, so `docs-fifo` needs nothing more. `docs-eval` does the same
-with `begin --fifo --eval`, whose `EXIT` trap ends the check when the
-script's shell exits, after a failure too. `begin`, `tee` and `end` inline
-need traps and `pipefail`, which a one-line script can't hold readably:
-[the bash page](bash.md) shows them.
+stderr apart, so `docs` and `docs-fifo` need nothing more.
 
 `validate` runs every script in parallel with `run-p` from
 [npm-run-all2](https://github.com/bcomnes/npm-run-all2), a dev dependency;
@@ -48,14 +45,33 @@ need traps and `pipefail`, which a one-line script can't hold readably:
 which chaining them with `&&` wouldn't. `run-s --continue-on-error` runs them
 one at a time.
 
-- **Benefits**: exact status and output per check, with the check's name
-  from `npm_lifecycle_event`; several commands as one check is a sub-script,
-  which is how npm groups commands anyway.
+- **Benefits**: the check's name comes from `npm_lifecycle_event`, and
+  several commands as one check is a sub-script, which is how npm groups
+  commands anyway.
 - **Drawbacks**: carrying on after a failure takes a dev dependency such as
-  npm-run-all2; a check of several commands with `begin` and `end` inline is
-  unreadable in one line.
-- **Each step passes or fails as its own check**: exactly.
-- **Each check's details and output**: exactly.
+  npm-run-all2.
+
+## Bracketing commands
+
+`begin`, `tee` and `end` inline in a script need traps and `pipefail`, which
+a one-line script can't hold readably, so the example doesn't bracket
+commands: wrapping a sub-script does the same. [The bash page](bash.md)
+shows bracketing in a script.
+
+## Redirecting a script
+
+`docs-eval` sets up the check with `begin --fifo --eval`, whose `EXIT` trap
+ends it when the script's shell exits, after a failure too, and then runs
+the sub-script:
+
+<!-- example: examples/npm/package.json -->
+
+```json
+    "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
+```
+
+- **Benefits**: shows checkmuxer's own one-line form inside npm.
+- **Drawbacks**: wrapping the sub-script gives the same with less.
 
 ## The example
 
