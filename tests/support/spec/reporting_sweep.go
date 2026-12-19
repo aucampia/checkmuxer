@@ -145,7 +145,7 @@ func (c ReportingCase) run(t *testing.T, fake *githubfake.Server, f fault) repor
 
 	for i, step := range c.steps() {
 		if f.during == i+1 {
-			script.WriteString(`chmod -R a-w "$CHECKMUXER_STATE_DIR"` + "\n")
+			script.WriteString(collectorsStarted + `chmod -R a-w "$CHECKMUXER_STATE_DIR"` + "\n")
 		}
 
 		fmt.Fprintf(&script, "%s\necho \"$?\" >%s\n", step.Script, filepath.Join(exits, strconv.Itoa(i+1)))
@@ -187,6 +187,14 @@ func (c ReportingCase) run(t *testing.T, fake *githubfake.Server, f fault) repor
 
 	return out
 }
+
+// collectorsStarted waits for each collector an earlier step started to
+// have opened its session's log, so a fault fails only its own step's
+// writes rather than a collector still starting.
+const collectorsStarted = `for d in "$CHECKMUXER_STATE_DIR"/*/sessions/*; do
+	if [ -p "$d/stdout" ]; then while [ ! -e "$d/log" ]; do sleep 0.01; done; fi
+done
+`
 
 // base checks the run without a fault made the check runs it should.
 func (c ReportingCase) base(r reportingRun) []string {
