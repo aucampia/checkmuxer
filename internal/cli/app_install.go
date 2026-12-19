@@ -705,8 +705,10 @@ func (s *appSession) giveRepoCreds(p *repoPlan, in installOpts) error {
 			return err
 		}
 
-		if p.repoSecret && in.force {
-			return s.deleteRepoCreds(full, p.repoVars, true)
+		// Its own variables win over the organization's, so they go too,
+		// and without a secret of its own they name no key it holds.
+		if (p.repoSecret && in.force) || (!p.repoSecret && len(p.repoVars) > 0) {
+			return s.deleteRepoCreds(full, p.repoVars, p.repoSecret)
 		}
 
 		return nil

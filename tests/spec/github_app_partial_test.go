@@ -479,3 +479,19 @@ func TestGitHubAppInstallRefusesAStoredKeyGitHubRejects(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "would go in octo-user/tools's secret, doesn't work as the app")
 	wantNoChanges(t, w)
 }
+
+func TestGitHubAppInstallWithTheOrganizationsSecretDeletesTheRepositorysLeftoverVariables(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+	// Variables of the repository's own, without its secret, would win over
+	// the organization's.
+	w.Fake.SetRepoVariable(spec.OrgRepo, spec.VarFingerprint, spec.Fingerprint(t, w.Keys[0]))
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--force", "--apply")
+	wantExit(t, res, 0)
+	wantNoRepoCreds(t, w, spec.OrgRepo)
+}
