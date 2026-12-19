@@ -1,6 +1,6 @@
-# Check runs for `python3 checks.py`
+# Check runs for `./checks.py`
 
-What checkmuxer reported to the fake GitHub API while `python3 checks.py` ran in
+What checkmuxer reported to the fake GitHub API while `./checks.py` ran in
 `examples/python`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 

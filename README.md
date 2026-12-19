@@ -24,8 +24,8 @@ Try it against a fake GitHub API, with no GitHub involved:
 ```
 
 [`docs/reporting.md`](docs/reporting.md#workflow) shows how to wire it into
-a workflow, [`docs/integration.md`](docs/integration.md) the ways a tool's
-steps reach it, and [`docs/tools/`](docs/tools/) how to use it with each
+a workflow, [`docs/integration.md`](docs/integration.md) how a tool's steps
+reach it, and [`docs/tools/`](docs/tools/) how to use it with each
 tool.
 
 ## Troubleshooting

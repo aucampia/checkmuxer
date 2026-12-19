@@ -5,7 +5,7 @@ version: '3'
 # task example:go-task:gha:exec -- task validate. See examples/README.md.
 
 vars:
-  EXAMPLES: [go-task, make, mise, npm, shell, python, maven, gradle]
+  EXAMPLES: [go-task, make, mise, npm, bash, python, maven, gradle]
   # The command each example runs when exec is given none, and its reports
   # run.
   EXAMPLE_COMMANDS:
@@ -14,8 +14,8 @@ vars:
       make: make -s validate
       mise: mise run --continue-on-error validate
       npm: npm run -s validate
-      shell: ./checks.sh
-      python: python3 checks.py
+      bash: ./checks.sh
+      python: ./checks.py
       maven: ./checks.sh
       gradle: ./checks.sh
   # The programs each example needs, without which run skips it.
@@ -25,8 +25,8 @@ vars:
       make: make bash
       mise: mise bash
       npm: npm node
-      shell: bash
-      python: python3
+      bash: bash
+      python: uv
       maven: mvn java
       gradle: java
   # The examples that build a real Java project, which their failing.patch

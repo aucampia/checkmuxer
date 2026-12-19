@@ -1,10 +1,22 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # A stand-in for the tools the examples call, named by the link it is run
 # through. It prints something like the real tool would, and fails when its
 # name is in the comma-separated CHECKMUXER_EXAMPLE_FAIL. It takes a minute
 # when named in CHECKMUXER_EXAMPLE_SLOW, to show a cancelled run.
-set -eu
+# `uv run` goes to the real uv, which runs the Python example's script.
+set -Eeuo pipefail
 name="$(basename "$0")"
+
+if [[ ${name} == uv && ${1:-} == run ]]; then
+    mapfile -t candidates < <(type -ap uv)
+    for candidate in "${candidates[@]}"; do
+        if [[ ! ${candidate} -ef ${BASH_SOURCE[0]} ]]; then
+            exec "${candidate}" "$@"
+        fi
+    done
+    echo "uv: no uv on PATH but this stand-in, for uv $*" >&2
+    exit 127
+fi
 
 case ",${CHECKMUXER_EXAMPLE_SLOW:-}," in
 *",${name},"*) sleep 60 ;;
@@ -12,23 +24,23 @@ esac
 
 case ",${CHECKMUXER_EXAMPLE_FAIL:-}," in
 *",${name},"*)
-  echo "${name}: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names ${name})" >&2
-  exit 1
-  ;;
+    echo "${name}: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names ${name})" >&2
+    exit 1
+    ;;
 esac
 
 case "${name}" in
 uv) echo "uv $*: done" ;;
 git)
-  case "${1:-}" in
-  # The same files in every example, so their reports match.
-  ls-files) printf '%s\n' scripts/build.sh scripts/release.sh ;;
-  *) echo "git $*: done" ;;
-  esac
-  ;;
+    case "${1:-}" in
+    # The same files in every example, so their reports match.
+    ls-files) printf '%s\n' scripts/build.sh scripts/release.sh ;;
+    *) echo "git $*: done" ;;
+    esac
+    ;;
 *)
-  # Only stdout: a line on each stream could reach checkmuxer in either
-  # order, and the reports in examples/*/reports/ must not change.
-  echo "${name} $*: all checks passed"
-  ;;
+    # Only stdout: a line on each stream could reach checkmuxer in either
+    # order, and the reports in examples/*/reports/ must not change.
+    echo "${name} $*: all checks passed"
+    ;;
 esac

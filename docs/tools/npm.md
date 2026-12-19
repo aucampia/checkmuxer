@@ -4,8 +4,8 @@
 
 [npm](https://docs.npmjs.com/) runs the `scripts` of a `package.json`, each
 a shell command line, with `npm run`. Its scripts are commands, and it names
-the running script in `npm_lifecycle_event`, so wrapping each command suits
-it best. [`examples/npm/`](../../examples/npm/) is its example.
+the running script in `npm_lifecycle_event`, so each check wraps its
+commands. [`examples/npm/`](../../examples/npm/) is its example.
 
 ## Wrapping each command
 
@@ -40,7 +40,7 @@ stderr apart, so `docs-fifo` needs nothing more. `docs-eval` does the same
 with `begin --fifo --eval`, whose `EXIT` trap ends the check when the
 script's shell exits, after a failure too. `begin`, `tee` and `end` inline
 need traps and `pipefail`, which a one-line script can't hold readably:
-[the shell page](shell.md) shows them.
+[the bash page](bash.md) shows them.
 
 `validate` runs every script in parallel with `run-p` from
 [npm-run-all2](https://github.com/bcomnes/npm-run-all2), a dev dependency;
@@ -56,47 +56,6 @@ one at a time.
   unreadable in one line.
 - **Each step passes or fails as its own check**: exactly.
 - **Each check's details and output**: exactly.
-
-## Splitting by prefixes
-
-**Planned**, as [Splitting by prefixes](../integration.md#splitting-by-prefixes)
-describes. `run-p --print-label` prefixes each line of a script's output,
-stdout and stderr alike, with the script's name, and ends with an `ERROR:`
-line naming a script that failed, as tried with npm-run-all2 9.1.0:
-
-```text
-[a] a1
-[b] b1
-[a] a2
-ERROR: "b" exited with 3.
-```
-
-So `checkmuxer run --split` around
-`run-p --continue-on-error --print-label` could report each script as a
-check with no `checkmuxer run` in the scripts themselves. Without
-`--continue-on-error`, `run-p` stops the other scripts when one fails, with
-no line to say so, so they would look as if they had passed. With
-several scripts failing, though, the `ERROR:` line names only one of them,
-`"b"` when `a` exited 2 and `b` 3, so the others can't be told from the
-scripts that passed.
-
-- **Benefits**: the scripts stay free of checkmuxer, and one `run` covers
-  them all.
-- **Drawbacks**: a script that makes two checks, such as `test`, reports as
-  one, and findings need `--findings-file` per check; wrapping each command
-  is exact and needs nothing new.
-- **Each step passes or fails as its own check**: only while at most one
-  script fails; with more, `run-p`'s exit code says some failed but not
-  which.
-- **Each check's details and output**: per script, from the labels.
-
-## Methods that don't work
-
-- **Splitting by delimiters**: `npm run` prints a `> name` header before a
-  script, but scripts run in parallel interleave their lines, so the header
-  doesn't say which script a later line belongs to.
-- **OpenTelemetry spans and JSON event streams**: npm exports no spans and
-  writes no events about the scripts it runs.
 
 ## The example
 
