@@ -112,6 +112,8 @@ linters:
       forbid:
         - pattern: ^os\.(WriteFile|Create|CreateTemp|OpenFile|Truncate|Remove|RemoveAll|Rename|Chmod|Chown|Lchown|Chtimes|Mkdir|MkdirAll|MkdirTemp|Symlink|Link)$
           msg: change files through the github app session, such as s.removeFile
+        - pattern: ^atomicfile\.WriteFile$
+          msg: change files through the github app session, such as s.removeFile
         - pattern: ^ghapp\.(WriteNewKeyFile|ReplaceKeyFile|RecordFile\.Save)$
           msg: write key files and the App record through the github app session, s.writeKeyFile, s.replaceKeyFile or s.saveRecord
         - pattern: ^ghapp\.Keyring\.(Set|Delete)$
