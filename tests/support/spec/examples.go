@@ -1,38 +1,65 @@
 package spec
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
-// DocBlock is a code block in docs/usage.md that a comment names, as
+// DocBlock is a code block in a doc under docs/ that a comment names, as
 // `<!-- example: NAME -->`.
 type DocBlock struct {
+	Doc  string
 	Name string
 	Text string
 }
 
-var docBlock = regexp.MustCompile("(?ms)^<!-- example: ([^ ]+) -->\\n+```[a-z]*\\n(.*?)^```")
+var (
+	docBlock   = regexp.MustCompile("(?ms)^<!-- example: ([^ ]+) -->\\n+```[a-z]*\\n(.*?)^```")
+	docComment = regexp.MustCompile("(?m)^<!-- example: ")
+)
 
-// DocBlocks returns the named code blocks in docs/usage.md, in order.
-func DocBlocks(t *testing.T) []DocBlock {
+// DocBlocks returns the named code blocks in the Markdown files under docs/,
+// with each file's in order, and how many `<!-- example: -->` comments there
+// are in all, which is more than the blocks when one names no code block.
+func DocBlocks(t *testing.T) (blocks []DocBlock, comments int) {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(repoRoot, "docs", "usage.md"))
+	root, err := os.OpenRoot(repoRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	matches := docBlock.FindAllStringSubmatch(string(data), -1)
-	out := make([]DocBlock, 0, len(matches))
+	defer root.Close()
 
-	for _, m := range matches {
-		out = append(out, DocBlock{Name: m[1], Text: m[2]})
+	repo := root.FS()
+
+	err = fs.WalkDir(repo, "docs", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".md") {
+			return err
+		}
+
+		data, err := fs.ReadFile(repo, path)
+		if err != nil {
+			return err
+		}
+
+		comments += len(docComment.FindAllIndex(data, -1))
+
+		for _, m := range docBlock.FindAllStringSubmatch(string(data), -1) {
+			blocks = append(blocks, DocBlock{Doc: path, Name: m[1], Text: m[2]})
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	return out
+	return blocks, comments
 }
 
 // RepoFile reads a file by its path in the repository.

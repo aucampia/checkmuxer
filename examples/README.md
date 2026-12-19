@@ -45,8 +45,8 @@ So `reports/passing.md` is the same in every example but for its first
 lines, which name the command run and its exit code, and so is
 `reports/failing.md`, where `sphinx-build` fails and so the three docs checks
 fail. Where a tool can't express something directly, the example does it the
-nearest way it can, such as handing a script to `sh`, and
-[`docs/usage.md`](../docs/usage.md) explains each.
+nearest way it can, such as handing a script to `sh`, and its page in
+[`docs/tools/`](../docs/tools/README.md) explains each.
 
 They do no real work. The tools they call, such as `ruff`, `uv` and
 `sphinx-build`, are the fake script [`bin/fake-tool`](bin/fake-tool), linked
@@ -138,7 +138,8 @@ runs then show on that commit.
 
 Each runs the same way with `local` in place of `gha`, and
 `CHECKMUXER_EXAMPLE_FAIL=sphinx-build` fails the three docs checks, apart
-from Maven and Gradle, which `failing.patch` breaks instead.
+from Maven and Gradle, which `failing.patch` breaks instead. Each tool's page
+in [`docs/tools/`](../docs/tools/README.md) says how its example works.
 
 go-task, all checks in parallel, then one at a time, then one task:
 

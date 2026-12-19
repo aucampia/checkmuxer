@@ -32,7 +32,7 @@ vars:
   COVERAGE_DIR: .cache/coverage
   # Under GitHub Actions each check task reports as a check run named after
   # the task, from the checkmuxer the workflow builds from this commit.
-  # Elsewhere the commands run as they are. See docs/usage.md.
+  # Elsewhere the commands run as they are. See docs/tools/go-task.md.
   CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --name {{shellQuote .TASK}} --{{end}}'
   # For tools that write SARIF to stdout under Actions, which checkmuxer turns
   # into annotations.

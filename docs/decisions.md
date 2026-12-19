@@ -2,6 +2,14 @@
 
 Settled design decisions, each with its reason and the options set aside.
 
+**Goals in order**: checkmuxer's goals, in `SPEC.md`, come in order. Each step
+passing or failing as its own check comes first; each check's details and
+output second, so a way of integrating a tool that gets each check's status
+right but its output only roughly, as splitting a parallel build's output
+does, is still worth having; the build staying standard, with checkmuxer
+opt-in from the command line, third; and generic methods, with tools as
+presets driven by flags, fourth.
+
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place
 steps are defined. A checkmuxer config file listing checks was set aside
@@ -150,8 +158,8 @@ which it now also does for 129. mise 2026.12.3 sends `SIGTERM` to a task's
 process group when another task fails, which is how this came to light.
 
 **Runnable examples**: each supported tool has an example under `examples/`,
-with fake tools and the fake GitHub API of `github fake`, which
-`docs/usage.md` quotes, with a spec test keeping the quotes in step.
+with fake tools and the fake GitHub API of `github fake`, which its page in
+`docs/tools/` quotes, with a spec test keeping the quotes in step.
 
 **Spec tests test methods, examples run locally**: the spec tests test each
 way of using checkmuxer, `run`, `begin`, `tee` and `end`, FIFOs and `eval`,
