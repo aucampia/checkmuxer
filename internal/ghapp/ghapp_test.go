@@ -1,0 +1,382 @@
+package ghapp_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zalando/go-keyring"
+
+	"github.com/aucampia/checkmuxer/internal/ghapp"
+)
+
+func newPEM(t *testing.T) []byte {
+	t.Helper()
+
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(priv)})
+}
+
+func TestParseKeyFingerprintMatchesOpenSSL(t *testing.T) {
+	t.Parallel()
+
+	data := newPEM(t)
+
+	key, err := ghapp.ParseKey(data, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("no openssl")
+	}
+
+	path := filepath.Join(t.TempDir(), "k.pem")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", //nolint:gosec // The test's own command.
+		`openssl rsa -in "$1" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64`, "sh", path)
+
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "SHA256:" + strings.TrimSpace(string(out)); key.Fingerprint != want {
+		t.Errorf("fingerprint = %s, want %s", key.Fingerprint, want)
+	}
+}
+
+func TestParseKeyRefusesWhatIsntAKey(t *testing.T) {
+	t.Parallel()
+
+	if _, err := ghapp.ParseKey([]byte("nope"), "/x.pem"); err == nil || !strings.Contains(err.Error(), "/x.pem isn't a private key") {
+		t.Errorf("err = %v", err)
+	}
+
+	if _, err := ghapp.ParseKey([]byte("nope"), ""); err == nil || !strings.Contains(err.Error(), "not a private key") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestKeyDescribe(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		key           ghapp.Key
+		desc, onStdin string
+	}{
+		{ghapp.Key{}, "the new key", "(the new private key on stdin)"},
+		{ghapp.Key{Fingerprint: "SHA256:a"}, "SHA256:a (in memory)", "(private key SHA256:a on stdin)"},
+		{ghapp.Key{Fingerprint: "SHA256:a", Path: "/k"}, "SHA256:a (/k)", "(private key SHA256:a on stdin)"},
+	} {
+		if got := tt.key.Describe(); got != tt.desc {
+			t.Errorf("Describe() = %q, want %q", got, tt.desc)
+		}
+
+		if got := tt.key.OnStdin(); got != tt.onStdin {
+			t.Errorf("OnStdin() = %q, want %q", got, tt.onStdin)
+		}
+	}
+}
+
+func TestKeyFiles(t *testing.T) {
+	t.Parallel()
+
+	data := newPEM(t)
+	path := ghapp.DefaultKeyFile(t.TempDir(), "github.com", "octo")
+
+	if err := ghapp.WriteNewKeyFile(path, data); err != nil {
+		t.Fatal(err)
+	}
+
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", info.Mode())
+	}
+
+	if err := ghapp.WriteNewKeyFile(path, []byte("other")); err == nil {
+		t.Error("wrote over a key file")
+	}
+
+	other := newPEM(t)
+	if err := ghapp.ReplaceKeyFile(path, other); err != nil {
+		t.Fatal(err)
+	}
+
+	key, err := ghapp.ReadKeyFile(path)
+	if err != nil || !bytes.Equal(key.PEM, other) || key.Path != path {
+		t.Errorf("ghapp.ReadKeyFile = %+v, %v", key, err)
+	}
+
+	if _, err := ghapp.ReadKeyFile(path + ".missing"); err == nil {
+		t.Error("read a missing key file")
+	}
+}
+
+//nolint:paralleltest // The keyring mock is global.
+func TestKeyring(t *testing.T) {
+	keyring.MockInit()
+
+	kr := ghapp.Keyring{}
+	account := ghapp.KeyringAccount("github.com", "octo")
+
+	if err := kr.Check(account); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := kr.Get(account); err == nil {
+		t.Error("got a key that isn't there")
+	}
+
+	key, err := ghapp.ParseKey(newPEM(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := kr.Set(account, key); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := kr.Get(account)
+	if err != nil || got.Fingerprint != key.Fingerprint {
+		t.Errorf("Get = %+v, %v", got, err)
+	}
+
+	for range 2 {
+		if err := kr.Delete(account); err != nil {
+			t.Error(err)
+		}
+	}
+
+	if err := keyring.Set(ghapp.KeyringService, account, "not a key"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := kr.Get(account); err == nil {
+		t.Error("got a key that isn't one")
+	}
+
+	keyring.MockInitWithError(errors.New("no dbus"))
+
+	if err := kr.Check(account); err == nil || !strings.Contains(err.Error(), "doesn't work") {
+		t.Errorf("Check = %v", err)
+	}
+
+	if err := kr.Set(account, key); err == nil {
+		t.Error("Set worked without a keyring")
+	}
+
+	if err := kr.Delete(account); err == nil {
+		t.Error("Delete worked without a keyring")
+	}
+}
+
+func TestKeyWaitTakesTheDownload(t *testing.T) {
+	t.Parallel()
+
+	dir, into := t.TempDir(), t.TempDir()
+	stale := filepath.Join(dir, "app.2026-01-01.private-key.pem")
+
+	if err := os.WriteFile(stale, newPEM(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	data := newPEM(t)
+
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+
+		_ = os.WriteFile(filepath.Join(dir, "other.2026-01-02.private-key.pem"), newPEM(t), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "app.2026-01-02.private-key.pem"), data, 0o644) //nolint:gosec // As a browser writes it.
+	}()
+
+	key, err := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: into}.Wait(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(key.PEM, data) || filepath.Dir(key.Path) != into {
+		t.Errorf("key = %+v", key)
+	}
+
+	if info, _ := os.Stat(key.Path); info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", info.Mode())
+	}
+
+	if _, err := os.Stat(filepath.Join(dir, "app.2026-01-02.private-key.pem")); !os.IsNotExist(err) {
+		t.Error("the download is still there")
+	}
+
+	if _, err := os.Stat(stale); err != nil {
+		t.Error("took a key from before the wait")
+	}
+}
+
+func TestKeyWaitTakesATypedPath(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "typed.pem")
+	if err := os.WriteFile(path, newPEM(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	key, err := ghapp.KeyWait{Dir: t.TempDir(), Typed: strings.NewReader(path + "\n"), Into: t.TempDir()}.Wait(t.Context())
+	if err != nil || key.Path != path {
+		t.Fatalf("key = %+v, %v", key, err)
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		t.Error("moved a key given by path")
+	}
+
+	if _, err := (ghapp.KeyWait{Dir: t.TempDir(), Typed: strings.NewReader("\n")}).Wait(t.Context()); err == nil {
+		t.Error("took an empty path")
+	}
+}
+
+func TestKeyWaitStopsWithItsContext(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := (ghapp.KeyWait{Dir: t.TempDir()}).Wait(ctx); err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestDownloadDir(t *testing.T) {
+	t.Parallel()
+
+	env := map[string]string{"HOME": "/home/u"}
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok } //nolint:nlreturn // One line.
+
+	if got := ghapp.DownloadDir(lookup); got != "/home/u/Downloads" {
+		t.Errorf("ghapp.DownloadDir = %s", got)
+	}
+
+	env["XDG_DOWNLOAD_DIR"] = "/dl"
+	if got := ghapp.DownloadDir(lookup); got != "/dl" {
+		t.Errorf("ghapp.DownloadDir = %s", got)
+	}
+}
+
+func TestOpenBrowserSplitsBROWSERAsAShellDoes(t *testing.T) {
+	t.Parallel()
+
+	for in, want := range map[string]string{
+		`echo`:                        "https://x",
+		`  echo -n "Google Chrome"  `: "Google Chrome https://x",
+		`echo 'a b' c\ d "e\"f"`:      `a b c d e"f https://x`,
+		`printf '%s|' ''`:             "|https://x|",
+	} {
+		var out bytes.Buffer
+		if err := ghapp.OpenBrowser(t.Context(), in, "https://x", &out, &out); err != nil || strings.TrimSpace(out.String()) != want {
+			t.Errorf("BROWSER=%q printed %q, %v, want %q", in, out.String(), err, want)
+		}
+	}
+
+	for _, in := range []string{`x 'a`, `x \`} {
+		if err := ghapp.OpenBrowser(t.Context(), in, "https://x", io.Discard, io.Discard); err == nil {
+			t.Errorf("BROWSER=%q ran", in)
+		}
+	}
+}
+
+func TestOpenBrowserRunsBROWSER(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+	if err := ghapp.OpenBrowser(t.Context(), "echo 'a b'", "https://x", &out, &out); err != nil {
+		t.Fatal(err)
+	}
+
+	if out.String() != "a b https://x\n" {
+		t.Errorf("out = %q", out.String())
+	}
+
+	if err := ghapp.OpenBrowser(t.Context(), "x 'a", "https://x", &out, &out); err == nil {
+		t.Error("ran an unfinished BROWSER")
+	}
+}
+
+func TestRecordLocking(t *testing.T) {
+	t.Parallel()
+
+	path := ghapp.RecordPath(t.TempDir())
+
+	f, err := ghapp.ReadRecord(path)
+	if err != nil || len(f.Record.Apps) != 0 {
+		t.Fatalf("ghapp.ReadRecord = %+v, %v", f, err)
+	}
+
+	if err := f.Save(); err == nil {
+		t.Error("saved without the lock")
+	}
+
+	locked, err := ghapp.LockRecord(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	locked.Record.Apps = append(locked.Record.Apps, &ghapp.App{ServerURL: "https://github.com", Owner: "Octo", ID: 1})
+	if err := locked.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	waited := make(chan struct{})
+	done := make(chan *ghapp.RecordFile)
+
+	go func() {
+		second, err := ghapp.LockRecord(path, func() { close(waited) })
+		if err != nil {
+			t.Error(err)
+		}
+
+		done <- second
+	}()
+
+	<-waited
+	locked.Close()
+
+	second := <-done
+	defer second.Close()
+
+	if second.Record.Find("https://github.com", "octo") == nil {
+		t.Errorf("record = %+v", second.Record)
+	}
+
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v", info.Mode())
+	}
+
+	if err := os.WriteFile(path, []byte("apps: {"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ghapp.ReadRecord(path); err == nil {
+		t.Error("read a broken record")
+	}
+}

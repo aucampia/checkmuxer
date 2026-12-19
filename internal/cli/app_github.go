@@ -1,0 +1,453 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/aucampia/checkmuxer/internal/ghapp"
+)
+
+// The app's Actions variables and secret, as I9 and I13 name them.
+const (
+	varID          = "CHECKMUXER_APP_ID"
+	varClientID    = "CHECKMUXER_APP_CLIENT_ID"
+	varSlug        = "CHECKMUXER_APP_SLUG"
+	varFingerprint = "CHECKMUXER_APP_KEY_FINGERPRINT"
+	secretKey      = "CHECKMUXER_APP_PRIVATE_KEY" //nolint:gosec // The secret's name, not its value.
+)
+
+//nolint:gochecknoglobals // A constant list.
+var appVars = []string{varID, varClientID, varSlug, varFingerprint}
+
+const (
+	ghTypeOrganization = "Organization"
+	visibilitySelected = "selected"
+	visibilityAll      = "all"
+	planFree           = "free"
+	visibilityPrivate  = "private"
+	visibilityPublic   = "public"
+	methodFlag         = "--method"
+)
+
+// repoInfo is what GET /repos/OWNER/NAME gives.
+type repoInfo struct {
+	ID         int64  `json:"id"`
+	FullName   string `json:"full_name"`
+	Private    bool   `json:"private"`
+	Visibility string `json:"visibility"`
+	Archived   bool   `json:"archived"`
+	Owner      struct {
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"owner"`
+	Permissions struct {
+		Admin bool `json:"admin"`
+	} `json:"permissions"`
+}
+
+func (r repoInfo) ownerName() string { return r.Owner.Login }
+
+func (r repoInfo) ownerIsOrg() bool { return r.Owner.Type == ghTypeOrganization }
+
+// splitRepo is OWNER and NAME of OWNER/NAME.
+func splitRepo(full string) (string, string) {
+	owner, name, _ := strings.Cut(full, "/")
+
+	return owner, name
+}
+
+// repo reads a repository, and stops when it can't be set up: it doesn't
+// exist, is archived, or gh's user isn't an admin of it.
+func (s *appSession) repo(full string) (repoInfo, error) {
+	var r repoInfo
+
+	if err := s.gh.api(s.ctx, "repos/"+full, &r); err != nil {
+		if isNotFound(err) {
+			return r, fmt.Errorf("%s doesn't exist, or %s can't see it", full, s.login)
+		}
+
+		return r, err
+	}
+
+	switch {
+	case r.Archived:
+		return r, fmt.Errorf("%s is archived, so its secrets and variables can't be set", full)
+	case !r.Permissions.Admin:
+		return r, fmt.Errorf("%s isn't an admin of %s, so its secrets and variables can't be set", s.login, full)
+	}
+
+	return r, nil
+}
+
+// accountType is "User" or "Organization", from GET /users/NAME.
+func (s *appSession) accountType(name string) (string, error) {
+	var acct struct {
+		Type string `json:"type"`
+	}
+
+	if err := s.gh.api(s.ctx, "users/"+name, &acct); err != nil {
+		if isNotFound(err) {
+			return "", fmt.Errorf("there is no account %s on %s", name, s.host)
+		}
+
+		return "", err
+	}
+
+	return acct.Type, nil
+}
+
+// orgFree says whether org is on GitHub Free, as GET /orgs/ORG's plan.name
+// says; one that can't be read is taken as Free, the safe side, with a
+// warning.
+func (s *appSession) orgFree(org string) bool {
+	var o struct {
+		Plan *struct {
+			Name string `json:"name"`
+		} `json:"plan"`
+	}
+
+	if err := s.gh.api(s.ctx, "orgs/"+org, &o); err != nil || o.Plan == nil {
+		s.warnf("can't read %s's plan, which needs an owner of it; taking it as GitHub Free", org)
+
+		return true
+	}
+
+	return o.Plan.Name == planFree
+}
+
+// variables reads the Actions variables of a repository, OWNER/NAME, or of
+// an organization, ORG, by name.
+func (s *appSession) variables(target string) (map[string]string, error) {
+	path := "repos/" + target + "/actions/variables?per_page=30"
+	if !strings.Contains(target, "/") {
+		path = "orgs/" + target + "/actions/variables?per_page=30"
+	}
+
+	if vars, ok := s.varCache[target]; ok {
+		return vars, nil
+	}
+
+	vars := map[string]string{}
+
+	err := s.gh.apiPages(s.ctx, path, func(page json.RawMessage) error {
+		var p struct {
+			Variables []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"variables"`
+		}
+
+		if err := json.Unmarshal(page, &p); err != nil {
+			return fmt.Errorf("reading %s's variables: %w", target, err)
+		}
+
+		for _, v := range p.Variables {
+			vars[v.Name] = v.Value
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if s.varCache == nil {
+		s.varCache = map[string]map[string]string{}
+	}
+
+	s.varCache[target] = vars
+
+	return vars, nil
+}
+
+// hasSecret says whether a repository, OWNER/NAME, or an organization has
+// the app's secret, reading its name alone.
+func (s *appSession) hasSecret(target string) (bool, error) {
+	path := "repos/" + target + "/actions/secrets/" + secretKey
+	if !strings.Contains(target, "/") {
+		path = "orgs/" + target + "/actions/secrets/" + secretKey
+	}
+
+	err := s.gh.api(s.ctx, path, nil)
+	if isNotFound(err) {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+// orgSecretInfo is the organization's app secret.
+type orgSecretInfo struct {
+	Visibility string `json:"visibility"`
+}
+
+// orgSecret reads the organization's secret, nil when it isn't set.
+func (s *appSession) orgSecret(org string) (*orgSecretInfo, error) {
+	var sec orgSecretInfo
+
+	err := s.gh.api(s.ctx, "orgs/"+org+"/actions/secrets/"+secretKey, &sec)
+	if isNotFound(err) {
+		return nil, nil //nolint:nilnil // None is no error.
+	}
+
+	if err != nil {
+		return nil, orgCallError(err, "reading "+org+"'s secrets")
+	}
+
+	return &sec, nil
+}
+
+// orgSelectedRepos lists the ids of the repositories an organization
+// secret, or with variable set a variable, is visible to.
+func (s *appSession) orgSelectedRepos(org, kind, name string) ([]int64, error) {
+	var ids []int64
+
+	err := s.gh.apiPages(s.ctx, "orgs/"+org+"/actions/"+kind+"/"+name+"/repositories?per_page=100", func(page json.RawMessage) error {
+		var p struct {
+			Repositories []struct {
+				ID int64 `json:"id"`
+			} `json:"repositories"`
+		}
+
+		if err := json.Unmarshal(page, &p); err != nil {
+			return err
+		}
+
+		for _, r := range p.Repositories {
+			ids = append(ids, r.ID)
+		}
+
+		return nil
+	})
+
+	return ids, err
+}
+
+// orgInstallation is one of GET /orgs/ORG/installations.
+type orgInstallation struct {
+	ID                  int64  `json:"id"`
+	AppID               int64  `json:"app_id"`
+	AppSlug             string `json:"app_slug"`
+	ClientID            string `json:"client_id"`
+	RepositorySelection string `json:"repository_selection"`
+}
+
+// orgInstallations lists an organization's app installations.
+func (s *appSession) orgInstallations(org string) ([]orgInstallation, error) {
+	var all []orgInstallation
+
+	err := s.gh.apiPages(s.ctx, "orgs/"+org+"/installations?per_page=100", func(page json.RawMessage) error {
+		var p struct {
+			Installations []orgInstallation `json:"installations"`
+		}
+
+		if err := json.Unmarshal(page, &p); err != nil {
+			return err
+		}
+
+		all = append(all, p.Installations...)
+
+		return nil
+	})
+
+	return all, orgCallError(err, "listing "+org+"'s installations")
+}
+
+// ownerRepos lists the repositories of owner, an organization or gh's own
+// user.
+func (s *appSession) ownerRepos(owner string, isOrg bool) ([]repoInfo, error) {
+	path := "orgs/" + owner + "/repos?per_page=100&type=all"
+	if !isOrg {
+		if !strings.EqualFold(owner, s.login) {
+			return nil, fmt.Errorf("%s's repositories can only be listed by %s, not by %s", owner, owner, s.login)
+		}
+
+		path = "user/repos?per_page=100&affiliation=owner"
+	}
+
+	var repos []repoInfo
+
+	err := s.gh.apiPages(s.ctx, path, func(page json.RawMessage) error {
+		var p []repoInfo
+		if err := json.Unmarshal(page, &p); err != nil {
+			return err
+		}
+
+		repos = append(repos, p...)
+
+		return nil
+	})
+
+	return repos, err
+}
+
+// holderScan is what GitHub's variables say about who holds the app's
+// keys, as B21 says: the organization's and each repository's variables.
+type holderScan struct {
+	owner string
+	isOrg bool
+	// vars are the app's variables by holder, an organization or
+	// OWNER/NAME, for those that have any.
+	vars map[string]map[string]string
+	// unreadable lists the holders whose variables can't be read, which
+	// count as possible holders.
+	unreadable []string
+}
+
+// scanHolders reads the variables of owner, when an organization, and of
+// each of its repositories, one call at a time.
+func (s *appSession) scanHolders(owner string, isOrg bool) (*holderScan, error) {
+	scan := &holderScan{owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}}
+
+	if isOrg {
+		vars, err := s.variables(owner)
+		if err != nil {
+			if needsAdminOrg(err) {
+				return nil, adminOrgError("reading " + owner + "'s variables")
+			}
+
+			scan.unreadable = append(scan.unreadable, owner)
+		} else if app := appOnly(vars); len(app) > 0 {
+			scan.vars[owner] = app
+		}
+	}
+
+	repos, err := s.ownerRepos(owner, isOrg)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, r := range repos {
+		vars, err := s.variables(r.FullName)
+		if err != nil {
+			if isRateLimit(err) {
+				return nil, err
+			}
+
+			scan.unreadable = append(scan.unreadable, r.FullName)
+
+			continue
+		}
+
+		if app := appOnly(vars); len(app) > 0 {
+			scan.vars[r.FullName] = app
+		}
+	}
+
+	return scan, nil
+}
+
+func appOnly(vars map[string]string) map[string]string {
+	out := map[string]string{}
+
+	for _, n := range appVars {
+		if v, ok := vars[n]; ok {
+			out[n] = v
+		}
+	}
+
+	return out
+}
+
+// holders lists those whose fingerprint variable names fingerprint, the
+// organization first, then repositories by name.
+func (h *holderScan) holders(fingerprint string) []string {
+	var out []string
+
+	for holder, vars := range h.vars {
+		if vars[varFingerprint] == fingerprint {
+			out = append(out, holder)
+		}
+	}
+
+	slices.SortFunc(out, holderOrder)
+
+	return out
+}
+
+// appHolders lists those that hold any of the app's variables naming
+// clientID, or a fingerprint in fingerprints.
+func (h *holderScan) appHolders(clientID string, fingerprints []string) []string {
+	var out []string
+
+	for holder, vars := range h.vars {
+		if vars[varClientID] == clientID || slices.Contains(fingerprints, vars[varFingerprint]) {
+			out = append(out, holder)
+		}
+	}
+
+	slices.SortFunc(out, holderOrder)
+
+	return out
+}
+
+// fingerprints lists every fingerprint the variables name.
+func (h *holderScan) fingerprints() []string {
+	var out []string
+
+	for _, vars := range h.vars {
+		if fp := vars[varFingerprint]; fp != "" && !slices.Contains(out, fp) {
+			out = append(out, fp)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+// holderOrder puts an organization before repositories.
+func holderOrder(a, b string) int {
+	ar, br := strings.Contains(a, "/"), strings.Contains(b, "/")
+	if ar != br {
+		if br {
+			return -1
+		}
+
+		return 1
+	}
+
+	return strings.Compare(a, b)
+}
+
+func isRateLimit(err error) bool {
+	_, ok := asRateLimit(err)
+
+	return ok
+}
+
+// URLs of GitHub's pages.
+
+func (s *appSession) appSettingsURL(app *ghapp.App, page string) string {
+	base := s.server + "/settings/apps/" + url.PathEscape(app.Slug)
+	if app.OwnerType == ghapp.OwnerOrganization {
+		base = s.server + "/organizations/" + url.PathEscape(app.Owner) + "/settings/apps/" + url.PathEscape(app.Slug)
+	}
+
+	if page != "" {
+		base += "/" + page
+	}
+
+	return base
+}
+
+func (s *appSession) installURL(app *ghapp.App) string {
+	return s.server + "/apps/" + url.PathEscape(app.Slug) + "/installations/new"
+}
+
+func (s *appSession) installationURL(app *ghapp.App, id int64) string {
+	base := s.server + "/settings/installations"
+	if app.OwnerType == ghapp.OwnerOrganization {
+		base = s.server + "/organizations/" + url.PathEscape(app.Owner) + "/settings/installations"
+	}
+
+	if id != 0 {
+		base += "/" + strconv.FormatInt(id, 10)
+	}
+
+	return base
+}

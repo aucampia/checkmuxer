@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aucampia/checkmuxer/internal/githubfake"
-	"github.com/aucampia/checkmuxer/internal/githubfake/githubfaketest"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
@@ -204,18 +202,14 @@ func TestColourGitHubFakeLogButNotItsReport(t *testing.T) {
 	}
 }
 
-func TestColourGitHubAppSetup(t *testing.T) {
+func TestColourGitHubAppCreate(t *testing.T) {
 	t.Parallel()
 
-	fake := githubfaketest.New(t, githubfake.Config{})
-	env := spec.LocalEnv(t).With(
-		"FORCE_COLOR", "1",
-		"GITHUB_API_URL", fake.URL(),
-		"GITHUB_SERVER_URL", "https://github.example",
-		"XDG_CONFIG_HOME", t.TempDir(),
-	)
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	opts := w.Options()
+	opts.Env = opts.Env.With("FORCE_COLOR", "1", "BROWSER", "")
 
-	proc := spec.StartCheckmuxer(t, spec.Options{Env: env}, "github", "app", "setup", "--no-browser")
+	proc := spec.StartCheckmuxer(t, opts, "github", "app", "create", "--key-store", "file", "--no-browser", "--apply")
 	proc.WaitForStderr(t, regexp.MustCompile(`Open \x1b\[36mhttp://127\.0\.0\.1:\d+/\x1b\[0m `))
 	proc.KillSession()
 }

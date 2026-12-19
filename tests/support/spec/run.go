@@ -137,6 +137,25 @@ func (p *Process) WaitForStderr(t *testing.T, re *regexp.Regexp) []string {
 	}
 }
 
+// WaitForStdout waits until the command's stdout matches re, and returns
+// the submatches.
+func (p *Process) WaitForStdout(t *testing.T, re *regexp.Regexp) []string {
+	t.Helper()
+
+	deadline := time.Now().Add(DefaultTimeout)
+	for {
+		if m := re.FindStringSubmatch(p.stdout.String()); m != nil {
+			return m
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("stdout never matched %s: %s\nstderr: %s", re, p.stdout.String(), p.stderr.String())
+		}
+
+		time.Sleep(pollInterval)
+	}
+}
+
 // Signal sends sig to the started command itself.
 func (p *Process) Signal(sig syscall.Signal) error {
 	return p.cmd.Process.Signal(sig)
@@ -201,14 +220,14 @@ func StartCheckmuxer(t *testing.T, opts Options, args ...string) *Process {
 func GitHubFake(t *testing.T, opts Options, args ...string) Result {
 	t.Helper()
 
-	return Run(t, opts, append([]string{binary, "github", "fake"}, args...)...)
+	return Run(t, opts, append([]string{binary, githubCmd, "fake"}, args...)...)
 }
 
 // StartGitHubFake starts `checkmuxer github fake` with args, as Start does.
 func StartGitHubFake(t *testing.T, opts Options, args ...string) *Process {
 	t.Helper()
 
-	return Start(t, opts, append([]string{binary, "github", "fake"}, args...)...)
+	return Start(t, opts, append([]string{binary, githubCmd, "fake"}, args...)...)
 }
 
 // Shell runs script with sh.

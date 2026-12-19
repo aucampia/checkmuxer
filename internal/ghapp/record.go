@@ -1,0 +1,269 @@
+package ghapp
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+	"golang.org/x/sys/unix"
+)
+
+// The key stores, as the App record's key_store gives them.
+const (
+	StoreNone    = "none"
+	StoreOrg     = "org"
+	StoreFile    = "file"
+	StoreKeyring = "keyring"
+)
+
+// The owner types, as the App record's owner_type gives them.
+const (
+	OwnerUser         = "user"
+	OwnerOrganization = "organization"
+)
+
+// Record is the App record, apps.yaml.
+type Record struct {
+	Apps []*App `yaml:"apps"`
+}
+
+// App is one app in the record.
+type App struct {
+	ServerURL string      `yaml:"server_url"`
+	Owner     string      `yaml:"owner"`
+	OwnerType string      `yaml:"owner_type"`
+	ID        int64       `yaml:"id"`
+	Slug      string      `yaml:"slug"`
+	ClientID  string      `yaml:"client_id"`
+	KeyStore  string      `yaml:"key_store"`
+	KeyFile   string      `yaml:"key_file,omitempty"`
+	Keys      []*KeyEntry `yaml:"keys"`
+}
+
+// KeyEntry is one of an app's keys.
+type KeyEntry struct {
+	Fingerprint string   `yaml:"fingerprint"`
+	Stored      bool     `yaml:"stored,omitempty"`
+	Orphaned    bool     `yaml:"orphaned,omitempty"`
+	Holders     []string `yaml:"holders"`
+}
+
+// Find returns the app of owner on serverURL, or nil.
+func (r *Record) Find(serverURL, owner string) *App {
+	for _, a := range r.Apps {
+		if a.ServerURL == serverURL && strings.EqualFold(a.Owner, owner) {
+			return a
+		}
+	}
+
+	return nil
+}
+
+// OnServer lists the apps on serverURL.
+func (r *Record) OnServer(serverURL string) []*App {
+	var out []*App
+
+	for _, a := range r.Apps {
+		if a.ServerURL == serverURL {
+			out = append(out, a)
+		}
+	}
+
+	return out
+}
+
+// Remove drops app from the record.
+func (r *Record) Remove(app *App) {
+	r.Apps = slices.DeleteFunc(r.Apps, func(a *App) bool { return a == app })
+}
+
+// Key returns the entry for fingerprint, or nil.
+func (a *App) Key(fingerprint string) *KeyEntry {
+	for _, k := range a.Keys {
+		if k.Fingerprint == fingerprint {
+			return k
+		}
+	}
+
+	return nil
+}
+
+// StoredKey returns the entry of the key in the key store, or nil.
+func (a *App) StoredKey() *KeyEntry {
+	for _, k := range a.Keys {
+		if k.Stored {
+			return k
+		}
+	}
+
+	return nil
+}
+
+// EnsureKey returns the entry for fingerprint, adding it when it is new.
+func (a *App) EnsureKey(fingerprint string) *KeyEntry {
+	if k := a.Key(fingerprint); k != nil {
+		return k
+	}
+
+	k := &KeyEntry{Fingerprint: fingerprint, Holders: []string{}}
+	a.Keys = append(a.Keys, k)
+
+	return k
+}
+
+// DropKey removes the entry for fingerprint.
+func (a *App) DropKey(fingerprint string) {
+	a.Keys = slices.DeleteFunc(a.Keys, func(k *KeyEntry) bool { return k.Fingerprint == fingerprint })
+}
+
+// AddHolder records holder as holding fingerprint, and takes it off every
+// other key, since a holder holds one key.
+func (a *App) AddHolder(fingerprint, holder string) {
+	a.RemoveHolder(holder)
+
+	k := a.EnsureKey(fingerprint)
+	k.Holders = append(k.Holders, holder)
+	k.Orphaned = false
+}
+
+// RemoveHolder takes holder off every key.
+func (a *App) RemoveHolder(holder string) {
+	for _, k := range a.Keys {
+		k.Holders = slices.DeleteFunc(k.Holders, func(h string) bool { return strings.EqualFold(h, holder) })
+	}
+}
+
+// RecordFile is the App record open for reading and, when locked, writing.
+type RecordFile struct {
+	Path   string
+	Record Record
+	lock   *os.File
+}
+
+// RecordPath is apps.yaml in dataDir, $XDG_DATA_HOME/checkmuxer.
+func RecordPath(dataDir string) string { return filepath.Join(dataDir, "apps.yaml") }
+
+// ReadRecord reads the record at path without locking it, for commands that
+// don't write it. A record that isn't there is empty.
+func ReadRecord(path string) (*RecordFile, error) {
+	f := &RecordFile{Path: path}
+
+	return f, f.read()
+}
+
+// LockRecord takes the record's lock, held until Close, then reads it.
+// waiting is called when another command holds the lock.
+func LockRecord(path string, waiting func()) (*RecordFile, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+
+	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // The record's own lock file.
+	if err != nil {
+		return nil, err
+	}
+
+	if err := flock(lock, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		if waiting != nil {
+			waiting()
+		}
+
+		err = flock(lock, unix.LOCK_EX)
+		if err != nil {
+			_ = lock.Close()
+
+			return nil, &os.PathError{Op: "flock", Path: lock.Name(), Err: err}
+		}
+	}
+
+	f := &RecordFile{Path: path, lock: lock}
+	if err := f.read(); err != nil {
+		f.Close()
+
+		return nil, err
+	}
+
+	return f, nil
+}
+
+func flock(f *os.File, how int) error {
+	for {
+		err := unix.Flock(int(f.Fd()), how)
+		if !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
+}
+
+// Close releases the lock.
+func (f *RecordFile) Close() {
+	if f.lock != nil {
+		_ = f.lock.Close()
+		f.lock = nil
+	}
+}
+
+// Save writes the record, mode 0600, to a temporary file renamed into
+// place. It needs the lock.
+func (f *RecordFile) Save() error {
+	if f.lock == nil {
+		return errors.New("saving the App record without its lock")
+	}
+
+	data, err := yaml.Marshal(&f.Record)
+	if err != nil {
+		return err
+	}
+
+	return writeAtomic(f.Path, data)
+}
+
+func (f *RecordFile) read() error {
+	data, err := os.ReadFile(f.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if err := yaml.Unmarshal(data, &f.Record); err != nil {
+		return fmt.Errorf("reading %s: %w", f.Path, err)
+	}
+
+	return nil
+}
+
+// writeAtomic writes data to path, mode 0600, through a temporary file in
+// the same directory renamed into place.
+func writeAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+
+	defer os.Remove(tmp.Name()) //nolint:errcheck // Gone once renamed.
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+
+		return err
+	}
+
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tmp.Name(), path)
+}

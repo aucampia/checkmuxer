@@ -22,7 +22,10 @@ func Fake(t *testing.T) *githubfake.Server {
 	return githubfaketest.New(t, githubfake.Config{Token: Token})
 }
 
-const homeVar = "HOME"
+const (
+	homeVar     = "HOME"
+	stateDirVar = "CHECKMUXER_STATE_DIR"
+)
 
 // Env is the environment a command runs with. PATH and HOME are added
 // unless it sets them.
@@ -34,18 +37,18 @@ func ActionsEnv(t *testing.T, fake *githubfake.Server) Env {
 	t.Helper()
 
 	return Env{
-		"GITHUB_ACTIONS":       "true",
-		"GITHUB_API_URL":       fake.URL(),
-		"GITHUB_SERVER_URL":    "https://github.example",
-		"GITHUB_REPOSITORY":    "octo/repo",
-		"GITHUB_RUN_ID":        "42",
-		"GITHUB_RUN_ATTEMPT":   "1",
-		"GITHUB_JOB":           "validate",
-		"GITHUB_REF":           "refs/pull/7/merge",
-		"GITHUB_TOKEN":         Token,
-		"CHECKMUXER_HEAD_SHA":  HeadSHA,
-		"CHECKMUXER_STATE_DIR": t.TempDir(),
-		homeVar:                t.TempDir(),
+		"GITHUB_ACTIONS":      "true",
+		"GITHUB_API_URL":      fake.URL(),
+		"GITHUB_SERVER_URL":   "https://github.example",
+		"GITHUB_REPOSITORY":   "octo/repo",
+		"GITHUB_RUN_ID":       "42",
+		"GITHUB_RUN_ATTEMPT":  "1",
+		"GITHUB_JOB":          "validate",
+		"GITHUB_REF":          "refs/pull/7/merge",
+		"GITHUB_TOKEN":        Token,
+		"CHECKMUXER_HEAD_SHA": HeadSHA,
+		stateDirVar:           t.TempDir(),
+		homeVar:               t.TempDir(),
 	}
 }
 
@@ -54,7 +57,7 @@ func ActionsEnv(t *testing.T, fake *githubfake.Server) Env {
 func LocalEnv(t *testing.T) Env {
 	t.Helper()
 
-	return Env{"CHECKMUXER_STATE_DIR": t.TempDir(), homeVar: t.TempDir()}
+	return Env{stateDirVar: t.TempDir(), homeVar: t.TempDir()}
 }
 
 // ParseExports reads the `export NAME=VALUE` lines of a shell script, as

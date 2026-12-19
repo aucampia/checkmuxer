@@ -1,0 +1,139 @@
+package ghapp
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const downloadPoll = 500 * time.Millisecond
+
+// DownloadDir is where the browser saves the key GitHub generates:
+// XDG_DOWNLOAD_DIR, or ~/Downloads.
+func DownloadDir(lookup func(string) (string, bool)) string {
+	if dir, _ := lookup("XDG_DOWNLOAD_DIR"); dir != "" {
+		return dir
+	}
+
+	home, _ := lookup("HOME")
+
+	return filepath.Join(home, "Downloads")
+}
+
+// KeyWait waits for a key GitHub generates.
+type KeyWait struct {
+	// Dir is the download directory.
+	Dir string
+	// Prefix, when set, is the slug the download's name starts with, as in
+	// SLUG.YYYY-MM-DD.private-key.pem; otherwise any *.private-key.pem new
+	// since the wait began is taken.
+	Prefix string
+	// Typed, when set, is the terminal, where the operator can give the
+	// key's path instead.
+	Typed io.Reader
+	// Into is the private directory the download is moved to as soon as it
+	// appears, since the browser writes it readable by everyone.
+	Into string
+}
+
+// Wait waits for the key until ctx ends, and returns it moved into Into,
+// mode 0600.
+func (w KeyWait) Wait(ctx context.Context) (*Key, error) {
+	before := w.existing()
+
+	typed := make(chan string, 1)
+	if w.Typed != nil {
+		go func() {
+			line, err := bufio.NewReader(w.Typed).ReadString('\n')
+			if err == nil || line != "" {
+				typed <- strings.TrimSpace(line)
+			}
+		}()
+	}
+
+	tick := time.NewTicker(downloadPoll)
+	defer tick.Stop()
+
+	for {
+		if path := w.appeared(before); path != "" {
+			return w.take(path)
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("waiting for the private key in %s: %w", w.Dir, ctx.Err())
+		case path := <-typed:
+			if path == "" {
+				return nil, errors.New("no path given for the private key")
+			}
+
+			return ReadKeyFile(path)
+		case <-tick.C:
+		}
+	}
+}
+
+func (w KeyWait) matches(name string) bool {
+	return strings.HasSuffix(name, ".private-key.pem") && (w.Prefix == "" || strings.HasPrefix(name, w.Prefix+"."))
+}
+
+func (w KeyWait) existing() map[string]time.Time {
+	seen := map[string]time.Time{}
+
+	entries, _ := os.ReadDir(w.Dir)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && w.matches(e.Name()) {
+			seen[e.Name()] = info.ModTime()
+		}
+	}
+
+	return seen
+}
+
+func (w KeyWait) appeared(before map[string]time.Time) string {
+	entries, _ := os.ReadDir(w.Dir)
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !w.matches(e.Name()) {
+			continue
+		}
+
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+
+		if old, ok := before[e.Name()]; !ok || info.ModTime().After(old) {
+			return filepath.Join(w.Dir, e.Name())
+		}
+	}
+
+	return ""
+}
+
+// take reads the key at path, writes it into Into mode 0600, and deletes
+// path.
+func (w KeyWait) take(path string) (*Key, error) {
+	key, err := ReadKeyFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	dst := filepath.Join(w.Into, filepath.Base(path))
+	if err := WriteNewKeyFile(dst, key.PEM); err != nil {
+		return nil, err
+	}
+
+	if err := os.Remove(path); err != nil {
+		return nil, fmt.Errorf("deleting the download %s: %w", path, err)
+	}
+
+	key.Path = dst
+
+	return key, nil
+}

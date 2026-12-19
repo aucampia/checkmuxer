@@ -18,13 +18,14 @@ import (
 	"testing"
 )
 
-var binary, repoRoot, coverDir string
+var binary, ghStubDir, repoRoot, coverDir string
 
 // CoverDirVar names the directory, an absolute path, that a checkmuxer built
 // for coverage writes its coverage data to; unset, it isn't built for
 // coverage.
 const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
 
+//nolint:gochecknoglobals // Once per test process.
 var sourcesRead sync.Once
 
 // Build builds checkmuxer into a temporary directory, for TestMain, and
@@ -61,6 +62,17 @@ func Build() (func(), error) {
 		_ = os.RemoveAll(dir)
 
 		return nil, fmt.Errorf("go build: %w\n%s", err, output)
+	}
+
+	ghStubDir = filepath.Join(dir, "ghstub")
+
+	stub := exec.CommandContext(context.Background(), "go", "build", "-o", filepath.Join(ghStubDir, "gh"), "./tests/support/spec/ghstub")
+	stub.Dir = repoRoot
+
+	if output, err := stub.CombinedOutput(); err != nil {
+		_ = os.RemoveAll(dir)
+
+		return nil, fmt.Errorf("go build the gh stub: %w\n%s", err, output)
 	}
 
 	return func() { _ = os.RemoveAll(dir) }, nil

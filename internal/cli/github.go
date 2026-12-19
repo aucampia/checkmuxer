@@ -1,30 +1,11 @@
 package cli
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"os/signal"
-	"path/filepath"
-	"regexp"
-	"runtime"
 	"strings"
-	"syscall"
-	"time"
 
-	"github.com/aucampia/checkmuxer/internal/colour"
-	"github.com/aucampia/checkmuxer/internal/setup"
-)
-
-const (
-	// GitHub's manifest codes last an hour.
-	setupTimeout = time.Hour
-	suffixBytes  = 3
+	"github.com/aucampia/checkmuxer/internal/ghapp"
 )
 
 // GitHubCmd is `checkmuxer github`.
@@ -35,31 +16,36 @@ type GitHubCmd struct {
 
 // GitHubAppCmd is `checkmuxer github app`.
 type GitHubAppCmd struct {
-	Setup GitHubAppSetupCmd `cmd:"" help:"Register a GitHub App for checkmuxer, and print the commands that give repositories its credentials."`
+	Create    GitHubAppCreateCmd    `cmd:"" help:"Register a GitHub App for checkmuxer, and put its key in a key store."`
+	Install   GitHubAppInstallCmd   `cmd:"" help:"Install the app on a repository, or an organization as a whole, and give it the app's credentials."`
+	Uninstall GitHubAppUninstallCmd `cmd:"" help:"Take the app's credentials away from a repository, or an organization, and uninstall it there."`
+	Delete    GitHubAppDeleteCmd    `cmd:"" help:"Delete the app, on its settings page, and its stored key and record."`
+	Key       GitHubAppKeyCmd       `cmd:"" help:"List, rotate and forget the app's keys."`
+	Setup     GitHubAppSetupCmd     `cmd:"" help:"Create the app and install it on a repository, in one step."`
 }
 
 // GitHubAppSetupCmd is `checkmuxer github app setup`.
 type GitHubAppSetupCmd struct {
-	Org       string   `help:"Register the app for this organization rather than for you."`
-	Name      string   `help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
-	Repo      []string `help:"A repository, OWNER/NAME, to give the app's credentials. Repeatable."                                      placeholder:"OWNER/NAME"`
-	KeyFile   string   `help:"Where to write the app's private key. Defaults to the config directory's checkmuxer/SLUG.private-key.pem." type:"path"`
-	NoBrowser bool     `help:"Print the URL to open, without opening a browser."`
-	Apply     bool     `help:"Run the gh commands rather than only printing them."`
-}
+	appFlags `embed:""`
 
-var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	Owner       string `help:"Register the app for the organization ORG rather than for you."                                       placeholder:"ORG"`
+	Name        string `help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
+	KeyStore    string `default:""                                                                                                  enum:",none,org,file,keyring" help:"Where the key goes: none, the repository's secret alone; org; file; or keyring, as for create. Defaults as for create, except none for a personal account's repository." placeholder:"none|org|file|keyring"`
+	KeyFile     string `help:"Store the key in a file at PATH, rather than the default path."                                       placeholder:"PATH"            type:"path"`
+	Repo        string `help:"The repository to install the app on, OWNER/NAME."                                                    placeholder:"OWNER/NAME"      xor:"target"`
+	CurrentRepo bool   `help:"Install the app on the working directory's repository."                                               xor:"target"`
+	NoBrowser   bool   `help:"Print the URLs to open, without opening a browser."`
+	Apply       bool   `help:"Do it; without it, setup registers no app."`
+}
 
 // Validate implements kong's validation hook.
 func (c *GitHubAppSetupCmd) Validate() error {
-	for _, r := range c.Repo {
-		if !repoPattern.MatchString(r) {
-			return fmt.Errorf("--repo %q isn't OWNER/NAME", r)
-		}
+	if err := keyStoreXorFile(c.KeyStore, c.KeyFile); err != nil {
+		return err
 	}
 
-	if c.Apply && len(c.Repo) == 0 {
-		return errors.New("--apply needs at least one --repo")
+	if c.Repo != "" && !repoPattern.MatchString(c.Repo) {
+		return fmt.Errorf("--repo %q isn't OWNER/NAME", c.Repo)
 	}
 
 	return nil
@@ -67,225 +53,146 @@ func (c *GitHubAppSetupCmd) Validate() error {
 
 // Run implements the command.
 func (c *GitHubAppSetupCmd) Run(env *Env) error {
-	cfg, _ := loadConfig(env)
+	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) error {
+		repo := c.Repo
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+		if c.CurrentRepo {
+			r, host, err := s.currentRepo()
+			if err != nil {
+				return err
+			}
 
-	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
-	defer cancel()
+			repo = r
 
-	name, err := c.appName()
-	if err != nil {
-		return err
-	}
-
-	if c.KeyFile != "" {
-		if _, err := os.Lstat(c.KeyFile); err == nil {
-			return fmt.Errorf("writing the private key: %s already exists", c.KeyFile)
-		}
-	}
-
-	flow := &setup.Flow{ServerURL: cfg.ServerURL, APIURL: cfg.APIURL, Org: c.Org, Name: name}
-
-	start, err := flow.Listen(ctx)
-	if err != nil {
-		return err
-	}
-
-	fmt.Fprintf(env.Stderr, "Open %s to register the GitHub App %s on GitHub.\n", env.Err.Notice(start), env.Err.Bold(name))
-
-	if !c.NoBrowser {
-		if err := openBrowser(start); err != nil {
-			fmt.Fprintln(env.Stderr, env.Err.Warning(fmt.Sprintf("Couldn't open a browser (%v); open the URL yourself.", err)))
-		}
-	}
-
-	app, err := flow.Wait(ctx)
-	if err != nil {
-		return err
-	}
-
-	keyFile, err := c.keyFile(env, app.Slug)
-	if err != nil {
-		return err
-	}
-
-	if err := writeKey(keyFile, app.PEM); err != nil {
-		settings := cfg.ServerURL + "/settings/apps/" + app.Slug
-		if c.Org != "" {
-			settings = cfg.ServerURL + "/organizations/" + c.Org + "/settings/apps/" + app.Slug
-		}
-
-		return fmt.Errorf("%w; generate a new key on %s", err, settings)
-	}
-
-	cmds := c.ghCommands(app.ClientID)
-	c.report(env.Stdout, env.Out, cfg.ServerURL, app, keyFile, cmds)
-
-	if !c.Apply {
-		return nil
-	}
-
-	for _, cmd := range cmds {
-		if err := runGH(ctx, env, cmd, keyFile); err != nil {
+			if err := s.resolveHost(host); err != nil {
+				return err
+			}
+		} else if err := s.resolveHost(""); err != nil {
 			return err
 		}
-	}
 
-	return nil
-}
-
-func (c *GitHubAppSetupCmd) appName() (string, error) {
-	switch {
-	case c.Name != "":
-		return c.Name, nil
-	case c.Org != "":
-		return "checkmuxer-" + c.Org, nil
-	}
-
-	buf := make([]byte, suffixBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-
-	return "checkmuxer-" + hex.EncodeToString(buf), nil
-}
-
-func (c *GitHubAppSetupCmd) keyFile(env *Env, slug string) (string, error) {
-	if c.KeyFile != "" {
-		return c.KeyFile, nil
-	}
-
-	dir, _ := env.Lookup("XDG_CONFIG_HOME")
-	if dir == "" {
-		home, _ := env.Lookup("HOME")
-		if home == "" {
-			return "", errors.New("neither XDG_CONFIG_HOME nor HOME is set; give --key-file")
-		}
-
-		dir = filepath.Join(home, ".config")
-	}
-
-	return filepath.Join(dir, "checkmuxer", slug+".private-key.pem"), nil
-}
-
-// writeKey writes the key readable by its owner alone, and never over a
-// file that is already there.
-func writeKey(path, pem string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("writing the private key: %w", err)
-	}
-
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("writing the private key: %w", err)
-	}
-
-	if _, err := f.WriteString(pem); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("writing the private key: %w", err)
-	}
-
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("writing the private key: %w", err)
-	}
-
-	return nil
-}
-
-// ghCommand is one gh command; stdinKey says it reads the key on stdin.
-type ghCommand struct {
-	args     []string
-	stdinKey bool
-}
-
-func (c *GitHubAppSetupCmd) ghCommands(clientID string) []ghCommand {
-	repos := c.Repo
-	if len(repos) == 0 {
-		repos = []string{"OWNER/NAME"}
-	}
-
-	cmds := make([]ghCommand, 0, 2*len(repos))
-
-	for _, r := range repos {
-		cmds = append(cmds,
-			ghCommand{args: []string{"gh", "variable", "set", "CHECKMUXER_APP_CLIENT_ID", "--repo", r, "--body", clientID}},
-			ghCommand{args: []string{"gh", "secret", "set", "CHECKMUXER_APP_PRIVATE_KEY", "--repo", r}, stdinKey: true},
-		)
-	}
-
-	return cmds
-}
-
-func (cmd ghCommand) String(keyFile string) string {
-	quoted := make([]string, len(cmd.args))
-	for i, a := range cmd.args {
-		quoted[i] = shellWord(a)
-	}
-
-	s := strings.Join(quoted, " ")
-	if cmd.stdinKey {
-		s += " < " + shellWord(keyFile)
-	}
-
-	return s
-}
-
-func (c *GitHubAppSetupCmd) report(w io.Writer, p colour.Painter, serverURL string, app setup.App, keyFile string, cmds []ghCommand) {
-	fmt.Fprintf(w, "Registered the GitHub App %s, client id %s.\n", p.Bold(app.Slug), p.Bold(app.ClientID))
-	fmt.Fprintf(w, "Wrote its private key to %s.\n\n", p.Notice(keyFile))
-	fmt.Fprintf(w, "Install it on the repositories that report:\n\n  %s\n\n", p.Notice(serverURL+"/apps/"+app.Slug+"/installations/new"))
-
-	switch {
-	case c.Apply:
-		fmt.Fprint(w, "Giving each repository its credentials:\n\n")
-	case len(c.Repo) == 0:
-		fmt.Fprint(w, "Give each repository its credentials, with OWNER/NAME replaced by the repository:\n\n")
-	default:
-		fmt.Fprint(w, "Give each repository its credentials:\n\n")
-	}
-
-	for _, cmd := range cmds {
-		fmt.Fprintf(w, "  %s\n", p.Notice(cmd.String(keyFile)))
-	}
-
-	fmt.Fprintln(w)
-}
-
-func runGH(ctx context.Context, env *Env, cmd ghCommand, keyFile string) error {
-	run := exec.CommandContext(ctx, cmd.args[0], cmd.args[1:]...)
-	run.Stdout, run.Stderr = env.Stdout, env.Stderr
-
-	if cmd.stdinKey {
-		f, err := os.Open(keyFile)
+		reg, err := s.prepareRegistration(regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile, repo: repo})
 		if err != nil {
 			return err
 		}
-		defer f.Close()
 
-		run.Stdin = f
-	}
+		if repo != "" {
+			if err := s.precheckSetupRepo(reg, repo); err != nil {
+				return err
+			}
+		}
 
-	if err := run.Run(); err != nil {
-		return fmt.Errorf("%s: %w", cmd.String(keyFile), err)
-	}
+		if !s.apply {
+			s.describeRegistration(reg)
 
-	return nil
+			if repo != "" {
+				s.sayf("Would then install it on %s, and give %s the app's credentials, with the key %s.", s.bold(repo), repo, setupKeyDesc(reg))
+			}
+
+			return nil
+		}
+
+		rec, err := s.lockRecord()
+		if err != nil {
+			return err
+		}
+		defer rec.Close()
+
+		s.plan("register the app", "store its key")
+
+		app, key, err := s.register(reg)
+		if err != nil {
+			return err
+		}
+
+		s.stepDone()
+
+		if err := s.storeKey(reg, app, key, rec); err != nil {
+			return err
+		}
+
+		s.stepDone()
+
+		if repo == "" {
+			s.sayf("\nInstall it on a repository next:\n\n  %s\n", s.notice(installHint(app)))
+
+			return nil
+		}
+
+		in := installOpts{source: sourceMemory, key: key, app: app, rec: rec}
+		if reg.store == ghapp.StoreOrg {
+			in.source = sourceOrg
+		}
+
+		if err := s.installRepo(repo, in); err != nil {
+			return s.setupInstallFailed(err, reg, app, key, repo)
+		}
+
+		return nil
+	})
 }
 
-func openBrowser(url string) error {
-	opener := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		opener = "open"
+func setupKeyDesc(reg *registration) string {
+	if reg.store == ghapp.StoreOrg {
+		return "in " + reg.owner + "'s secret"
 	}
 
-	cmd := exec.Command(opener, url)
-	if err := cmd.Start(); err != nil {
+	return "GitHub makes, held in memory"
+}
+
+// precheckSetupRepo checks what install would stop on and needs no app,
+// before the app is registered.
+func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
+	r, err := s.repo(repo)
+	if err != nil {
 		return err
 	}
 
-	go func() { _ = cmd.Wait() }()
+	if !equalOwner(r.ownerName(), reg.owner) {
+		return fmt.Errorf("%s belongs to %s, not %s, the app's owner; a private app can only be installed on its owner's account", repo, r.ownerName(), reg.owner)
+	}
+
+	if reg.store == ghapp.StoreOrg && r.Visibility != visibilityPublic && s.orgFree(reg.owner) {
+		return fmt.Errorf("%s is on GitHub Free, where the organization's secret doesn't reach %s, which is %s; pick another key store with --key-store",
+			reg.owner, repo, r.Visibility)
+	}
+
+	has, err := s.hasSecret(repo)
+	if err != nil {
+		return err
+	}
+
+	if has {
+		vars, err := s.variables(repo)
+		if err != nil {
+			return err
+		}
+
+		return fmt.Errorf("%s has its own %s already, with the key %s; setup won't write over it: run create, then install --force",
+			repo, secretKey, orDash(vars[varFingerprint]))
+	}
 
 	return nil
 }
+
+// setupInstallFailed keeps the key when the install fails after the app is
+// registered, and says how to finish.
+func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string) error {
+	finish := "checkmuxer github app install --repo " + repo + " --apply"
+
+	if reg.store == ghapp.StoreNone {
+		path, ferr := s.writeFallbackKey(app.Owner, key)
+		if ferr != nil {
+			return errors.Join(err, fmt.Errorf("and writing the key to a file failed too, so it is lost; generate a new one on %s: %w",
+				s.appSettingsURL(app, "key_pairs"), ferr))
+		}
+
+		finish = "checkmuxer github app install --repo " + repo + " --key-file " + shellWord(path) + " --apply"
+	}
+
+	fmt.Fprintf(s.env.Stderr, "Finish the install with:\n\n  %s\n\n", finish)
+
+	return err
+}
+
+func equalOwner(a, b string) bool { return strings.EqualFold(a, b) }

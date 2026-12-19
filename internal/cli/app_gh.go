@@ -1,0 +1,201 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/aucampia/checkmuxer/internal/ghapp"
+)
+
+// ghCmd is one gh command: its arguments, and the key it reads on stdin.
+type ghCmd struct {
+	args []string
+	key  *ghapp.Key
+}
+
+func gh(args ...string) ghCmd { return ghCmd{args: append([]string{"gh"}, args...)} }
+
+// String is the command as a copyable command line, with the key named by
+// fingerprint, never by path or value.
+func (c ghCmd) String(host string) string {
+	words := make([]string, 0, len(c.args)+1)
+	if host != defaultHost {
+		words = append(words, "GH_HOST="+shellWord(host))
+	}
+
+	for _, a := range c.args {
+		words = append(words, shellWord(a))
+	}
+
+	s := strings.Join(words, " ")
+	if c.key != nil {
+		s += " " + c.key.OnStdin()
+	}
+
+	return s
+}
+
+// withKey has the command read key on stdin.
+func (c ghCmd) withKey(key *ghapp.Key) ghCmd {
+	c.key = key
+
+	return c
+}
+
+// ghError is a gh command that failed, with what it said.
+type ghError struct {
+	cmd    string
+	stderr string
+	status int
+}
+
+func (e *ghError) Error() string {
+	msg := strings.TrimSpace(e.stderr)
+	if msg == "" {
+		msg = "failed"
+	}
+
+	return e.cmd + ": " + msg
+}
+
+var httpStatus = regexp.MustCompile(`\(HTTP (\d{3})\)`)
+
+// isStatus says whether err is a gh api call GitHub answered with status.
+func isStatus(err error, status int) bool {
+	var ge *ghError
+
+	return errors.As(err, &ge) && ge.status == status
+}
+
+func isNotFound(err error) bool { return isStatus(err, 404) }
+
+// needsAdminOrg says whether err is GitHub refusing a call for want of the
+// admin:org scope.
+func needsAdminOrg(err error) bool {
+	var ge *ghError
+
+	return errors.As(err, &ge) && strings.Contains(ge.stderr, "admin:org")
+}
+
+// ghRunner runs gh against one host, one command at a time.
+type ghRunner struct {
+	host    string
+	environ []string
+	// trace gets the commands that only read, and what they print, with
+	// --verbose; nil otherwise.
+	trace func(line string)
+}
+
+func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, c.args[0], c.args[1:]...) //nolint:gosec // Our own arguments.
+	cmd.Env = append(append([]string{}, g.environ...), "GH_PROMPT_DISABLED=1", "NO_COLOR=1", "GH_NO_UPDATE_NOTIFIER=1")
+	if g.host != "" {
+		cmd.Env = append(cmd.Env, "GH_HOST="+g.host)
+	}
+
+	if c.key != nil {
+		cmd.Stdin = bytes.NewReader(c.key.PEM)
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+	err := cmd.Run()
+	if err == nil {
+		return stdout.Bytes(), nil
+	}
+
+	ge := &ghError{cmd: c.String(g.host), stderr: stderr.String()}
+	if m := httpStatus.FindStringSubmatch(ge.stderr); m != nil {
+		ge.status, _ = strconv.Atoi(m[1])
+	}
+
+	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+		ge.stderr = err.Error()
+	}
+
+	if rateLimitedGH(ge) {
+		return nil, &ghapp.RateLimitError{Call: ge.cmd}
+	}
+
+	return nil, ge
+}
+
+// rateLimitedGH says whether gh failed on a rate limit: a 403 or 429 that
+// names one.
+func rateLimitedGH(e *ghError) bool {
+	return (e.status == 403 || e.status == 429) && strings.Contains(strings.ToLower(e.stderr), "rate limit")
+}
+
+// read runs a command that only reads, traced with --verbose.
+func (g *ghRunner) read(ctx context.Context, c ghCmd) ([]byte, error) {
+	out, err := g.run(ctx, c)
+	if g.trace != nil {
+		g.trace("$ " + c.String(g.host))
+
+		if err != nil {
+			g.trace("  " + strings.ReplaceAll(strings.TrimSpace(err.Error()), "\n", "\n  "))
+		} else if s := strings.TrimSpace(string(out)); s != "" {
+			g.trace("  " + strings.ReplaceAll(s, "\n", "\n  "))
+		}
+	}
+
+	return out, err
+}
+
+// api is gh api GET path, decoded into out.
+func (g *ghRunner) api(ctx context.Context, path string, out any) error {
+	data, err := g.read(ctx, gh("api", path))
+	if err != nil {
+		return err
+	}
+
+	if out == nil {
+		return nil
+	}
+
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("gh api %s: reading the answer: %w", path, err)
+	}
+
+	return nil
+}
+
+// apiPages is gh api GET path through every page, each page decoded into a
+// new element given by each.
+func (g *ghRunner) apiPages(ctx context.Context, path string, each func(json.RawMessage) error) error {
+	data, err := g.read(ctx, gh("api", "--paginate", "--slurp", path))
+	if err != nil {
+		return err
+	}
+
+	var pages []json.RawMessage
+	if err := json.Unmarshal(data, &pages); err != nil {
+		return fmt.Errorf("gh api %s: reading the answer: %w", path, err)
+	}
+
+	for _, p := range pages {
+		if err := each(p); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// echoer prints the commands that change something, before they run.
+type echoer struct {
+	w     io.Writer
+	paint func(string) string
+}
+
+func (e echoer) line(s string) { fmt.Fprintf(e.w, "  %s\n", e.paint("$ "+s)) }

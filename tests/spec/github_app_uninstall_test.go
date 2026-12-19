@@ -1,0 +1,260 @@
+package spec_test
+
+import (
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/aucampia/checkmuxer/tests/support/spec"
+)
+
+// userAppWithRepoKey records the user's app, store file with Keys[0], and
+// gives UserRepo a key of its own, Keys[2], with the app installed on it
+// alone.
+func userAppWithRepoKey(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+
+	w.UserAppFileStore(t)
+
+	rec := spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "file",
+		w.UserKeyFile(),
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true},
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[2]), Holders: []string{spec.UserRepo}})
+	w.WriteRecord(t, rec)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+}
+
+func TestGitHubAppUninstallRemovesAllTracesFromTheRepository(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	userAppWithRepoKey(t, w)
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+
+	fp := spec.Fingerprint(t, w.Keys[2])
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo)
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "would run: GH_HOST=github.example gh secret delete CHECKMUXER_APP_PRIVATE_KEY --repo octo-user/tools")
+	wantNoChanges(t, w)
+
+	res = w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+
+	// B5: its secret and variables deleted, and, as its installation's only
+	// repository, the app uninstalled by API with the stored key.
+	wantNoRepoCreds(t, w, spec.UserRepo)
+
+	if insts := w.Fake.Installations(); len(insts) != 0 {
+		t.Errorf("installations = %v", insts)
+	}
+
+	wantContains(t, "stdout", res.Stdout, "$ DELETE /app/installations/")
+
+	// B18: its key, held by nothing now, is orphaned, and its page opened.
+	wantContains(t, "stderr", res.Stderr, "the key "+fp+" is now held by nothing")
+	wantContains(t, "stdout", res.Stdout, "checkmuxer github app key forget --owner octo-user --key "+fp+" --apply")
+
+	if opened := w.Opened(t); !slices.Contains(opened, spec.AppServer+"/settings/apps/"+spec.UserAppSlug+"/key_pairs") {
+		t.Errorf("opened %v", opened)
+	}
+
+	apps := w.Record(t)
+	for _, k := range apps[0].Keys {
+		if k.Fingerprint == fp && (!k.Orphaned || len(k.Holders) != 0) {
+			t.Errorf("the key isn't orphaned: %+v", k)
+		}
+	}
+}
+
+func TestGitHubAppUninstallForgetsTheOrphanedKeyWithForgetKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	userAppWithRepoKey(t, w)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--forget-key", "--apply")
+	wantExit(t, res, 0)
+
+	// The app isn't installed there, and the key is dropped at once, its page
+	// still opened.
+	wantContains(t, "stdout", res.Stdout, "isn't installed on octo-user/tools")
+
+	if opened := w.Opened(t); len(opened) != 1 {
+		t.Errorf("opened %v", opened)
+	}
+
+	if apps := w.Record(t); len(apps[0].Keys) != 1 || apps[0].Keys[0].Fingerprint != spec.Fingerprint(t, w.Keys[0]) {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppUninstallLeavesAKeyHeldElsewhere(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	userAppWithRepoKey(t, w)
+
+	// B21: another repository holds the key, unknown to the record, as one
+	// set up from another computer would.
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "still held by octo-user/site")
+	wantLacks(t, "stderr", res.Stderr, "held by nothing")
+
+	if w.Opened(t) != nil {
+		t.Errorf("opened %v", w.Opened(t))
+	}
+}
+
+func TestGitHubAppUninstallOpensTheInstallationsSettingsWhenOtherRepositoriesHaveIt(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	userAppWithRepoKey(t, w)
+	id := w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo, spec.UserSite)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--forget-key", "--apply")
+	wantExit(t, res, 0)
+
+	if opened := w.Opened(t); len(opened) == 0 || opened[0] != spec.AppServer+"/settings/installations/"+itoa(id) {
+		t.Errorf("opened %v", opened)
+	}
+
+	if len(w.Fake.Installations()) != 1 {
+		t.Error("uninstalled the app from every repository")
+	}
+}
+
+func TestGitHubAppUninstallTakesTheRepositoryOffTheOrganizationsSecret(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+	if res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply"); res.ExitCode != 0 {
+		t.Fatalf("install: %s", res.Stderr)
+	}
+
+	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply")
+	wantExit(t, res, 0)
+
+	sec, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
+	if !ok || len(sec.Repos) != 0 {
+		t.Errorf("secret = %+v, %v", sec, ok)
+	}
+
+	if v, _ := w.Fake.OrgVariable(spec.AppOrg, "CHECKMUXER_APP_ID"); len(v.Repos) != 0 {
+		t.Errorf("variable = %+v", v)
+	}
+
+	// B8: uninstall never orphans the organization's key.
+	wantLacks(t, "stderr", res.Stderr, "held by nothing")
+}
+
+func TestGitHubAppUninstallForAWholeOrganization(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	id := w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.SetRepoCreds(t, spec.OrgSite, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[3])
+
+	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--forget-key", "--apply")
+	wantExit(t, res, 0)
+
+	// B20: the organization's secret and variables deleted, the
+	// installation's page opened with no key at hand, and repositories
+	// with their own credentials listed.
+	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
+		t.Error("the organization's secret is still there")
+	}
+
+	if _, ok := w.Fake.OrgVariable(spec.AppOrg, "CHECKMUXER_APP_ID"); ok {
+		t.Error("the organization's variables are still there")
+	}
+
+	if opened := w.Opened(t); len(opened) == 0 || opened[0] != spec.AppServer+"/organizations/acme/settings/installations/"+itoa(id) {
+		t.Errorf("opened %v", opened)
+	}
+
+	wantContains(t, "stdout", res.Stdout, "checkmuxer github app uninstall --repo acme/web --apply")
+}
+
+func TestGitHubAppDeleteListsHoldersAndRemovesThemWithRemoveCredentials(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", "",
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[2]), Orphaned: true}))
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	// B6: listed with a warning, without --remove-credentials.
+	res := w.App(t, "delete")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "still hold the app's credentials: octo-user/site")
+	wantContains(t, "stdout", res.Stdout, "would open the app's Advanced settings")
+	wantNoChanges(t, w)
+
+	res = w.App(t, "delete", "--remove-credentials", "--apply")
+	wantExit(t, res, 0)
+	wantNoRepoCreds(t, w, spec.UserSite)
+	wantContains(t, "stdout", res.Stdout, "Dropping the orphaned key "+spec.Fingerprint(t, w.Keys[2]))
+
+	if opened := w.Opened(t); len(opened) != 1 || opened[0] != spec.AppServer+"/settings/apps/"+spec.UserAppSlug+"/advanced" {
+		t.Errorf("opened %v", opened)
+	}
+
+	if apps := w.Record(t); len(apps) != 0 {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppDeleteWaitsForTheAppToGoBeforeDeletingItsKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t)
+
+	opts := w.Options()
+	opts.Timeout = installTimeout
+
+	proc := spec.StartCheckmuxer(t, opts, "github", "app", "delete", "--apply")
+	proc.WaitForStdout(t, regexpQuote("Waiting until it is deleted"))
+
+	if _, err := os.Stat(keyFile); err != nil {
+		t.Fatal("deleted the key before the app")
+	}
+
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := proc.Wait()
+	wantExit(t, res, 0)
+
+	if _, err := os.Stat(keyFile); !os.IsNotExist(err) {
+		t.Errorf("the key file is still there: %v", err)
+	}
+}
+
+func TestGitHubAppDeleteSkipsTheBrowserForAnAppAlreadyGone(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t)
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "delete", "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "already gone")
+
+	if w.Opened(t) != nil {
+		t.Errorf("opened %v", w.Opened(t))
+	}
+
+	if _, err := os.Stat(keyFile); !os.IsNotExist(err) {
+		t.Errorf("the key file is still there: %v", err)
+	}
+}

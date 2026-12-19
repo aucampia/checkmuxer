@@ -25,7 +25,7 @@ type App struct {
 }
 
 var (
-	appKeys     [2]App
+	appKeys     [4]App
 	appKeysOnce sync.Once
 )
 
@@ -34,6 +34,21 @@ var (
 func Apps(t *testing.T) (App, App) {
 	t.Helper()
 
+	makeKeys()
+
+	return appKeys[0], appKeys[1]
+}
+
+// Keys returns four GitHub App keys, the first two those Apps returns.
+func Keys(t *testing.T) [4]App {
+	t.Helper()
+
+	makeKeys()
+
+	return appKeys
+}
+
+func makeKeys() {
 	appKeysOnce.Do(func() {
 		for i := range appKeys {
 			key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -45,8 +60,6 @@ func Apps(t *testing.T) (App, App) {
 			appKeys[i] = App{Key: key, KeyPEM: string(pem.EncodeToMemory(block))}
 		}
 	})
-
-	return appKeys[0], appKeys[1]
 }
 
 // AppFake starts the fake GitHub API, accepting JWTs signed by app and
