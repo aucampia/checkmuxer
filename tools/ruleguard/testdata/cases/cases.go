@@ -153,5 +153,8 @@ func appIdentity(ctx context.Context, c *ghapp.AppClient) (ghapp.AppInfo, error)
 	var got, _ = c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
 	_ = got
 
+	var _, probe = c.GetApp(ctx)
+	_ = probe
+
 	return c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
 }

@@ -142,11 +142,11 @@ func uncancellableWait(m dsl.Matcher) {
 func appIdentity(m dsl.Matcher) {
 	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
 
-	m.Match(`$info, $_ := $c.GetApp($_)`, `$info, $_ = $c.GetApp($_)`).
+	m.Match(`$info, $_ := $c.GetApp($_)`, `$info, $_ = $c.GetApp($_)`, `var $info, $_ = $c.GetApp($_)`).
 		Where(m["c"].Type.Is("*ghapp.AppClient") && m["info"].Text != "_" && !m.File().Name.Matches(`^app_identity\.go$`)).
 		Report(`take GET /app's answer as the app's only through acceptIdentity, in app_identity.go`)
 
 	m.Match(`$c.GetApp($_)`).
-		Where(m["c"].Type.Is("*ghapp.AppClient") && !m["$$"].Node.Parent().Is(`AssignStmt`) && !m.File().Name.Matches(`^app_identity\.go$`)).
+		Where(m["c"].Type.Is("*ghapp.AppClient") && !m["$$"].Node.Parent().Is(`AssignStmt`) && !m["$$"].Node.Parent().Is(`ValueSpec`) && !m.File().Name.Matches(`^app_identity\.go$`)).
 		Report(`take GET /app's answer as the app's only through acceptIdentity, in app_identity.go`)
 }
