@@ -574,3 +574,18 @@ func TestGitHubAppLeavesAnotherAppsCredentialsAlone(t *testing.T) {
 		t.Error("deleted the other app's secret")
 	}
 }
+
+func TestGitHubAppSaysWhenItStoppedPartWayThroughAStep(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	userAppWithRepoKey(t, w)
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodDelete, Path: "/repos/octo-user/tools/actions/variables/" + spec.VarID, Times: 1,
+		Status: http.StatusInternalServerError})
+
+	// The secret goes, then deleting a variable fails, in the first step.
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "Stopped part way.", "Partly done:")
+	wantLacks(t, "stderr", res.Stderr, "Stopped before changing anything")
+}

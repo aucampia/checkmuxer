@@ -54,6 +54,10 @@ type appSession struct {
 
 	steps []string
 	done  int
+	// changes counts the changes run, and changesAtDone those run when the
+	// last step was done, so a step stopped part way shows.
+	changes       int
+	changesAtDone int
 
 	// varCache holds the variables read, until something changes.
 	varCache map[string]map[string]string
@@ -129,28 +133,44 @@ func (s *appSession) stepDone() {
 	if s.done < len(s.steps) {
 		s.done++
 	}
+
+	s.changesAtDone = s.changes
 }
 
 func (s *appSession) reportStop() {
 	w := s.env.Stderr
-	if s.done == 0 {
+	partly := s.changes > s.changesAtDone
+
+	if s.done == 0 && !partly {
 		fmt.Fprintln(w, s.env.Err.Warning("Stopped before changing anything."))
 
 		return
 	}
 
 	fmt.Fprintln(w, s.env.Err.Warning("Stopped part way."))
-	fmt.Fprintln(w, "Done:")
 
-	for _, st := range s.steps[:s.done] {
-		fmt.Fprintf(w, "  - %s\n", st)
+	list := func(title string, steps []string) {
+		if len(steps) == 0 {
+			return
+		}
+
+		fmt.Fprintln(w, title)
+
+		for _, st := range steps {
+			fmt.Fprintf(w, "  - %s\n", st)
+		}
 	}
 
-	fmt.Fprintln(w, "Not done:")
+	rest := s.steps[s.done:]
 
-	for _, st := range s.steps[s.done:] {
-		fmt.Fprintf(w, "  - %s\n", st)
+	list("Done:", s.steps[:s.done])
+
+	if partly && len(rest) > 0 {
+		list("Partly done:", rest[:1])
+		rest = rest[1:]
 	}
+
+	list("Not done:", rest)
 }
 
 func (s *appSession) lookup(name string) string {
@@ -187,6 +207,10 @@ func (s *appSession) change(desc string, run func() error) error {
 
 	s.echo.line(desc)
 
+	// Counted before it runs, since a change that fails may still have
+	// changed something.
+	s.changes++
+
 	return run()
 }
 
@@ -210,6 +234,8 @@ func (s *appSession) local(desc string, run func() error) error {
 	}
 
 	fmt.Fprintf(s.env.Stdout, "  %s\n", desc)
+
+	s.changes++
 
 	return run()
 }
