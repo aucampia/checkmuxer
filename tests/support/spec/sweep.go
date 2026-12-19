@@ -164,9 +164,9 @@ func sweepCase(t *testing.T, c SweepCase, judge judgeFunc) {
 	base := w.snapshot(t)
 	base.exit = res.ExitCode
 
-	var problems []string
+	problems := tagged("B8", otherAppsLeftAlone(t, w, c.App, before, base))
 	if res.ExitCode == 0 {
-		problems = c.succeeded(t, w, before)
+		problems = append(problems, c.succeeded(t, w, before)...)
 	} else {
 		problems = append(problems, tagged("B4", refusal(before, base, res))...)
 	}
@@ -280,12 +280,17 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	// Running it again, the command the output names or the same one,
 	// finishes the job.
 	again := c.run(t, w, c.nextArgs(res, args))
+	end := w.snapshot(t)
+
+	// Running it again mustn't touch another app's credentials either.
+	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, end))...)
+
 	if again.ExitCode != base.exit {
 		return append(problems, fmt.Sprintf("B5: running it again exits %d, not %d as without the fault:\n%s",
 			again.ExitCode, base.exit, indent(again.Stdout+again.Stderr)))
 	}
 
-	return append(problems, c.finished(t, w, before, w.snapshot(t), base, "running it again exits 0")...)
+	return append(problems, c.finished(t, w, before, end, base, "running it again exits 0")...)
 }
 
 // finished checks a run that exited 0 after a fault, as how says, left the
