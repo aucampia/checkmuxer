@@ -54,7 +54,7 @@ jobs:
           size="$(stat -c %s probe.zip)"
           hash="sha256:$(sha256sum probe.zip | cut -d' ' -f1)"
           curl -sS -X POST "${svc}/FinalizeArtifact" -H "Authorization: Bearer ${PROBE_RUNTIME_TOKEN}" -H 'Content-Type: application/json' \
-            -d "$(jq -n --arg r "${run_id}" --arg j "${job_id}" --arg s "${size}" --arg h "${hash}" '{workflow_run_backend_id:$r, workflow_job_run_backend_id:$j, name:"probe-from-run-step", size:$s, hash:{value:$h}}')"
+            -d "$(jq -n --arg r "${run_id}" --arg j "${job_id}" --arg s "${size}" --arg h "${hash}" '{workflow_run_backend_id:$r, workflow_job_run_backend_id:$j, name:"probe-from-run-step", size:$s, hash:$h}')"
           echo
       - name: Make a file for upload-artifact
         run: echo "uploaded by upload-artifact at $(date -u +%FT%TZ)" > probe-action.txt
@@ -73,6 +73,6 @@ jobs:
           echo "::notice title=probe::notice during the step"
           echo "::warning title=probe::warning during the step"
           echo "annotated at $(date -u +%FT%TZ); waiting 180s"
-          sleep 180
+          sleep 120
       - name: Wait after the annotated step
-        run: sleep 180
+        run: sleep 120
