@@ -358,7 +358,7 @@ checkmuxer github app uninstall (--repo OWNER/NAME | --current-repo | --org ORG 
 
 Takes the app away from a repository:
 
-1. Deletes the repository's own secret and variables, or takes it off the
+1. Deletes the repository's own secret and variables, and takes it off the
    organization's.
 2. Uninstalls the app from it: by API, signed as the app, when the key is at
    hand and the repository is the installation's only one; otherwise it opens

@@ -147,17 +147,22 @@ func appSlug(app *ghapp.App) string {
 	return orDash(app.Slug)
 }
 
-// takeRepoCreds deletes the repository's own credentials, or takes it off
-// the organization's.
+// takeRepoCreds deletes the repository's own credentials, and takes it off
+// the organization's, which its own may have shadowed.
 func (s *appSession) takeRepoCreds(r repoInfo, repoVars map[string]string, repoSecret bool) error {
 	full, owner := r.FullName, r.ownerName()
 
-	if repoSecret || len(repoVars) > 0 {
-		return s.deleteRepoCreds(full, repoVars, repoSecret)
+	own := repoSecret || len(repoVars) > 0
+	if own {
+		if err := s.deleteRepoCreds(full, repoVars, repoSecret); err != nil {
+			return err
+		}
 	}
 
 	if !r.ownerIsOrg() || len(s.scopes) > 0 && !slices.Contains(s.scopes, "admin:org") {
-		s.sayf("%s holds no credentials of the app.", full)
+		if !own {
+			s.sayf("%s holds no credentials of the app.", full)
+		}
 
 		return nil
 	}
@@ -217,7 +222,7 @@ func (s *appSession) takeRepoCreds(r repoInfo, repoVars map[string]string, repoS
 	}
 
 	if !secret && len(vars) == 0 {
-		if !broad {
+		if !broad && !own {
 			s.sayf("%s holds no credentials of the app.", full)
 		}
 
