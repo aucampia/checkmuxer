@@ -112,6 +112,9 @@ func droppedErrors(c cases) {
 	check()            // want `handle the \[\]error result`
 	records()          // want `handle the \[\]error result`
 	c.records()        // want `handle the \[\]error result`
+	pages()            // want `handle the \[\]error result`
+	defer check()      // want `handle the \[\]error result`
+	go records()       // want `handle the \[\]error result`
 	record()
 	r, errs := records()
 	errs = check()

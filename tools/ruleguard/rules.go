@@ -111,6 +111,15 @@ func droppedErrors(m dsl.Matcher) {
 	m.Match(`$_, $_, _ := $f($*_)`, `$_, $_, _ = $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) ($_, $_, []error)`)).
 		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+
+	m.Match(`$f($*_)`).
+		Where(m["f"].Type.Is(`func($*_) ($_, $_, []error)`) && m["$$"].Node.Parent().Is(`ExprStmt`)).
+		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+
+	m.Match(`go $f($*_)`, `defer $f($*_)`).
+		Where(m["f"].Type.Is(`func($*_) []error`) || m["f"].Type.Is(`func($*_) ($_, []error)`) ||
+			m["f"].Type.Is(`func($*_) ($_, $_, []error)`)).
+		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
 }
 
 // uncancellableWait refuses waits that no context can stop: time.Sleep,
