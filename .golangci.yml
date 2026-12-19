@@ -170,12 +170,12 @@ linters:
         path: (_test\.go$|^tests/)
         text: "^ruleguard: "
       # forbidigo's refusals are for the github app commands only, whose files
-      # are internal/cli/app_*.go, and not their session's own files. The
-      # reporting commands, the fake and the tests write their state and run
-      # their commands directly.
+      # are internal/cli/app_*.go and github.go, where setup is, and not their
+      # session's own files. The reporting commands, the fake and the tests
+      # write their state and run their commands directly.
       - linters:
           - forbidigo
-        path-except: ^internal/cli/app_[^/]+\.go$
+        path-except: ^internal/cli/(app_[^/]+|github)\.go$
       - linters:
           - forbidigo
         path: ^internal/cli/app_(session|gh)\.go$
