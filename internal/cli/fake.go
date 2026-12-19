@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aucampia/checkmuxer/internal/atomicfile"
 	"github.com/aucampia/checkmuxer/internal/colour"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 )
@@ -230,15 +231,18 @@ func (s *fakeServer) writeReport(log io.Writer, ran *ranCommand) error {
 
 		path = f.Name()
 
-		if err := f.Close(); err != nil {
+		_, err = f.Write(content)
+		if err := errors.Join(err, f.Close()); err != nil {
 			return err
 		}
-	} else if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return err
-	}
+	} else {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			return err
+		}
 
-	if err := os.WriteFile(path, content, 0o600); err != nil {
-		return err
+		if err := atomicfile.WriteFile(path, content); err != nil {
+			return err
+		}
 	}
 
 	fmt.Fprintln(log, fakePrefix(s.paint)+"report: "+s.paint.Notice(path))
@@ -516,11 +520,7 @@ func (c *GitHubFakeServeCmd) Run(env *Env) error {
 	}
 
 	if c.EnvFile != "" {
-		if err := os.MkdirAll(filepath.Dir(c.EnvFile), 0o700); err != nil {
-			return err
-		}
-
-		if err := os.WriteFile(c.EnvFile, []byte(b.String()), 0o600); err != nil {
+		if err := atomicfile.WriteFile(c.EnvFile, []byte(b.String())); err != nil {
 			return err
 		}
 	}
