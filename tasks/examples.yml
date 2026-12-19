@@ -97,7 +97,7 @@ tasks:
       - for: {var: EXAMPLES}
         cmd: mkdir -p {{print .RUN_DIR "/before" | q}} && cp -R examples/{{.ITEM}}/reports {{print .RUN_DIR "/before/" .ITEM | q}}
       - task: _deps
-        if: command -v npm >/dev/null
+        if: for tool in {{get .EXAMPLE_TOOLS "npm"}}; do command -v "${tool}" >/dev/null || exit 1; done
         vars: {DEPS: '{{.RUN_DIR}}/deps'}
       - for: {var: EXAMPLES}
         task: _run
