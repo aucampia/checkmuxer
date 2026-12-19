@@ -258,3 +258,26 @@ func TestSnapshotTracksFilesByContent(t *testing.T) {
 		t.Errorf("keys = %v, want the stored key", after.keys())
 	}
 }
+
+func TestSnapshotsDifferWhenTheirKeysSwapWhatTheyAre(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	old, cur := Fingerprint(t, w.Keys[0]), Fingerprint(t, w.Keys[2])
+
+	w.WriteRecord(t, AppRecord(AppUser, "user", UserAppID, UserAppSlug, UserAppClientID, "none", "",
+		KeyRecord{FP: old, Orphaned: true}, KeyRecord{FP: cur, Stored: true, Holders: []string{UserRepo}}))
+	a := w.snapshot(t)
+
+	w.WriteRecord(t, AppRecord(AppUser, "user", UserAppID, UserAppSlug, UserAppClientID, "none", "",
+		KeyRecord{FP: old, Stored: true, Holders: []string{UserRepo}}, KeyRecord{FP: cur, Orphaned: true}))
+	b := w.snapshot(t)
+
+	if d := diffLines(a.lines(), b.lines()); d == "" {
+		t.Error("diffLines = none, for keys that swapped what they are")
+	}
+
+	if d := diffLines(a.lines(), a.lines()); d != "" {
+		t.Errorf("diffLines = %s, want none", d)
+	}
+}
