@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -557,9 +558,10 @@ func perm(t *testing.T, path string) os.FileMode {
 func TestAppClientRefusesEveryCallAfterARateLimit(t *testing.T) {
 	t.Parallel()
 
-	calls := 0
+	var calls atomic.Int32
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls++
+		calls.Add(1)
 
 		w.Header().Set("X-Ratelimit-Remaining", "0")
 		w.WriteHeader(http.StatusForbidden)
@@ -588,8 +590,8 @@ func TestAppClientRefusesEveryCallAfterARateLimit(t *testing.T) {
 		t.Errorf("Installation = %v, want %v", err, first)
 	}
 
-	if calls != 1 {
-		t.Errorf("GitHub got %d calls, want 1", calls)
+	if n := calls.Load(); n != 1 {
+		t.Errorf("GitHub got %d calls, want 1", n)
 	}
 }
 
