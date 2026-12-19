@@ -40,8 +40,16 @@ func errorText(m dsl.Matcher) {
 // droppedErrors refuses a list of errors assigned to _, which errcheck's
 // check-blank doesn't see.
 func droppedErrors(m dsl.Matcher) {
+	m.Match(`_ = $f($*_)`).
+		Where(m["f"].Type.Is(`func($*_) []error`)).
+		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+
 	m.Match(`$_, _ := $f($*_)`, `$_, _ = $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) ($_, []error)`)).
+		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+
+	m.Match(`$_, $_, _ := $f($*_)`, `$_, $_, _ = $f($*_)`).
+		Where(m["f"].Type.Is(`func($*_) ($_, $_, []error)`)).
 		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
 }
 

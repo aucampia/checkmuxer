@@ -43,11 +43,25 @@ func records() ([]string, []error) { return nil, nil }
 
 func record() (string, error) { return "", nil }
 
-func droppedErrors() {
-	r, _ := records() // want `handle the \[\]error result`
-	r, _ = records()  // want `handle the \[\]error result`
+func check() []error { return nil }
+
+func pages() ([]string, int, []error) { return nil, 0, nil }
+
+func (cases) records() ([]string, []error) { return nil, nil }
+
+type cases struct{}
+
+func droppedErrors(c cases) {
+	r, _ := records()  // want `handle the \[\]error result`
+	r, _ = records()   // want `handle the \[\]error result`
+	r, _ = c.records() // want `handle the \[\]error result`
+	_ = check()        // want `handle the \[\]error result`
+	p, n, _ := pages() // want `handle the \[\]error result`
+	p, n, _ = pages()  // want `handle the \[\]error result`
 	r, errs := records()
-	_, _ = r, errs
+	errs = check()
+	p, n, errs = pages()
+	_, _, _, _ = r, errs, p, n
 	_, _ = record()
 }
 
