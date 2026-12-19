@@ -4,7 +4,7 @@
 
 [go-task](https://taskfile.dev/) runs the tasks of a `Taskfile.yml`, each a
 list of shell commands, with dependencies run in parallel. Its tasks are
-commands, so wrapping each command suits it best.
+commands, so each check wraps its commands.
 [`examples/go-task/`](../../examples/go-task/) is its example.
 
 ## Wrapping each command
@@ -44,9 +44,11 @@ that lists the checks under `deps:` runs them in parallel, and
 task's output in the job log. `CM_SARIF` is for a tool that writes SARIF to
 stdout, as [Findings](../integration.md#findings) says.
 
-A pipeline or script goes to `sh` on stdin through a heredoc, as one check.
-`run` passes its stdin to the child, and the quoted `'SCRIPT'` keeps the
-shell from expanding anything in it:
+A pipeline or script goes to `bash` on stdin through a heredoc, as one
+check, starting with `set -Eeuo pipefail`, since the Taskfile's `set:`
+doesn't reach a script handed to another shell. `run` passes its stdin to
+the child, and the quoted `'SCRIPT'` keeps the shell from expanding anything
+in it:
 
 <!-- example: examples/go-task/Taskfile.yml -->
 
@@ -55,14 +57,13 @@ tasks:
   shellcheck:
     cmds:
       - |
-        {{.CM}} sh -eu <<'SCRIPT'
+        {{.CM}} bash <<'SCRIPT'
+        set -Eeuo pipefail
         git ls-files '*.sh' | xargs shellcheck --severity=error
         SCRIPT
 ```
 
-go-task still expands `{{...}}` in the heredoc before the shell sees it. A
-script that needs bash, such as one using `${var@Q}`, runs under `bash`
-rather than `sh`.
+go-task still expands `{{...}}` in the heredoc before the shell sees it.
 
 A task whose `cmds:` together make one check uses `begin` and `end`.
 `defer:` runs the end even when a command fails, and `{{.EXIT_CODE}}` holds
@@ -108,7 +109,7 @@ tasks:
       - sphinx-build -b doctest docs build/doctest {{.IO}}
 ```
 
-The `eval` form needs a real shell, so the commands go to `sh` through a
+The `eval` form needs a real shell, so the commands go to `bash` through a
 heredoc as one `cmds:` entry:
 
 <!-- example: examples/go-task/Taskfile.yml -->
@@ -118,7 +119,8 @@ tasks:
   docs-eval:
     cmds:
       - |
-        sh -eu <<'SCRIPT'
+        bash <<'SCRIPT'
+        set -Eeuo pipefail
         eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
         uv sync --group docs
         sphinx-build -W -b html docs build/html
@@ -137,70 +139,6 @@ the var into `cmds:` makes it reportable.
   and a task of several commands carries a redirect on each.
 - **Each step passes or fails as its own check**: exactly.
 - **Each check's details and output**: exactly.
-
-## Splitting by prefixes
-
-**Planned**, as [Splitting by prefixes](../integration.md#splitting-by-prefixes)
-describes. `task --output prefixed` puts the task's name in front of each
-line of its output, live, and a task's `prefix:` replaces the name. Tried
-with go-task 3.55.0, where a task that fails is named only in go-task's last
-line, on stderr:
-
-```text
-[test] test out
-[lint] lint out
-[lint] lint err
-[test] test err
-task: Failed to run task "all": task: Failed to run task "test": exit status 3
-```
-
-- **Benefits**: no checkmuxer in the Taskfile; one `checkmuxer run --split`
-  around `task --output prefixed validate`.
-- **Drawbacks**: nothing marks a task that passed, a task that prints
-  nothing has no lines to make a check of, and a task of several checks,
-  such as `test`, reports as one. Prefixed stderr goes to stdout.
-- **Each step passes or fails as its own check**: only approximately: the
-  failing task from go-task's last line, and every other task that printed
-  something as passing.
-- **Each check's details and output**: per task, from the prefixes.
-
-## Marker lines
-
-**Planned**, as [Marker lines](../integration.md#marker-lines) describes.
-`{{.EXIT_CODE}}` is set in a `defer:` command, so a task can print its own
-markers, with its name and exit code:
-
-```yaml
-tasks:
-  lint:
-    cmds:
-      - echo '::checkmuxer begin {{.TASK}}::'
-      - defer: echo '::checkmuxer end {{.TASK}} {{.EXIT_CODE | default 0}}::'
-      - ruff check .
-```
-
-Tried with go-task 3.55.0, where a task failing with exit code 4 printed
-`::checkmuxer end fail 4::`; `EXIT_CODE` is unset on success, hence the
-`default 0`.
-
-- **Benefits**: exact status per task, with nothing but `echo` in the
-  Taskfile, so it runs without checkmuxer installed.
-- **Drawbacks**: two lines in every task, against one prefix for `run`, and
-  parallel tasks' output still needs `--output prefixed` to be told apart.
-- **Each step passes or fails as its own check**: exactly.
-- **Each check's details and output**: exact one task at a time, and as
-  split by prefix in parallel.
-
-## Methods that don't work
-
-- **Splitting by delimiters**: `--output group` prints a line from a
-  template before and after each command's output, with `{{.TASK}}`, but in
-  go-task 3.55.0 `{{.EXIT_CODE}}` is empty in the end template, even when
-  the command failed. Its groups are also per `cmds:` entry rather than per
-  task, and a command with no output prints none, so they can't say whether
-  a task passed.
-- **OpenTelemetry spans and JSON event streams**: go-task exports no spans
-  and writes no events.
 
 ## The example
 

@@ -32,8 +32,8 @@ In order, so that a later goal gives way to an earlier one:
   that produces its kind of input, and a tool is a preset of it rather than a
   special case. Flags cover what a preset doesn't, without a config file.
 
-[`docs/integration.md`](docs/integration.md) has the ways of integrating and
-what each gives for the first two goals.
+[`docs/integration.md`](docs/integration.md) has how a tool's steps reach
+checkmuxer, and what that gives for the first two goals.
 
 ## Commands
 
@@ -57,10 +57,10 @@ The details are in these docs:
   case.
 - [`docs/github-app.md`](docs/github-app.md): what the `github app` commands
   rely on GitHub for, and why they behave as they do.
-- [`docs/integration.md`](docs/integration.md): the ways a tool's steps
-  reach checkmuxer.
-- [`docs/tools/`](docs/tools/): each tool, the ways that work with it, which
-  suits it best, and its example.
+- [`docs/integration.md`](docs/integration.md): how a tool's steps reach
+  checkmuxer.
+- [`docs/tools/`](docs/tools/): how to use it with each tool, and its
+  example.
 - [`docs/decisions.md`](docs/decisions.md): settled design decisions.
 
 ## State

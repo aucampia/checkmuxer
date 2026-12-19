@@ -1,6 +1,6 @@
-# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build python3 checks.py`
+# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build ./checks.py`
 
-What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build python3 checks.py` ran in
+What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build ./checks.py` ran in
 `examples/python`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 

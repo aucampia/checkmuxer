@@ -1,26 +1,14 @@
 # Integration
 
-The ways a tool's steps reach checkmuxer, and what each gives for its two
-main goals in [`SPEC.md`](../SPEC.md#goals): each step passing or failing as
-its own check, and each check showing its failure's details and its own
-output. [`tools/`](tools/) has a page per tool, with the ways that work with
-it and which suits it best. The command line is in [`cli.md`](cli.md).
+How a tool's steps reach checkmuxer, and what that gives for its two main
+goals in [`SPEC.md`](../SPEC.md#goals): each step passing or failing as its
+own check, and each check showing its failure's details and its own output.
+[`tools/`](tools/) has a page per tool. The command line is in
+[`cli.md`](cli.md).
 
-- **Wrapping each command**: `run` around a command, or `begin`, `tee`,
-  `fifo` and `end` around several. Works with anything that runs commands.
-- **Splitting by delimiters**, planned: a line in the tool's output that
-  starts a step, such as Gradle's `> Task :test`.
-- **Splitting by prefixes**, planned: a prefix on every line naming its step,
-  such as mise's `[lint]`.
-- **Marker lines**, planned: lines the tool prints to begin and end a check.
-- **OpenTelemetry spans**, planned: checkmuxer receives the spans a tool
-  exports, one check per step.
-- **JSON event streams**, planned: checkmuxer reads the events a tool writes
-  as JSON lines, such as Bazel's Build Event Protocol.
-
-The planned ways are described as they are meant to work, so that each tool's
-page can say which would suit it; their flags may change before they are
-built.
+Today a tool's steps reach checkmuxer one way: by wrapping each command,
+with `run` around a command, or `begin`, `tee`, `fifo` and `end` around
+several. That works with anything that runs commands.
 
 ## Wrapping each command
 
@@ -50,11 +38,11 @@ says which of its tasks is running: `MISE_TASK_NAME` under mise, and
 `npm_lifecycle_event` under npm.
 
 A prefix wraps one command, so it can't cover a pipeline or a script. Those
-go to a shell as one command, `sh -c '...'` or `sh` with the script on stdin,
-under one `run`:
+go to a shell as one command, `bash -c '...'` or `bash` with the script on
+stdin, under one `run`:
 
 ```sh
-checkmuxer run --name shellcheck -- sh -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
+checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
 
 ### Findings
@@ -91,7 +79,7 @@ the command that failed. The script stops at its first failure, with
 `set -e`, so that failure's exit code is what the trap passes on.
 
 ```sh
-set -eu -o pipefail
+set -Eeuo pipefail
 checkmuxer begin docs
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -128,14 +116,14 @@ the rest of a script, with `exec`, and ends the check from an `EXIT` trap, so
 stops the script at its first failure, whose exit code the trap passes on:
 
 ```sh
-set -eu
+set -Eeuo pipefail
 eval "$(checkmuxer begin --fifo --eval docs-eval)"
 uv sync --group docs
 sphinx-build -W -b html docs build/html
 ```
 
 It needs a real shell, and its traps replace any the script already has;
-[`tools/shell.md`](tools/shell.md) shows what it prints.
+[`tools/bash.md`](tools/bash.md) shows what it prints.
 
 ### Cancelled runs
 
@@ -153,92 +141,3 @@ when another task fails, so this matters there too. A Python runner passes
 calls wrapped subtasks, reports both: the outer check covers the whole run,
 and each inner one its own step. Only the leaves are usually wanted, so only
 the leaves should be wrapped.
-
-## Splitting by delimiters
-
-**Planned.** `checkmuxer run --split PRESET|PATTERN -- COMMAND...` would read
-the output of one command that runs many steps, and start a new check at
-each line that matches the delimiter pattern, such as Gradle's
-`> Task :app:test`. The lines up to the next delimiter are that check's
-output. An optional status pattern marks a check failed, such as Gradle's
-`> Task :app:test FAILED`;
-when the command exits non-zero and no check was marked failed, every check
-still open fails. Lines before the first delimiter go to a check named as
-`run` names one now. Presets would hold the patterns for common tools, and
-`--split-name FROM=TO` rename a step's check, so that it keeps a name such as
-`checkstyle`. Findings for a split check would come from
-`--findings-file NAME=FORMAT:PATH`, read when the check named `NAME` ends.
-
-- **Each step passes or fails as its own check**: as exact as the tool's
-  output says which step failed, which build tools' summaries generally do.
-- **Each check's details and output**: exact when steps run one after
-  another; approximate in a parallel build, where steps' lines interleave
-  unless the tool groups them, and a line a step writes outside the tool's
-  logging can land in the wrong check.
-
-## Splitting by prefixes
-
-**Planned.** The same `--split`, with `--split-key PATTERN` taking a key from
-a prefix on each line, such as mise's `[lint]` under `--output prefix` or a
-monorepo runner's task name. The key keeps interleaved steps apart; with no
-delimiter, the key alone names the check. Delimiters and prefixes combine,
-as for a build that prefixes each line with its module and starts each step
-within a module with a delimiter.
-
-- **Each step passes or fails as its own check**: exact where the tool's
-  output or a summary it writes says which step failed; with only the
-  command's exit code, every step still open when it fails fails.
-- **Each check's details and output**: exact, as long as every line of a
-  step carries its prefix, which holds for output the tool relays from the
-  step's process.
-
-## Marker lines
-
-**Planned.** Any split would also recognise `::checkmuxer begin NAME::` and
-`::checkmuxer end NAME CODE::`, printed by the tool or by the commands it
-runs, and `--split markers` would split on them alone. Lines between them go
-to check `NAME`, which ends with exit code `CODE`, and the marker lines
-appear in no check's output. They suit a tool that can print a line from a
-template before and after each step, with the step's name and its exit code.
-
-- **Each step passes or fails as its own check**: exact, from `CODE`.
-- **Each check's details and output**: exact when steps run one after
-  another, and as split by prefix when they run in parallel.
-
-## OpenTelemetry spans
-
-**Planned.** `checkmuxer run --otlp -- COMMAND...` would listen for OTLP
-over HTTP on a local port, and set `OTEL_EXPORTER_OTLP_ENDPOINT` and
-`OTEL_TRACES_EXPORTER=otlp` for the command, and a variable with the full
-traces URL for tools that take it from their own settings. Each span a
-preset recognises becomes a check, named from its attributes, passing or
-failing as the span's status or a failure attribute says. A span is
-exported once it ends, so a check would appear when its step ends, with the
-span's start time, rather than when the step starts. Presets would cover
-tools whose spans are known; `--otlp-name TEMPLATE` names checks from
-attributes for others.
-
-- **Each step passes or fails as its own check**: exact, from the span.
-- **Each check's details and output**: none from the span itself, which
-  carries no output, so output would come from splitting the same command's
-  output, given together with `--split`.
-
-## JSON event streams
-
-**Planned.** `checkmuxer run --events PRESET|@FILE -- COMMAND...` would read
-JSON lines that the command writes to its stdout, or to a FIFO checkmuxer
-creates and names in `CHECKMUXER_EVENTS_FIFO`, and map each record with a
-[jq](https://jqlang.org/) program, built into checkmuxer, to a check
-beginning, ending with a status, or getting output. Presets would be jq
-programs for known streams, and `@FILE` the user's own.
-
-- **Each step passes or fails as its own check**: exact, as the events say.
-- **Each check's details and output**: as much as the stream carries: some
-  carry each step's output, others only a path to a log file.
-
-## Several ways in one run
-
-The planned ways would combine in one `run`: a check's status would come
-from events, then spans, then splitting, and its output from events, then
-splitting, with checks from different ways being one check when their names
-are equal. A way that gives nothing usable is ignored, so the next decides.

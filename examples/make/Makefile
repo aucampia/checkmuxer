@@ -1,10 +1,10 @@
 # Every way of using checkmuxer with GNU make. See ../README.md to run it.
 CM = checkmuxer run --name $@ --
 
-# bash with pipefail keeps a command's own exit code when it pipes into
-# checkmuxer tee, and -e stops a recipe at its first failing line.
+# bash in strict mode: pipefail keeps a command's own exit code when it
+# pipes into checkmuxer tee, and -e stops a recipe at its first failing line.
 SHELL := bash
-.SHELLFLAGS := -eu -o pipefail -c
+.SHELLFLAGS := -Eeuo pipefail -c
 
 .PHONY: validate lint typecheck test shellcheck docs docs-fifo docs-eval
 
@@ -23,7 +23,7 @@ test:
 	checkmuxer run --name test-integration -- pytest tests/integration
 
 shellcheck:
-	$(CM) sh -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
+	$(CM) bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 
 TEE = 2>&1 | checkmuxer tee $@
 IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"

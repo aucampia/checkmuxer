@@ -3,19 +3,30 @@
 ## Summary
 
 A Python script that runs a project's checks with `subprocess` is the tool
-here: each check is a command or several the script runs, so wrapping each
-command suits it best. [`examples/python/`](../../examples/python/) is its
+here: each check is a command or several the script runs, so each check
+wraps its commands. [`examples/python/`](../../examples/python/) is its
 example.
 
 ## Wrapping each command
 
-A Python runner wraps the command it would run, for example with a
-`checked` helper:
+The runner is a script that [uv](https://docs.astral.sh/uv/) runs, with its
+Python version and dependencies, none here, in its
+[inline metadata](https://packaging.python.org/en/latest/specifications/inline-script-metadata/),
+so `./checks.py` runs it with nothing installed but uv. It wraps the command
+it would run, for example with a `checked` helper:
 
 <!-- example: examples/python/checks.py -->
 
 ```python
-def checked(name: str, command: list[str]) -> list[str]:
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
+...
+type Command = list[str]
+...
+def checked(name: str, command: Command) -> Command:
     return ["checkmuxer", "run", "--name", name, "--", *command]
 ```
 
@@ -30,20 +41,22 @@ passes 130, so the check reports as `cancelled` rather than `success`:
 def docs_check() -> int:
     name = "docs"
     subprocess.run(["checkmuxer", "begin", name], check=True)
-    tee = subprocess.Popen(["checkmuxer", "tee", name], stdin=subprocess.PIPE)
-    exit_code = 0
-    try:
-        for command in DOCS:
-            exit_code = subprocess.run(command, stdout=tee.stdin, stderr=subprocess.STDOUT).returncode
-            if exit_code != 0:
-                break
-    except KeyboardInterrupt:
-        exit_code = 130
-        raise
-    finally:
-        tee.stdin.close()
-        tee.wait()
-        subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
+    with subprocess.Popen(["checkmuxer", "tee", name], stdin=subprocess.PIPE) as tee:
+        if tee.stdin is None:
+            raise RuntimeError("checkmuxer tee has no stdin")
+        exit_code = 0
+        try:
+            with tee.stdin:
+                for command in DOCS:
+                    exit_code = subprocess.run(command, stdout=tee.stdin, stderr=subprocess.STDOUT, check=False).returncode
+                    if exit_code != 0:
+                        break
+        except KeyboardInterrupt:
+            exit_code = 130
+            raise
+        finally:
+            tee.wait()
+            subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
     return exit_code
 ```
 
@@ -62,31 +75,27 @@ def docs_check_fifo() -> int:
     subprocess.run(["checkmuxer", "begin", "--fifo", name], check=True)
     exit_code = 0
     try:
-        with open(fifo_path(name, "stdout"), "a") as stdout, open(fifo_path(name, "stderr"), "a") as stderr:
+        with Path(fifo_path(name, "stdout")).open("a") as stdout, Path(fifo_path(name, "stderr")).open("a") as stderr:
             for command in DOCS:
-                exit_code = subprocess.run(command, stdout=stdout, stderr=stderr).returncode
+                exit_code = subprocess.run(command, stdout=stdout, stderr=stderr, check=False).returncode
 ```
 
-The `eval` form needs a shell, so a Python runner hands it the script.
+The `eval` form needs a shell, so a Python runner hands bash the script,
+starting with `set -Eeuo pipefail`.
 
 - **Benefits**: exact status and output per check; `finally:` makes the
-  `end` after a failure plain.
+  `end` after a failure plain; uv runs the script with no environment to
+  set up.
 - **Drawbacks**: the runner pipes or redirects each command's output
   itself.
 - **Each step passes or fails as its own check**: exactly.
 - **Each check's details and output**: exactly.
 
-## Methods that don't work
-
-As for [shell scripts](shell.md#methods-that-dont-work), a runner written
-for checkmuxer calls it directly, which is exact, so the ways that read what
-a tool says about its own steps would only add a step.
-
 ## The example
 
 [`examples/python/`](../../examples/python/) runs every check with
-`checks.py`:
+`./checks.py`, through uv:
 
 ```sh
-task example:python:gha:exec -- python3 checks.py
+task example:python:gha:exec -- ./checks.py
 ```

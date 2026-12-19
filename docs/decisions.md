@@ -5,10 +5,9 @@ Settled design decisions, each with its reason and the options set aside.
 **Goals in order**: checkmuxer's goals, in `SPEC.md`, come in order. Each step
 passing or failing as its own check comes first; each check's details and
 output second, so a way of integrating a tool that gets each check's status
-right but its output only roughly, as splitting a parallel build's output
-does, is still worth having; the build staying standard, with checkmuxer
-opt-in from the command line, third; and generic methods, with tools as
-presets driven by flags, fourth.
+right but its output only roughly is still worth having; the build staying
+standard, with checkmuxer opt-in from the command line, third; and generic
+methods, with tools as presets driven by flags, fourth.
 
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place

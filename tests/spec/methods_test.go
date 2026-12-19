@@ -404,7 +404,7 @@ func hasPipefail(shell []string) bool {
 
 // TestIntegrationMethodsFromAShellScript makes a check with each method
 // from a POSIX shell script, in each shell, each check in a subshell of
-// its own, as docs/tools/shell.md shows.
+// its own, as docs/tools/bash.md shows for bash.
 func TestIntegrationMethodsFromAShellScript(t *testing.T) {
 	t.Parallel()
 
