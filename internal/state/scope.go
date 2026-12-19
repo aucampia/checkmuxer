@@ -22,7 +22,7 @@ type Scope struct {
 
 // CurrentScope is the calling process's scope.
 func CurrentScope(override string) Scope {
-	host, _ := os.Hostname()
+	host := Hostname()
 	if override != "" {
 		return Scope{Override: override, Host: host}
 	}
@@ -32,7 +32,10 @@ func CurrentScope(override string) Scope {
 		return Scope{Host: host}
 	}
 
-	start, _ := processStart(sid)
+	start, err := processStart(sid)
+	if err != nil {
+		start = ""
+	}
 
 	return Scope{SID: sid, Start: start, Host: host}
 }
@@ -91,12 +94,22 @@ func (s Scope) Stale() bool {
 	return err != nil || start != s.Start
 }
 
+// Hostname is this computer's name, or empty when it can't be read.
+func Hostname() string {
+	host, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+
+	return host
+}
+
 // OnThisHost says host is this computer's name. An empty name, recorded
 // when it couldn't be read, is never this host, nor is any name while this
 // computer's can't be read: two computers without one would otherwise take
 // each other's processes for their own.
 func OnThisHost(host string) bool {
-	this, err := os.Hostname()
+	this := Hostname()
 
-	return err == nil && this != "" && host == this
+	return this != "" && host == this
 }

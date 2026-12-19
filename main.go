@@ -11,7 +11,12 @@ import (
 )
 
 func main() {
-	exe, _ := os.Executable()
+	// Without it, InvokedAs suggests commands as arg0 has them.
+	exe, err := os.Executable()
+	if err != nil {
+		exe = ""
+	}
+
 	goCache, _ := cli.DeclaredLookup(os.LookupEnv)("GOCACHE")
 
 	os.Exit(cli.Main(os.Args[1:], cli.Env{
