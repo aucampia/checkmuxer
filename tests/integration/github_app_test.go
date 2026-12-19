@@ -339,8 +339,8 @@ func TestOrganizationCredentialsOnGitHubFree(t *testing.T) {
 		t.Fatal("the run's log doesn't say what it got")
 	}
 
-	if got := m[1] == "true" && m[2] == "true"; got != want {
-		t.Errorf("on plan %s, a %s repository got the organization's secret: %s, variable: %s; want both %t", plan, visibility, m[1], m[2], want)
+	if secret, variable := m[1] == "true", m[2] == "true"; secret != want || variable != want {
+		t.Errorf("on plan %s, a %s repository got the organization's secret: %t, variable: %t; want both %t", plan, visibility, secret, variable, want)
 	}
 }
 
