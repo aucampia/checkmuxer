@@ -1,20 +1,11 @@
 package cli
 
 import (
-	"errors"
 	"path/filepath"
 	"strconv"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 )
-
-func asRateLimit(err error) (*ghapp.RateLimitError, bool) {
-	var rl *ghapp.RateLimitError
-
-	ok := errors.As(err, &rl)
-
-	return rl, ok
-}
 
 func (s *appSession) keyringAccount(app *ghapp.App) string {
 	return ghapp.KeyringAccount(s.host, app.Owner)

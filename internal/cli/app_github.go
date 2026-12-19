@@ -106,8 +106,8 @@ func (s *appSession) account(name string) (ghAccount, error) {
 
 // orgFree says whether org is on GitHub Free, as GET /orgs/ORG's plan.name
 // says; one that can't be read is taken as Free, the safe side, with a
-// warning. A rate limit is returned, since it stops the command.
-func (s *appSession) orgFree(org string) (bool, error) {
+// warning.
+func (s *appSession) orgFree(org string) bool {
 	var o struct {
 		Plan *struct {
 			Name string `json:"name"`
@@ -115,17 +115,19 @@ func (s *appSession) orgFree(org string) (bool, error) {
 	}
 
 	err := s.gh.api(s.ctx, "orgs/"+org, &o)
-	if isRateLimit(err) {
-		return false, err
+	if err != nil {
+		s.warnf("can't read %s's plan, so taking it as GitHub Free: %v", org, err)
+
+		return true
 	}
 
-	if err != nil || o.Plan == nil {
+	if o.Plan == nil {
 		s.warnf("can't read %s's plan, which needs an owner of it; taking it as GitHub Free", org)
 
-		return true, nil //nolint:nilerr // Taken as Free, the safe side.
+		return true
 	}
 
-	return o.Plan.Name == planFree, nil
+	return o.Plan.Name == planFree
 }
 
 // variables reads the Actions variables of a repository, OWNER/NAME, or of
@@ -317,10 +319,6 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	if isOrg {
 		vars, err := s.variables(owner)
 		if err != nil {
-			if isRateLimit(err) {
-				return nil, err
-			}
-
 			if needsAdminOrg(err) {
 				return nil, adminOrgError("reading " + owner + "'s variables")
 			}
@@ -360,10 +358,6 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	for _, name := range names {
 		vars, err := s.variables(name)
 		if err != nil {
-			if isRateLimit(err) {
-				return nil, err
-			}
-
 			if isNotFound(err) && recorded[strings.ToLower(name)] {
 				s.trace(name + " isn't there; left out")
 
@@ -474,12 +468,6 @@ func holderOrder(a, b string) int {
 	}
 
 	return strings.Compare(a, b)
-}
-
-func isRateLimit(err error) bool {
-	rl, _ := asRateLimit(err)
-
-	return rl != nil
 }
 
 // URLs of GitHub's pages.

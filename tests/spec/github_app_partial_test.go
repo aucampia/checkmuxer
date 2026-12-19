@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"testing"
@@ -112,16 +113,36 @@ func TestGitHubAppStopsOnARateLimitWhereverItHitsOne(t *testing.T) {
 			tt.world(t, w)
 			w.Fake.Fail(tt.fail)
 
-			// B23: a rate limit stops the command at once.
+			// B23: a rate limit stops the command at once, with no call to
+			// GitHub after it.
 			res := w.App(t, tt.args...)
 			wantExit(t, res, 1)
 			wantContains(t, "stderr", res.Stderr, "rate limit")
 			wantNoChanges(t, w)
+			wantLastRequest(t, w, tt.fail)
 		})
 	}
 }
 
-func TestGitHubAppUninstallForAWholeOrganizationSavesTheRecordOnARateLimit(t *testing.T) {
+// wantLastRequest checks that the request fail answered, the first that
+// matched it, is the last GitHub got, so nothing was asked of it after, not
+// even the same call again.
+func wantLastRequest(t *testing.T, w *spec.AppWorld, fail githubfake.Failure) {
+	t.Helper()
+
+	reqs := w.Fake.Requests()
+
+	failed := slices.IndexFunc(reqs, func(r githubfake.Request) bool { return r.Method == fail.Method && r.Path == fail.Path })
+	if failed < 0 {
+		t.Fatalf("GitHub got no %s %s", fail.Method, fail.Path)
+	}
+
+	for _, r := range reqs[failed+1:] {
+		t.Errorf("GitHub got %s %s after the rate limit", r.Method, r.Path)
+	}
+}
+
+func TestGitHubAppUninstallForAWholeOrganizationLeavesTheRecordOnARateLimit(t *testing.T) {
 	t.Parallel()
 
 	// The organization holds the secret alone, with no variable naming its
@@ -133,13 +154,21 @@ func TestGitHubAppUninstallForAWholeOrganizationSavesTheRecordOnARateLimit(t *te
 	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 	w.Fake.Fail(rateLimit(http.MethodGet, "/repos/acme/api/actions/variables"))
 
+	before := readFile(t, w.RecordPath())
+
 	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "rate limit")
 
-	// The organization's credentials are gone, and the record says so.
-	if apps := w.Record(t); len(apps) != 1 || len(apps[0].Keys) != 1 || len(apps[0].Keys[0].Holders) != 0 {
-		t.Errorf("record = %+v", apps)
+	// The organization's credentials are gone, but nothing is written after
+	// a rate limit, so the record says what it did before; the next command
+	// that scans the holders puts it right.
+	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
+		t.Error("the organization's secret is still there")
+	}
+
+	if after := readFile(t, w.RecordPath()); after != before {
+		t.Errorf("record changed:\n%s\nwas:\n%s", after, before)
 	}
 }
 
@@ -817,4 +846,150 @@ func TestGitHubAppDeleteRemovesTheCredentialsOfAHolderThatNamesTheAppByIDAndSlug
 	res = w.App(t, "delete", "--remove-credentials", "--apply")
 	wantExit(t, res, 0)
 	wantNoRepoCreds(t, w, spec.UserSite)
+}
+
+func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name      string
+		owner     string
+		ownerType string
+		args      []string
+		fail      githubfake.Failure
+		// installed is the repository the app is installed on once GitHub
+		// registers it, so the install doesn't wait for the browser.
+		installed string
+		// recordedAs is what the error says of how the app is recorded,
+		// beside the rate limit.
+		recordedAs string
+	}{
+		{
+			name: "create, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
+			args:       []string{"create", "--owner", spec.AppOrg, "--apply"},
+			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+			recordedAs: "the app is recorded with key store file",
+		},
+		{
+			name: "setup, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
+			args:       []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--apply"},
+			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+			recordedAs: "the app is recorded with key store file",
+		},
+		{
+			name: "setup, giving the repository the app's credentials", owner: spec.AppUser, ownerType: "User",
+			args: []string{"setup", "--repo", spec.UserRepo, "--apply"}, installed: spec.UserRepo,
+			fail: githubfake.Failure{Method: http.MethodPut, PathPrefix: "/repos/octo-user/tools/actions/secrets/", Times: 1,
+				Status: http.StatusForbidden, Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reg := spec.StartRegistration(t, tt.owner, tt.ownerType, tt.args...)
+			reg.World.Fake.Fail(tt.fail)
+
+			if tt.installed != "" {
+				reg.World.Fake.Install(33, tt.owner, "selected", tt.installed)
+			}
+
+			res := reg.Finish(t)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "rate limit")
+
+			// B1: GitHub registered the app, so the record holds it, and its
+			// key is in the file the output names.
+			if apps := reg.World.Record(t); len(apps) != 1 || apps[0].ID != 33 || apps[0].Slug != "checkmuxer-new" {
+				t.Fatalf("record = %+v", apps)
+			}
+
+			if tt.recordedAs != "" {
+				wantContains(t, "stderr", res.Stderr, tt.recordedAs)
+			}
+
+			m := regexp.MustCompile(`Wrote the private key \S+ to (\S+), so it isn't lost`).FindStringSubmatch(res.Stderr)
+			if m == nil {
+				t.Fatalf("stderr names no key file:\n%s", res.Stderr)
+			}
+
+			if got := readFile(t, m[1]); got != spec.Keys(t)[3].KeyPEM {
+				t.Errorf("the key isn't in %s", m[1])
+			}
+
+			// Running it again finds the app recorded, rather than
+			// registering a second one.
+			again := reg.World.App(t, tt.args...)
+			wantExit(t, again, 1)
+			wantContains(t, "stderr", again.Stderr, "checkmuxer-new")
+		})
+	}
+}
+
+func TestGitHubAppKeyRotateDoesntCountAStepDoneAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo, spec.UserSite)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, PathPrefix: "/repos/octo-user/", Times: 1,
+		Status: http.StatusForbidden, Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour})
+
+	res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+	wantExit(t, res, 1)
+
+	// B1: no holder took the new key, so giving it to them is only partly
+	// done, not done.
+	wantContains(t, "stderr", res.Stderr, "rate limit", "Done:\n  - get the new key\nPartly done:\n  - give it to every holder of ")
+}
+
+func TestGitHubAppCreateChangesNothingOnThisComputerAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.Fail(rateLimit(http.MethodGet, "/orgs/acme"))
+
+	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "file", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "rate limit")
+	wantLacks(t, "stderr", res.Stderr, "Required user action")
+
+	// B1: nothing is recorded, nor the browser opened, after it.
+	if apps := w.Record(t); len(apps) != 0 {
+		t.Errorf("record = %+v", apps)
+	}
+
+	if opened := w.Opened(t); len(opened) != 0 {
+		t.Errorf("opened %v", opened)
+	}
+}
+
+func TestGitHubAppCreateWaitsOutAShortRateLimitOnTheAppsCredentials(t *testing.T) {
+	t.Parallel()
+
+	// The code GitHub gives for the new app's id and key works once, so a
+	// short rate limit on it is waited out rather than lose them.
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+	reg.World.Fake.Fail(githubfake.Failure{Method: http.MethodPost, PathPrefix: "/app-manifests/", Times: 1,
+		Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "1"}})
+
+	res := reg.Finish(t)
+	wantExit(t, res, 0)
+
+	if apps := reg.World.Record(t); len(apps) != 1 || apps[0].ID != 33 {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppCreateSaysTheAppMayBeRegisteredOnALongRateLimit(t *testing.T) {
+	t.Parallel()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+	reg.World.Fake.Fail(githubfake.Failure{Method: http.MethodPost, PathPrefix: "/app-manifests/", Times: 1,
+		Status: http.StatusForbidden, Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour})
+
+	res := reg.Finish(t)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "POST /app-manifests/CODE/conversions hit GitHub's rate limit", "GitHub may have registered the app", "/settings/apps")
+	wantLacks(t, "stderr", res.Stderr, "nothing was registered")
 }

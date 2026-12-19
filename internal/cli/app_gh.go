@@ -91,12 +91,19 @@ func needsAdminOrg(err error) bool {
 type ghRunner struct {
 	host    string
 	environ []string
+	// limits gets the rate limit a command hits, and refuses every command
+	// after it.
+	limits *ghapp.RateLimits
 	// trace gets the commands that only read, and what they print, with
 	// --verbose; nil otherwise.
 	trace func(line string)
 }
 
 func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
+	if err := g.limits.Err(); err != nil {
+		return nil, err
+	}
+
 	cmd := exec.CommandContext(ctx, c.args[0], c.args[1:]...)
 	cmd.Env = append(append([]string{}, g.environ...), "GH_PROMPT_DISABLED=1", "NO_COLOR=1", "GH_NO_UPDATE_NOTIFIER=1")
 	if g.host != "" {
@@ -128,7 +135,7 @@ func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
 	}
 
 	if rateLimitedGH(ge) {
-		return nil, &ghapp.RateLimitError{Call: ge.cmd}
+		return nil, g.limits.Report(&ghapp.RateLimitError{Call: ge.cmd})
 	}
 
 	return nil, ge

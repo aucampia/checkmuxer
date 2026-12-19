@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -44,6 +45,65 @@ func (e *RateLimitError) Error() string {
 	}
 
 	return msg
+}
+
+// RateLimits keeps the first rate limit a command's calls hit, and cancels
+// the context they run under with it, so that no later call is made and no
+// later change goes through.
+type RateLimits struct {
+	mu     sync.Mutex
+	first  *RateLimitError
+	cancel context.CancelCauseFunc
+}
+
+// NewRateLimits is a RateLimits, and the context, from ctx, that every call
+// is to run under.
+func NewRateLimits(ctx context.Context) (context.Context, *RateLimits) {
+	ctx, cancel := context.WithCancelCause(ctx)
+
+	return ctx, &RateLimits{cancel: cancel}
+}
+
+// Err is the first rate limit hit, or nil.
+func (r *RateLimits) Err() error {
+	if r == nil {
+		return nil
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.first == nil {
+		return nil
+	}
+
+	return r.first
+}
+
+// Keep keeps rl when it is the first rate limit, cancelling the context.
+func (r *RateLimits) Keep(rl *RateLimitError) {
+	if r == nil {
+		return
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.first == nil {
+		r.first = rl
+		r.cancel(rl)
+	}
+}
+
+// Report keeps rl as Keep does, and returns the first rate limit.
+func (r *RateLimits) Report(rl *RateLimitError) error {
+	if r == nil {
+		return rl
+	}
+
+	r.Keep(rl)
+
+	return r.Err()
 }
 
 // StatusError is any other answer that isn't a success.
@@ -89,6 +149,9 @@ type AppClient struct {
 	Trace func(call string, status int)
 	HTTP  *http.Client
 	Now   func() time.Time
+	// Limits, when set, gets the rate limit a call hits, and refuses every
+	// call after it.
+	Limits *RateLimits
 }
 
 // Response is an answer, for the poll's x-poll-interval.
@@ -100,6 +163,10 @@ type Response struct {
 // Call makes one call. token, when set, is used in place of the app's JWT.
 // A 2xx answer is decoded into out, when given.
 func (c *AppClient) Call(ctx context.Context, method, path, token string, out any) (Response, error) {
+	if err := c.Limits.Err(); err != nil {
+		return Response{}, err
+	}
+
 	if token == "" {
 		signed, err := c.jwt()
 		if err != nil {
@@ -139,11 +206,17 @@ func (c *AppClient) Call(ctx context.Context, method, path, token string, out an
 		c.Trace(call+" (signed as the app with "+c.Key.Fingerprint+")", resp.StatusCode)
 	}
 
-	if err != nil {
-		return Response{Status: resp.StatusCode, Header: resp.Header}, fmt.Errorf("%s: reading the answer: %w", call, err)
-	}
-
 	r := Response{Status: resp.StatusCode, Header: resp.Header}
+
+	// An answer that breaks off still says a rate limit in its headers, or in
+	// the part of the body that came.
+	if err != nil {
+		if until, ok := rateLimited(resp, string(body)); ok {
+			return r, c.Limits.Report(&RateLimitError{Call: call, Until: until})
+		}
+
+		return r, fmt.Errorf("%s: reading the answer: %w", call, err)
+	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if out != nil && len(body) > 0 {
@@ -166,7 +239,7 @@ func (c *AppClient) Call(ctx context.Context, method, path, token string, out an
 	}
 
 	if until, ok := rateLimited(resp, msg.Message); ok {
-		return r, &RateLimitError{Call: call, Until: until}
+		return r, c.Limits.Report(&RateLimitError{Call: call, Until: until})
 	}
 
 	return r, &StatusError{Call: call, Status: resp.StatusCode, Message: msg.Message}

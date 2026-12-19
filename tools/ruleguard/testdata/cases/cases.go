@@ -158,3 +158,29 @@ func appIdentity(ctx context.Context, c *ghapp.AppClient) (ghapp.AppInfo, error)
 
 	return c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
 }
+
+func isRateLimit(err error) bool { return err != nil }
+
+func rateLimitIsTheSessions(err error) {
+	var rl *ghapp.RateLimitError
+	_ = errors.As(err, &rl)                          // want `a rate limit is the session's`
+	_, _ = errors.AsType[*ghapp.RateLimitError](err) // want `a rate limit is the session's`
+	_, _ = err.(*ghapp.RateLimitError)               // want `a rate limit is the session's`
+	_ = isRateLimit(err)                             // want `a rate limit is the session's`
+
+	var se *ghapp.StatusError
+	_ = errors.As(err, &se)
+	_, _ = errors.AsType[*ghapp.StatusError](err)
+	_, _ = err.(*ghapp.StatusError)
+	_ = errors.Is(err, ghapp.ErrAppGone)
+}
+
+type session struct{}
+
+func (session) saveRecordOfChanges(*ghapp.LockedRecord) error { return nil }
+func (session) saveRecord(*ghapp.LockedRecord) error          { return nil }
+
+func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
+	_ = s.saveRecordOfChanges(rec) // want `only an app GitHub registered is saved after a rate limit`
+	_ = s.saveRecord(rec)
+}

@@ -155,8 +155,21 @@ through `gh`, and share these rules:
   `GH_HOST` or gh's default.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish.
-- It exits 0 when done, 1 when it refuses or fails, and 2 for wrong flags. A
-  rate limit stops it at once, without retrying, saying when it resets.
+- It exits 0 when done, 1 when it refuses or fails, and 2 for wrong flags.
+- A rate limit stops it at once, without retrying. The call that hits one,
+  through `gh` or signed as the app, is the last made to GitHub, and no change
+  goes through after it, on GitHub or on this computer, but for writing a key
+  that would otherwise be lost to a file, which it names, and saving the
+  [App record](#the-app-record) with what the changes that went through made
+  it hold, such as an app GitHub registered and its key, never with anything
+  a read decided. So `create` and `setup` record an app they registered, and
+  running them again doesn't register a second. It exits 1 with the rate
+  limit's message, which names the call that hit it and, when GitHub says,
+  when it resets, and lists what was done and what wasn't, whatever the step
+  that hit it would have made of the error. The one call that waits out a
+  rate limit of up to a minute is the one that gets a newly registered app's
+  id and key, since its code works only once; on a longer one, the command
+  says GitHub may have registered the app, and where to delete it.
 
 Every `github app` command takes these, beside `--color`:
 
@@ -251,7 +264,9 @@ owner and server, each with `server_url`, `owner`, `owner_type`, `id`, `slug`,
 `fingerprint`, `stored` when it is the one in the key store, `orphaned` when
 nothing holds it and it isn't known to be deleted on GitHub, and `holders`,
 the repositories or organization given it. The holders are a cache: the
-commands read the fingerprint variables on GitHub, which win.
+commands read the fingerprint variables on GitHub, which win. A command that a
+rate limit stops records nothing it read, so the record can be out of date
+until the next command that reads the holders puts it right.
 
 An app found on GitHub that isn't in the record is added to it, with store
 `org` when the organization has the app's secret and `none` otherwise, and the

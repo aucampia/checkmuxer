@@ -162,12 +162,7 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 		return fmt.Errorf("%s belongs to %s, not %s, the app's owner; a private app can only be installed on its owner's account", repo, r.ownerName(), reg.owner)
 	}
 
-	free := false
-	if reg.store == ghapp.StoreOrg && r.Visibility != visibilityPublic {
-		if free, err = s.orgFree(reg.owner); err != nil {
-			return err
-		}
-	}
+	free := reg.store == ghapp.StoreOrg && r.Visibility != visibilityPublic && s.orgFree(reg.owner)
 
 	if free {
 		return fmt.Errorf("%s is on GitHub Free, where the organization's secret doesn't reach %s, which is %s; pick another key store with --key-store",

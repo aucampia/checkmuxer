@@ -150,3 +150,39 @@ func appIdentity(m dsl.Matcher) {
 		Where(m["c"].Type.Is("*ghapp.AppClient") && !m["$$"].Node.Parent().Is(`AssignStmt`) && !m["$$"].Node.Parent().Is(`ValueSpec`) && !m.File().Name.Matches(`^app_identity\.go$`)).
 		Report(`take GET /app's answer as the app's only through acceptIdentity, in app_identity.go`)
 }
+
+// rateLimitIsTheSessions refuses reading a rate limit out of an error
+// outside the github app session and the clients that report one to it: the
+// session keeps the first, refuses every call and change after it and
+// returns it, so a call site that stops on one only repeats the session, and
+// one that goes on, as the call sites PR #11 fixed did, can't.
+func rateLimitIsTheSessions(m dsl.Matcher) {
+	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
+
+	m.Match(`errors.As($_, $p)`).
+		Where(m["p"].Type.Is(`**ghapp.RateLimitError`) &&
+			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_(session|gh)\.go$`)) &&
+			!(m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`))).
+		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
+
+	m.Match(`errors.AsType[$t]($_)`).
+		Where(m["t"].Text.Matches(`^\*(ghapp\.)?RateLimitError$`) &&
+			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_(session|gh)\.go$`)) &&
+			!(m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`))).
+		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
+
+	m.Match(`$_.($t)`).
+		Where(m["t"].Type.Is(`*ghapp.RateLimitError`) &&
+			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_(session|gh)\.go$`)) &&
+			!(m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`))).
+		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
+
+	m.Match(`isRateLimit($*_)`, `asRateLimit($*_)`).
+		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
+
+	// The one save after a rate limit is create and setup's, of the app
+	// GitHub registered; anywhere else, what it saves may come from a read.
+	m.Match(`$s.saveRecordOfChanges($*_)`).
+		Where(!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_create\.go$`))).
+		Report(`only an app GitHub registered is saved after a rate limit: use saveRecord`)
+}

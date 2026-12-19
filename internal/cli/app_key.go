@@ -323,18 +323,10 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 				s.warnf("%s's secret holds the new key %s, but setting its %s failed, so it still names the old key; set it to %s: %v",
 					h, key.Fingerprint, varFingerprint, key.Fingerprint, stale.err)
 
-				if isRateLimit(err) {
-					return err
-				}
-
 				given = append(given, h)
 				staleFP = append(staleFP, h)
 
 				continue
-			}
-
-			if isRateLimit(err) {
-				return err
 			}
 
 			s.warnf("%s keeps the old key %s, since giving it the new one failed: %v", h, old, err)

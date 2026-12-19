@@ -142,10 +142,13 @@ prints:
 checkmuxer calls GitHub through `gh`, one call at a time, and signs its own
 calls as the app with a client of its own. On a rate limit it stops at once,
 without retrying, saying which call hit it and, when GitHub says, when it
-resets. Reading the holders costs one call per repository of the owner, so
-`key list`, `key rotate`, `uninstall` and `delete` cost more on an owner with
-many repositories. Pacing runs of many commands, as the integration tests do,
-is the caller's job.
+resets. No call to GitHub, and no change, follows the one that hit it, but
+for keeping a new key and recording an app GitHub registered, as
+[`cli.md`](cli.md#github-app) says. Reading
+the holders costs one call per repository of the owner, so `key list`,
+`key rotate`, `uninstall` and `delete` cost more on an owner with many
+repositories. Pacing runs of many commands, as the integration tests do, is
+the caller's job.
 
 ## Checking a fact again
 

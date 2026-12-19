@@ -45,6 +45,9 @@ type appSession struct {
 	apply  bool
 	browse bool
 	gh     *ghRunner
+	// limits keeps the first rate limit any call hits, which cancels ctx
+	// and refuses every change after it.
+	limits *ghapp.RateLimits
 	echo   echoer
 	// self is how checkmuxer was run, to start the commands it suggests.
 	self string
@@ -78,23 +81,27 @@ type appSession struct {
 const browserGrace = 2 * time.Second
 
 // runApp runs fn in a session, and reports what was done and what wasn't
-// when it stops part way.
+// when it stops part way. A rate limit that any call hit is in what it
+// returns, whatever fn returned.
 func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession) error) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self}
+	ctx, limits := ghapp.NewRateLimits(ctx)
+
+	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self, limits: limits}
 	if s.self == "" {
 		s.self = "checkmuxer"
 	}
 	s.echo = echoer{w: env.Stdout, paint: env.Out.Notice}
-	s.gh = &ghRunner{environ: env.environ()}
+	s.gh = &ghRunner{environ: env.environ(), limits: limits}
 
 	if flags.Verbose {
 		s.gh.trace = func(line string) { fmt.Fprintln(env.Stderr, env.Err.Dim(line)) }
 	}
 
-	err := fn(s)
+	err := s.withRateLimit(fn(s))
+
 	if err != nil && s.apply && len(s.steps) > 0 {
 		s.reportStop()
 	}
@@ -104,9 +111,60 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 	return err
 }
 
+// withRateLimit is err, given the rate limit the session keeps: err as it
+// is when it says the rate limit already, the rate limit alone in place of
+// the context it cancelled, and both otherwise, so that a failure after it,
+// such as to keep a key, still shows.
+func (s *appSession) withRateLimit(err error) error {
+	rl := s.limits.Err()
+
+	switch {
+	case rl == nil || errors.Is(err, rl):
+		return err
+	case err == nil || onlyCancelled(err) && errors.Is(context.Cause(s.ctx), rl):
+		return rl
+	default:
+		return errors.Join(rl, err)
+	}
+}
+
+// onlyCancelled says whether err says nothing but that a context was
+// cancelled: one that joins it to another failure says more.
+func onlyCancelled(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
+			if !onlyCancelled(e) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	if next := errors.Unwrap(err); next != nil {
+		return onlyCancelled(next)
+	}
+
+	return errors.Is(err, context.Canceled)
+}
+
+// keepRateLimit keeps a rate limit that err holds from a call made outside
+// the session, such as the manifest conversion's, as one a call through it
+// hit.
+func (s *appSession) keepRateLimit(err error) {
+	if rl, ok := errors.AsType[*ghapp.RateLimitError](err); ok {
+		s.limits.Keep(rl)
+	}
+}
+
 // openBrowser opens u in the background, so that the command goes on, such
-// as to serve the page the browser loads, while the browser runs.
+// as to serve the page the browser loads, while the browser runs. Once a
+// rate limit stopped the session, it opens nothing.
 func (s *appSession) openBrowser(u string) {
+	if s.limits.Err() != nil {
+		return
+	}
+
 	s.browsers.Go(func() {
 		if err := ghapp.OpenBrowser(context.WithoutCancel(s.ctx), s.lookup("BROWSER"), u, s.env.Stderr, s.env.Stderr); err != nil {
 			s.warnf("couldn't open a browser (%v); open the URL yourself", err)
@@ -136,8 +194,13 @@ func (s *appSession) waitBrowsers() {
 // steps.
 func (s *appSession) plan(steps ...string) { s.steps = append(s.steps[:s.done:s.done], steps...) }
 
-// stepDone marks the next planned step done.
+// stepDone marks the next planned step done, unless a rate limit stopped
+// the session, after which a step's changes may not all have gone through.
 func (s *appSession) stepDone() {
+	if s.limits.Err() != nil {
+		return
+	}
+
 	if s.done < len(s.steps) {
 		s.done++
 	}
@@ -207,6 +270,10 @@ func (s *appSession) notice(v string) string { return s.env.Out.Notice(v) }
 // change runs a change, echoed first as desc; without --apply it only says
 // it would.
 func (s *appSession) change(desc string, run func() error) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
 	if !s.apply {
 		fmt.Fprintf(s.env.Stdout, "  would run: %s\n", desc)
 
@@ -235,6 +302,10 @@ func (s *appSession) ghChange(c ghCmd) error {
 // local makes a change on this computer, such as deleting a file; without
 // --apply it only says it would.
 func (s *appSession) local(desc string, run func() error) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
 	if !s.apply {
 		s.describe(desc)
 
@@ -361,8 +432,14 @@ var gerunds = map[string]string{
 }
 
 // openPage opens u in the browser, or with --no-browser prints it, and
-// says what the user is to do there, action, unless it is empty.
+// says what the user is to do there, action, unless it is empty. Once a
+// rate limit stopped the session, it does nothing, since nothing is left to
+// do there.
 func (s *appSession) openPage(page, action, u string) {
+	if s.limits.Err() != nil {
+		return
+	}
+
 	if !s.apply {
 		if action == "" {
 			s.sayf("  would open %s: %s", page, s.notice(u))
@@ -671,8 +748,13 @@ func (r *appRecord) Close() error {
 }
 
 // lockRecord takes the App record's lock for a command that writes it,
-// saying so while another command holds it.
+// saying so while another command holds it. It makes the record's directory
+// and lock file, so not after a rate limit.
 func (s *appSession) lockRecord() (*appRecord, error) {
+	if err := s.limits.Err(); err != nil {
+		return nil, err
+	}
+
 	locked, err := ghapp.LockRecord(s.ctx, ghapp.RecordPath(s.dataDir), func() {
 		s.warnf("another checkmuxer command has the App record open; waiting for it")
 	})
@@ -699,8 +781,25 @@ func (s *appSession) openRecord() (*appRecord, error) {
 	return &appRecord{Path: snap.Path, Record: &snap.Record}, nil
 }
 
-// saveRecord saves the record with --apply, which openRecord locked.
+// saveRecord saves the record with --apply, which openRecord locked, unless a
+// rate limit stopped the session, which leaves the record as it was.
 func (s *appSession) saveRecord(rec *appRecord) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
+	return s.writeRecord(rec)
+}
+
+// saveRecordOfChanges saves the record with --apply even after a rate limit,
+// for a record that holds only what the changes that went through made it
+// hold, such as an app GitHub registered and its key, and nothing a read
+// decided.
+func (s *appSession) saveRecordOfChanges(rec *appRecord) error {
+	return s.writeRecord(rec)
+}
+
+func (s *appSession) writeRecord(rec *appRecord) error {
 	if !s.apply {
 		return nil
 	}
@@ -714,7 +813,7 @@ func (s *appSession) saveRecord(rec *appRecord) error {
 
 // appClient signs calls as the app with key.
 func (s *appSession) appClient(issuer string, key *ghapp.Key) *ghapp.AppClient {
-	c := &ghapp.AppClient{APIURL: s.apiURL, Issuer: issuer, Key: key}
+	c := &ghapp.AppClient{APIURL: s.apiURL, Issuer: issuer, Key: key, Limits: s.limits}
 	if s.gh.trace != nil {
 		c.Trace = func(call string, status int) { s.trace(fmt.Sprintf("%s: %d", call, status)) }
 	}

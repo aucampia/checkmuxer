@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -151,12 +152,7 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 
 	var err error
 
-	free := false
-	if reg.isOrg {
-		if free, err = s.orgFree(reg.owner); err != nil {
-			return nil, err
-		}
-	}
+	free := reg.isOrg && s.orgFree(reg.owner)
 
 	if reg.keyFile != "" {
 		reg.store = ghapp.StoreFile
@@ -320,6 +316,11 @@ func (s *appSession) describeRegistration(reg *registration) error {
 // register runs the manifest flow and returns the app, with its key in
 // memory.
 func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error) {
+	// Nothing is to be registered once a rate limit stopped the session.
+	if err := s.limits.Err(); err != nil {
+		return nil, nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
 	defer cancel()
 
@@ -348,6 +349,12 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 	}
 
 	got, err := flow.Wait(ctx)
+	if errors.Is(err, setup.ErrNoCredentials) {
+		s.keepRateLimit(err)
+
+		return nil, nil, fmt.Errorf("%w; delete it on %s if it is there, then run this again", err, s.appsURL(reg))
+	}
+
 	if err != nil {
 		return nil, nil, fmt.Errorf("nothing was registered: %w", err)
 	}
@@ -397,7 +404,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 		app.EnsureKey(key.Fingerprint).Stored = true
 		rec.Record.Apps = append(rec.Record.Apps, app)
 
-		if serr := s.saveRecord(rec); serr != nil {
+		if serr := s.saveRecordOfChanges(rec); serr != nil {
 			return errors.Join(err, serr)
 		}
 
@@ -444,4 +451,13 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 	}
 
 	return nil
+}
+
+// appsURL is the page that lists the apps reg's owner has registered.
+func (s *appSession) appsURL(reg *registration) string {
+	if reg.isOrg {
+		return s.server + "/organizations/" + url.PathEscape(reg.owner) + "/settings/apps"
+	}
+
+	return s.server + "/settings/apps"
 }

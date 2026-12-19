@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -552,4 +553,112 @@ func perm(t *testing.T, path string) os.FileMode {
 	}
 
 	return info.Mode().Perm()
+}
+
+func TestAppClientRefusesEveryCallAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+
+		w.Header().Set("X-Ratelimit-Remaining", "0")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(srv.Close)
+
+	key, err := ghapp.ParseKey(newPEM(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, limits := ghapp.NewRateLimits(t.Context())
+	c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
+
+	_, first := c.GetApp(ctx)
+	if _, ok := errors.AsType[*ghapp.RateLimitError](first); !ok {
+		t.Fatalf("GetApp = %v, want a rate limit", first)
+	}
+
+	if !errors.Is(limits.Err(), first) || !errors.Is(context.Cause(ctx), first) {
+		t.Errorf("kept %v, cancelled with %v; want %v", limits.Err(), context.Cause(ctx), first)
+	}
+
+	// The next call is refused with the first rate limit, without being made.
+	if _, _, err := c.Installation(ctx, "octo", "tools"); !errors.Is(err, first) {
+		t.Errorf("Installation = %v, want %v", err, first)
+	}
+
+	if n := calls.Load(); n != 1 {
+		t.Errorf("GitHub got %d calls, want 1", n)
+	}
+}
+
+func TestRateLimitsKeepsTheFirst(t *testing.T) {
+	t.Parallel()
+
+	var none *ghapp.RateLimits
+	if err := none.Err(); err != nil {
+		t.Errorf("nil Err = %v", err)
+	}
+
+	_, limits := ghapp.NewRateLimits(t.Context())
+	first := &ghapp.RateLimitError{Call: "first"}
+
+	if err := limits.Report(first); !errors.Is(err, first) {
+		t.Errorf("Report(first) = %v", err)
+	}
+
+	if err := limits.Report(&ghapp.RateLimitError{Call: "second"}); !errors.Is(err, first) {
+		t.Errorf("Report(second) = %v, want the first", err)
+	}
+}
+
+func TestAppClientKeepsARateLimitWhoseAnswerBreaksOff(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		header map[string]string
+		body   string
+	}{
+		{name: "said by the headers", header: map[string]string{"X-Ratelimit-Remaining": "0"}},
+		{name: "said by the part of the body that came", body: `{"message": "You have exceeded a secondary rate limit`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				// The connection closes before the whole body arrives.
+				for k, v := range tt.header {
+					w.Header().Set(k, v)
+				}
+
+				w.Header().Set("Content-Length", "1000")
+				w.WriteHeader(http.StatusForbidden)
+				if _, err := io.WriteString(w, tt.body); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			key, err := ghapp.ParseKey(newPEM(t), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, limits := ghapp.NewRateLimits(t.Context())
+			c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
+
+			_, err = c.GetApp(t.Context())
+			if _, ok := errors.AsType[*ghapp.RateLimitError](err); !ok {
+				t.Errorf("GetApp = %v, want a rate limit", err)
+			}
+
+			if limits.Err() == nil {
+				t.Error("the rate limit isn't kept")
+			}
+		})
+	}
 }

@@ -324,3 +324,27 @@ func TestFakeRejectsMergeRefForSARIF(t *testing.T) {
 		t.Fatalf("err = %v; want a 422", err)
 	}
 }
+
+func TestTimeoutCoversTheWaits(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		timeout time.Duration
+		wantErr bool
+	}{
+		{timeout: time.Second, wantErr: true},
+		{timeout: 10 * time.Second},
+	} {
+		fake := newFake(t)
+		fake.Fail(githubfake.Failure{PathPrefix: "/repos/", Times: 1, Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "2"}})
+
+		client, err := github.NewClient(github.Options{APIURL: fake.URL(), Token: token, Timeout: tt.timeout})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, _, err := createRun(t.Context(), client, "x"); (err != nil) != tt.wantErr {
+			t.Errorf("timeout %v: err = %v, want an error: %v", tt.timeout, err, tt.wantErr)
+		}
+	}
+}
