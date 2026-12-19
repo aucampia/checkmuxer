@@ -54,9 +54,10 @@ func overwriteInPlace(m dsl.Matcher) {
 		Report(`don't overwrite a file in place: make it with O_EXCL, or replace it whole with atomicfile.WriteFile`)
 
 	// Truncating, or writing from the start of a file that is there. O_EXCL
-	// makes the open fail on a file that is there only with O_CREATE.
+	// makes the open fail on a file that is there only with O_CREATE, which
+	// syscall and unix spell O_CREAT.
 	m.Match(`os.OpenFile($_, $flags, $_)`).
-		Where(!(m["flags"].Text.Matches(`\bO_EXCL\b`) && m["flags"].Text.Matches(`\bO_CREATE\b`)) &&
+		Where(!(m["flags"].Text.Matches(`\bO_EXCL\b`) && m["flags"].Text.Matches(`\bO_CREATE?\b`)) &&
 			(m["flags"].Text.Matches(`\bO_TRUNC\b`) ||
 				m["flags"].Text.Matches(`\b(O_WRONLY|O_RDWR)\b`) && !m["flags"].Text.Matches(`\bO_APPEND\b`))).
 		Report(`don't overwrite a file in place: make it with O_EXCL, append to it, or replace it whole with atomicfile.WriteFile`)
