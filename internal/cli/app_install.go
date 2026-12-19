@@ -123,7 +123,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		return err
 	}
 
-	if p.source == sourceRepo && !p.maybeInstall && p.installed != nil {
+	if p.source == sourceRepo && !p.maybeInstall && p.installed != nil && len(missingIdentity(p.app, p.repoVars)) == 0 {
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
 			full, p.app.Slug, orDash(p.repoVars[varFingerprint]), p.installed.ID)
 
@@ -674,6 +674,12 @@ func (s *appSession) giveRepoCreds(p *repoPlan, in installOpts) error {
 
 	switch p.source {
 	case sourceRepo:
+		for _, kv := range missingIdentity(p.app, p.repoVars) {
+			if err := s.ghChange(gh("variable", "set", kv[0], "--repo", full, "--body", kv[1])); err != nil {
+				return err
+			}
+		}
+
 		s.sayf("Keeping %s's own secret, with the key %s.", full, orDash(p.repoVars[varFingerprint]))
 
 		return nil

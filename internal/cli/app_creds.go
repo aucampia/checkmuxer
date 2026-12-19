@@ -20,6 +20,21 @@ func appVarValues(app *ghapp.App, fingerprint string) [][2]string {
 	}
 }
 
+// missingIdentity lists the app's id, client id and slug variables, with
+// their values, that vars lacks; workflows need all three to use the app.
+func missingIdentity(app *ghapp.App, vars map[string]string) [][2]string {
+	var out [][2]string
+
+	vals := appVarValues(app, "")
+	for _, kv := range vals[:len(vals)-1] {
+		if vars[kv[0]] == "" && kv[1] != "" && kv[1] != "0" {
+			out = append(out, kv)
+		}
+	}
+
+	return out
+}
+
 // setRepoCreds gives a repository the app's variables and key. The
 // fingerprint variable is set last, once the secret holds the key it names,
 // so a failure never leaves it naming a key the secret doesn't hold.

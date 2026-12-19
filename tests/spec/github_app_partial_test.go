@@ -397,3 +397,20 @@ func TestGitHubAppCreateServesItsPageWhileTheBrowserRuns(t *testing.T) {
 		t.Errorf("waited %v for the browser", took)
 	}
 }
+
+func TestGitHubAppInstallRestoresARepositorysMissingIdentityVariables(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+	w.Fake.SetRepoSecret(spec.UserRepo, spec.SecretKey, w.Keys[2].KeyPEM)
+	w.Fake.SetRepoVariable(spec.UserRepo, spec.VarFingerprint, spec.Fingerprint(t, w.Keys[2]))
+
+	// The repository keeps its own key, and gets the variables that name the
+	// app, which workflows need to use it.
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, "set up already")
+	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+}
