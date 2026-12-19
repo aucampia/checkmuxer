@@ -404,7 +404,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 		app.EnsureKey(key.Fingerprint).Stored = true
 		rec.Record.Apps = append(rec.Record.Apps, app)
 
-		if serr := rec.Save(); serr != nil {
+		if serr := s.saveRecord(rec); serr != nil {
 			return errors.Join(err, serr)
 		}
 
@@ -416,7 +416,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 	}
 
 	rec.Record.Apps = append(rec.Record.Apps, app)
-	if err := rec.Save(); err != nil {
+	if err := s.saveRecord(rec); err != nil {
 		return err
 	}
 
@@ -435,9 +435,7 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 		app.AddHolder(key.Fingerprint, reg.owner)
 		s.sayf("Put the key %s in %s's secret, with its variables, visible to no repository yet.", key.Fingerprint, reg.owner)
 	case ghapp.StoreFile:
-		if err := s.local("write the key "+key.Fingerprint+" to "+reg.keyFile+", mode 0600", func() error {
-			return ghapp.WriteNewKeyFile(reg.keyFile, key.PEM)
-		}); err != nil {
+		if err := s.writeKeyFile("write the key "+key.Fingerprint+" to "+reg.keyFile+", mode 0600", reg.keyFile, key.PEM); err != nil {
 			return err
 		}
 

@@ -146,7 +146,7 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 	if err := s.local("delete the app "+app.Slug+" from the App record", func() error {
 		rec.Record.Remove(app)
 
-		return rec.Save()
+		return s.saveRecord(rec)
 	}); err != nil {
 		return err
 	}

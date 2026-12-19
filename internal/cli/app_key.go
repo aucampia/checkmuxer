@@ -48,7 +48,7 @@ func (c *GitHubAppKeyListCmd) Run(env *Env) error {
 
 		s.listKeys(app, scan)
 
-		return rec.Save()
+		return s.saveRecord(rec)
 	})
 }
 
@@ -182,7 +182,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 		if err := s.local("drop the key "+c.Key+" from the App record, taking your word that it is deleted on GitHub", func() error {
 			app.DropKey(c.Key)
 
-			return rec.Save()
+			return s.saveRecord(rec)
 		}); err != nil {
 			return err
 		}
@@ -512,9 +512,7 @@ func (s *appSession) selectedRepoNames(org string) ([]string, error) {
 func (s *appSession) replaceStored(app *ghapp.App, key *ghapp.Key) error {
 	switch app.KeyStore {
 	case ghapp.StoreFile:
-		return s.local("replace the stored key "+string(app.KeyFile)+" with "+key.Describe()+", mode 0600", func() error {
-			return ghapp.ReplaceKeyFile(string(app.KeyFile), key.PEM)
-		})
+		return s.replaceKeyFile("replace the stored key "+string(app.KeyFile)+" with "+key.Describe()+", mode 0600", string(app.KeyFile), key.PEM)
 	case ghapp.StoreKeyring:
 		account := s.keyringAccount(app)
 

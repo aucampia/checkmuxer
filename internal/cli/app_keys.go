@@ -2,8 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 
@@ -89,26 +87,4 @@ func (s *appSession) deleteKeyFile(key *ghapp.Key) error {
 	}
 
 	return s.removeFile(desc+", which only the secret is to hold", string(key.Path))
-}
-
-// writeFallbackKey writes a key that would otherwise be lost to the
-// default file path, or one beside it when that is taken.
-func (s *appSession) writeFallbackKey(owner string, key *ghapp.Key) (string, error) {
-	path := s.defaultKeyFile(owner)
-
-	for i := 1; ; i++ {
-		err := ghapp.WriteNewKeyFile(path, key.PEM)
-		if err == nil {
-			key.Path = ghapp.KeyPath(path)
-			fmt.Fprintf(s.env.Stderr, "Wrote the private key %s to %s, so it isn't lost.\n", key.Fingerprint, path)
-
-			return path, nil
-		}
-
-		if !errors.Is(err, os.ErrExist) || i > 100 {
-			return "", err
-		}
-
-		path = s.defaultKeyFile(owner) + "." + strconv.Itoa(i)
-	}
 }
