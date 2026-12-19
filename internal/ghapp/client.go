@@ -200,9 +200,10 @@ func (c *AppClient) Call(ctx context.Context, method, path, token string, out an
 
 	r := Response{Status: resp.StatusCode, Header: resp.Header}
 
-	// The headers say a rate limit without the body, which may break off.
+	// An answer that breaks off still says a rate limit in its headers, or in
+	// the part of the body that came.
 	if err != nil {
-		if until, ok := rateLimited(resp, ""); ok {
+		if until, ok := rateLimited(resp, string(body)); ok {
 			return r, c.Limits.Report(&RateLimitError{Call: call, Until: until})
 		}
 

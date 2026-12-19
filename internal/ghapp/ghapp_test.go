@@ -618,28 +618,47 @@ func TestRateLimitsKeepsTheFirst(t *testing.T) {
 func TestAppClientKeepsARateLimitWhoseAnswerBreaksOff(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// The headers say rate limit; the connection closes before the body.
-		w.Header().Set("X-Ratelimit-Remaining", "0")
-		w.Header().Set("Content-Length", "100")
-		w.WriteHeader(http.StatusForbidden)
-	}))
-	t.Cleanup(srv.Close)
+	for _, tt := range []struct {
+		name   string
+		header map[string]string
+		body   string
+	}{
+		{name: "said by the headers", header: map[string]string{"X-Ratelimit-Remaining": "0"}},
+		{name: "said by the part of the body that came", body: `{"message": "You have exceeded a secondary rate limit`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	key, err := ghapp.ParseKey(newPEM(t), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				// The connection closes before the whole body arrives.
+				for k, v := range tt.header {
+					w.Header().Set(k, v)
+				}
 
-	_, limits := ghapp.NewRateLimits(t.Context())
-	c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
+				w.Header().Set("Content-Length", "1000")
+				w.WriteHeader(http.StatusForbidden)
+				if _, err := io.WriteString(w, tt.body); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(srv.Close)
 
-	_, err = c.GetApp(t.Context())
-	if _, ok := errors.AsType[*ghapp.RateLimitError](err); !ok {
-		t.Errorf("GetApp = %v, want a rate limit", err)
-	}
+			key, err := ghapp.ParseKey(newPEM(t), "")
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	if limits.Err() == nil {
-		t.Error("the rate limit isn't kept")
+			_, limits := ghapp.NewRateLimits(t.Context())
+			c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
+
+			_, err = c.GetApp(t.Context())
+			if _, ok := errors.AsType[*ghapp.RateLimitError](err); !ok {
+				t.Errorf("GetApp = %v, want a rate limit", err)
+			}
+
+			if limits.Err() == nil {
+				t.Error("the rate limit isn't kept")
+			}
+		})
 	}
 }
