@@ -252,6 +252,10 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 		fmt.Fprintf(env.Stderr, "checkmuxer: %v\n", res.StartErr)
 	}
 
+	if res.OutputErr != nil {
+		log.warning(fmt.Sprintf("%s: some of the command's output didn't reach the job log: %v", name, res.OutputErr))
+	}
+
 	conclusion := conclusionOf(res)
 	completion := checks.Completion{
 		Name:        name,

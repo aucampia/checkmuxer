@@ -30,6 +30,9 @@ type Result struct {
 	Interrupted bool
 	// StartErr says why the command couldn't start, if it couldn't.
 	StartErr error
+	// OutputErr says why some of the command's output didn't reach Stdout
+	// or Stderr, when a Tail was given. The tail still gets all of it.
+	OutputErr error
 }
 
 // Options configure Run.
@@ -123,6 +126,9 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	copied.Wait()
 
 	res := Result{Interrupted: interrupted}
+	if p != nil {
+		res.OutputErr = errors.Join(p.errs...)
+	}
 
 	var exitErr *exec.ExitError
 	switch {
@@ -144,14 +150,18 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 type pipes struct {
 	readers, writers []*os.File
 	copies           []func()
+	// errs has each copy's first error, set before the copy returns.
+	errs []error
 }
 
 // pipeThroughTail gives the command a pipe for stdout and one for stderr,
-// each copied to its writer and the tail once the command has started.
+// each copied to its writer and the tail once the command has started. A
+// writer that fails, such as a closed stdout, doesn't stop the copy, so the
+// tail still gets everything.
 func pipeThroughTail(cmd *exec.Cmd, opts Options) (*pipes, error) {
-	p := &pipes{}
+	p := &pipes{errs: make([]error, 2)}
 
-	for _, s := range []struct {
+	for i, s := range []struct {
 		dst    io.Writer
 		into   *io.Writer
 		tailed bool
@@ -165,13 +175,15 @@ func pipeThroughTail(cmd *exec.Cmd, opts Options) (*pipes, error) {
 		p.readers = append(p.readers, pr)
 		p.writers = append(p.writers, pw)
 		*s.into = pw
-		out := s.dst
+		dst := &keepGoing{w: s.dst}
+		out := io.Writer(dst)
 		if s.tailed {
-			out = io.MultiWriter(s.dst, opts.Tail.Writer())
+			out = io.MultiWriter(dst, opts.Tail.Writer())
 		}
 
 		p.copies = append(p.copies, func() {
-			_, _ = io.Copy(out, pr)
+			_, err := io.Copy(out, pr)
+			p.errs[i] = errors.Join(dst.err, err)
 			_ = pr.Close()
 		})
 	}
@@ -210,4 +222,19 @@ func startFailure(err error) Result {
 func sameProcessGroup(pid int) bool {
 	childGroup, err := syscall.Getpgid(pid)
 	return err == nil && childGroup == syscall.Getpgrp()
+}
+
+// keepGoing writes to w until it fails, then keeps its first error and
+// takes every later write without writing it.
+type keepGoing struct {
+	w   io.Writer
+	err error
+}
+
+func (k *keepGoing) Write(p []byte) (int, error) {
+	if k.err == nil {
+		_, k.err = k.w.Write(p)
+	}
+
+	return len(p), nil
 }

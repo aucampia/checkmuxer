@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -157,5 +158,36 @@ func TestTailBoundsALineWithoutNewline(t *testing.T) {
 
 	if body == got || len(body) > 8 || strings.Trim(body, "x\n") != "" || !strings.HasSuffix(body, "x\n") {
 		t.Errorf("tail = %q, want the marker and at most 8 bytes of the line", got)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+func TestTailGetsEverythingWhenStdoutFails(t *testing.T) {
+	t.Parallel()
+
+	tail := runner.NewTail(10, 1000)
+
+	var stderr bytes.Buffer
+
+	res, err := runner.Run(t.Context(), []string{"sh", "-c", "echo one; echo two; echo three"}, runner.Options{
+		Stdout: failingWriter{}, Stderr: &stderr, Tail: tail,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.ExitCode != 0 || res.Signal != 0 {
+		t.Errorf("result = %+v, want exit 0", res)
+	}
+
+	if !errors.Is(res.OutputErr, syscall.EPIPE) {
+		t.Errorf("OutputErr = %v, want EPIPE", res.OutputErr)
+	}
+
+	if got := tail.String(); got != "one\ntwo\nthree\n" {
+		t.Errorf("tail = %q", got)
 	}
 }
