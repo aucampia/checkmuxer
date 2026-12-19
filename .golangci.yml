@@ -87,6 +87,8 @@ linters:
 
   settings:
     errcheck:
+      # An error assigned to _ is dropped as surely as one never assigned.
+      check-blank: true
       # The CLI's output to the writers it is given; nothing to do if it fails.
       exclude-functions:
         - fmt.Fprint
