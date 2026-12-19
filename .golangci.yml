@@ -121,6 +121,13 @@ linters:
     gocritic:
       enabled-checks:
         - regexpSimplify
+        - ruleguard
+      settings:
+        ruleguard:
+          # checkmuxer's own rules, each with its test cases in
+          # tools/ruleguard/testdata.
+          rules: ${base-path}/tools/ruleguard/rules.go
+          failOn: all
     godox:
       # The default keywords also match the word "bug" in prose.
       keywords:
@@ -147,6 +154,13 @@ linters:
 
   exclusions:
     rules:
+      # The ruleguard rules are for what checkmuxer ships. Tests write their
+      # fixtures in place, wait by polling and read error messages on
+      # purpose.
+      - linters:
+          - gocritic
+        path: (_test\.go$|^tests/)
+        text: "^ruleguard: "
       # forbidigo's refusals are for the github app commands only, whose files
       # are internal/cli/app_*.go, and not their session's own files. The
       # reporting commands, the fake and the tests write their state and run

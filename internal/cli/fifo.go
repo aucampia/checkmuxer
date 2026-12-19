@@ -112,6 +112,7 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 		return err
 	}
 
+	//nolint:gocritic // The collector outlives begin on purpose, in a session of its own.
 	cmd := exec.Command(exe, "collect", "--dir", sc.journal.Dir, "--key", opened.Key, "--scope", opened.Scope)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 
@@ -192,14 +193,16 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 	deadline := time.Now().Add(createdWait)
 
 	for {
-		records, _ := sc.journal.Read()
+		// Every caller's command read the journal under its lock first, which
+		// warned of the lines it can't read; a poll would repeat them.
+		records, _ := sc.journal.Read() //nolint:gocritic // See above.
 
 		s := state.FindByKey(records, key)
 		if s == nil || done(s) || time.Now().After(deadline) {
 			return s
 		}
 
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond) //nolint:gocritic // A poll of at most createdWait, in a command a signal ends at once.
 	}
 }
 

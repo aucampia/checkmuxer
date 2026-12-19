@@ -31,7 +31,7 @@ func (c *FinalizeCmd) Run(env *Env) error {
 			}
 		}
 
-		records, _ = sc.journal.Read()
+		records, _ = sc.journal.Read() //nolint:gocritic // The locked read before it warned of the journal's lines it can't read.
 		runs := state.CheckRuns(records)
 
 		for _, cr := range runs {

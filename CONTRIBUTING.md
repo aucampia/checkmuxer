@@ -14,6 +14,9 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
 - `main.go` and `internal/` — the code, with `internal/cli` holding the
   command line.
+- `tools/ruleguard/` — checkmuxer's own lint rules, which golangci-lint's
+  `gocritic` runs, with their test cases in `testdata/`; a rule that is
+  broken on purpose takes a `//nolint:gocritic` that says why.
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`.
 - `tests/integration/` — the integration tests, against real GitHub, with

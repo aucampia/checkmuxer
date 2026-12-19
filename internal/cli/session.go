@@ -154,7 +154,7 @@ func (c *BeginCmd) Run(env *Env) error {
 			sc.warnf("could not start collecting output, so it only goes to the job log: %v", err)
 		}
 
-		records, _ := sc.journal.Read()
+		records, _ := sc.journal.Read() //nolint:gocritic // The locked read before it warned of the journal's lines it can't read.
 		c.printEval(env, sc, state.FindByKey(records, opened.Key))
 	}
 
@@ -296,7 +296,7 @@ func (c *EndCmd) Run(env *Env) error {
 // for the end, and completes the check run once the opening begin has
 // recorded it.
 func (sc *sessionContext) finish(env *Env, key string) {
-	records, _ := sc.journal.Read()
+	records, _ := sc.journal.Read() //nolint:gocritic // The locked read before it warned of the journal's lines it can't read.
 	if s := state.FindByKey(records, key); s != nil {
 		sc.stopCollector(s)
 
