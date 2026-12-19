@@ -57,8 +57,9 @@ func (c Collector) Run() error {
 		wg.Go(func() {
 			defer fifo.Close()
 
-			errs[i] = drain(fifo, writerNoFail{s.Echo}, log, &stopping)
+			drainErr := drain(fifo, writerNoFail{s.Echo}, log, &stopping)
 			log.Flush()
+			errs[i] = errors.Join(drainErr, log.Err())
 		})
 	}
 
