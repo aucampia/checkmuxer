@@ -24,6 +24,12 @@ import (
 	"github.com/aucampia/checkmuxer/internal/github"
 )
 
+const (
+	// conversionMaxWait is the longest rate limit the conversion waits out.
+	conversionMaxWait = time.Minute
+	conversionTimeout = 2 * time.Minute
+)
+
 // ErrNoCredentials is a registration that GitHub may have made, but whose
 // app's id and key checkmuxer couldn't get.
 var ErrNoCredentials = errors.New("GitHub may have registered the app, but checkmuxer couldn't get its id and key")
@@ -232,7 +238,12 @@ func (f *Flow) formAction() string {
 }
 
 func (f *Flow) convert(ctx context.Context, code string) (App, error) {
-	client, err := github.NewClient(github.Options{APIURL: f.APIURL})
+	client, err := github.NewClient(github.Options{
+		APIURL: f.APIURL,
+		Retry:  github.RetryTransport{MaxWait: conversionMaxWait, MaxElapsed: conversionTimeout},
+		// Long enough for the longest wait, and the call after it.
+		Timeout: conversionTimeout,
+	})
 	if err != nil {
 		return App{}, err
 	}

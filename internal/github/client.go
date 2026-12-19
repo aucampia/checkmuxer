@@ -30,6 +30,9 @@ type Options struct {
 	Token     string
 	UserAgent string
 	Retry     RetryTransport
+	// Timeout caps a call, the retries and their waits included; 30 seconds
+	// by default, which cuts a longer wait short.
+	Timeout time.Duration
 }
 
 // NewClient returns a go-github client for opts.APIURL that authenticates
@@ -42,7 +45,7 @@ func NewClient(opts Options) (*gh.Client, error) {
 		gh.WithURLs(&base, &base),
 		gh.WithUserAgent(orDefault(opts.UserAgent, "checkmuxer")),
 		gh.WithTransport(&retry),
-		gh.WithTimeout(requestTimeout),
+		gh.WithTimeout(orDefaultDuration(opts.Timeout, requestTimeout)),
 		// The transport waits out rate limits; go-github would fail fast instead.
 		gh.WithDisableRateLimitCheck(),
 	}
