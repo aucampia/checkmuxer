@@ -573,7 +573,12 @@ func typedHint(terminal bool) string {
 // as B3 says. installed skips it.
 func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, owner, repo string, installed bool) error {
 	if installed {
-		s.sayf("The app %s is installed on %s already.", app.Slug, orDash(repo))
+		on := repo
+		if on == "" {
+			on = owner
+		}
+
+		s.sayf("The app %s is installed on %s already.", app.Slug, on)
 
 		return nil
 	}
