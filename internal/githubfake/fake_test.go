@@ -95,3 +95,21 @@ func TestFailureOnFailRunsAsTheFailureTakesEffect(t *testing.T) {
 		t.Errorf("OnFail ran %d times, want 1", got)
 	}
 }
+
+func TestSeenByHidesAFreeOrganizationsCredentialsFromItsPrivateRepositories(t *testing.T) {
+	t.Parallel()
+
+	fake := githubfaketest.New(t, githubfake.Config{Accounts: []githubfake.Account{
+		{Login: "free", ID: 1, Type: "Organization", Plan: "free", Repos: []githubfake.Repo{
+			{Name: "pvt", ID: 2, Visibility: "private"},
+			{Name: "pub", ID: 3, Visibility: "public"},
+		}},
+	}})
+	fake.SetOrgVariable("free", "V", githubfake.OrgItem{Value: "v", Visibility: "all"})
+
+	for repo, want := range map[string]bool{"free/pvt": false, "free/pub": true} {
+		if _, vars := fake.SeenBy(repo); (vars["V"] == "v") != want {
+			t.Errorf("%s sees V = %v, want %v", repo, !want, want)
+		}
+	}
+}

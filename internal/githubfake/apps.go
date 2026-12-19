@@ -1281,8 +1281,10 @@ func (s *Server) SeenBy(repo string) (secrets, vars map[string]string) {
 	seen := func(own map[string]string, org map[string]*OrgItem) map[string]string {
 		out := map[string]string{}
 
+		// On GitHub Free, an organization's secrets and variables reach
+		// public repositories only.
 		acct, r := s.repoOf(repo)
-		if acct != nil && r != nil && acct.Type == orgType {
+		if acct != nil && r != nil && acct.Type == orgType && (acct.Plan != "free" || r.Visibility == "public") {
 			for name, it := range org {
 				if visibleTo(it, r) {
 					out[name] = it.Value
