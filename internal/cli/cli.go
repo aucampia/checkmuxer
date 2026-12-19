@@ -67,9 +67,11 @@ func Main(args []string, env Env) int {
 
 	exitCode := -1
 
-	parser, err := kong.New(&cli,
-		kong.Name("checkmuxer"),
-		kong.Description(description),
+	if env.Lookup != nil {
+		env.Lookup = DeclaredLookup(env.Lookup)
+	}
+
+	parser, err := newParser(&cli,
 		kong.Writers(env.Stdout, env.Stderr),
 		kong.Exit(func(code int) { exitCode = code }),
 		kong.UsageOnError(),
@@ -112,6 +114,21 @@ func Main(args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "%s %s\n", env.Err.Dim("checkmuxer:"), env.Err.Error(err.Error()))
 		return 1
 	}
+}
+
+func newParser(cli *CLI, options ...kong.Option) (*kong.Kong, error) {
+	return kong.New(cli, append([]kong.Option{kong.Name("checkmuxer"), kong.Description(description)}, options...)...)
+}
+
+// Model is the command line's definition: its commands and flags, as kong
+// reads them from CLI.
+func Model() (*kong.Application, error) {
+	parser, err := newParser(&CLI{})
+	if err != nil {
+		return nil, err
+	}
+
+	return parser.Model, nil
 }
 
 // namesAGroup says whether args are only the names of commands down from
