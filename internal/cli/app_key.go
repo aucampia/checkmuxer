@@ -369,7 +369,7 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 
 	s.stepDone()
 
-	if key.Path != "" && key.Path != app.KeyFile {
+	if key.Path != "" && !sameFile(key.Path, app.KeyFile) {
 		if err := s.deleteKeyFile(key); err != nil {
 			return err
 		}

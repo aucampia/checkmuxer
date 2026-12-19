@@ -660,3 +660,50 @@ func TestGitHubAppDryRunsShowPlaceholdersForValuesNotKnownYet(t *testing.T) {
 		wantLacks(t, "stdout", res.Stdout, `\u003c`, "PORT", "value=0 ", "value= ", "--body ''", "with ,")
 	}
 }
+
+func TestGitHubAppInstallKeepsTheStoredKeyWhenTheKeyFileNamesItAnotherWay(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t)
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+
+	// The key store's own file, by another path to it.
+	alias := filepath.Dir(keyFile) + "/./" + filepath.Base(keyFile)
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", alias, "--apply")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, "deleting the key file")
+	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	if _, err := os.Stat(keyFile); err != nil {
+		t.Errorf("the stored key is gone: %v", err)
+	}
+}
+
+func TestGitHubAppKeyRotateKeepsTheStoredKeyWhenTheNewKeyFileIsALinkToIt(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t, spec.UserRepo)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	// The new key put in the store's file, and given by a link to it.
+	if err := os.WriteFile(keyFile, []byte(w.Keys[2].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(t.TempDir(), "new.pem")
+	if err := os.Symlink(keyFile, link); err != nil {
+		t.Fatal(err)
+	}
+
+	res := w.App(t, "key", "rotate", "--key-file", link, "--apply")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, "deleting the key file")
+	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+
+	if _, err := os.Stat(keyFile); err != nil {
+		t.Errorf("the stored key is gone: %v", err)
+	}
+}

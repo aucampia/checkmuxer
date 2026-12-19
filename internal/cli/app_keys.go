@@ -114,3 +114,21 @@ func (s *appSession) writeFallbackKey(owner string, key *ghapp.Key) (string, err
 		path = s.defaultKeyFile(owner) + "." + strconv.Itoa(i)
 	}
 }
+
+// sameFile says whether a and b name one file, also through an alias such
+// as a/./b or a symbolic link; paths that can't be read are compared
+// cleaned.
+func sameFile(a, b string) bool {
+	if a == "" || b == "" {
+		return a == b
+	}
+
+	ai, aerr := os.Stat(a)
+	bi, berr := os.Stat(b)
+
+	if aerr == nil && berr == nil {
+		return os.SameFile(ai, bi)
+	}
+
+	return filepath.Clean(a) == filepath.Clean(b)
+}
