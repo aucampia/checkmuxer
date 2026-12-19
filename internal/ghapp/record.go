@@ -182,9 +182,7 @@ func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, 
 		}
 
 		if !errors.Is(err, unix.EWOULDBLOCK) {
-			_ = lock.Close()
-
-			return nil, &os.PathError{Op: "flock", Path: lock.Name(), Err: err}
+			return nil, errors.Join(&os.PathError{Op: "flock", Path: lock.Name(), Err: err}, lock.Close())
 		}
 
 		if first && waiting != nil {
@@ -193,18 +191,14 @@ func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, 
 
 		select {
 		case <-ctx.Done():
-			_ = lock.Close()
-
-			return nil, fmt.Errorf("waiting for the App record's lock: %w", ctx.Err())
+			return nil, errors.Join(fmt.Errorf("waiting for the App record's lock: %w", ctx.Err()), lock.Close())
 		case <-time.After(lockPoll):
 		}
 	}
 
 	f := &RecordFile{Path: path, lock: lock}
 	if err := f.read(); err != nil {
-		f.Close()
-
-		return nil, err
+		return nil, errors.Join(err, f.Close())
 	}
 
 	return f, nil
@@ -220,11 +214,15 @@ func flock(f *os.File, how int) error {
 }
 
 // Close releases the lock.
-func (f *RecordFile) Close() {
-	if f.lock != nil {
-		_ = f.lock.Close()
-		f.lock = nil
+func (f *RecordFile) Close() error {
+	if f.lock == nil {
+		return nil
 	}
+
+	err := f.lock.Close()
+	f.lock = nil
+
+	return err
 }
 
 // Save writes the record, mode 0600, to a temporary file renamed into
@@ -275,9 +273,7 @@ func writeAtomic(path string, data []byte) error {
 	defer os.Remove(tmp.Name()) //nolint:errcheck // Gone once renamed.
 
 	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 
 	if err := tmp.Close(); err != nil {

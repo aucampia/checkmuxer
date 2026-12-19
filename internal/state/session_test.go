@@ -115,7 +115,11 @@ func TestLockExcludes(t *testing.T) {
 	go func() {
 		u, err := j.Lock()
 		if err == nil {
-			u()
+			err = u()
+		}
+
+		if err != nil {
+			t.Error(err)
 		}
 
 		close(got)
@@ -127,6 +131,9 @@ func TestLockExcludes(t *testing.T) {
 	default:
 	}
 
-	unlock()
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+
 	<-got
 }

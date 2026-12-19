@@ -110,8 +110,8 @@ func TestKeyFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %v", info.Mode())
+	if mode := perm(t, path); mode != 0o600 {
+		t.Errorf("mode = %v", mode)
 	}
 
 	if err := ghapp.WriteNewKeyFile(path, []byte("other")); err == nil {
@@ -215,8 +215,13 @@ func TestKeyWaitTakesTheDownload(t *testing.T) {
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 
-		_ = os.WriteFile(filepath.Join(dir, "other.2026-01-02.private-key.pem"), newPEM(t), 0o600)
-		_ = os.WriteFile(filepath.Join(dir, "app.2026-01-02.private-key.pem"), data, 0o644) //nolint:gosec // As a browser writes it.
+		if err := os.WriteFile(filepath.Join(dir, "other.2026-01-02.private-key.pem"), newPEM(t), 0o600); err != nil {
+			t.Error(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(dir, "app.2026-01-02.private-key.pem"), data, 0o644); err != nil { //nolint:gosec // As a browser writes it.
+			t.Error(err)
+		}
 	}()
 
 	key, err := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: into}.Wait(t.Context())
@@ -228,8 +233,8 @@ func TestKeyWaitTakesTheDownload(t *testing.T) {
 		t.Errorf("key = %+v", key)
 	}
 
-	if info, _ := os.Stat(key.Path); info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %v", info.Mode())
+	if mode := perm(t, key.Path); mode != 0o600 {
+		t.Errorf("mode = %v", mode)
 	}
 
 	if _, err := os.Stat(filepath.Join(dir, "app.2026-01-02.private-key.pem")); !os.IsNotExist(err) {
@@ -475,7 +480,9 @@ func TestRecordLocking(t *testing.T) {
 		t.Errorf("ghapp.LockRecord with its context ended = %v", err)
 	}
 
-	locked.Close()
+	if err := locked.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	second := <-done
 	defer second.Close()
@@ -484,8 +491,8 @@ func TestRecordLocking(t *testing.T) {
 		t.Errorf("record = %+v", second.Record)
 	}
 
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %v", info.Mode())
+	if mode := perm(t, path); mode != 0o600 {
+		t.Errorf("mode = %v", mode)
 	}
 
 	if err := os.WriteFile(path, []byte("apps: {"), 0o600); err != nil {
@@ -505,7 +512,9 @@ func TestOpenBrowserFromSeveralGoroutinesAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			_ = ghapp.OpenBrowser(t.Context(), "", "https://example.com/", io.Discard, io.Discard)
+			if err := ghapp.OpenBrowser(t.Context(), "", "https://example.com/", io.Discard, io.Discard); err == nil {
+				t.Error("OpenBrowser found a browser on an empty PATH")
+			}
 		})
 	}
 
@@ -532,4 +541,15 @@ func TestAppClientFailsOnAnAnswerCutShort(t *testing.T) {
 	if inst, _, err := c.Installation(t.Context(), "octo", "tools"); err == nil {
 		t.Errorf("Installation = %+v, with no error", inst)
 	}
+}
+
+func perm(t *testing.T, path string) os.FileMode {
+	t.Helper()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return info.Mode().Perm()
 }

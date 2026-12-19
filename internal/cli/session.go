@@ -82,7 +82,11 @@ func (sc *sessionContext) locked(f func(records []state.Record) error) error {
 	if err != nil {
 		return fmt.Errorf("could not take the lock: %w", err)
 	}
-	defer unlock()
+	defer func() {
+		if err := unlock(); err != nil {
+			sc.warnf("could not release the lock: %v", err)
+		}
+	}()
 
 	records, errs := sc.journal.Read()
 	for _, e := range errs {

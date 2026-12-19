@@ -35,10 +35,7 @@ func WriteNewKeyFile(path string, pem []byte) error {
 	}
 
 	if _, err := f.Write(pem); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-
-		return fmt.Errorf("writing the private key: %w", err)
+		return fmt.Errorf("writing the private key: %w", errors.Join(err, f.Close(), os.Remove(path)))
 	}
 
 	if err := f.Close(); err != nil {

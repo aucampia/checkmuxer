@@ -12,7 +12,7 @@ const lockFile = "lock"
 
 // Lock takes the job's exclusive lock, waiting for it, and returns the
 // function that releases it.
-func (j Journal) Lock() (func(), error) {
+func (j Journal) Lock() (func() error, error) {
 	if err := os.MkdirAll(j.Dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -30,11 +30,9 @@ func (j Journal) Lock() (func(), error) {
 	}
 
 	if err != nil {
-		_ = f.Close()
-
-		return nil, &os.PathError{Op: "flock", Path: f.Name(), Err: err}
+		return nil, errors.Join(&os.PathError{Op: "flock", Path: f.Name(), Err: err}, f.Close())
 	}
 
 	// Closing the file releases the lock.
-	return func() { _ = f.Close() }, nil
+	return f.Close, nil
 }
