@@ -276,7 +276,11 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 	var id int64
 
 	if isOrg {
-		oi := s.orgAppInstallation(owner, app)
+		oi, err := s.orgAppInstallation(owner, app)
+		if err != nil {
+			return err
+		}
+
 		if oi == nil {
 			s.sayf("The app %s isn't installed in %s.", app.Slug, owner)
 
@@ -477,7 +481,11 @@ func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 		})
 	}
 
-	oi := s.orgAppInstallation(org, app)
+	oi, err := s.orgAppInstallation(org, app)
+	if err != nil {
+		return err
+	}
+
 	if oi == nil {
 		s.sayf("The app %s isn't installed in %s.", app.Slug, org)
 

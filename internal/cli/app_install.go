@@ -434,7 +434,12 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	}
 
 	if isOrg {
-		if inst := s.orgAppInstallation(owner, p.app); inst != nil && inst.RepositorySelection == visibilityAll {
+		inst, err := s.orgAppInstallationIfKnown(owner, p.app)
+		if err != nil {
+			return err
+		}
+
+		if inst != nil && inst.RepositorySelection == visibilityAll {
 			p.installed = &ghapp.Installation{ID: inst.ID, RepositorySelection: inst.RepositorySelection}
 		}
 	}
@@ -444,22 +449,35 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	return nil
 }
 
-// orgAppInstallation is the app's installation in org, from gh's token.
-func (s *appSession) orgAppInstallation(org string, app *ghapp.App) *orgInstallation {
+// orgAppInstallation is the app's installation in org, from gh's token: nil
+// when it isn't installed, and an error when the installations can't be
+// listed.
+func (s *appSession) orgAppInstallation(org string, app *ghapp.App) (*orgInstallation, error) {
 	insts, err := s.orgInstallations(org)
 	if err != nil {
-		s.trace("can't list " + org + "'s installations: " + err.Error())
-
-		return nil
+		return nil, fmt.Errorf("listing %s's installations: %w", org, err)
 	}
 
 	for _, in := range insts {
 		if (app.ID != 0 && in.AppID == app.ID) || (app.Slug != "" && in.AppSlug == app.Slug) {
-			return &in
+			return &in, nil
 		}
 	}
 
-	return nil
+	return nil, nil
+}
+
+// orgAppInstallationIfKnown is orgAppInstallation where a listing that
+// fails, short of a rate limit, only means it isn't known to be installed.
+func (s *appSession) orgAppInstallationIfKnown(org string, app *ghapp.App) (*orgInstallation, error) {
+	inst, err := s.orgAppInstallation(org, app)
+	if err != nil && !isRateLimit(err) {
+		s.trace("can't list " + org + "'s installations: " + err.Error())
+
+		return nil, nil
+	}
+
+	return inst, err
 }
 
 // newKeyIfAsked gets the key for --key-source new from the browser, as B16
@@ -807,12 +825,17 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		pollKey = s.keyAtHand(app)
 	}
 
-	installed := false
+	var installed bool
 	if pollKey != nil && pollKey.Fingerprint != "" {
 		inst, _, err := s.appClient(issuer(app), pollKey).Installation(s.ctx, org, "")
 		installed = err == nil && inst != nil
-	} else if inst := s.orgAppInstallation(org, app); inst != nil {
-		installed = true
+	} else {
+		inst, err := s.orgAppInstallationIfKnown(org, app)
+		if err != nil {
+			return err
+		}
+
+		installed = inst != nil
 	}
 
 	if !s.apply {
