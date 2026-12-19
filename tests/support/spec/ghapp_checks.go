@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -33,7 +34,8 @@ func NewApp(owner string) AppIdentity {
 
 // CredsProblems says what keeps a workflow in repo from using app's
 // credentials, as "A repository given the app sees credentials it can use"
-// (B7) says: it sees, its own or its organization's, all four variables
+// (B7) says: the app is installed on it, and it sees, its own or its
+// organization's, all four variables
 // and the secret, naming app, with the fingerprint naming the key in the
 // secret, which is one of the app's keys on GitHub. None when it can use
 // them.
@@ -41,6 +43,10 @@ func (w *AppWorld) CredsProblems(repo string, app AppIdentity) []string {
 	secrets, vars := w.Fake.SeenBy(repo)
 
 	var out []string
+
+	if !w.installedOn(repo, app) {
+		out = append(out, fmt.Sprintf("app %d isn't installed on %s", app.ID, repo))
+	}
 
 	want := map[string]string{VarID: strconv.FormatInt(app.ID, 10), VarClientID: app.ClientID, VarSlug: app.Slug}
 	for _, name := range AppVars() {
@@ -74,6 +80,20 @@ func (w *AppWorld) CredsProblems(repo string, app AppIdentity) []string {
 	}
 
 	return out
+}
+
+// installedOn says whether an installation of app covers repo.
+func (w *AppWorld) installedOn(repo string, app AppIdentity) bool {
+	owner, _, _ := strings.Cut(repo, "/")
+
+	for _, in := range w.Fake.Installations() {
+		if in.AppID == app.ID && strings.EqualFold(in.Account, owner) &&
+			(in.Selection == "all" || slices.ContainsFunc(in.Repos, func(r string) bool { return strings.EqualFold(r, repo) })) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // WantUsableCreds fails the test unless each repo can use app's
