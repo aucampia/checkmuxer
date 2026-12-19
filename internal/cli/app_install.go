@@ -124,6 +124,10 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		return err
 	}
 
+	if p.installed != nil && p.installed.RepositorySelection == visibilityAll {
+		s.warnf("the installation is on all of %s's repositories, rather than selected ones; change it on %s", r.ownerName(), s.installationURL(p.app, p.installed.ID))
+	}
+
 	if p.source == sourceRepo && !p.maybeInstall && p.installed != nil && len(missingIdentity(p.app, p.repoVars)) == 0 {
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
 			full, p.app.Slug, orDash(p.repoVars[varFingerprint]), p.installed.ID)

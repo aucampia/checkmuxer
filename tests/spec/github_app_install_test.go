@@ -145,6 +145,24 @@ func TestGitHubAppInstallWarnsOfAnInstallationOnAllRepositories(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "on all of octo-user's repositories", spec.AppServer+"/settings/installations/")
 }
 
+func TestGitHubAppInstallWarnsOfAnInstallationOnAllRepositoriesThereAlready(t *testing.T) {
+	t.Parallel()
+
+	for _, setUp := range []bool{false, true} {
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		w.UserAppFileStore(t)
+		w.Fake.Install(spec.UserAppID, spec.AppUser, "all")
+
+		if setUp {
+			w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+		}
+
+		res := w.App(t, "install", "--repo", spec.UserRepo, "--apply")
+		wantExit(t, res, 0)
+		wantContains(t, "stderr", res.Stderr, "on all of octo-user's repositories", spec.AppServer+"/settings/installations/")
+	}
+}
+
 func TestGitHubAppInstallDeletesAKeyFileOnceTheSecretHasIt(t *testing.T) {
 	t.Parallel()
 
