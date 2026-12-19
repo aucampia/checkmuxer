@@ -94,32 +94,32 @@ func errorText(m dsl.Matcher) {
 func droppedErrors(m dsl.Matcher) {
 	m.Match(`_ = $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) []error`)).
-		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+		Report(`handle the []error result`)
 
 	m.Match(`$f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) []error`) && m["$$"].Node.Parent().Is(`ExprStmt`)).
-		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+		Report(`handle the []error result`)
 
 	m.Match(`$_, _ := $f($*_)`, `$_, _ = $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) ($_, []error)`)).
-		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+		Report(`handle the []error result`)
 
 	m.Match(`$f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) ($_, []error)`) && m["$$"].Node.Parent().Is(`ExprStmt`)).
-		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+		Report(`handle the []error result`)
 
 	m.Match(`$_, $_, _ := $f($*_)`, `$_, $_, _ = $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) ($_, $_, []error)`)).
-		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+		Report(`handle the []error result`)
 
 	m.Match(`$f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) ($_, $_, []error)`) && m["$$"].Node.Parent().Is(`ExprStmt`)).
-		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+		Report(`handle the []error result`)
 
 	m.Match(`go $f($*_)`, `defer $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) []error`) || m["f"].Type.Is(`func($*_) ($_, []error)`) ||
 			m["f"].Type.Is(`func($*_) ($_, $_, []error)`)).
-		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+		Report(`handle the []error result`)
 }
 
 // uncancellableWait refuses waits that no context can stop: time.Sleep,

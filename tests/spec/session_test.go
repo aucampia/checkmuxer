@@ -371,3 +371,25 @@ func TestTeeAndFifoWarnOfJournalLinesTheyCantRead(t *testing.T) {
 		t.Errorf("stderr = %q, want tee and fifo each to warn of the line they can't read", res.Stderr)
 	}
 }
+
+func TestEndWarnsOfAJournalLineItCantReadOnce(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Shell(t, spec.Options{Env: env}, `
+		set -e
+		checkmuxer begin --fifo docs
+		for journal in "$CHECKMUXER_STATE_DIR"/*/journal.jsonl; do echo 'not a record' >>"$journal"; done
+		checkmuxer end docs 0
+	`)
+
+	if res.ExitCode != 0 {
+		t.Fatalf("result = %+v, want exit 0", res)
+	}
+
+	if n := strings.Count(res.Stderr, "journal.jsonl line "); n != 1 {
+		t.Errorf("stderr = %q, want end to warn of the line it can't read once", res.Stderr)
+	}
+}

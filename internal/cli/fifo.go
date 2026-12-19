@@ -193,11 +193,7 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 	deadline := time.Now().Add(createdWait)
 
 	for {
-		// Every caller's command read the journal under its lock first, which
-		// warned of the lines it can't read; a poll would repeat them.
-		records, _ := sc.journal.Read() //nolint:gocritic // See above.
-
-		s := state.FindByKey(records, key)
+		s := state.FindByKey(sc.read(), key)
 		if s == nil || done(s) || time.Now().After(deadline) {
 			return s
 		}

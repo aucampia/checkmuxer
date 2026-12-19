@@ -48,6 +48,8 @@ type sessionContext struct {
 	journal  state.Journal
 	scope    string
 	name     string
+	// warned holds the journal's unreadable lines read warned of already.
+	warned map[string]bool
 }
 
 func newSessionContext(env *Env, name string) (*sessionContext, bool) {
@@ -88,12 +90,25 @@ func (sc *sessionContext) locked(f func(records []state.Record) error) error {
 		}
 	}()
 
+	return f(sc.read())
+}
+
+// read reads the journal, warning of each line it can't read once, however
+// often the command reads it.
+func (sc *sessionContext) read() []state.Record {
 	records, errs := sc.journal.Read()
 	for _, e := range errs {
-		sc.warnf("%v", e)
+		if msg := e.Error(); !sc.warned[msg] {
+			if sc.warned == nil {
+				sc.warned = map[string]bool{}
+			}
+
+			sc.warned[msg] = true
+			sc.warnf("%s", msg)
+		}
 	}
 
-	return f(records)
+	return records
 }
 
 // Run implements the command.
@@ -154,8 +169,7 @@ func (c *BeginCmd) Run(env *Env) error {
 			sc.warnf("could not start collecting output, so it only goes to the job log: %v", err)
 		}
 
-		records, _ := sc.journal.Read() //nolint:gocritic // The locked read before it warned of the journal's lines it can't read.
-		c.printEval(env, sc, state.FindByKey(records, opened.Key))
+		c.printEval(env, sc, state.FindByKey(sc.read(), opened.Key))
 	}
 
 	id, err := sc.reporter.Create(context.Background(), checks.Start{
@@ -296,8 +310,7 @@ func (c *EndCmd) Run(env *Env) error {
 // for the end, and completes the check run once the opening begin has
 // recorded it.
 func (sc *sessionContext) finish(env *Env, key string) {
-	records, _ := sc.journal.Read() //nolint:gocritic // The locked read before it warned of the journal's lines it can't read.
-	if s := state.FindByKey(records, key); s != nil {
+	if s := state.FindByKey(sc.read(), key); s != nil {
 		sc.stopCollector(s)
 
 		if s.FIFO && s.JobLog == state.JobLogAtEnd {
