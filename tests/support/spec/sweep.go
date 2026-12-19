@@ -729,6 +729,11 @@ func otherAppsLeftAlone(t *testing.T, w *AppWorld, app AppIdentity, before, afte
 		}
 
 		for _, a := range w.Record(t) {
+			// Another app's entry may hold it.
+			if a.ServerURL != AppServer || a.Owner != app.Owner {
+				continue
+			}
+
 			for _, k := range a.Keys {
 				if slices.Contains(k.Holders, holder) {
 					problems = append(problems, fmt.Sprintf("recorded %s, which holds another app's credentials, as a holder", holder))

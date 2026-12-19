@@ -82,6 +82,15 @@ func TestSweepChecksCatchAChangeToAnotherAppsCredentials(t *testing.T) {
 	if len(got) != 2 || !strings.Contains(got[0], "changed "+UserSite) || !strings.Contains(got[1], "recorded "+UserSite) {
 		t.Errorf("otherAppsLeftAlone = %v, want %s changed and recorded", got, UserSite)
 	}
+
+	// Recorded as a holder of another owner's app is that app's business.
+	w.WriteRecord(t, AppRecord(AppOrg, "organization", OrgAppID, OrgAppSlug, OrgAppClientID, "none", "",
+		KeyRecord{FP: Fingerprint(t, w.Keys[3]), Holders: []string{UserSite}}))
+	w.Fake.SetRepoVariable(UserSite, VarSlug, "other")
+
+	if got := otherAppsLeftAlone(t, w, UserApp, before, w.snapshot(t)); len(got) != 0 {
+		t.Errorf("otherAppsLeftAlone = %v, want none", got)
+	}
 }
 
 func TestSweepChecksCatchARefusalThatSaysItChangedNothing(t *testing.T) {
