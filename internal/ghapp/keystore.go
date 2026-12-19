@@ -70,15 +70,24 @@ func ReadKeyFile(path string) (*Key, error) {
 // Keyring is the system keyring.
 type Keyring struct{}
 
-// Check says whether the keyring works, by reading account.
+// Check says whether the keyring works, by reading account, and has no key
+// as account yet.
 func (Keyring) Check(account string) error {
 	_, err := keyring.Get(KeyringService, account)
-	if err == nil || errors.Is(err, keyring.ErrNotFound) {
+
+	switch {
+	case errors.Is(err, keyring.ErrNotFound):
 		return nil
+	case err == nil:
+		return fmt.Errorf("%w: %s %s", ErrKeyringHasKey, KeyringService, account)
 	}
 
 	return fmt.Errorf("the system keyring doesn't work: %w", err)
 }
+
+// ErrKeyringHasKey is Check finding a key in the keyring as the account
+// already, which a new one would write over.
+var ErrKeyringHasKey = errors.New("the system keyring holds a key already")
 
 // Get reads the key of account.
 func (Keyring) Get(account string) (*Key, error) {

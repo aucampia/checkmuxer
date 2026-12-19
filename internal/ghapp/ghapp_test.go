@@ -159,6 +159,11 @@ func TestKeyring(t *testing.T) {
 		t.Errorf("Get = %+v, %v", got, err)
 	}
 
+	// A key there already is never written over by a new app's.
+	if err := kr.Check(account); !errors.Is(err, ghapp.ErrKeyringHasKey) {
+		t.Errorf("Check with a key there = %v", err)
+	}
+
 	for range 2 {
 		if err := kr.Delete(account); err != nil {
 			t.Error(err)

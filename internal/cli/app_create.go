@@ -248,6 +248,11 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 		}
 	case ghapp.StoreKeyring:
 		if err := (ghapp.Keyring{}).Check(ghapp.KeyringAccount(s.host, reg.owner)); err != nil {
+			if errors.Is(err, ghapp.ErrKeyringHasKey) {
+				return fmt.Errorf("%w, which a new app's key would write over, and which may be the only copy of an app's key the App record has lost: "+
+					"recover it, or remove it from the keyring yourself, or pick another key store with --key-store", err)
+			}
+
 			return fmt.Errorf("%w; pick another key store with --key-store", err)
 		}
 	}
