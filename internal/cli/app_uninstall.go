@@ -441,7 +441,12 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 			s.sayf("The App record keeps key store org for %s; install --org sets the organization's secret again.", app.Slug)
 		}
 
-		if scan, err := s.scanHolders(org, true); err == nil {
+		scan, err := s.scanHolders(org, true)
+		if isRateLimit(err) {
+			return errors.Join(err, s.saveRecord(rec))
+		}
+
+		if err == nil {
 			s.listOwnCreds(scan, org, app)
 		}
 	}
