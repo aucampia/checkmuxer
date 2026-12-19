@@ -248,7 +248,9 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *ghapp.RecordFile, in insta
 
 	freePrivate := false
 	if isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) {
-		freePrivate = s.orgFree(owner)
+		if freePrivate, err = s.orgFree(owner); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := s.pickRepoKey(p, in, fileKey, freePrivate); err != nil {
@@ -787,7 +789,12 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		return fmt.Errorf("%s has the app's secret already, with the key %s, which this would write over; give --force to", org, orDash(orgFP))
 	}
 
-	if s.orgFree(org) {
+	free, err := s.orgFree(org)
+	if err != nil {
+		return err
+	}
+
+	if free {
 		s.warnFreeOrg(org)
 	}
 

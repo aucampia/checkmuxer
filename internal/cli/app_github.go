@@ -101,21 +101,26 @@ func (s *appSession) accountType(name string) (string, error) {
 
 // orgFree says whether org is on GitHub Free, as GET /orgs/ORG's plan.name
 // says; one that can't be read is taken as Free, the safe side, with a
-// warning.
-func (s *appSession) orgFree(org string) bool {
+// warning. A rate limit is returned, since it stops the command.
+func (s *appSession) orgFree(org string) (bool, error) {
 	var o struct {
 		Plan *struct {
 			Name string `json:"name"`
 		} `json:"plan"`
 	}
 
-	if err := s.gh.api(s.ctx, "orgs/"+org, &o); err != nil || o.Plan == nil {
-		s.warnf("can't read %s's plan, which needs an owner of it; taking it as GitHub Free", org)
-
-		return true
+	err := s.gh.api(s.ctx, "orgs/"+org, &o)
+	if isRateLimit(err) {
+		return false, err
 	}
 
-	return o.Plan.Name == planFree
+	if err != nil || o.Plan == nil {
+		s.warnf("can't read %s's plan, which needs an owner of it; taking it as GitHub Free", org)
+
+		return true, nil //nolint:nilerr // Taken as Free, the safe side.
+	}
+
+	return o.Plan.Name == planFree, nil
 }
 
 // variables reads the Actions variables of a repository, OWNER/NAME, or of

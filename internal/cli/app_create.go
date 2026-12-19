@@ -149,7 +149,9 @@ func (s *appSession) prepareRegistration(o regOpts) (*registration, error) {
 
 	free := false
 	if reg.isOrg {
-		free = s.orgFree(reg.owner)
+		if free, err = s.orgFree(reg.owner); err != nil {
+			return nil, err
+		}
 	}
 
 	if reg.keyFile != "" {
