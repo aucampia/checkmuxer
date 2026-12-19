@@ -13,7 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	gogh "github.com/google/go-github/v93/github"
+
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 func keyPathCompare(a, b ghapp.KeyPath, s string) {
@@ -162,16 +165,17 @@ func appIdentity(ctx context.Context, c *ghapp.AppClient) (ghapp.AppInfo, error)
 func isRateLimit(err error) bool { return err != nil }
 
 func rateLimitIsTheSessions(err error) {
-	var rl *ghapp.RateLimitError
-	_ = errors.As(err, &rl)                          // want `a rate limit is the session's`
-	_, _ = errors.AsType[*ghapp.RateLimitError](err) // want `a rate limit is the session's`
-	_, _ = err.(*ghapp.RateLimitError)               // want `a rate limit is the session's`
-	_ = isRateLimit(err)                             // want `a rate limit is the session's`
+	var rl *github.RateLimitError
+	_ = errors.As(err, &rl)                           // want `a rate limit is the session's`
+	_, _ = errors.AsType[*github.RateLimitError](err) // want `a rate limit is the session's`
+	_, _ = err.(*github.RateLimitError)               // want `a rate limit is the session's`
+	_ = isRateLimit(err)                              // want `a rate limit is the session's`
 
-	var se *ghapp.StatusError
-	_ = errors.As(err, &se)
-	_, _ = errors.AsType[*ghapp.StatusError](err)
-	_, _ = err.(*ghapp.StatusError)
+	var er *gogh.ErrorResponse
+	_ = errors.As(err, &er)
+	_, _ = errors.AsType[*gogh.ErrorResponse](err)
+	_, _ = err.(*gogh.ErrorResponse)
+	_ = github.Status(err)
 	_ = errors.Is(err, ghapp.ErrAppGone)
 }
 

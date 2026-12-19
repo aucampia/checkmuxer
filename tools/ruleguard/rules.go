@@ -152,29 +152,29 @@ func appIdentity(m dsl.Matcher) {
 }
 
 // rateLimitIsTheSessions refuses reading a rate limit out of an error
-// outside the github app session and the clients that report one to it: the
+// outside the github app session and the client that reports one to it: the
 // session keeps the first, refuses every call and change after it and
 // returns it, so a call site that stops on one only repeats the session, and
 // one that goes on, as the call sites PR #11 fixed did, can't.
 func rateLimitIsTheSessions(m dsl.Matcher) {
-	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
+	m.Import("github.com/aucampia/checkmuxer/internal/github")
 
 	m.Match(`errors.As($_, $p)`).
-		Where(m["p"].Type.Is(`**ghapp.RateLimitError`) &&
+		Where(m["p"].Type.Is(`**github.RateLimitError`) &&
 			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_(session|gh)\.go$`)) &&
-			!(m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`))).
+			!m.File().PkgPath.Matches(`/internal/github$`)).
 		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
 
 	m.Match(`errors.AsType[$t]($_)`).
-		Where(m["t"].Text.Matches(`^\*(ghapp\.)?RateLimitError$`) &&
+		Where(m["t"].Text.Matches(`^\*(github\.)?RateLimitError$`) &&
 			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_(session|gh)\.go$`)) &&
-			!(m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`))).
+			!m.File().PkgPath.Matches(`/internal/github$`)).
 		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
 
 	m.Match(`$_.($t)`).
-		Where(m["t"].Type.Is(`*ghapp.RateLimitError`) &&
+		Where(m["t"].Type.Is(`*github.RateLimitError`) &&
 			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_(session|gh)\.go$`)) &&
-			!(m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`))).
+			!m.File().PkgPath.Matches(`/internal/github$`)).
 		Report(`a rate limit is the session's: it stops every later call and change, so leave the error to it`)
 
 	m.Match(`isRateLimit($*_)`, `asRateLimit($*_)`).

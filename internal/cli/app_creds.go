@@ -213,23 +213,24 @@ func (s *appSession) orgSetSelection(org string, ids []int64) error {
 // orgVarVisibility reads each of the organization's app variables'
 // visibility, by name.
 func (s *appSession) orgVarVisibility(org string) (map[string]string, error) {
+	client, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+
 	out := map[string]string{}
 
 	for _, name := range appVars {
-		var v struct {
-			Visibility string `json:"visibility"`
-		}
-
-		err := s.gh.api(s.ctx, "orgs/"+org+"/actions/variables/"+name, &v)
+		v, _, err := client.Actions.GetOrgVariable(s.ctx, org, name)
 		if isNotFound(err) {
 			continue
 		}
 
 		if err != nil {
-			return nil, orgCallError(err, "reading "+org+"'s variables")
+			return nil, orgCallError(s.callError(err), "reading "+org+"'s variables")
 		}
 
-		out[name] = v.Visibility
+		out[name] = v.GetVisibility()
 	}
 
 	return out, nil

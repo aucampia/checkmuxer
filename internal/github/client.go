@@ -4,10 +4,12 @@ package github
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,36 +22,71 @@ const (
 	defaultMaxElapsed      = 2 * time.Minute
 	defaultMaxWait         = time.Minute
 	defaultInitialInterval = 500 * time.Millisecond
-	requestTimeout         = 30 * time.Second
+	// callTimeout caps one attempt at a call.
+	callTimeout = 30 * time.Second
 )
 
 // Options configure NewClient. Zero values take the defaults.
 type Options struct {
 	// APIURL is GITHUB_API_URL, such as https://api.github.com.
-	APIURL    string
+	APIURL string
+	// Token, or Auth when set, is the token calls are made with.
 	Token     string
+	Auth      TokenSource
 	UserAgent string
-	Retry     RetryTransport
-	// Timeout caps a call, the retries and their waits included; 30 seconds
-	// by default, which cuts a longer wait short.
+	// Retry is how a rate limit or a failure is waited out and the call made
+	// again, unless Stop is set.
+	Retry RetryTransport
+	// Stop, when set, is the policy of the `github app` commands in place of
+	// Retry's: each call is made once, and a rate limit is kept in Stop,
+	// which stops every call after it.
+	Stop *RateLimits
+	// Trace, when set, gets each call made under Stop, its status and the
+	// answer's body.
+	Trace func(call string, status int, body []byte)
+	// Timeout caps a call, the retries and their waits included. By default
+	// it is long enough for Retry's waits, and 30 seconds under Stop.
 	Timeout time.Duration
 }
 
 // NewClient returns a go-github client for opts.APIURL that authenticates
-// with opts.Token, if any, and retries transient failures.
+// with opts.Token or opts.Auth, if any, and waits out rate limits and
+// transient failures, or with opts.Stop, stops at a rate limit.
 func NewClient(opts Options) (*gh.Client, error) {
 	base := strings.TrimRight(opts.APIURL, "/") + "/"
-	retry := opts.Retry
+
+	u, err := url.Parse(base)
+	if err != nil {
+		return nil, fmt.Errorf("github client: %w", err)
+	}
+
+	var transport http.RoundTripper
+
+	timeout := opts.Timeout
+
+	if opts.Stop != nil {
+		transport = &stopTransport{base: opts.Retry.base(), limits: opts.Stop, basePath: strings.TrimSuffix(u.EscapedPath(), "/"), trace: opts.Trace, now: opts.Retry.now}
+		timeout = orDefaultDuration(timeout, callTimeout)
+	} else {
+		retry := opts.Retry
+		transport = &retry
+		timeout = orDefaultDuration(timeout, retry.longest())
+	}
+
+	if opts.Auth != nil {
+		transport = &tokenTransport{base: transport, source: opts.Auth}
+	}
 
 	options := []gh.ClientOptionsFunc{
 		gh.WithURLs(&base, &base),
 		gh.WithUserAgent(orDefault(opts.UserAgent, "checkmuxer")),
-		gh.WithTransport(&retry),
-		gh.WithTimeout(orDefaultDuration(opts.Timeout, requestTimeout)),
-		// The transport waits out rate limits; go-github would fail fast instead.
+		gh.WithTransport(transport),
+		gh.WithTimeout(timeout),
+		// The transport waits out rate limits, or stops at one; go-github
+		// would fail fast on its own count instead.
 		gh.WithDisableRateLimitCheck(),
 	}
-	if opts.Token != "" {
+	if opts.Token != "" && opts.Auth == nil {
 		options = append(options, gh.WithAuthToken(opts.Token))
 	}
 
@@ -78,6 +115,8 @@ type RetryTransport struct {
 	InitialInterval time.Duration
 	// Notify, when set, is told about each retry.
 	Notify func(err error, wait time.Duration)
+	// AttemptTimeout caps one attempt; 30 seconds by default.
+	AttemptTimeout time.Duration
 	// Now is time.Now outside tests.
 	Now func() time.Time
 }
@@ -108,7 +147,7 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 
-		resp, err := t.base().RoundTrip(r)
+		resp, msg, err := t.send(r)
 		if err != nil {
 			if req.Context().Err() != nil {
 				return nil, backoff.Permanent(err)
@@ -117,7 +156,7 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 
-		wait, retry := t.classify(resp)
+		wait, retry := t.classify(resp, msg)
 		if !retry {
 			return resp, nil
 		}
@@ -162,6 +201,31 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// send makes one attempt, cut short after AttemptTimeout, and gives a 403's
+// message, which says whether it is a rate limit, with its body buffered.
+func (t *RetryTransport) send(r *http.Request) (*http.Response, string, error) {
+	ctx, cancel := context.WithTimeout(r.Context(), t.attemptTimeout())
+
+	resp, err := t.base().RoundTrip(r.WithContext(ctx))
+	if err != nil {
+		cancel()
+
+		return nil, "", err
+	}
+
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+
+	if resp.StatusCode != http.StatusForbidden {
+		return resp, "", nil
+	}
+
+	if err := bufferBody(resp); err != nil {
+		return nil, "", err
+	}
+
+	return resp, peekMessage(resp), nil
+}
+
 // attemptRequest returns req for the first attempt, and a copy with a fresh
 // body for later ones.
 func (t *RetryTransport) attemptRequest(req *http.Request, attempt int) (*http.Request, error) {
@@ -185,40 +249,22 @@ func (t *RetryTransport) attemptRequest(req *http.Request, attempt int) (*http.R
 }
 
 // classify says whether resp is worth retrying, and how long GitHub asked to
-// wait first, if it did.
-func (t *RetryTransport) classify(resp *http.Response) (time.Duration, bool) {
-	retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"))
+// wait first, if it did: a rate limit, as rateLimit reads it, or a 5xx.
+func (t *RetryTransport) classify(resp *http.Response, msg string) (time.Duration, bool) {
+	if until, ok := rateLimit(resp, msg, t.now()); ok {
+		if until.IsZero() {
+			return 0, true
+		}
+
+		return max(until.Sub(t.now()), time.Second), true
+	}
 
 	switch resp.StatusCode {
-	case http.StatusTooManyRequests, http.StatusForbidden:
-		if retryAfter > 0 {
-			return retryAfter, true
-		}
-
-		if resp.Header.Get("X-Ratelimit-Remaining") == "0" {
-			return t.untilReset(resp.Header.Get("X-Ratelimit-Reset")), true
-		}
-
-		return 0, resp.StatusCode == http.StatusTooManyRequests
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return retryAfter, true
+		return parseRetryAfter(resp.Header.Get("Retry-After")), true
 	default:
 		return 0, false
 	}
-}
-
-func (t *RetryTransport) untilReset(reset string) time.Duration {
-	epoch, err := strconv.ParseInt(reset, 10, 64)
-	if err != nil {
-		return 0
-	}
-
-	wait := time.Unix(epoch, 0).Sub(t.now())
-	if wait < time.Second {
-		return time.Second
-	}
-
-	return wait
 }
 
 func parseRetryAfter(v string) time.Duration {
@@ -231,6 +277,34 @@ func parseRetryAfter(v string) time.Duration {
 	}
 
 	return 0
+}
+
+// peekMessage is GitHub's message in resp's buffered body.
+func peekMessage(resp *http.Response) string {
+	if resp.Body == nil {
+		return ""
+	}
+
+	data, err := io.ReadAll(resp.Body)
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+
+	if err != nil {
+		return ""
+	}
+
+	return message(data)
+}
+
+// cancelOnClose cancels an attempt's context once its answer is read.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnClose) Close() error {
+	defer c.cancel()
+
+	return c.ReadCloser.Close()
 }
 
 func bufferBody(resp *http.Response) error {
@@ -272,6 +346,17 @@ func (t *RetryTransport) maxElapsed() time.Duration {
 
 func (t *RetryTransport) maxWait() time.Duration {
 	return orDefaultDuration(t.MaxWait, defaultMaxWait)
+}
+
+func (t *RetryTransport) attemptTimeout() time.Duration {
+	return orDefaultDuration(t.AttemptTimeout, callTimeout)
+}
+
+// longest is how long a call can take, its retries and waits included: the
+// retries stop after MaxElapsed, but the last wait and attempt may start
+// just before.
+func (t *RetryTransport) longest() time.Duration {
+	return t.maxElapsed() + t.maxWait() + t.attemptTimeout()
 }
 
 func (t *RetryTransport) initialInterval() time.Duration {

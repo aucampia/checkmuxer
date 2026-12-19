@@ -1,12 +1,13 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+
+	gogh "github.com/google/go-github/v93/github"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 )
@@ -30,6 +31,8 @@ const (
 	visibilityPrivate  = "private"
 	visibilityPublic   = "public"
 	methodFlag         = "--method"
+	kindSecrets        = "secrets"
+	kindVariables      = "variables"
 )
 
 // repoInfo is what GET /repos/OWNER/NAME gives.
@@ -49,6 +52,17 @@ type repoInfo struct {
 	} `json:"permissions"`
 }
 
+// repoOf is repoInfo of what go-github gives.
+func repoOf(r *gogh.Repository) repoInfo {
+	info := repoInfo{
+		ID: r.GetID(), FullName: r.GetFullName(), Private: r.GetPrivate(), Visibility: r.GetVisibility(), Archived: r.GetArchived(),
+	}
+	info.Owner.Login, info.Owner.Type, info.Owner.ID = r.GetOwner().GetLogin(), r.GetOwner().GetType(), r.GetOwner().GetID()
+	info.Permissions.Admin = r.GetPermissions().GetAdmin()
+
+	return info
+}
+
 func (r repoInfo) ownerName() string { return r.Owner.Login }
 
 func (r repoInfo) ownerIsOrg() bool { return r.Owner.Type == ghTypeOrganization }
@@ -65,13 +79,23 @@ func splitRepo(full string) (string, string) {
 func (s *appSession) repo(full string) (repoInfo, error) {
 	var r repoInfo
 
-	if err := s.gh.api(s.ctx, "repos/"+full, &r); err != nil {
+	client, err := s.client()
+	if err != nil {
+		return r, err
+	}
+
+	owner, name := splitRepo(full)
+
+	got, _, err := client.Repositories.Get(s.ctx, owner, name)
+	if err != nil {
 		if isNotFound(err) {
 			return r, fmt.Errorf("%s doesn't exist, or %s can't see it", full, s.login)
 		}
 
-		return r, err
+		return r, s.callError(err)
 	}
+
+	r = repoOf(got)
 
 	switch {
 	case r.Archived:
@@ -93,30 +117,37 @@ type ghAccount struct {
 func (s *appSession) account(name string) (ghAccount, error) {
 	var acct ghAccount
 
-	if err := s.gh.api(s.ctx, "users/"+name, &acct); err != nil {
+	client, err := s.client()
+	if err != nil {
+		return acct, err
+	}
+
+	u, _, err := client.Users.Get(s.ctx, name)
+	if err != nil {
 		if isNotFound(err) {
 			return acct, fmt.Errorf("there is no account %s on %s", name, s.host)
 		}
 
-		return acct, err
+		return acct, s.callError(err)
 	}
 
-	return acct, nil
+	return ghAccount{Type: u.GetType(), ID: u.GetID()}, nil
 }
 
 // orgFree says whether org is on GitHub Free, as GET /orgs/ORG's plan.name
 // says; one that can't be read is taken as Free, the safe side, with a
 // warning.
 func (s *appSession) orgFree(org string) bool {
-	var o struct {
-		Plan *struct {
-			Name string `json:"name"`
-		} `json:"plan"`
-	}
-
-	err := s.gh.api(s.ctx, "orgs/"+org, &o)
+	client, err := s.client()
 	if err != nil {
 		s.warnf("can't read %s's plan, so taking it as GitHub Free: %v", org, err)
+
+		return true
+	}
+
+	o, _, err := client.Organizations.Get(s.ctx, org)
+	if err != nil {
+		s.warnf("can't read %s's plan, so taking it as GitHub Free: %v", org, s.callError(err))
 
 		return true
 	}
@@ -127,43 +158,36 @@ func (s *appSession) orgFree(org string) bool {
 		return true
 	}
 
-	return o.Plan.Name == planFree
+	return o.Plan.GetName() == planFree
 }
 
 // variables reads the Actions variables of a repository, OWNER/NAME, or of
 // an organization, ORG, by name.
 func (s *appSession) variables(target string) (map[string]string, error) {
-	path := "repos/" + target + "/actions/variables?per_page=30"
-	if !strings.Contains(target, "/") {
-		path = "orgs/" + target + "/actions/variables?per_page=30"
-	}
-
 	if vars, ok := s.varCache[target]; ok {
 		return vars, nil
 	}
 
-	vars := map[string]string{}
-
-	err := s.gh.apiPages(s.ctx, path, func(page json.RawMessage) error {
-		var p struct {
-			Variables []struct {
-				Name  string `json:"name"`
-				Value string `json:"value"`
-			} `json:"variables"`
-		}
-
-		if err := json.Unmarshal(page, &p); err != nil {
-			return fmt.Errorf("reading %s's variables: %w", target, err)
-		}
-
-		for _, v := range p.Variables {
-			vars[v.Name] = v.Value
-		}
-
-		return nil
-	})
+	client, err := s.client()
 	if err != nil {
 		return nil, err
+	}
+
+	opts := &gogh.ListOptions{PerPage: 30}
+
+	list := client.Actions.ListOrgVariablesIter(s.ctx, target, opts)
+	if owner, name, ok := strings.Cut(target, "/"); ok {
+		list = client.Actions.ListRepoVariablesIter(s.ctx, owner, name, opts)
+	}
+
+	vars := map[string]string{}
+
+	for v, err := range list {
+		if err != nil {
+			return nil, s.callError(err)
+		}
+
+		vars[v.Name] = v.Value
 	}
 
 	if s.varCache == nil {
@@ -178,17 +202,22 @@ func (s *appSession) variables(target string) (map[string]string, error) {
 // hasSecret says whether a repository, OWNER/NAME, or an organization has
 // the app's secret, reading its name alone.
 func (s *appSession) hasSecret(target string) (bool, error) {
-	path := "repos/" + target + "/actions/secrets/" + secretKey
-	if !strings.Contains(target, "/") {
-		path = "orgs/" + target + "/actions/secrets/" + secretKey
+	client, err := s.client()
+	if err != nil {
+		return false, err
 	}
 
-	err := s.gh.api(s.ctx, path, nil)
+	if owner, name, ok := strings.Cut(target, "/"); ok {
+		_, _, err = client.Actions.GetRepoSecret(s.ctx, owner, name, secretKey)
+	} else {
+		_, _, err = client.Actions.GetOrgSecret(s.ctx, target, secretKey)
+	}
+
 	if isNotFound(err) {
 		return false, nil
 	}
 
-	return err == nil, err
+	return err == nil, s.callError(err)
 }
 
 // orgSecretInfo is the organization's app secret.
@@ -198,44 +227,49 @@ type orgSecretInfo struct {
 
 // orgSecret reads the organization's secret, nil when it isn't set.
 func (s *appSession) orgSecret(org string) (*orgSecretInfo, error) {
-	var sec orgSecretInfo
+	client, err := s.client()
+	if err != nil {
+		return nil, err
+	}
 
-	err := s.gh.api(s.ctx, "orgs/"+org+"/actions/secrets/"+secretKey, &sec)
+	sec, _, err := client.Actions.GetOrgSecret(s.ctx, org, secretKey)
 	if isNotFound(err) {
 		return nil, nil
 	}
 
 	if err != nil {
-		return nil, orgCallError(err, "reading "+org+"'s secrets")
+		return nil, orgCallError(s.callError(err), "reading "+org+"'s secrets")
 	}
 
-	return &sec, nil
+	return &orgSecretInfo{Visibility: sec.Visibility}, nil
 }
 
 // orgSelectedRepos lists the ids of the repositories an organization
 // secret, or with variable set a variable, is visible to.
 func (s *appSession) orgSelectedRepos(org, kind, name string) ([]int64, error) {
+	client, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+
+	opts := &gogh.ListOptions{PerPage: 100}
+
+	list := client.Actions.ListSelectedReposForOrgSecretIter(s.ctx, org, name, opts)
+	if kind == kindVariables {
+		list = client.Actions.ListSelectedReposForOrgVariableIter(s.ctx, org, name, opts)
+	}
+
 	var ids []int64
 
-	err := s.gh.apiPages(s.ctx, "orgs/"+org+"/actions/"+kind+"/"+name+"/repositories?per_page=100", func(page json.RawMessage) error {
-		var p struct {
-			Repositories []struct {
-				ID int64 `json:"id"`
-			} `json:"repositories"`
+	for r, err := range list {
+		if err != nil {
+			return nil, s.callError(err)
 		}
 
-		if err := json.Unmarshal(page, &p); err != nil {
-			return err
-		}
+		ids = append(ids, r.GetID())
+	}
 
-		for _, r := range p.Repositories {
-			ids = append(ids, r.ID)
-		}
-
-		return nil
-	})
-
-	return ids, err
+	return ids, nil
 }
 
 // orgInstallation is one of GET /orgs/ORG/installations.
@@ -249,51 +283,56 @@ type orgInstallation struct {
 
 // orgInstallations lists an organization's app installations.
 func (s *appSession) orgInstallations(org string) ([]orgInstallation, error) {
+	client, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+
 	var all []orgInstallation
 
-	err := s.gh.apiPages(s.ctx, "orgs/"+org+"/installations?per_page=100", func(page json.RawMessage) error {
-		var p struct {
-			Installations []orgInstallation `json:"installations"`
+	for in, err := range client.Organizations.ListInstallationsIter(s.ctx, org, &gogh.ListOptions{PerPage: 100}) {
+		if err != nil {
+			return nil, orgCallError(s.callError(err), "listing "+org+"'s installations")
 		}
 
-		if err := json.Unmarshal(page, &p); err != nil {
-			return err
-		}
+		all = append(all, orgInstallation{
+			ID: in.GetID(), AppID: in.GetAppID(), AppSlug: in.GetAppSlug(), ClientID: in.GetClientID(), RepositorySelection: in.GetRepositorySelection(),
+		})
+	}
 
-		all = append(all, p.Installations...)
-
-		return nil
-	})
-
-	return all, orgCallError(err, "listing "+org+"'s installations")
+	return all, nil
 }
 
 // ownerRepos lists the repositories of owner, an organization or gh's own
 // user.
 func (s *appSession) ownerRepos(owner string, isOrg bool) ([]repoInfo, error) {
-	path := "orgs/" + owner + "/repos?per_page=100&type=all"
-	if !isOrg {
-		if !strings.EqualFold(owner, s.login) {
-			return nil, fmt.Errorf("%s's repositories can only be listed by %s, not by %s", owner, owner, s.login)
-		}
+	if !isOrg && !strings.EqualFold(owner, s.login) {
+		return nil, fmt.Errorf("%s's repositories can only be listed by %s, not by %s", owner, owner, s.login)
+	}
 
-		path = "user/repos?per_page=100&affiliation=owner"
+	client, err := s.client()
+	if err != nil {
+		return nil, err
+	}
+
+	page := gogh.ListOptions{PerPage: 100}
+
+	list := client.Repositories.ListByAuthenticatedUserIter(s.ctx, &gogh.RepositoryListByAuthenticatedUserOptions{Affiliation: "owner", ListOptions: page})
+	if isOrg {
+		list = client.Repositories.ListByOrgIter(s.ctx, owner, &gogh.RepositoryListByOrgOptions{Type: "all", ListOptions: page})
 	}
 
 	var repos []repoInfo
 
-	err := s.gh.apiPages(s.ctx, path, func(page json.RawMessage) error {
-		var p []repoInfo
-		if err := json.Unmarshal(page, &p); err != nil {
-			return err
+	for r, err := range list {
+		if err != nil {
+			return nil, s.callError(err)
 		}
 
-		repos = append(repos, p...)
+		repos = append(repos, repoOf(r))
+	}
 
-		return nil
-	})
-
-	return repos, err
+	return repos, nil
 }
 
 // holderScan is what GitHub's variables say about who holds the app's

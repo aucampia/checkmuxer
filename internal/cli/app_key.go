@@ -470,7 +470,7 @@ func (e *staleFingerprintError) Unwrap() error { return e.err }
 // selectedRepoNames names the repositories the organization's secret is
 // visible to.
 func (s *appSession) selectedRepoNames(org string) ([]string, error) {
-	ids, err := s.orgSelectedRepos(org, "secrets", secretKey)
+	ids, err := s.orgSelectedRepos(org, kindSecrets, secretKey)
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}

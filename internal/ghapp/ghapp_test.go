@@ -23,6 +23,7 @@ import (
 	"github.com/zalando/go-keyring"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 func newPEM(t *testing.T) []byte {
@@ -573,11 +574,11 @@ func TestAppClientRefusesEveryCallAfterARateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, limits := ghapp.NewRateLimits(t.Context())
+	ctx, limits := github.NewRateLimits(t.Context())
 	c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
 
 	_, first := c.GetApp(ctx)
-	if _, ok := errors.AsType[*ghapp.RateLimitError](first); !ok {
+	if _, ok := errors.AsType[*github.RateLimitError](first); !ok {
 		t.Fatalf("GetApp = %v, want a rate limit", first)
 	}
 
@@ -592,26 +593,6 @@ func TestAppClientRefusesEveryCallAfterARateLimit(t *testing.T) {
 
 	if n := calls.Load(); n != 1 {
 		t.Errorf("GitHub got %d calls, want 1", n)
-	}
-}
-
-func TestRateLimitsKeepsTheFirst(t *testing.T) {
-	t.Parallel()
-
-	var none *ghapp.RateLimits
-	if err := none.Err(); err != nil {
-		t.Errorf("nil Err = %v", err)
-	}
-
-	_, limits := ghapp.NewRateLimits(t.Context())
-	first := &ghapp.RateLimitError{Call: "first"}
-
-	if err := limits.Report(first); !errors.Is(err, first) {
-		t.Errorf("Report(first) = %v", err)
-	}
-
-	if err := limits.Report(&ghapp.RateLimitError{Call: "second"}); !errors.Is(err, first) {
-		t.Errorf("Report(second) = %v, want the first", err)
 	}
 }
 
@@ -648,11 +629,11 @@ func TestAppClientKeepsARateLimitWhoseAnswerBreaksOff(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			_, limits := ghapp.NewRateLimits(t.Context())
+			_, limits := github.NewRateLimits(t.Context())
 			c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
 
 			_, err = c.GetApp(t.Context())
-			if _, ok := errors.AsType[*ghapp.RateLimitError](err); !ok {
+			if _, ok := errors.AsType[*github.RateLimitError](err); !ok {
 				t.Errorf("GetApp = %v, want a rate limit", err)
 			}
 

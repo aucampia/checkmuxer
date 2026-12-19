@@ -342,16 +342,25 @@ func TestGitHubAppUsesGhsOnlyHost(t *testing.T) {
 	w.UserAppFileStore(t)
 	delete(w.Env, "GH_HOST")
 	delete(w.Env, "GITHUB_SERVER_URL")
-	delete(w.Env, "GITHUB_API_URL")
 
-	// I14: gh is logged in to github.example alone, so that is the host.
+	// I14: gh is logged in to github.example alone, so that is the host, and
+	// its token is the one the calls are made with. GITHUB_API_URL, which
+	// names the fake, says only where its API is.
 	res := w.App(t, "install", "--repo", spec.UserRepo)
 	wantExit(t, res, 0)
+
+	token := false
 
 	for _, r := range w.GHRuns(t) {
 		if r.GHHost != spec.AppHost && (len(r.Args) < 2 || r.Args[0] != "auth") {
 			t.Errorf("gh ran with GH_HOST %q: %v", r.GHHost, r.Args)
 		}
+
+		token = token || r.Line() == "gh auth token --hostname "+spec.AppHost
+	}
+
+	if !token {
+		t.Errorf("no gh auth token --hostname %s in %v", spec.AppHost, w.GHRuns(t))
 	}
 }
 

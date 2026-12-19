@@ -57,13 +57,15 @@ func TestGitHubAppInstallReadsOnlyShowWithVerbose(t *testing.T) {
 
 	quiet := w.App(t, "install", "--repo", spec.UserRepo)
 	wantExit(t, quiet, 0)
-	wantLacks(t, "stderr", quiet.Stderr+quiet.Stdout, "gh api repos/octo-user/tools", "GET /repos/octo-user/tools/installation")
+	wantLacks(t, "stderr", quiet.Stderr+quiet.Stdout, "GET /repos/octo-user/tools", "GET /repos/octo-user/tools/installation")
 
 	// B12: with -v, the reads and their output show too.
 	loud := w.App(t, "install", "--repo", spec.UserRepo, "-v")
 	wantExit(t, loud, 0)
-	wantContains(t, "stderr", loud.Stderr, "$ GH_HOST=github.example gh api repos/octo-user/tools", `"full_name":"octo-user/tools"`,
+	wantContains(t, "stderr", loud.Stderr, "GET /repos/octo-user/tools: 200", `"full_name":"octo-user/tools"`,
 		"GET /repos/octo-user/tools/installation (signed as the app with "+spec.Fingerprint(t, w.Keys[0])+"): 404")
+	// gh's token is never shown.
+	wantLacks(t, "stderr", loud.Stderr+loud.Stdout, "gho_spec_stub")
 }
 
 func TestGitHubAppInstallWaitsForTheInstallationThenGivesTheRepositoryItsCredentials(t *testing.T) {
