@@ -1,0 +1,399 @@
+package spec_test
+
+import (
+	"net/http"
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/aucampia/checkmuxer/internal/githubfake"
+	"github.com/aucampia/checkmuxer/tests/support/spec"
+)
+
+func rateLimit(method, path string) githubfake.Failure {
+	return githubfake.Failure{Method: method, Path: path, Times: 1, Status: http.StatusForbidden,
+		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour}
+}
+
+func TestGitHubAppStopsOnARateLimitWhereverItHitsOne(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		world func(t *testing.T, w *spec.AppWorld)
+		fail  githubfake.Failure
+		args  []string
+	}{
+		{
+			name:  "reading an organization's plan for a repository",
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.OrgAppOrgStore(t) },
+			fail:  rateLimit(http.MethodGet, "/orgs/acme"),
+			args:  []string{"install", "--repo", spec.OrgRepo},
+		},
+		{
+			name:  "reading an organization's plan for setup",
+			world: func(*testing.T, *spec.AppWorld) {},
+			fail:  rateLimit(http.MethodGet, "/orgs/acme"),
+			args:  []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org"},
+		},
+		{
+			name:  "reading an organization's plan for create",
+			world: func(*testing.T, *spec.AppWorld) {},
+			fail:  rateLimit(http.MethodGet, "/orgs/acme"),
+			args:  []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
+		},
+		{
+			name:  "reading whether an organization holds the secret",
+			world: func(_ *testing.T, w *spec.AppWorld) { w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all") },
+			fail:  rateLimit(http.MethodGet, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+			args:  []string{"install", "--repo", spec.OrgRepo},
+		},
+		{
+			name:  "listing an organization's installations for a repository",
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.OrgAppOrgStore(t) },
+			fail:  rateLimit(http.MethodGet, "/orgs/acme/installations"),
+			args:  []string{"install", "--repo", spec.OrgRepo},
+		},
+		{
+			name:  "listing an organization's installations for the organization",
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.OrgAppOrgStore(t) },
+			fail:  rateLimit(http.MethodGet, "/orgs/acme/installations"),
+			args:  []string{"install", "--org", spec.AppOrg},
+		},
+		{
+			name:  "asking as the app whether it is installed in the organization",
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); orgAppFileStore(t, w) },
+			fail:  rateLimit(http.MethodGet, "/orgs/acme/installation"),
+			args:  []string{"install", "--org", spec.AppOrg},
+		},
+		{
+			name: "listing a Free organization's repositories",
+			world: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				w.WriteRecord(t, spec.AppRecord(spec.FreeOrg, "organization", 44, "checkmuxer-freeco", "Iv23free", "org", ""))
+				w.Fake.SetOrgSecret(spec.FreeOrg, spec.SecretKey, orgItem("selected"))
+			},
+			fail: rateLimit(http.MethodGet, "/orgs/freeco/repos"),
+			args: []string{"install", "--org", spec.FreeOrg},
+		},
+		{
+			name:  "reading an organization's variables for the key's holders",
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.OrgAppOrgStore(t) },
+			fail:  rateLimit(http.MethodGet, "/orgs/acme/actions/variables"),
+			args:  []string{"key", "list"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			tt.world(t, w)
+			w.Fake.Fail(tt.fail)
+
+			// B23: a rate limit stops the command at once.
+			res := w.App(t, tt.args...)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "rate limit")
+			wantNoChanges(t, w)
+		})
+	}
+}
+
+func TestGitHubAppUninstallForAWholeOrganizationSavesTheRecordOnARateLimit(t *testing.T) {
+	t.Parallel()
+
+	// The organization holds the secret alone, with no variable naming its
+	// key, so the scan that follows the uninstall is the first.
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "org", "",
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.AppOrg}}))
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected"})
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.Fake.Fail(rateLimit(http.MethodGet, "/repos/acme/api/actions/variables"))
+
+	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "rate limit")
+
+	// The organization's credentials are gone, and the record says so.
+	if apps := w.Record(t); len(apps) != 1 || len(apps[0].Keys) != 1 || len(apps[0].Keys[0].Holders) != 0 {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppStopsWhenItCantListTheOrganizationsInstallationsToUninstall(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{"--repo", spec.OrgRepo}, {"--org", spec.AppOrg}} {
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		w.OrgAppOrgStore(t)
+		w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+		w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/orgs/acme/installations", Times: 100, Status: http.StatusInternalServerError})
+
+		res := w.App(t, append([]string{"uninstall", "--apply"}, args...)...)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, "listing acme's installations")
+
+		if len(w.Fake.Installations()) != 1 {
+			t.Errorf("%v: uninstalled the app", args)
+		}
+	}
+}
+
+func TestGitHubAppInstallGoesOnWhenItCantListTheOrganizationsInstallations(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/orgs/acme/installations", Times: 100, Status: http.StatusInternalServerError})
+
+	// Not known to be installed, so it asks for the install page.
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "from a terminal", "Stopped before changing anything")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallCompletesTheAppFromTheOldClientIDVariableWithTheKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+	w.Fake.SetRepoVariable(spec.UserRepo, spec.VarClientID, spec.UserAppClientID)
+
+	// The old setup's variable names the app by client id alone; the key
+	// signs GET /app, which gives the rest.
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "key.pem", w.Keys[0]), "--apply")
+	wantExit(t, res, 0)
+	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	if apps := w.Record(t); len(apps) != 1 || apps[0].ID != spec.UserAppID || apps[0].Slug != spec.UserAppSlug {
+		t.Errorf("record = %+v", apps)
+	}
+
+	// A key that isn't the app's can't complete it.
+	other := spec.NewAppWorld(t, spec.WorldOptions{})
+	other.Fake.SetRepoVariable(spec.UserRepo, spec.VarClientID, spec.UserAppClientID)
+
+	res = other.App(t, "install", "--repo", spec.UserRepo, "--key-file", other.WriteKey(t, "other.pem", other.Keys[1]), "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "isn't the app "+spec.UserAppClientID+"'s")
+	wantNoChanges(t, other)
+}
+
+func TestGitHubAppInstallForAWholeOrganizationWarnsOfAnInstallationOnSelectedRepositories(t *testing.T) {
+	t.Parallel()
+
+	for _, world := range []func(t *testing.T, w *spec.AppWorld){
+		func(t *testing.T, w *spec.AppWorld) { t.Helper(); orgAppFileStore(t, w) },
+		func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.OrgAppOrgStore(t) },
+	} {
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		world(t, w)
+		w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
+
+		res := w.App(t, "install", "--org", spec.AppOrg)
+		wantExit(t, res, 0)
+		wantContains(t, "stderr", res.Stderr, "the installation is on selected repositories only", "change it to all repositories on "+spec.AppServer)
+	}
+}
+
+func TestGitHubAppInstallForAWholeOrganizationRefusesASecretItCantWiden(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "private"})
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--key-source", "org", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "acme's secret is visible to private repositories", "--key-file or --key-source new")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallRefusesAnOrganizationsVariableItCantSelectTheRepositoryIn(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
+
+	for name, v := range spec.AppVarValues(t, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1]) {
+		vis := "all"
+		if name == spec.VarFingerprint {
+			vis = "private"
+		}
+
+		w.Fake.SetOrgVariable(spec.AppOrg, name, githubfake.OrgItem{Value: v, Visibility: vis})
+	}
+
+	w.SetRepoCreds(t, spec.OrgSite, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+
+	// OrgSite is public, so a variable visible to private repositories
+	// leaves it out, and only a selected one takes a list. The refusal keeps
+	// the repository's own credentials, which --force would swap.
+	res := w.App(t, "install", "--repo", spec.OrgSite, "--key-source", "org", "--force", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "acme's variable "+spec.VarFingerprint+" is visible to private repositories, which leaves out "+spec.OrgSite)
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallWithForceSwapsTheRepositorysOwnCredentialsForTheOrganizations(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--force", "--apply")
+	wantExit(t, res, 0)
+
+	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !slices.Equal(sec.Repos, []int64{201}) {
+		t.Errorf("the secret is visible to %v", sec.Repos)
+	}
+
+	wantNoRepoCreds(t, w, spec.OrgRepo)
+}
+
+func TestGitHubAppUninstallTakesBothTheRepositorysOwnAndTheOrganizationsCredentials(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+	if res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply"); res.ExitCode != 0 {
+		t.Fatalf("install: %s", res.Stderr)
+	}
+
+	w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+
+	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply")
+	wantExit(t, res, 0)
+	wantNoRepoCreds(t, w, spec.OrgRepo)
+
+	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); len(sec.Repos) != 0 {
+		t.Errorf("the secret is visible to %v", sec.Repos)
+	}
+}
+
+func TestGitHubAppUninstallSaysWhenTheRepositoryHoldsNoCredentials(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		repo  string
+		world func(t *testing.T, w *spec.AppWorld)
+	}{
+		{spec.UserRepo, func(t *testing.T, w *spec.AppWorld) {
+			t.Helper()
+			w.UserAppFileStore(t)
+			w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+		}},
+		{spec.OrgRepo, func(t *testing.T, w *spec.AppWorld) {
+			t.Helper()
+			w.OrgAppOrgStore(t)
+			w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+		}},
+	} {
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		tt.world(t, w)
+
+		res := w.App(t, "uninstall", "--repo", tt.repo, "--apply")
+		wantExit(t, res, 0)
+		wantContains(t, "stdout", res.Stdout, tt.repo+" holds no credentials of the app")
+	}
+}
+
+func userKeyHeldByTools(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", "",
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Holders: []string{spec.UserRepo}}))
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+}
+
+func TestGitHubAppKeyRotateKeepsTheNewKeyWhenNoHolderTakesIt(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	userKeyHeldByTools(t, w)
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, Path: "/repos/octo-user/tools/actions/secrets/" + spec.SecretKey, Times: 1,
+		Status: http.StatusInternalServerError})
+
+	newKey := w.WriteKey(t, "new.pem", w.Keys[2])
+
+	res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", newKey, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "octo-user/tools keeps the old key", "no holder took the new key", "kept in "+newKey)
+
+	if _, err := os.Stat(newKey); err != nil {
+		t.Errorf("the new key's file is gone: %v", err)
+	}
+
+	if got, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); got != w.Keys[0].KeyPEM {
+		t.Error("the repository's secret changed")
+	}
+}
+
+func TestGitHubAppKeyRotateCountsAHolderWhoseSecretTookTheNewKey(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		fail githubfake.Failure
+		code int
+	}{
+		{"failure", githubfake.Failure{Method: http.MethodPatch, Path: "/repos/octo-user/tools/actions/variables/" + spec.VarFingerprint, Times: 1,
+			Status: http.StatusInternalServerError}, 0},
+		{"rate limit", rateLimit(http.MethodPatch, "/repos/octo-user/tools/actions/variables/"+spec.VarFingerprint), 1},
+	} {
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		userKeyHeldByTools(t, w)
+		w.Fake.Fail(tt.fail)
+
+		fp2 := spec.Fingerprint(t, w.Keys[2])
+
+		res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+		wantExit(t, res, tt.code)
+		wantContains(t, "stderr", res.Stderr, "octo-user/tools's secret holds the new key "+fp2, "set it to "+fp2)
+
+		if got, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); got != w.Keys[2].KeyPEM {
+			t.Errorf("%s: the repository's secret isn't the new key", tt.name)
+		}
+
+		if tt.code != 0 {
+			continue
+		}
+
+		held := false
+
+		for _, k := range w.Record(t)[0].Keys {
+			held = held || (k.Fingerprint == fp2 && slices.Equal(k.Holders, []string{spec.UserRepo}))
+		}
+
+		if !held {
+			t.Errorf("record = %+v", w.Record(t))
+		}
+	}
+}
+
+func TestGitHubAppCreateServesItsPageWhileTheBrowserRuns(t *testing.T) {
+	t.Parallel()
+
+	// A browser that stays open, as most do when BROWSER starts one.
+	browser := "/bin/sh -c 'exec sleep 10 </dev/null >/dev/null 2>&1'"
+	start := time.Now()
+	reg := spec.StartRegistrationWithBrowser(t, browser, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+	res := reg.Finish(t)
+	wantExit(t, res, 0)
+
+	// The page answers, and it ends a moment after it is done, leaving the
+	// browser open.
+	if took := time.Since(start); took > 8*time.Second {
+		t.Errorf("waited %v for the browser", took)
+	}
+}

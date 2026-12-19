@@ -94,10 +94,12 @@ type Failure struct {
 	Method string
 	// PathPrefix matches the start of the request path.
 	PathPrefix string
-	Times      int
-	Status     int
-	Header     map[string]string
-	Body       string
+	// Path, when set, matches the whole request path instead.
+	Path   string
+	Times  int
+	Status int
+	Header map[string]string
+	Body   string
 	// ResetIn, when set, makes the response a spent rate limit that resets
 	// ResetIn after it is sent, as X-RateLimit-Remaining and
 	// X-RateLimit-Reset say.
@@ -331,7 +333,12 @@ func notef(w http.ResponseWriter, format string, args ...any) {
 // takeFailure must be called with mu held.
 func (s *Server) takeFailure(r *http.Request) *Failure {
 	for i, f := range s.failures {
-		if (f.Method == "" || f.Method == r.Method) && strings.HasPrefix(r.URL.Path, f.PathPrefix) {
+		matches := strings.HasPrefix(r.URL.Path, f.PathPrefix)
+		if f.Path != "" {
+			matches = r.URL.Path == f.Path
+		}
+
+		if (f.Method == "" || f.Method == r.Method) && matches {
 			f.Times--
 			if f.Times <= 0 {
 				s.failures = slices.Delete(s.failures, i, i+1)

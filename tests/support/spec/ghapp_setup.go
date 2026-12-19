@@ -70,6 +70,20 @@ type Registration struct {
 func StartRegistration(t *testing.T, owner, ownerType string, args ...string) *Registration {
 	t.Helper()
 
+	return startRegistration(t, "", owner, ownerType, args...)
+}
+
+// StartRegistrationWithBrowser is StartRegistration with BROWSER set to
+// browser, and without --no-browser.
+func StartRegistrationWithBrowser(t *testing.T, browser, owner, ownerType string, args ...string) *Registration {
+	t.Helper()
+
+	return startRegistration(t, browser, owner, ownerType, args...)
+}
+
+func startRegistration(t *testing.T, browser, owner, ownerType string, args ...string) *Registration {
+	t.Helper()
+
 	key := Keys(t)[3]
 	m := &githubfake.ManifestApp{Code: manifestCode, ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, PEM: key.KeyPEM}
 	app := githubfake.App{
@@ -77,8 +91,13 @@ func StartRegistration(t *testing.T, owner, ownerType string, args ...string) *R
 	}
 
 	reg := &Registration{World: NewAppWorld(t, WorldOptions{Manifest: m, ExtraApps: []githubfake.App{app}})}
-	reg.World.Env["BROWSER"] = ""
-	reg.Proc = reg.World.StartApp(t, append(args, "--no-browser")...)
+	reg.World.Env["BROWSER"] = browser
+
+	if browser == "" {
+		args = append(args, "--no-browser")
+	}
+
+	reg.Proc = reg.World.StartApp(t, args...)
 	start := reg.Proc.WaitForStderr(t, openURL)[1]
 
 	page, status := get(t, start)
