@@ -176,7 +176,8 @@ through `gh`, and share these rules:
   download, a variable or the App record, it refuses one that belongs to
   another app or another owner.
 - A rate limit stops it at once, without retrying. The call that hits one,
-  through `gh` or signed as the app, is the last made to GitHub, and no change
+  with `gh`'s token, through `gh` or signed as the app, is the last made to
+  GitHub, and no change
   goes through after it, on GitHub or on this computer, but for writing a key
   that would otherwise be lost to a file, which it names, and saving the
   [App record](#the-app-record) with what the changes that went through made
@@ -192,18 +193,22 @@ through `gh`, and share these rules:
 
 Every `github app` command takes these, beside `--color`:
 
-- **`--hostname HOST`**: the GitHub server, for `gh` and for calls signed as
-  the app. Without it, the host is `GH_HOST`, then the host of the working
+- **`--hostname HOST`**: the GitHub server, for every call to GitHub and for
+  `gh`. Without it, the host is `GH_HOST`, then the host of the working
   directory's repository with `--current-repo` or `--current-org`, then
   `gh`'s host: `github.com`, unless gh is logged in to one other host alone.
   When `GITHUB_SERVER_URL` names another host, it stops, naming both, and
   when gh isn't logged in to the host, it stops, printing
   `gh auth login --hostname HOST`. The API is at `GITHUB_API_URL` when set,
   `https://api.github.com` for `github.com`, `https://api.HOST` for
-  `*.ghe.com`, and `https://HOST/api/v3` otherwise. `gh` runs with `GH_HOST`
-  set to it, echoed as `GH_HOST=HOST gh ...` when it isn't `github.com`.
+  `*.ghe.com`, and `https://HOST/api/v3` otherwise. Calls that aren't
+  signed as the app are made with `gh`'s token for the host, as
+  `gh auth token --hostname HOST` gives it, `GH_TOKEN` and
+  `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST` set to it, echoed
+  as `GH_HOST=HOST gh ...` when it isn't `github.com`.
 - **`-v`, `--verbose`**: also shows, on stderr, the `gh` commands and calls
-  that only read, with their output.
+  that only read, with their output, a call as `GET /PATH: STATUS`; never a
+  token.
 
 Commands that change something also take:
 

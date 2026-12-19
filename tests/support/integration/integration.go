@@ -1,7 +1,7 @@
 // Package integration sets up the integration tests, which run checkmuxer's
 // `github app` commands against real GitHub in the test accounts, and drives
-// them, with every gh call paced so a run stays well below GitHub's rate
-// limits.
+// them, with every call to GitHub paced, through gh or not, so a run stays
+// well below GitHub's rate limits.
 package integration
 
 import (
@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/tests/support/integration/pace"
 )
 
 // Pacing, as CONTRIBUTING.md says.
@@ -51,6 +52,7 @@ type Run struct {
 	binary, binDir, stateDir string
 	tokens                   map[string]string
 	skip                     string
+	proxy                    *apiProxy
 }
 
 // Setup builds checkmuxer and the gh wrapper and checks the rate limits, for
@@ -127,6 +129,13 @@ func Setup() (*Run, func() error, error) {
 		return nil, cleanup, err
 	}
 
+	if r.proxy, err = startProxy(r.stateDir); err != nil {
+		return nil, cleanup, err
+	}
+
+	removeDir := cleanup
+	cleanup = func() error { return errors.Join(r.proxy.Close(), removeDir()) }
+
 	r.skip = r.checkRateLimits()
 
 	return r, cleanup, nil
@@ -141,8 +150,8 @@ func repoRoot() (string, error) {
 	return filepath.Abs(filepath.Join(filepath.Dir(file), "..", "..", ".."))
 }
 
-// Start begins a test, skipping it when the run is skipped or an earlier gh
-// run hit a rate limit.
+// Start begins a test, skipping it when the run is skipped or an earlier
+// call hit a rate limit.
 func (r *Run) Start(t *testing.T) {
 	t.Helper()
 
@@ -150,8 +159,8 @@ func (r *Run) Start(t *testing.T) {
 		t.Skip(r.skip)
 	}
 
-	if data, err := os.ReadFile(filepath.Join(r.stateDir, "rate-limited")); err == nil {
-		t.Skipf("an earlier gh run hit GitHub's rate limit: %s", data)
+	if data, err := os.ReadFile(filepath.Join(r.stateDir, pace.RateLimitedFile)); err == nil {
+		t.Skipf("an earlier call hit GitHub's rate limit: %s", data)
 	}
 }
 
@@ -337,6 +346,7 @@ func (w *World) App(t *testing.T, args ...string) Result {
 	killGroupOnCancel(cmd)
 	cmd.Env = append(append(w.r.env(w.User),
 		"XDG_DATA_HOME="+w.Data,
+		"GITHUB_API_URL="+w.r.proxy.url,
 		"XDG_DOWNLOAD_DIR="+filepath.Join(w.tmpDir, "downloads"),
 		"BROWSER=",
 	), w.extra...)
