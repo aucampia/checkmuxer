@@ -90,6 +90,8 @@ func TestGitHubAppInstallWaitsForTheInstallationThenGivesTheRepositoryItsCredent
 
 	wantContains(t, "stdout", res.Stdout, `with "Only select repositories" and octo-user/tools picked`, "The app is installed")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.WantUsableCreds(t, spec.UserApp, spec.UserRepo)
+	w.WantRecorded(t, spec.UserApp)
 
 	// The install page has the owner and the repository picked.
 	if opened := w.Opened(t); len(opened) != 1 ||
@@ -444,6 +446,8 @@ func TestGitHubAppInstallForAWholeOrganization(t *testing.T) {
 		t.Errorf("the secret is visible to %v", sec.Repos)
 	}
 
+	w.WantUsableCreds(t, spec.OrgApp, spec.OrgRepo, spec.OrgSite)
+	w.WantRecorded(t, spec.OrgApp)
 	wantContains(t, "stderr", res.Stderr, "not to ones made later")
 }
 

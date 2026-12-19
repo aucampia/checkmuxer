@@ -154,8 +154,27 @@ through `gh`, and share these rules:
   from `--hostname` or the working directory's repository rather than from
   `GH_HOST` or gh's default.
 - When a command stops part way, it lists what it did and what it didn't. It
-  stops before changing anything when it isn't sure it can finish.
+  stops before changing anything when it isn't sure it can finish. It says
+  "Stopped before changing anything" only when no change went through.
+- After any failure, each holder's `CHECKMUXER_APP_KEY_FINGERPRINT` names the
+  key in its `CHECKMUXER_APP_PRIVATE_KEY`, or the output names the holder and
+  the fingerprint to set; each key that a holder or the key store had still
+  has one, or is in a file the output names; and running the command the
+  output says to run, or the same command, without the failure, exits 0 and
+  leaves the same state as a run that never failed.
 - It exits 0 when done, 1 when it refuses or fails, and 2 for wrong flags.
+- After a command exits 0, each repository it gave the app sees all four of
+  `CHECKMUXER_APP_ID`, `CHECKMUXER_APP_CLIENT_ID`, `CHECKMUXER_APP_SLUG` and
+  `CHECKMUXER_APP_KEY_FINGERPRINT`, and `CHECKMUXER_APP_PRIVATE_KEY`, each its
+  own when it has one and otherwise the organization's, all naming the app,
+  with the fingerprint naming the key in the secret it sees. With `--apply`,
+  the [App record](#the-app-record) then holds the app it acted on, wherever
+  it found it, but after `delete`.
+- A holder whose id or client id variable names another app is never counted
+  as a holder, listed, recorded or changed.
+- Whichever way it gets a key or an app's identity, from a flag, a file, a
+  download, a variable or the App record, it refuses one that belongs to
+  another app or another owner.
 - A rate limit stops it at once, without retrying. The call that hits one,
   through `gh` or signed as the app, is the last made to GitHub, and no change
   goes through after it, on GitHub or on this computer, but for writing a key

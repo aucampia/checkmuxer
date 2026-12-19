@@ -115,7 +115,7 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 	cfg.Accounts[1].Repos = append(cfg.Accounts[1].Repos, opts.ExtraOrgRepos...)
 	w.Fake = githubfaketest.New(t, cfg)
 
-	for _, d := range []string{"data", "downloads", "home"} {
+	for _, d := range []string{"data", "downloads", "home", "given"} {
 		if err := os.MkdirAll(filepath.Join(w.dir, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -325,11 +325,12 @@ func (w *AppWorld) Opened(t *testing.T) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
-// WriteKey writes key to a file of the test's own, mode 0600.
+// WriteKey writes key to a file of the test's own, mode 0600, in a
+// directory of such files.
 func (w *AppWorld) WriteKey(t *testing.T, name string, key App) string {
 	t.Helper()
 
-	path := filepath.Join(w.dir, name)
+	path := filepath.Join(w.dir, "given", name)
 	if err := os.WriteFile(path, []byte(key.KeyPEM), 0o600); err != nil {
 		t.Fatal(err)
 	}
