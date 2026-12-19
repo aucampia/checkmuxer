@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/aucampia/checkmuxer/internal/atomicfile"
+	"github.com/aucampia/checkmuxer/internal/lockfile"
 )
 
 // The key stores, as the App record's key_store gives them.
@@ -172,14 +173,13 @@ func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, 
 		return nil, err
 	}
 
-	//nolint:gocritic // A lock file, never written; O_RDWR, since flock over NFS takes an exclusive lock only on a file open for writing.
-	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600)
+	lock, err := lockfile.Open(path + ".lock")
 	if err != nil {
 		return nil, err
 	}
 
 	for first := true; ; first = false {
-		err := flock(lock, unix.LOCK_EX|unix.LOCK_NB)
+		err := lockfile.Flock(lock, unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
 			break
 		}
@@ -205,15 +205,6 @@ func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, 
 	}
 
 	return f, nil
-}
-
-func flock(f *os.File, how int) error {
-	for {
-		err := unix.Flock(int(f.Fd()), how)
-		if !errors.Is(err, unix.EINTR) {
-			return err
-		}
-	}
 }
 
 // Close releases the lock.

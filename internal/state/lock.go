@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/aucampia/checkmuxer/internal/lockfile"
 )
 
 const lockFile = "lock"
@@ -17,20 +19,12 @@ func (j Journal) Lock() (func() error, error) {
 		return nil, err
 	}
 
-	//nolint:gocritic // A lock file, never written; O_RDWR, since flock over NFS takes an exclusive lock only on a file open for writing.
-	f, err := os.OpenFile(filepath.Join(j.Dir, lockFile), os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := lockfile.Open(filepath.Join(j.Dir, lockFile))
 	if err != nil {
 		return nil, err
 	}
 
-	for {
-		err = unix.Flock(int(f.Fd()), unix.LOCK_EX)
-		if !errors.Is(err, unix.EINTR) {
-			break
-		}
-	}
-
-	if err != nil {
+	if err := lockfile.Flock(f, unix.LOCK_EX); err != nil {
 		return nil, errors.Join(&os.PathError{Op: "flock", Path: f.Name(), Err: err}, f.Close())
 	}
 
