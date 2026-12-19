@@ -505,7 +505,11 @@ func (s *appSession) currentRepo() (string, string, error) {
 	}
 
 	if s.lookup("GH_REPO") == "" {
-		def, _ := s.gh.read(s.ctx, gh("repo", "set-default", "--view"))
+		def, err := s.gh.read(s.ctx, gh("repo", "set-default", "--view"))
+		if err != nil {
+			return "", "", fmt.Errorf("finding the working directory's default repository: %w", err)
+		}
+
 		if strings.TrimSpace(string(def)) == "" {
 			if remotes := s.githubRemotes(u.Host); len(remotes) > 1 {
 				return "", "", fmt.Errorf("the working directory's repository has %d remotes on %s (%s) and no default; "+

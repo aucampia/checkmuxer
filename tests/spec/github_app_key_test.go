@@ -317,6 +317,14 @@ func TestGitHubAppCurrentRepo(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "origin, upstream", "gh repo set-default", "--repo OWNER/NAME")
 
+	// A default that can't be read isn't taken for none.
+	failing := opts
+	failing.Env = opts.Env.With("CHECKMUXER_SPEC_GH_DEFAULT_REPO_ERROR", "could not read the git config")
+
+	res = spec.Checkmuxer(t, failing, "github", "app", "install", "--current-repo")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "default repository", "could not read the git config")
+
 	opts.Env = opts.Env.With("CHECKMUXER_SPEC_GH_DEFAULT_REPO", spec.UserRepo)
 
 	res = spec.Checkmuxer(t, opts, "github", "app", "install", "--current-repo")

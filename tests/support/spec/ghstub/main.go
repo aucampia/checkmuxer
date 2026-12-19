@@ -10,7 +10,8 @@
 //     separated; github.example when unset.
 //   - CHECKMUXER_SPEC_GH_REPO: the working directory's repository, as gh
 //     repo view gives it, and CHECKMUXER_SPEC_GH_DEFAULT_REPO, as gh repo
-//     set-default --view does.
+//     set-default --view does, or CHECKMUXER_SPEC_GH_DEFAULT_REPO_ERROR, its
+//     error when it fails.
 package main
 
 import (
@@ -135,6 +136,10 @@ func run(args []string, stdin []byte) ([]byte, error) {
 	case len(pos) >= 2 && pos[0] == "repo" && pos[1] == "view":
 		return repoView()
 	case len(pos) >= 2 && pos[0] == "repo" && pos[1] == "set-default":
+		if msg := os.Getenv("CHECKMUXER_SPEC_GH_DEFAULT_REPO_ERROR"); msg != "" {
+			return nil, errors.New(msg)
+		}
+
 		return []byte(os.Getenv("CHECKMUXER_SPEC_GH_DEFAULT_REPO")), nil
 	case pos[0] == "api" && len(pos) == 2:
 		return api(pos[1], fl)
