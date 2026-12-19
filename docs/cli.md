@@ -421,11 +421,13 @@ checkmuxer github app key list [--owner OWNER] [--hostname HOST] [-v]
 ```
 
 Lists the app's keys by fingerprint, with where each is stored and what holds
-it, as the fingerprint variables of the organization and of each of the
-owner's repositories show. It warns where GitHub and the record disagree and
-updates the record to match, marks keys held by nothing as orphaned, with the
-`key forget` command, and links the app's private keys page, where GitHub
-lists the keys by the same fingerprint. It changes nothing on GitHub.
+it, as the fingerprint variables of the organization and of each of the owner's
+repositories show, along with each repository the record names as a holder that
+the listing of the owner's repositories leaves out, unless GitHub answers 404
+for it. It warns where GitHub and the record disagree and updates the record to
+match, marks keys held by nothing as orphaned, with the `key forget` command,
+and links the app's private keys page, where GitHub lists the keys by the same
+fingerprint. It changes nothing on GitHub.
 
 ## github app key rotate
 

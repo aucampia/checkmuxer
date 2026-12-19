@@ -40,6 +40,8 @@ type Repo struct {
 	Archived   bool
 	// NotAdmin says gh's user isn't an admin of it.
 	NotAdmin bool
+	// Unlisted leaves it out of its account's repository listing.
+	Unlisted bool
 }
 
 // App is a registered GitHub App.
@@ -467,7 +469,9 @@ func (s *Server) getRepo(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listRepos(w http.ResponseWriter, acct *Account) {
 	out := make([]map[string]any, 0, len(acct.Repos))
 	for i := range acct.Repos {
-		out = append(out, repoJSON(acct, &acct.Repos[i]))
+		if !acct.Repos[i].Unlisted {
+			out = append(out, repoJSON(acct, &acct.Repos[i]))
+		}
 	}
 
 	writeJSON(w, http.StatusOK, out)

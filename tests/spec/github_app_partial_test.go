@@ -603,6 +603,31 @@ func TestGitHubAppLeavesAnotherAppsCredentialsAlone(t *testing.T) {
 	}
 }
 
+func TestGitHubAppReadsARecordedHolderTheRepositoryListingLeavesOut(t *testing.T) {
+	t.Parallel()
+
+	hidden := spec.AppUser + "/hidden"
+	gone := spec.AppUser + "/gone"
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{ExtraRepos: []githubfake.Repo{{Name: "hidden", ID: 103, Visibility: "private", Unlisted: true}}})
+	w.UserAppFileStore(t, hidden, gone)
+	w.SetRepoCreds(t, hidden, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, hidden)
+	wantLacks(t, "stdout", res.Stdout, gone)
+
+	held := false
+	for _, k := range w.Record(t)[0].Keys {
+		held = held || slices.Equal(k.Holders, []string{hidden})
+	}
+
+	if !held {
+		t.Errorf("record = %+v", w.Record(t))
+	}
+}
+
 func TestGitHubAppLeavesAloneAHolderThatNamesAnotherAppBySlugAlone(t *testing.T) {
 	t.Parallel()
 

@@ -336,24 +336,57 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 		return nil, err
 	}
 
+	listed := map[string]bool{}
+	names := make([]string, 0, len(repos))
+
 	for _, r := range repos {
-		vars, err := s.variables(r.FullName)
+		listed[strings.ToLower(r.FullName)] = true
+		names = append(names, r.FullName)
+	}
+
+	recorded := map[string]bool{}
+
+	// A repository the record names as a holder may be missing from the
+	// listing, so it is read too; a 404 means it is gone.
+	for _, k := range app.Keys {
+		for _, h := range k.Holders {
+			if l := strings.ToLower(h); strings.Contains(h, "/") && strings.EqualFold(ownerOf(h), owner) && !listed[l] && !recorded[l] {
+				recorded[l] = true
+				names = append(names, h)
+			}
+		}
+	}
+
+	for _, name := range names {
+		vars, err := s.variables(name)
 		if err != nil {
 			if isRateLimit(err) {
 				return nil, err
 			}
 
-			scan.unreadable = append(scan.unreadable, r.FullName)
+			if isNotFound(err) && recorded[strings.ToLower(name)] {
+				s.trace(name + " isn't there; left out")
+
+				continue
+			}
+
+			scan.unreadable = append(scan.unreadable, name)
 
 			continue
 		}
 
-		if own := appOnly(vars); len(own) > 0 && s.namesApp(r.FullName, own, app) {
-			scan.vars[r.FullName] = own
+		if own := appOnly(vars); len(own) > 0 && s.namesApp(name, own, app) {
+			scan.vars[name] = own
 		}
 	}
 
 	return scan, nil
+}
+
+func ownerOf(full string) string {
+	owner, _ := splitRepo(full)
+
+	return owner
 }
 
 // namesApp says whether a holder's variables are app's, or name no app. An
