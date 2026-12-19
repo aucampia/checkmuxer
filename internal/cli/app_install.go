@@ -834,6 +834,13 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		return fmt.Errorf("%s has the app's secret already, with the key %s, which this would write over; give --force to", org, orDash(orgFP))
 	}
 
+	// Only a selected secret takes a list of repositories, and one with
+	// another visibility can't be widened without its value.
+	if in.source == sourceOrg && sec != nil && sec.Visibility != visibilityAll && sec.Visibility != visibilitySelected {
+		return fmt.Errorf("%s's secret is visible to %s repositories, and can't be made visible to all of them without its key: give --key-file or --key-source new",
+			org, sec.Visibility)
+	}
+
 	free, err := s.orgFree(org)
 	if err != nil {
 		return err
