@@ -198,11 +198,16 @@ func (c *AppClient) Call(ctx context.Context, method, path, token string, out an
 		c.Trace(call+" (signed as the app with "+c.Key.Fingerprint+")", resp.StatusCode)
 	}
 
-	if err != nil {
-		return Response{Status: resp.StatusCode, Header: resp.Header}, fmt.Errorf("%s: reading the answer: %w", call, err)
-	}
-
 	r := Response{Status: resp.StatusCode, Header: resp.Header}
+
+	// The headers say a rate limit without the body, which may break off.
+	if err != nil {
+		if until, ok := rateLimited(resp, ""); ok {
+			return r, c.Limits.Report(&RateLimitError{Call: call, Until: until})
+		}
+
+		return r, fmt.Errorf("%s: reading the answer: %w", call, err)
+	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if out != nil && len(body) > 0 {

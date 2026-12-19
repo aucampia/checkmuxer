@@ -614,3 +614,32 @@ func TestRateLimitsKeepsTheFirst(t *testing.T) {
 		t.Errorf("Report(second) = %v, want the first", err)
 	}
 }
+
+func TestAppClientKeepsARateLimitWhoseAnswerBreaksOff(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The headers say rate limit; the connection closes before the body.
+		w.Header().Set("X-Ratelimit-Remaining", "0")
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(srv.Close)
+
+	key, err := ghapp.ParseKey(newPEM(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, limits := ghapp.NewRateLimits(t.Context())
+	c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
+
+	_, err = c.GetApp(t.Context())
+	if _, ok := errors.AsType[*ghapp.RateLimitError](err); !ok {
+		t.Errorf("GetApp = %v, want a rate limit", err)
+	}
+
+	if limits.Err() == nil {
+		t.Error("the rate limit isn't kept")
+	}
+}
