@@ -889,9 +889,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	free := s.orgFree(org)
 
 	if free {
-		if err := s.warnFreeOrg(org); err != nil {
-			return err
-		}
+		s.warnFreeOrg(org)
 	}
 
 	pollKey := key
@@ -1043,12 +1041,12 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 
 // warnFreeOrg warns that a Free organization's credentials don't reach its
 // private and internal repositories, naming them.
-func (s *appSession) warnFreeOrg(org string) error {
+func (s *appSession) warnFreeOrg(org string) {
 	repos, err := s.ownerRepos(org, true)
 	if err != nil {
 		s.warnf("%s is on GitHub Free, where its secrets and variables reach its public repositories only", org)
 
-		return nil //nolint:nilerr // Only a warning, without the list.
+		return
 	}
 
 	var private []string
@@ -1062,11 +1060,9 @@ func (s *appSession) warnFreeOrg(org string) error {
 	slices.Sort(private)
 
 	if len(private) == 0 {
-		return nil
+		return
 	}
 
 	s.warnf("%s is on GitHub Free, where its secrets and variables reach its public repositories only; these won't get them: %s",
 		org, strings.Join(private, ", "))
-
-	return nil
 }
