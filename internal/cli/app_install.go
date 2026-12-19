@@ -845,21 +845,34 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		pollKey = s.keyAtHand(app)
 	}
 
-	var installed bool
+	var (
+		installed bool
+		instID    int64
+		selection string
+	)
+
 	if pollKey != nil && pollKey.Fingerprint != "" {
 		inst, _, err := s.appClient(issuer(app), pollKey).Installation(s.ctx, org, "")
 		if isRateLimit(err) {
 			return err
 		}
 
-		installed = err == nil && inst != nil
+		if err == nil && inst != nil {
+			installed, instID, selection = true, inst.ID, inst.RepositorySelection
+		}
 	} else {
 		inst, err := s.orgAppInstallationIfKnown(org, app)
 		if err != nil {
 			return err
 		}
 
-		installed = inst != nil
+		if inst != nil {
+			installed, instID, selection = true, inst.ID, inst.RepositorySelection
+		}
+	}
+
+	if installed && selection != visibilityAll {
+		s.warnf("the installation is on selected repositories only, so only those can get tokens; change it to all repositories on %s", s.installationURL(app, instID))
 	}
 
 	if !s.apply {
