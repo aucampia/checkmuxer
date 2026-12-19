@@ -707,9 +707,17 @@ func (s *appSession) selectRepoInOrg(org string, p *repoPlan) error {
 	vars := map[string]string{}
 
 	for name, v := range vis {
-		if !sees(v) {
-			vars[name] = v
+		if sees(v) {
+			continue
 		}
+
+		// Only a selected variable takes a list of repositories.
+		if v != visibilitySelected {
+			return fmt.Errorf("%s's variable %s is visible to %s repositories, which leaves out %s; make it visible to all or selected repositories",
+				org, name, v, p.repo.FullName)
+		}
+
+		vars[name] = v
 	}
 
 	if !secret && len(vars) == 0 {
