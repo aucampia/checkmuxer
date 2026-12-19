@@ -124,18 +124,21 @@ func TestGitHubAppStopsOnARateLimitWhereverItHitsOne(t *testing.T) {
 	}
 }
 
-// wantLastRequest checks that the last request GitHub got is the one fail
-// answered, so nothing was asked of it after.
+// wantLastRequest checks that the request fail answered, the first that
+// matched it, is the last GitHub got, so nothing was asked of it after, not
+// even the same call again.
 func wantLastRequest(t *testing.T, w *spec.AppWorld, fail githubfake.Failure) {
 	t.Helper()
 
 	reqs := w.Fake.Requests()
-	if len(reqs) == 0 {
-		t.Fatal("GitHub got no request")
+
+	failed := slices.IndexFunc(reqs, func(r githubfake.Request) bool { return r.Method == fail.Method && r.Path == fail.Path })
+	if failed < 0 {
+		t.Fatalf("GitHub got no %s %s", fail.Method, fail.Path)
 	}
 
-	if last := reqs[len(reqs)-1]; last.Method != fail.Method || last.Path != fail.Path {
-		t.Errorf("last request = %s %s, want %s %s", last.Method, last.Path, fail.Method, fail.Path)
+	for _, r := range reqs[failed+1:] {
+		t.Errorf("GitHub got %s %s after the rate limit", r.Method, r.Path)
 	}
 }
 
