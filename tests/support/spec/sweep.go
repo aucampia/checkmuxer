@@ -42,6 +42,7 @@ type SweepCase struct {
 const (
 	faultStatus    = "500"
 	faultRateLimit = "rate limit"
+	faultReadOnly  = "read-only"
 )
 
 // sweepDirs are the world's directories whose files the sweep tracks: the
@@ -57,8 +58,9 @@ var sweepDirs = []string{"data", "downloads", "home", "given"}
 // run it checks the rules of every `github app` command, and lists what
 // breaks them.
 //
-// A run breaking a rule fails the test, unless known names it, as
-// "CASE | FAULT", with why; a run known names that breaks none fails it
+// A run breaking a rule fails the test, unless known names the run and
+// the rule, as "CASE | FAULT | RULE", such as "... | 500 at PUT ... | B5",
+// with the bug; a run and rule known names that no longer breaks fails it
 // too, so the list keeps up with the fixes.
 func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	t.Helper()
@@ -75,22 +77,33 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 		seen[name] = true
 		mu.Unlock()
 
-		why, isKnown := known[name]
+		byRule := map[string][]string{}
 
-		switch {
-		case isKnown && len(problems) == 0:
-			t.Errorf("%q is listed as a known failure (%s), but breaks no rule now: take it off the list", name, why)
-		case isKnown:
-			t.Logf("known failure (%s):\n  %s", why, strings.Join(problems, "\n  "))
-		case len(problems) > 0:
-			t.Errorf("%s breaks the rules:\n  %s", name, strings.Join(problems, "\n  "))
+		for _, p := range problems {
+			rule, _, _ := strings.Cut(p, ":")
+			byRule[rule] = append(byRule[rule], p)
+		}
+
+		for _, key := range slices.Sorted(maps.Keys(known)) {
+			run, rule := splitKnown(key)
+			if run == name && len(byRule[rule]) == 0 {
+				t.Errorf("%q is listed as a known failure (%s), but doesn't break %s now: take it off the list", name, known[key], rule)
+			}
+		}
+
+		for _, rule := range slices.Sorted(maps.Keys(byRule)) {
+			if why, ok := known[name+" | "+rule]; ok {
+				t.Logf("known failure (%s):\n  %s", why, strings.Join(byRule[rule], "\n  "))
+			} else {
+				t.Errorf("%s breaks %s:\n  %s", name, rule, strings.Join(byRule[rule], "\n  "))
+			}
 		}
 	}
 
 	t.Cleanup(func() {
-		for _, name := range slices.Sorted(maps.Keys(known)) {
-			if !seen[name] {
-				t.Errorf("%q is listed as a known failure, but no run has that name", name)
+		for _, key := range slices.Sorted(maps.Keys(known)) {
+			if run, _ := splitKnown(key); !seen[run] {
+				t.Errorf("%q is listed as a known failure, but no run has that name", key)
 			}
 		}
 	})
@@ -101,6 +114,26 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 			sweepCase(t, c, judge)
 		})
 	}
+}
+
+// splitKnown splits a known failure's name into its run's and its rule.
+func splitKnown(key string) (run, rule string) {
+	before, after, ok := strings.CutLast(key, " | ")
+	if !ok {
+		return key, ""
+	}
+
+	return before, after
+}
+
+// tagged are problems, each prefixed with the rule it breaks.
+func tagged(rule string, problems []string) []string {
+	out := make([]string, 0, len(problems))
+	for _, p := range problems {
+		out = append(out, rule+": "+p)
+	}
+
+	return out
 }
 
 type judgeFunc func(t *testing.T, name string, problems []string)
@@ -132,7 +165,7 @@ func sweepCase(t *testing.T, c SweepCase, judge judgeFunc) {
 	if res.ExitCode == 0 {
 		problems = c.succeeded(t, w, before)
 	} else {
-		problems = append(problems, refusal(before, base, res)...)
+		problems = append(problems, tagged("B4", refusal(before, base, res))...)
 	}
 
 	judge(t, c.Name+" | base", problems)
@@ -192,7 +225,7 @@ func (c SweepCase) faults(w *AppWorld, before, base snapshot) []fault {
 	// A read-only directory fails writes in it, but not for root.
 	if os.Geteuid() != 0 {
 		for _, dir := range base.writtenDirs(before) {
-			out = append(out, fault{name: "read-only " + dir, dir: dir})
+			out = append(out, fault{name: faultReadOnly + " " + dir, dir: dir})
 		}
 	}
 
@@ -225,16 +258,16 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 
 	var problems []string
 
-	problems = append(problems, fingerprintsHeld(before, after, res)...)
-	problems = append(problems, keysKept(before, after, base, res)...)
-	problems = append(problems, otherAppsLeftAlone(t, w, c.App, before, after)...)
+	problems = append(problems, tagged("B2", fingerprintsHeld(before, after, res))...)
+	problems = append(problems, tagged("B3", keysKept(before, after, base, res))...)
+	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, after))...)
 
 	if res.ExitCode != 0 {
-		problems = append(problems, refusal(before, after, res)...)
+		problems = append(problems, tagged("B4", refusal(before, after, res))...)
 	}
 
 	if f.fail != nil && f.fail.ResetIn > 0 {
-		return append(problems, stoppedAtRateLimit(w, f, res)...)
+		return append(problems, tagged("B1", stoppedAtRateLimit(w, f, res))...)
 	}
 
 	if res.ExitCode == 0 {
@@ -245,7 +278,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	// finishes the job.
 	again := c.run(t, w, c.nextArgs(res, args))
 	if again.ExitCode != base.exit {
-		return append(problems, fmt.Sprintf("running it again exits %d, not %d as without the fault:\n%s",
+		return append(problems, fmt.Sprintf("B5: running it again exits %d, not %d as without the fault:\n%s",
 			again.ExitCode, base.exit, indent(again.Stdout+again.Stderr)))
 	}
 
@@ -263,7 +296,7 @@ func (c SweepCase) finished(t *testing.T, w *AppWorld, before, got, base snapsho
 	}
 
 	if d := diffLines(base.lines(), got.lines()); d != "" {
-		problems = append(problems, how+", but the end state isn't the one a run without the fault leaves:\n"+indent(d))
+		problems = append(problems, "B5: "+how+", but the end state isn't the one a run without the fault leaves:\n"+indent(d))
 	}
 
 	return problems
@@ -281,12 +314,12 @@ func (c SweepCase) succeeded(t *testing.T, w *AppWorld, before snapshot) []strin
 
 	for _, repo := range c.Given {
 		if !others[repo] {
-			problems = append(problems, w.CredsProblems(repo, c.App)...)
+			problems = append(problems, tagged("B7", w.CredsProblems(repo, c.App))...)
 		}
 	}
 
 	if !c.Forgets {
-		problems = append(problems, w.RecordProblems(t, c.App)...)
+		problems = append(problems, tagged("B9", w.RecordProblems(t, c.App))...)
 	}
 
 	return problems
