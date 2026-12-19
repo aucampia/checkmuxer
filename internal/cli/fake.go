@@ -292,6 +292,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		}
 	}()
 
+	//nolint:gocritic // Signals reach the command directly, below; the fake waits for it to end, so its end completes the check runs.
 	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(append(outsideTheJob(env.environ()), srv.environ()...), job.environ...)
@@ -356,6 +357,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	if !c.NoFinalize {
 		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+"run checkmuxer finalize, as a workflow's last step does")
 
+		//nolint:gocritic // As the command's: finalize runs to its end, as a workflow's last step does.
 		finalize := exec.CommandContext(context.Background(), job.checkmuxer, "finalize")
 		finalize.Dir, finalize.Env = c.Dir, cmd.Env
 		finalize.Stdout, finalize.Stderr = env.Stdout, env.Stderr

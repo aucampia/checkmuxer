@@ -17,6 +17,7 @@ func (j Journal) Lock() (func() error, error) {
 		return nil, err
 	}
 
+	//nolint:gocritic // A lock file, never written; O_RDWR, since flock over NFS takes an exclusive lock only on a file open for writing.
 	f, err := os.OpenFile(filepath.Join(j.Dir, lockFile), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err

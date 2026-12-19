@@ -2,12 +2,16 @@
 
 // Package gorules holds checkmuxer's ruleguard rules, which golangci-lint's
 // gocritic runs; see https://go-ruleguard.github.io/by-example/.
+//
+// A rule sees one expression or statement, so a value passed through a
+// variable of another type, such as a key path turned into a string first,
+// escapes it.
 package gorules
 
 import "github.com/quasilyte/go-ruleguard/dsl"
 
-// keyPathCompare refuses == and != on two key paths, constants included:
-// two spellings, such as a/./b or a symbolic link, can name one file. Only a
+// keyPathCompare refuses comparing key paths by their spelling: two
+// spellings, such as a/./b or a symbolic link, can name one file. Only a
 // comparison with "", for a path that isn't set, is let be.
 func keyPathCompare(m dsl.Matcher) {
 	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
@@ -16,42 +20,86 @@ func keyPathCompare(m dsl.Matcher) {
 		Where(m["a"].Type.Is("ghapp.KeyPath") && m["b"].Type.Is("ghapp.KeyPath") &&
 			m["a"].Text != `""` && m["b"].Text != `""`).
 		Report(`compare key paths with SameFile: two spellings can name one file`)
+
+	m.Match(`string($a) == $b`, `string($a) != $b`, `$b == string($a)`, `$b != string($a)`).
+		Where(m["a"].Type.Is("ghapp.KeyPath") && m["b"].Text != `""`).
+		Report(`compare key paths with SameFile: two spellings can name one file`)
+
+	m.Match(`switch $a { $*_ }`).
+		Where(m["a"].Type.Is("ghapp.KeyPath")).
+		Report(`compare key paths with SameFile: two spellings can name one file`)
+
+	m.Match(`$m[$a]`).
+		Where(m["a"].Type.Is("ghapp.KeyPath") && m["m"].Type.Is("map[ghapp.KeyPath]$_")).
+		Report(`key paths as map keys are compared by spelling: two spellings can name one file`)
+
+	m.Match(`slices.Contains($_, $a)`, `slices.Index($_, $a)`).
+		Where(m["a"].Type.Is("ghapp.KeyPath")).
+		Report(`compare key paths with SameFile: two spellings can name one file`)
 }
 
 // overwriteInPlace refuses writing over a file in place, which a failure
 // leaves half written and which writes over what may not be the command's
 // own: a file is made with O_EXCL, appended to, or replaced whole.
 func overwriteInPlace(m dsl.Matcher) {
-	m.Match(`os.WriteFile($*_)`, `os.Create($*_)`).
+	m.Match(`os.WriteFile($*_)`, `os.Create($*_)`, `os.Truncate($*_)`).
 		Report(`don't overwrite a file in place: make it with O_EXCL, or replace it whole with atomicfile.WriteFile`)
 
+	m.Match(`$f.Truncate($_)`).
+		Where(m["f"].Type.Is("*os.File")).
+		Report(`don't overwrite a file in place: make it with O_EXCL, or replace it whole with atomicfile.WriteFile`)
+
+	// Truncating, or writing from the start of a file that is there.
 	m.Match(`os.OpenFile($_, $flags, $_)`).
-		Where(m["flags"].Text.Matches(`\bO_TRUNC\b`) && !m["flags"].Text.Matches(`\bO_EXCL\b`)).
-		Report(`don't overwrite a file in place: make it with O_EXCL, or replace it whole with atomicfile.WriteFile`)
+		Where(!m["flags"].Text.Matches(`\bO_EXCL\b`) &&
+			(m["flags"].Text.Matches(`\bO_TRUNC\b`) ||
+				m["flags"].Text.Matches(`\b(O_WRONLY|O_RDWR)\b`) && !m["flags"].Text.Matches(`\bO_APPEND\b`))).
+		Report(`don't overwrite a file in place: make it with O_EXCL, append to it, or replace it whole with atomicfile.WriteFile`)
 
-	// The rules above read the flags' spelling, which a name for them hides.
+	// The rule above reads the flags' spelling, which a name for them hides.
 	m.Match(`os.OpenFile($_, $flags, $_)`).
 		Where(!m["flags"].Text.Matches(`\bO_[A-Z]+\b`)).
-		Report(`spell os.OpenFile's flags out at the call, so whether it truncates can be seen`)
+		Report(`spell os.OpenFile's flags out at the call, so whether it overwrites can be seen`)
 }
 
 // errorText refuses deciding anything from an error's text, which changes
 // between versions and callers; use errors.Is or errors.As.
 func errorText(m dsl.Matcher) {
-	m.Match(`strings.Contains($e.Error(), $_)`, `strings.HasPrefix($e.Error(), $_)`, `strings.HasSuffix($e.Error(), $_)`).
+	m.Match(`strings.$f($e.Error(), $*_)`, `strings.$f($_, $e.Error())`).
+		Where(m["e"].Type.Implements("error") &&
+			m["f"].Text.Matches(`^(Contains|ContainsAny|ContainsFunc|ContainsRune|Count|Cut|CutPrefix|CutSuffix|EqualFold|HasPrefix|HasSuffix|Index|IndexAny|IndexByte|IndexFunc|IndexRune|LastIndex|LastIndexAny|LastIndexByte|LastIndexFunc|Compare)$`)).
+		Report(`don't decide from an error's text: use errors.Is or errors.As`)
+
+	m.Match(`$e.Error() == $_`, `$e.Error() != $_`, `$_ == $e.Error()`, `$_ != $e.Error()`).
+		Where(m["e"].Type.Implements("error")).
+		Report(`don't decide from an error's text: use errors.Is or errors.As`)
+
+	m.Match(`switch $e.Error() { $*_ }`).
+		Where(m["e"].Type.Implements("error")).
+		Report(`don't decide from an error's text: use errors.Is or errors.As`)
+
+	m.Match(`$re.MatchString($e.Error())`, `regexp.MatchString($_, $e.Error())`).
 		Where(m["e"].Type.Implements("error")).
 		Report(`don't decide from an error's text: use errors.Is or errors.As`)
 }
 
-// droppedErrors refuses a list of errors assigned to _, which errcheck's
+// droppedErrors refuses a list of errors left unread, which errcheck's
 // check-blank doesn't see.
 func droppedErrors(m dsl.Matcher) {
 	m.Match(`_ = $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) []error`)).
 		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
 
+	m.Match(`$f($*_)`).
+		Where(m["f"].Type.Is(`func($*_) []error`) && m["$$"].Node.Parent().Is(`ExprStmt`)).
+		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+
 	m.Match(`$_, _ := $f($*_)`, `$_, _ = $f($*_)`).
 		Where(m["f"].Type.Is(`func($*_) ($_, []error)`)).
+		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
+
+	m.Match(`$f($*_)`).
+		Where(m["f"].Type.Is(`func($*_) ($_, []error)`) && m["$$"].Node.Parent().Is(`ExprStmt`)).
 		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
 
 	m.Match(`$_, $_, _ := $f($*_)`, `$_, $_, _ = $f($*_)`).
@@ -59,12 +107,15 @@ func droppedErrors(m dsl.Matcher) {
 		Report(`handle the []error result, or keep it dropped with a //nolint that says why`)
 }
 
-// uncancellableWait refuses waits that no context can stop: time.Sleep, and
-// exec.Command, whose process outlives its caller's cancellation.
+// uncancellableWait refuses waits that no context can stop: time.Sleep,
+// exec.Command, and exec.CommandContext with a context nothing cancels.
 func uncancellableWait(m dsl.Matcher) {
 	m.Match(`time.Sleep($_)`).
 		Report(`a wait can be cancelled: select on time.After and the context's Done`)
 
 	m.Match(`exec.Command($*_)`).
 		Report(`a wait can be cancelled: use exec.CommandContext`)
+
+	m.Match(`exec.CommandContext(context.Background(), $*_)`, `exec.CommandContext(context.TODO(), $*_)`).
+		Report(`a wait can be cancelled: pass exec.CommandContext the caller's context`)
 }

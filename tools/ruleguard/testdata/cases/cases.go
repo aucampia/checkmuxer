@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,8 +21,22 @@ func keyPathCompare(a, b ghapp.KeyPath, s string) {
 	_ = a == ghapp.KeyPath("keys/app.pem") // want `compare key paths with SameFile`
 	_ = "keys/app.pem" != b                // want `compare key paths with SameFile`
 	_ = a == "" || "" != b
-	_ = string(a) == s
+	_ = string(a) == s // want `compare key paths with SameFile`
+	_ = s != string(b) // want `compare key paths with SameFile`
+	_ = string(a) == ""
+	_ = slices.Contains([]ghapp.KeyPath{b}, a) // want `compare key paths with SameFile`
+	_ = slices.Index([]ghapp.KeyPath{b}, a)    // want `compare key paths with SameFile`
+	_ = slices.Contains([]string{s}, s)
 	_ = a.SameFile(b)
+
+	switch a { // want `compare key paths with SameFile`
+	case b:
+	}
+
+	kept := map[ghapp.KeyPath]bool{}
+	kept[a] = true // want `key paths as map keys are compared by spelling`
+	_ = kept[b]    // want `key paths as map keys are compared by spelling`
+	_ = map[string]bool{}[s]
 }
 
 const truncate = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
@@ -34,14 +50,36 @@ func overwriteInPlace(path string) {
 	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_TRUNC, 0o600)
 	_, _ = os.OpenFile(path, truncate, 0o600) // want `spell os.OpenFile's flags out at the call`
 	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_TRUNC, 0o600) // want `don't overwrite a file in place`
+	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)            // want `don't overwrite a file in place`
+	_, _ = os.OpenFile(path, os.O_RDWR, 0o600)                          // want `don't overwrite a file in place`
+	_, _ = os.OpenFile(path, os.O_RDONLY, 0)
+	_ = os.Truncate(path, 0) // want `don't overwrite a file in place`
+
+	if f, err := os.Open(path); err == nil {
+		_ = f.Truncate(0) // want `don't overwrite a file in place`
+	}
 	_, _ = os.CreateTemp("", "x")
 }
 
 func errorText(err error, s string) {
-	_ = strings.Contains(err.Error(), "404")    // want `don't decide from an error's text`
-	_ = strings.HasPrefix(err.Error(), "HTTP")  // want `don't decide from an error's text`
-	_ = strings.HasSuffix(err.Error(), "limit") // want `don't decide from an error's text`
+	_ = strings.Contains(err.Error(), "404")                  // want `don't decide from an error's text`
+	_ = strings.HasPrefix(err.Error(), "HTTP")                // want `don't decide from an error's text`
+	_ = strings.HasSuffix(err.Error(), "limit")               // want `don't decide from an error's text`
+	_ = strings.EqualFold(err.Error(), "eof")                 // want `don't decide from an error's text`
+	_ = strings.Index(err.Error(), "limit")                   // want `don't decide from an error's text`
+	_ = strings.Contains("a 404 b", err.Error())              // want `don't decide from an error's text`
+	_ = err.Error() == "EOF"                                  // want `don't decide from an error's text`
+	_ = "EOF" != err.Error()                                  // want `don't decide from an error's text`
+	_ = regexp.MustCompile("40[34]").MatchString(err.Error()) // want `don't decide from an error's text`
+	_, _ = regexp.MatchString("40[34]", err.Error())          // want `don't decide from an error's text`
+
+	switch err.Error() { // want `don't decide from an error's text`
+	case "EOF":
+	}
+
 	_ = strings.Contains(s, "404")
+	_ = strings.TrimSpace(err.Error())
 	_ = errors.Is(err, os.ErrNotExist)
 }
 
@@ -64,6 +102,10 @@ func droppedErrors(c cases) {
 	_ = check()        // want `handle the \[\]error result`
 	p, n, _ := pages() // want `handle the \[\]error result`
 	p, n, _ = pages()  // want `handle the \[\]error result`
+	check()            // want `handle the \[\]error result`
+	records()          // want `handle the \[\]error result`
+	c.records()        // want `handle the \[\]error result`
+	record()
 	r, errs := records()
 	errs = check()
 	p, n, errs = pages()
@@ -75,6 +117,8 @@ func uncancellableWait(ctx context.Context) {
 	time.Sleep(time.Second)  // want `a wait can be cancelled`
 	_ = exec.Command("true") // want `a wait can be cancelled`
 	_ = exec.CommandContext(ctx, "true")
+	_ = exec.CommandContext(context.Background(), "true") // want `pass exec.CommandContext the caller's context`
+	_ = exec.CommandContext(context.TODO(), "true")       // want `pass exec.CommandContext the caller's context`
 
 	select {
 	case <-ctx.Done():
