@@ -124,9 +124,11 @@ output instead. `--job-log live` or `--job-log at-end` chooses either.
 
 `begin --fifo --eval NAME` prints the shell code that sets the FIFOs up for
 the rest of a script, with `exec`, and ends the check from an `EXIT` trap, so
-`eval` does the setup in one line:
+`eval` does the setup in one line. It sets no shell options, so `set -e`
+stops the script at its first failure, whose exit code the trap passes on:
 
 ```sh
+set -eu
 eval "$(checkmuxer begin --fifo --eval docs-eval)"
 uv sync --group docs
 sphinx-build -W -b html docs build/html
