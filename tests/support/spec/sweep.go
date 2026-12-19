@@ -102,7 +102,10 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 
 	t.Cleanup(func() {
 		for _, key := range slices.Sorted(maps.Keys(known)) {
-			if run, _ := splitKnown(key); !seen[run] {
+			run, _ := splitKnown(key)
+
+			// Root makes no read-only fault, as faults says.
+			if !seen[run] && (os.Geteuid() != 0 || !strings.Contains(run, " | "+faultReadOnly+" ")) {
 				t.Errorf("%q is listed as a known failure, but no run has that name", key)
 			}
 		}
