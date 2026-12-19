@@ -489,7 +489,7 @@ func remoteHost(remote string) string {
 
 // lockRecord takes the App record's lock for a command that writes it.
 func (s *appSession) lockRecord() (*ghapp.RecordFile, error) {
-	return ghapp.LockRecord(ghapp.RecordPath(s.dataDir), func() {
+	return ghapp.LockRecord(s.ctx, ghapp.RecordPath(s.dataDir), func() {
 		s.warnf("another checkmuxer command has the App record open; waiting for it")
 	})
 }

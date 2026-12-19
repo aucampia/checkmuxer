@@ -335,7 +335,7 @@ func TestRecordLocking(t *testing.T) {
 		t.Error("saved without the lock")
 	}
 
-	locked, err := ghapp.LockRecord(path, nil)
+	locked, err := ghapp.LockRecord(t.Context(), path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestRecordLocking(t *testing.T) {
 	done := make(chan *ghapp.RecordFile)
 
 	go func() {
-		second, err := ghapp.LockRecord(path, func() { close(waited) })
+		second, err := ghapp.LockRecord(t.Context(), path, func() { close(waited) })
 		if err != nil {
 			t.Error(err)
 		}
@@ -358,6 +358,14 @@ func TestRecordLocking(t *testing.T) {
 	}()
 
 	<-waited
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := ghapp.LockRecord(ctx, path, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("ghapp.LockRecord with its context ended = %v", err)
+	}
+
 	locked.Close()
 
 	second := <-done

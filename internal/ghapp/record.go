@@ -1,6 +1,7 @@
 package ghapp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
@@ -156,9 +158,14 @@ func ReadRecord(path string) (*RecordFile, error) {
 	return f, f.read()
 }
 
+// lockPoll is how often LockRecord tries the lock again while another
+// command holds it.
+const lockPoll = 200 * time.Millisecond
+
 // LockRecord takes the record's lock, held until Close, then reads it.
-// waiting is called when another command holds the lock.
-func LockRecord(path string, waiting func()) (*RecordFile, error) {
+// waiting is called when another command holds the lock; it then tries
+// again until it gets it, or ctx ends.
+func LockRecord(ctx context.Context, path string, waiting func()) (*RecordFile, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -168,16 +175,28 @@ func LockRecord(path string, waiting func()) (*RecordFile, error) {
 		return nil, err
 	}
 
-	if err := flock(lock, unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		if waiting != nil {
-			waiting()
+	for first := true; ; first = false {
+		err := flock(lock, unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			break
 		}
 
-		err = flock(lock, unix.LOCK_EX)
-		if err != nil {
+		if !errors.Is(err, unix.EWOULDBLOCK) {
 			_ = lock.Close()
 
 			return nil, &os.PathError{Op: "flock", Path: lock.Name(), Err: err}
+		}
+
+		if first && waiting != nil {
+			waiting()
+		}
+
+		select {
+		case <-ctx.Done():
+			_ = lock.Close()
+
+			return nil, fmt.Errorf("waiting for the App record's lock: %w", ctx.Err())
+		case <-time.After(lockPoll):
 		}
 	}
 
