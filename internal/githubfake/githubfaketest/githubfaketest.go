@@ -19,7 +19,12 @@ func New(tb testing.TB, cfg githubfake.Config) *githubfake.Server {
 	}
 
 	s := githubfake.NewUnstarted(cfg)
-	tb.Cleanup(s.Start(l))
+	stop := s.Start(l)
+	tb.Cleanup(func() {
+		if err := stop(); err != nil {
+			tb.Error(err)
+		}
+	})
 
 	return s
 }

@@ -317,11 +317,14 @@ func (s *Server) appRepoInstallation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteInstallation(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
 
 	s.mu.Lock()
 	in := s.installations[id]
-	ok := in != nil && in.AppID == callerApp(r)
+	ok = in != nil && in.AppID == callerApp(r)
 
 	if ok {
 		delete(s.installations, id)
@@ -338,7 +341,10 @@ func (s *Server) deleteInstallation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) appInstallationToken(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
 
 	s.mu.Lock()
 	in := s.installations[id]
@@ -359,7 +365,11 @@ func (s *Server) appInstallationToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) installationRepos(w http.ResponseWriter, r *http.Request) {
 	token, _ := bearer(r)
 	idStr, ok := strings.CutPrefix(token, installTokenBase)
-	id, _ := strconv.ParseInt(idStr, 10, 64)
+
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		ok = false
+	}
 
 	s.mu.Lock()
 	in := s.installations[id]
@@ -826,7 +836,10 @@ func (s *Server) setOrgItemRepos(kind string) http.HandlerFunc {
 
 func (s *Server) changeOrgItemRepo(kind string, add bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
 
 		s.mu.Lock()
 		item := s.orgItems(kind, r.PathValue("org"))[r.PathValue(keyName)]
@@ -1128,4 +1141,16 @@ func (s *Server) setOrgItem(kind, org, name string, item OrgItem) {
 // String describes an installation, for test failures.
 func (in Installation) String() string {
 	return fmt.Sprintf("installation %d of app %d on %s, %s %v", in.ID, in.AppID, in.Account, in.Selection, in.Repos)
+}
+
+// pathID is the path's numeric id, or answers 404, as GitHub does for a
+// path whose id isn't a number.
+func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Not Found")
+		return 0, false
+	}
+
+	return id, true
 }

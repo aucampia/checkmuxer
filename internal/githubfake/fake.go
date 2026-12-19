@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -220,14 +221,23 @@ func NewUnstarted(cfg Config) *Server {
 }
 
 // Start serves the fake on l until the returned function stops it, which
-// closes l and the connections open to it.
-func (s *Server) Start(l net.Listener) (stop func()) {
+// closes l and the connections open to it, and returns why serving stopped
+// if not for that.
+func (s *Server) Start(l net.Listener) (stop func() error) {
 	s.url = "http://" + l.Addr().String()
 	srv := &http.Server{Handler: s.handler, ReadHeaderTimeout: 10 * time.Second}
+	served := make(chan error, 1)
 
-	go func() { _ = srv.Serve(l) }()
+	go func() { served <- srv.Serve(l) }()
 
-	return func() { _ = srv.Close() }
+	return func() error {
+		err := srv.Close()
+		if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+			err = errors.Join(serveErr, err)
+		}
+
+		return err
+	}
 }
 
 // URL is the base URL, to use as GITHUB_API_URL.
@@ -276,7 +286,12 @@ func (s *Server) Requests() []Request {
 
 func (s *Server) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "reading the request body: "+err.Error())
+			return
+		}
+
 		r.Body = io.NopCloser(bytes.NewReader(body))
 
 		s.mu.Lock()

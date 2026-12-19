@@ -141,7 +141,7 @@ type fakeServer struct {
 	paint colour.Painter
 	fake  *githubfake.Server
 	addr  string
-	stop  func()
+	stop  func() error
 	flags *fakeFlags
 }
 
@@ -272,13 +272,21 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	if err != nil {
 		return err
 	}
-	defer srv.stop()
+	defer func() {
+		if err := srv.stop(); err != nil {
+			fmt.Fprintf(env.Stderr, "%sthe fake stopped serving: %v\n", fakePrefix(env.Err), err)
+		}
+	}()
 
 	job, err := newFakeJob(env)
 	if err != nil {
 		return err
 	}
-	defer job.remove()
+	defer func() {
+		if err := job.remove(); err != nil {
+			fmt.Fprintf(env.Stderr, "%scould not remove the job's directory: %v\n", fakePrefix(env.Err), err)
+		}
+	}()
 
 	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...)
 	cmd.Dir = c.Dir
@@ -327,7 +335,9 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	go func() {
 		for sig := range sigs {
 			if sig == syscall.SIGTERM {
-				_ = cmd.Process.Signal(sig)
+				if err := cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+					fmt.Fprintf(env.Stderr, "%scould not pass on %v: %v\n", fakePrefix(env.Err), sig, err)
+				}
 			}
 		}
 	}()
@@ -360,7 +370,12 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+"  "+env.Err.Conclusion(cmp.Or(cr.Conclusion, cr.Status), cr.Describe()))
 	}
 
-	if err := srv.writeReport(env.Stderr, &ranCommand{dir: c.Dir, argv: argv, exitCode: exitCode, stepSummary: job.stepSummary()}); err != nil {
+	summary, err := job.stepSummary()
+	if err != nil {
+		return err
+	}
+
+	if err := srv.writeReport(env.Stderr, &ranCommand{dir: c.Dir, argv: argv, exitCode: exitCode, stepSummary: summary}); err != nil {
 		return err
 	}
 
@@ -395,18 +410,14 @@ func newFakeJob(env *Env) (*fakeJob, error) {
 
 	for _, sub := range []string{"bin", "runner"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o700); err != nil {
-			job.remove()
-
-			return nil, err
+			return nil, errors.Join(err, job.remove())
 		}
 	}
 
 	// A link named checkmuxer, so that a binary named otherwise, such as
 	// the one go run builds, is found by that name.
 	if err := os.Symlink(self, job.checkmuxer); err != nil {
-		job.remove()
-
-		return nil, err
+		return nil, errors.Join(err, job.remove())
 	}
 
 	path := filepath.Join(dir, "bin")
@@ -423,13 +434,18 @@ func newFakeJob(env *Env) (*fakeJob, error) {
 	return job, nil
 }
 
-func (j *fakeJob) stepSummary() string {
-	data, _ := os.ReadFile(filepath.Join(j.dir, "step-summary.md"))
+// stepSummary is what the command wrote to GITHUB_STEP_SUMMARY, which is
+// nothing when it didn't write the file.
+func (j *fakeJob) stepSummary() (string, error) {
+	data, err := os.ReadFile(filepath.Join(j.dir, "step-summary.md"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
 
-	return string(data)
+	return string(data), err
 }
 
-func (j *fakeJob) remove() { _ = os.RemoveAll(j.dir) }
+func (j *fakeJob) remove() error { return os.RemoveAll(j.dir) }
 
 // outsideTheJob drops the variables of a GitHub Actions job the fake runs
 // in, such as GITHUB_RUN_ID, so the command sees the same job, and makes the
@@ -515,7 +531,6 @@ func (c *GitHubFakeServeCmd) Run(env *Env) error {
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	<-sigs
 	signal.Stop(sigs)
-	srv.stop()
 
-	return srv.writeReport(env.Stderr, nil)
+	return errors.Join(srv.stop(), srv.writeReport(env.Stderr, nil))
 }
