@@ -420,7 +420,7 @@ func (s *appSession) giveHolderKey(holder string, key *ghapp.Key) error {
 			return err
 		}
 
-		if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", holder, "--body", key.Fingerprint)); err != nil {
+		if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", holder, "--body", s.fingerprintArg(key))); err != nil {
 			return &staleFingerprintError{err: err}
 		}
 
@@ -456,7 +456,7 @@ func (s *appSession) giveHolderKey(holder string, key *ghapp.Key) error {
 	}
 
 	if err := s.ghChange(gh("api", methodFlag, "PATCH", "orgs/"+holder+"/actions/variables/"+varFingerprint,
-		"-f", "name="+varFingerprint, "-f", "value="+key.Fingerprint, "--silent")); err != nil {
+		"-f", "name="+varFingerprint, "-f", "value="+s.fingerprintArg(key), "--silent")); err != nil {
 		return &staleFingerprintError{err: err}
 	}
 
@@ -500,13 +500,13 @@ func (s *appSession) selectedRepoNames(org string) ([]string, error) {
 func (s *appSession) replaceStored(app *ghapp.App, key *ghapp.Key) error {
 	switch app.KeyStore {
 	case ghapp.StoreFile:
-		return s.local("replace the stored key "+app.KeyFile+" with "+key.Fingerprint+", mode 0600", func() error {
+		return s.local("replace the stored key "+app.KeyFile+" with "+key.Describe()+", mode 0600", func() error {
 			return ghapp.ReplaceKeyFile(app.KeyFile, key.PEM)
 		})
 	case ghapp.StoreKeyring:
 		account := s.keyringAccount(app)
 
-		return s.local("replace the stored key in the system keyring, "+ghapp.KeyringService+" "+account+", with "+key.Fingerprint, func() error {
+		return s.local("replace the stored key in the system keyring, "+ghapp.KeyringService+" "+account+", with "+key.Describe(), func() error {
 			return ghapp.Keyring{}.Set(account, key)
 		})
 	}

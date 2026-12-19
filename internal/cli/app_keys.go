@@ -83,7 +83,12 @@ func issuer(app *ghapp.App) string {
 // deleteKeyFile deletes a key file only the secret it went into is to
 // hold, as B4 says.
 func (s *appSession) deleteKeyFile(key *ghapp.Key) error {
-	return s.local("delete the key file "+key.Describe()+", which only the secret is to hold", func() error {
+	desc := "delete the key file " + key.Describe()
+	if key.Fingerprint == "" {
+		desc = "delete the new key's file"
+	}
+
+	return s.local(desc+", which only the secret is to hold", func() error {
 		return os.Remove(key.Path)
 	})
 }

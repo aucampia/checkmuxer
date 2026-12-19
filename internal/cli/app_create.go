@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/setup"
@@ -99,11 +100,14 @@ type regOpts struct {
 
 // registration is an app about to be registered.
 type registration struct {
-	owner   string
-	isOrg   bool
-	name    string
-	store   string
-	keyFile string
+	owner string
+	isOrg bool
+	name  string
+	// randomName says name has a random suffix, which a dry run doesn't
+	// show, since the real run picks another.
+	randomName bool
+	store      string
+	keyFile    string
 	// orgVars are the organization's app variables there already.
 	orgVars map[string]string
 }
@@ -175,6 +179,8 @@ func (s *appSession) prepareRegistration(o regOpts) (*registration, error) {
 		if err != nil {
 			return nil, err
 		}
+
+		reg.randomName = !reg.isOrg
 	}
 
 	return reg, s.checkStore(reg, o.repo, free)
@@ -224,9 +230,12 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 	return nil
 }
 
+// appNamePrefix starts every app name checkmuxer picks.
+const appNamePrefix = "checkmuxer-"
+
 func appName(owner string, isOrg bool) (string, error) {
 	if isOrg {
-		return "checkmuxer-" + owner, nil
+		return appNamePrefix + owner, nil
 	}
 
 	buf := make([]byte, suffixBytes)
@@ -234,7 +243,7 @@ func appName(owner string, isOrg bool) (string, error) {
 		return "", err
 	}
 
-	return "checkmuxer-" + hex.EncodeToString(buf), nil
+	return appNamePrefix + hex.EncodeToString(buf), nil
 }
 
 func (reg *registration) ownerDesc() string {
@@ -247,13 +256,23 @@ func (reg *registration) ownerDesc() string {
 
 // describeRegistration is what a dry run of create says.
 func (s *appSession) describeRegistration(reg *registration) {
-	manifest, _ := json.MarshalIndent( //nolint:errchkjson // A manifest always marshals.
-		setup.NewManifest(reg.name, "http://127.0.0.1:PORT/callback"), "  ", "  ")
+	name := reg.name
+	if reg.randomName {
+		name = appNamePrefix + "<random>"
+	}
 
-	s.sayf("Would register the GitHub App %s for %s on %s, with the manifest:\n\n  %s\n", s.bold(reg.name), reg.ownerDesc(), s.host, manifest)
+	// Without HTML escaping, so the placeholders read as they are.
+	var manifest strings.Builder
+
+	enc := json.NewEncoder(&manifest)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("  ", "  ")
+	_ = enc.Encode(setup.NewManifest(name, "http://127.0.0.1:<port>/callback")) //nolint:errchkjson // A manifest always marshals.
+
+	s.sayf("Would register the GitHub App %s for %s on %s, with the manifest:\n\n  %s", s.bold(name), reg.ownerDesc(), s.host, manifest.String())
 	s.sayf("Would put its key in key store %s:", s.bold(reg.store))
 
-	placeholder := &ghapp.App{Owner: reg.owner, Slug: reg.name}
+	placeholder := &ghapp.App{Owner: reg.owner, Slug: name}
 	key := &ghapp.Key{}
 
 	switch reg.store {

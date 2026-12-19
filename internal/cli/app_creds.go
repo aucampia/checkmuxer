@@ -21,13 +21,16 @@ func appVarValues(app *ghapp.App, fingerprint string) [][2]string {
 }
 
 // missingIdentity lists the app's id, client id and slug variables, with
-// their values, that vars lacks; workflows need all three to use the app.
+// their values, that vars lacks and the app knows; workflows need all three
+// to use the app.
 func missingIdentity(app *ghapp.App, vars map[string]string) [][2]string {
+	known := map[string]bool{varID: app.ID != 0, varClientID: app.ClientID != "", varSlug: app.Slug != ""}
+
 	var out [][2]string
 
 	vals := appVarValues(app, "")
 	for _, kv := range vals[:len(vals)-1] {
-		if vars[kv[0]] == "" && kv[1] != "" && kv[1] != "0" {
+		if vars[kv[0]] == "" && known[kv[0]] {
 			out = append(out, kv)
 		}
 	}
@@ -35,11 +38,43 @@ func missingIdentity(app *ghapp.App, vars map[string]string) [][2]string {
 	return out
 }
 
+// shownVarValues is appVarValues, with a placeholder in a dry run for each
+// value that isn't known until the app or key is made.
+func (s *appSession) shownVarValues(app *ghapp.App, key *ghapp.Key) [][2]string {
+	vals := appVarValues(app, s.fingerprintArg(key))
+	if s.apply {
+		return vals
+	}
+
+	for i, kv := range vals {
+		switch {
+		case kv[0] == varID && app.ID == 0:
+			vals[i][1] = "<app-id>"
+		case kv[0] == varClientID && kv[1] == "":
+			vals[i][1] = "<client-id>"
+		case kv[0] == varSlug && kv[1] == "":
+			vals[i][1] = "<slug>"
+		}
+	}
+
+	return vals
+}
+
+// fingerprintArg is key's fingerprint, or in a dry run a placeholder for a
+// key not made yet.
+func (s *appSession) fingerprintArg(key *ghapp.Key) string {
+	if key.Fingerprint == "" && !s.apply {
+		return "<new-key-fingerprint>"
+	}
+
+	return key.Fingerprint
+}
+
 // setRepoCreds gives a repository the app's variables and key. The
 // fingerprint variable is set last, once the secret holds the key it names,
 // so a failure never leaves it naming a key the secret doesn't hold.
 func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key) error {
-	vals := appVarValues(app, key.Fingerprint)
+	vals := s.shownVarValues(app, key)
 	for _, kv := range vals[:len(vals)-1] {
 		if err := s.ghChange(gh("variable", "set", kv[0], "--repo", repo, "--body", kv[1])); err != nil {
 			return err
@@ -50,7 +85,7 @@ func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key) e
 		return err
 	}
 
-	if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", repo, "--body", key.Fingerprint)); err != nil {
+	if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", repo, "--body", s.fingerprintArg(key))); err != nil {
 		return fmt.Errorf("%s's secret holds the key %s, but setting its %s failed, so it may name another key; run this again: %w",
 			repo, key.Fingerprint, varFingerprint, err)
 	}
@@ -90,7 +125,7 @@ func (s *appSession) setOrgCreds(org string, app *ghapp.App, key *ghapp.Key, vis
 		return orgCallError(err, "setting "+org+"'s secret")
 	}
 
-	for _, kv := range appVarValues(app, key.Fingerprint) {
+	for _, kv := range s.shownVarValues(app, key) {
 		_, exists := existing[kv[0]]
 		if err := s.setOrgVariable(org, kv[0], kv[1], visibility, exists); err != nil {
 			return err

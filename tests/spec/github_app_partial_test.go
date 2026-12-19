@@ -616,3 +616,47 @@ func TestGitHubAppSetupWritesTheKeyWhenRecordingTheAppFails(t *testing.T) {
 
 	wantContains(t, "stderr", res.Stderr, "--key-file "+keyFile)
 }
+
+func TestGitHubAppDryRunsShowPlaceholdersForValuesNotKnownYet(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		world func(t *testing.T, w *spec.AppWorld)
+		args  []string
+		want  []string
+	}{
+		{
+			world: func(*testing.T, *spec.AppWorld) {},
+			args:  []string{"create", "--key-store", "file"},
+			want:  []string{"GitHub App checkmuxer-<random> for", `"name": "checkmuxer-<random>"`, `"redirect_url": "http://127.0.0.1:<port>/callback"`},
+		},
+		{
+			world: func(*testing.T, *spec.AppWorld) {},
+			args:  []string{"create", "--owner", spec.AppOrg},
+			want: []string{"name=" + spec.VarID + " -f 'value=<app-id>'", "name=" + spec.VarClientID + " -f 'value=<client-id>'",
+				"name=" + spec.VarFingerprint + " -f 'value=<new-key-fingerprint>'"},
+		},
+		{
+			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.UserAppFileStore(t) },
+			args:  []string{"install", "--repo", spec.UserRepo, "--key-source", "new"},
+			want:  []string{spec.VarFingerprint + " --repo octo-user/tools --body '<new-key-fingerprint>'", "delete the new key's file"},
+		},
+		{
+			world: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				w.UserAppFileStore(t, spec.UserRepo)
+				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+			},
+			args: []string{"key", "rotate"},
+			want: []string{"--body '<new-key-fingerprint>'", "with the new key, mode 0600"},
+		},
+	} {
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		tt.world(t, w)
+
+		res := w.App(t, tt.args...)
+		wantExit(t, res, 0)
+		wantContains(t, "stdout", res.Stdout, tt.want...)
+		wantLacks(t, "stdout", res.Stdout, `\u003c`, "PORT", "value=0 ", "value= ", "--body ''", "with ,")
+	}
+}

@@ -138,7 +138,10 @@ through `gh`, and share these rules:
 - They change nothing unless given `--apply`: without it they say what they
   would do, and with it they echo each command that changes something as it
   runs, prefixed `$`. A key passed to `gh` goes on its stdin, shown as
-  `(private key SHA256:... on stdin)`, never by value or path.
+  `(private key SHA256:... on stdin)`, never by value or path. A value not
+  known until the real run, such as the app's id, its name's random suffix or
+  a new key's fingerprint, shows as a placeholder, as in `<app-id>`,
+  `checkmuxer-<random>` and `<new-key-fingerprint>`.
 - Keys are named by their `SHA256:` fingerprint, as the app's settings page
   shows it.
 - A step that GitHub has no API for opens the browser on the page that does
