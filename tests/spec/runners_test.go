@@ -69,9 +69,13 @@ func TestMiseStoppingTasksCancelsTheirChecks(t *testing.T) {
 	t.Parallel()
 	spec.Require(t, "mise", "bash")
 
+	// The tasks still running when style fails, each in its slow build.
+	stopped := []string{"tee", "fifo", "eval"}
+
 	fake := spec.Fake(t)
 	dir := spec.Fixture(t, "mise")
-	env := spec.ActionsEnv(t, fake).With(miseEnv(dir)...).With(spec.Fail("lint")...).With(spec.Pause("lint")...).With(spec.Slow(failTool)...)
+	env := spec.ActionsEnv(t, fake).With(miseEnv(dir)...).With(spec.Fail("lint")...).With(spec.Slow(failTool)...).
+		With(spec.WaitForSlow(t.TempDir(), len(stopped), "lint")...)
 
 	res := spec.Run(t, spec.Options{Env: env, Dir: dir, Path: []string{spec.FakeTools()}}, "mise", "run", "validate")
 	if res.TimedOut || res.ExitCode == 0 {
@@ -82,9 +86,16 @@ func TestMiseStoppingTasksCancelsTheirChecks(t *testing.T) {
 		t.Errorf("style = %+v, want failure", run)
 	}
 
-	for _, run := range fake.CheckRuns() {
-		if run.Name != "style" && run.Status == "completed" && run.Conclusion != "cancelled" {
-			t.Errorf("check run %q completed as %s after mise stopped it, want cancelled or left open", run.Name, run.Conclusion)
+	runs := byName(t, fake)
+	for _, name := range stopped {
+		run, ok := runs[name]
+		if !ok {
+			t.Errorf("no check run %q, want one for each task mise stopped", name)
+			continue
+		}
+
+		if run.Status == "completed" && run.Conclusion != "cancelled" {
+			t.Errorf("check run %q completed as %s after mise stopped it, want cancelled or left open", name, run.Conclusion)
 		}
 	}
 }

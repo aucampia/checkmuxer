@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -51,8 +52,13 @@ func Slow(tools ...string) []string {
 	return []string{"CHECKMUXER_SPEC_SLOW", strings.Join(tools, ",")}
 }
 
-// Pause is the environment that makes the named fake tools wait two
-// seconds first.
-func Pause(tools ...string) []string {
-	return []string{"CHECKMUXER_SPEC_PAUSE", strings.Join(tools, ",")}
+// WaitForSlow is the environment that makes the slow fake tools leave a
+// file in dir as they start, and the named fake tools wait for n such
+// files before they run, so they fail only once the slow ones have started.
+func WaitForSlow(dir string, n int, tools ...string) []string {
+	return []string{
+		"CHECKMUXER_SPEC_STARTED", dir,
+		"CHECKMUXER_SPEC_WAIT", strings.Join(tools, ","),
+		"CHECKMUXER_SPEC_WAIT_FOR", strconv.Itoa(n),
+	}
 }
