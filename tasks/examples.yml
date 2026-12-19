@@ -122,8 +122,10 @@ tasks:
     internal: true
     vars:
       TOOLS: '{{get .EXAMPLE_TOOLS .EXAMPLE}}'
+      # On the PATH the example runs with: mise's for the patched examples,
+      # which _reports:patched uses, and the caller's for the others.
       HAS_TOOLS: >-
-        {{.MISE_EXEC}} sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
+        {{if has .EXAMPLE .PATCHED_EXAMPLES}}{{.MISE_EXEC}} {{end}}sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
     cmds:
       - task: _reports
         if: '{{.HAS_TOOLS}}'
