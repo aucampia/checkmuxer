@@ -1,0 +1,78 @@
+name: Probe
+on:
+  pull_request:
+    branches:
+      - main
+permissions: {}
+jobs:
+  probe:
+    name: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: write
+      id-token: write
+    steps:
+      - name: OIDC
+        run: |
+          echo "ACTIONS_ID_TOKEN_REQUEST_URL set: ${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
+          echo "ACTIONS_ID_TOKEN_REQUEST_TOKEN set: ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+yes}"
+          if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            curl -sS -o /dev/null -w 'OIDC request: HTTP %{http_code}\n' \
+              -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=probe"
+          fi
+          echo "ACTIONS_RUNTIME_TOKEN in a run step: ${ACTIONS_RUNTIME_TOKEN:+yes}"
+          echo "ACTIONS_RESULTS_URL in a run step: ${ACTIONS_RESULTS_URL:+yes}"
+      - name: Pass the runtime token on
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const t = process.env.ACTIONS_RUNTIME_TOKEN || '';
+            const u = process.env.ACTIONS_RESULTS_URL || '';
+            core.info(`in the action: token ${t ? 'yes' : 'no'}, results url ${u ? 'yes' : 'no'}`);
+            core.exportVariable('PROBE_RUNTIME_TOKEN', t);
+            core.exportVariable('PROBE_RESULTS_URL', u);
+      - name: Upload an artifact from a run step
+        run: |
+          set -euo pipefail
+          payload="$(cut -d. -f2 <<<"${PROBE_RUNTIME_TOKEN}" | tr '_-' '/+')"
+          while (( ${#payload} % 4 )); do payload+='='; done
+          scp="$(base64 -d <<<"${payload}" | jq -r .scp)"
+          ids="$(tr ' ' '\n' <<<"${scp}" | grep '^Actions.Results:')"
+          run_id="$(cut -d: -f2 <<<"${ids}")"
+          job_id="$(cut -d: -f3 <<<"${ids}")"
+          svc="${PROBE_RESULTS_URL%/}/twirp/github.actions.results.api.v1.ArtifactService"
+          mkdir -p probe && echo "uploaded from a run step at $(date -u +%FT%TZ)" > probe/hello.txt
+          (cd probe && zip -q ../probe.zip hello.txt)
+          created="$(curl -sS -X POST "${svc}/CreateArtifact" -H "Authorization: Bearer ${PROBE_RUNTIME_TOKEN}" -H 'Content-Type: application/json' \
+            -d "$(jq -n --arg r "${run_id}" --arg j "${job_id}" '{workflow_run_backend_id:$r, workflow_job_run_backend_id:$j, name:"probe-from-run-step", version:4}')")"
+          echo "CreateArtifact ok: $(jq -r .ok <<<"${created}")"
+          url="$(jq -r .signed_upload_url <<<"${created}")"
+          curl -sS -o /dev/null -w 'blob PUT: HTTP %{http_code}\n' -X PUT -H 'x-ms-blob-type: BlockBlob' --data-binary @probe.zip "${url}"
+          size="$(stat -c %s probe.zip)"
+          hash="sha256:$(sha256sum probe.zip | cut -d' ' -f1)"
+          curl -sS -X POST "${svc}/FinalizeArtifact" -H "Authorization: Bearer ${PROBE_RUNTIME_TOKEN}" -H 'Content-Type: application/json' \
+            -d "$(jq -n --arg r "${run_id}" --arg j "${job_id}" --arg s "${size}" --arg h "${hash}" '{workflow_run_backend_id:$r, workflow_job_run_backend_id:$j, name:"probe-from-run-step", size:$s, hash:{value:$h}}')"
+          echo
+      - name: Make a file for upload-artifact
+        run: echo "uploaded by upload-artifact at $(date -u +%FT%TZ)" > probe-action.txt
+      - name: Upload an artifact with upload-artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-from-action
+          path: probe-action.txt
+          retention-days: 1
+      - name: List this run's artifacts with GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[] | [.name, .size_in_bytes] | @tsv'
+      - name: Annotations, then wait inside the step
+        run: |
+          echo "::notice title=probe::notice during the step"
+          echo "::warning title=probe::warning during the step"
+          echo "annotated at $(date -u +%FT%TZ); waiting 180s"
+          sleep 180
+      - name: Wait after the annotated step
+        run: sleep 180
