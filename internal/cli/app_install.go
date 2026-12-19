@@ -673,13 +673,17 @@ func (s *appSession) giveRepoCreds(p *repoPlan, in installOpts) error {
 
 		return nil
 	case sourceOrg:
-		if p.repoSecret && in.force {
-			if err := s.deleteRepoCreds(full, p.repoVars, true); err != nil {
-				return err
-			}
+		// The repository's own credentials go only once the organization's
+		// reach it, so a refusal keeps the key it has.
+		if err := s.selectRepoInOrg(owner, p); err != nil {
+			return err
 		}
 
-		return s.selectRepoInOrg(owner, p)
+		if p.repoSecret && in.force {
+			return s.deleteRepoCreds(full, p.repoVars, true)
+		}
+
+		return nil
 	}
 
 	return s.setRepoCreds(full, p.app, p.key)
