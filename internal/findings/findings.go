@@ -53,7 +53,6 @@ func Parse(format string, data []byte) ([]Finding, error) {
 	}
 }
 
-//nolint:tagliatelle // SARIF's own field names.
 type sarifDoc struct {
 	Version string `json:"version"`
 	Runs    []struct {

@@ -24,7 +24,6 @@ type App struct {
 	KeyPEM string
 }
 
-//nolint:gochecknoglobals // Made once per test process.
 var (
 	appKeys     [2]App
 	appKeysOnce sync.Once
@@ -37,7 +36,7 @@ func Apps(t *testing.T) (App, App) {
 
 	appKeysOnce.Do(func() {
 		for i := range appKeys {
-			key, err := rsa.GenerateKey(rand.Reader, 2048) //nolint:mnd // GitHub's key size.
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
 			if err != nil {
 				panic(err)
 			}

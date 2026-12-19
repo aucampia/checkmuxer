@@ -35,6 +35,8 @@ func (k CredentialKind) String() string {
 		return "GitHub App"
 	case CredentialGitHubToken:
 		return "GITHUB_TOKEN"
+	case CredentialNone:
+		return "none"
 	default:
 		return "none"
 	}

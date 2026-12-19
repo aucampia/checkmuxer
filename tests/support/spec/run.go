@@ -64,7 +64,7 @@ func Start(t *testing.T, opts Options, argv ...string) *Process {
 
 	p := &Process{timedOut: make(chan struct{})}
 
-	p.cmd = exec.Command(argv[0], argv[1:]...) //nolint:noctx // The deadline kills the whole session.
+	p.cmd = exec.Command(argv[0], argv[1:]...)
 	p.cmd.Dir = opts.Dir
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	p.cmd.Stdin = strings.NewReader(opts.Stdin)
@@ -260,7 +260,7 @@ func WaitForFile(t *testing.T, path string) {
 // groupProcesses lists the processes in process group pgid, one a line,
 // as ps shows them.
 func groupProcesses(pgid int) string {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,args=").Output() //nolint:noctx // ps doesn't hang.
+	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,args=").Output()
 	if err != nil {
 		return "ps: " + err.Error()
 	}

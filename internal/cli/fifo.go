@@ -109,7 +109,7 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 		return err
 	}
 
-	cmd := exec.Command(exe, "collect", "--dir", sc.journal.Dir, "--key", opened.Key, "--scope", opened.Scope) //nolint:gosec,noctx // The collector outlives begin.
+	cmd := exec.Command(exe, "collect", "--dir", sc.journal.Dir, "--key", opened.Key, "--scope", opened.Scope)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 
 	if opened.JobLog == state.JobLogLive {

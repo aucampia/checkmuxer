@@ -1,65 +1,146 @@
+# golangci-lint v2 configuration, run with `task golangci-lint`.
+#
+# The standard set plus the linters listed under enable, the ones that add
+# value for checkmuxer. A golangci-lint bump adds no linter by itself; add new
+# ones here when they are worth it.
 version: "2"
 
 linters:
-  # Start from every linter and switch off the ones that don't fit, so linters
-  # added in later golangci-lint releases are picked up automatically.
-  default: all
-
-  # Deprecated linters stay off, and so do abandoned ones: switch on only
-  # linters whose upstream is maintained.
-  disable:
-    - gomodguard # superseded by gomodguard_v2
-    - wsl # superseded by wsl_v5
-    - exhaustruct # superseded by exhaustruct_v5
-    - cyclop # complexity metrics are noise for a small CLI
-    - gocognit
-    - gocyclo
-    - maintidx
-    - nestif
-    - funlen
-    - depguard # import allowlist; useless without a configured list
-    - err113 # dynamic leaf errors are fine in a CLI
-    - exhaustive # switches with a default are deliberate
-    - exhaustruct_v5 # zero-value structs are idiomatic
-    - lll
-    - mnd
-    - nlreturn
-    - noinlineerr
-    - nonamedreturns
-    - varnamelen
-    - wsl_v5
-    - forbidigo # fmt.Fprint to the given writers is the CLI's output
-    - wrapcheck # os errors already name the path and operation
-    - errcheck # deferred Close and fmt.Fprint errors are not actionable here
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  # golangci-lint v2 has no linter presets, so the rest are listed. Left out:
+  # linters for frameworks checkmuxer doesn't use (slog, SQL, testify,
+  # zerolog, Prometheus, Ginkgo, protobuf, ...); linters that need project
+  # config (depguard, gomodguard_v2, importas, goheader, forbidigo);
+  # complexity linters (cyclop, gocognit, gocyclo, funlen, nestif, maintidx;
+  # a score threshold says little about whether code is clear); linters that
+  # duplicate others (predeclared and godoclint report what revive does,
+  # intrange and copyloopvar what modernize does); linters that conflict with
+  # how the code is written (testpackage, paralleltest and tparallel, since
+  # spec tests share package state; gochecknoglobals and gochecknoinits;
+  # tagliatelle, since the JSON formats are GitHub's); err113, which wants a
+  # sentinel for every CLI error message; wrapcheck, since os errors already
+  # name the operation and path; gosmopolitan, since checkmuxer has no i18n;
+  # and style rules that are arbitrary rather than idiomatic Go: micro-
+  # optimisation (perfsprint, prealloc), thresholds (goconst, lll, mnd,
+  # interfacebloat, varnamelen), layout and ordering (decorder, funcorder,
+  # grouper, tagalign, embeddedstructfieldcheck, nlreturn, wsl_v5), and
+  # house rules of their own (ireturn, nilnil, iface, inamedparam,
+  # noinlineerr, nonamedreturns, exhaustruct_v5).
+  enable:
+    # Bugs and error handling.
+    - asasalint # []any passed as one any to a variadic.
+    - bodyclose
+    - containedctx # A stored context outlives its call; pass it as an argument.
+    - contextcheck
+    - durationcheck
+    - errchkjson
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - forcetypeassert
+    - gochecksumtype # Type switches over sealed interfaces miss a case.
+    - makezero
+    - musttag
+    - nilerr
+    - nilnesserr
+    - noctx
+    - nosprintfhostport # Breaks IPv6 hosts.
+    - reassign
+    - recvcheck
+    - unparam
+    - wastedassign
+    # Simplification and consistency.
+    - canonicalheader # Non-canonical keys miss in a direct http.Header map lookup.
+    - dupword
+    - exptostd # x/exp helpers that have moved into the standard library.
+    - mirror
+    - nakedret
+    - unconvert
+    - usestdlibvars
+    # Security.
+    - bidichk # Trojan Source bidi characters.
+    - asciicheck
+    - gosec
+    # Directives and policy.
+    - gocheckcompilerdirectives # Broken //go: directives.
+    - godox
+    - gomoddirectives # replace and retract directives left in go.mod.
+    - goprintffuncname # Printf-like funcs named so vet checks their format.
+    - nolintlint
+    # Idiomatic Go, as Effective Go and go.dev/doc/comment describe it.
+    - dogsled # Too many blank identifiers in one assignment.
+    - errname # Error types end in Error, sentinels start with Err.
+    - godot # Doc comments are sentences.
+    - iotamixing # iota and plain values mixed in one const block.
+    - whitespace # Blank lines at the start or end of a block.
+    # Modern Go and tests; mostly autofixable.
+    - modernize
+    - testableexamples # Examples without an Output comment never run.
+    - thelper # Test helpers without t.Helper() report the wrong line.
+    - usetesting
+    # General.
+    - dupl # Copied blocks drift: a fix lands in one copy, not the other.
+    - gocritic
+    - misspell
+    - revive
 
   settings:
+    errcheck:
+      # The CLI's output to the writers it is given; nothing to do if it fails.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    exhaustive:
+      # A default case doesn't count: adding a value to one of checkmuxer's
+      # enums must flag every switch that doesn't handle it.
+      default-signifies-exhaustive: false
     gocritic:
       enabled-checks:
         - regexpSimplify
+    godox:
+      # The default keywords also match the word "bug" in prose.
+      keywords:
+        - TODO
+        - FIXME
+    gosec:
+      # checkmuxer runs the commands it is given and reads and writes files at
+      # paths from its state dir and its flags, so variable paths and commands
+      # are its normal case. Rule descriptions are from
+      # https://github.com/securego/gosec/blob/master/RULES.md.
+      excludes:
+        - G204 # Audit use of command execution
+        - G304 # File path provided as taint input
+        - G702 # Command injection via taint analysis
+        - G703 # Path traversal via taint analysis
+    nolintlint:
+      # Every exclusion names its linter and gives its reason.
+      require-explanation: true
+      require-specific: true
     revive:
       enable-default-rules: true
       rules:
         - name: unnecessary-format
-    tagliatelle:
-      case:
-        rules:
-          # GitHub's API, and the state journal, use snake_case.
-          json: snake
 
   exclusions:
     rules:
-      # Repeated literals in tests read better than constants.
-      - path: _test\.go
-        linters:
-          - goconst
-      # Tests read the files they wrote.
-      - path: _test\.go
-        linters:
-          - gosec
-        text: G304
-      # The spec helpers build and run checkmuxer, and read and copy the
-      # repository's own files.
-      - path: tests/support/spec/
-        linters:
-          - gosec
-        text: G204|G304|G703
+      # Deferred Close of files that are read, or of an append-only log:
+      # nothing to do if it fails.
+      - linters:
+          - errcheck
+        source: '^\s*defer [\w.]+\.Close\(\)'
+      # noctx: only HTTP calls stay checked. Every exec.Command here runs
+      # without a context on purpose: it outlives its caller, as the collector
+      # and the browser opener do, or can't hang.
+      - linters:
+          - noctx
+        text: "^os/exec\\.Command must not be called"
+
+issues:
+  # Report every finding, not only the first 50 per linter and 3 of a kind.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Report every finding on a line, not only the first; otherwise one gosec
+  # rule can hide another at the same position.
+  uniq-by-line: false

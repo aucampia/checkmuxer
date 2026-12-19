@@ -280,7 +280,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	}
 	defer job.remove()
 
-	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...) //nolint:gosec // Running the given command is the point.
+	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(append(outsideTheJob(env.environ()), srv.environ()...), job.environ...)
 
@@ -342,7 +342,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	if !c.NoFinalize {
 		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+"run checkmuxer finalize, as a workflow's last step does")
 
-		finalize := exec.CommandContext(context.Background(), job.checkmuxer, "finalize") //nolint:gosec // checkmuxer itself, through the job's link.
+		finalize := exec.CommandContext(context.Background(), job.checkmuxer, "finalize")
 		finalize.Dir, finalize.Env = c.Dir, cmd.Env
 		finalize.Stdout, finalize.Stderr = env.Stdout, env.Stderr
 

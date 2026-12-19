@@ -281,7 +281,6 @@ func TestRunCodeScanningUploadsTheSARIF(t *testing.T) {
 			up.CommitSHA, up.Ref, up.CheckoutURI, dir)
 	}
 
-	//nolint:tagliatelle // SARIF's own field names.
 	var doc struct {
 		Runs []struct {
 			AutomationDetails struct {

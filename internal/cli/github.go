@@ -177,7 +177,7 @@ func writeKey(path, pem string) error {
 		return fmt.Errorf("writing the private key: %w", err)
 	}
 
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // The path the user chose.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("writing the private key: %w", err)
 	}
@@ -206,7 +206,7 @@ func (c *GitHubAppSetupCmd) ghCommands(clientID string) []ghCommand {
 		repos = []string{"OWNER/NAME"}
 	}
 
-	cmds := make([]ghCommand, 0, 2*len(repos)) //nolint:mnd // Two commands a repository.
+	cmds := make([]ghCommand, 0, 2*len(repos))
 
 	for _, r := range repos {
 		cmds = append(cmds,
@@ -254,15 +254,15 @@ func (c *GitHubAppSetupCmd) report(w io.Writer, p colour.Painter, serverURL stri
 }
 
 func runGH(ctx context.Context, env *Env, cmd ghCommand, keyFile string) error {
-	run := exec.CommandContext(ctx, cmd.args[0], cmd.args[1:]...) //nolint:gosec // Our own arguments.
+	run := exec.CommandContext(ctx, cmd.args[0], cmd.args[1:]...)
 	run.Stdout, run.Stderr = env.Stdout, env.Stderr
 
 	if cmd.stdinKey {
-		f, err := os.Open(keyFile) //nolint:gosec // The key file this command wrote.
+		f, err := os.Open(keyFile)
 		if err != nil {
 			return err
 		}
-		defer f.Close() //nolint:errcheck // Read only.
+		defer f.Close()
 
 		run.Stdin = f
 	}
@@ -280,7 +280,7 @@ func openBrowser(url string) error {
 		opener = "open"
 	}
 
-	cmd := exec.Command(opener, url) //nolint:noctx,gosec // Left running, since the browser outlives it; url is our own.
+	cmd := exec.Command(opener, url)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

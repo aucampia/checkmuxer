@@ -102,14 +102,13 @@ func openLog(path string) (*os.File, error) {
 		return nil, err
 	}
 
-	//nolint:gosec // The path is the session's log in the state directory.
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 }
 
 // ReadTail reads the end of the log at path into tail, reading at most
 // maxBytes from the end and starting at a line. A missing log is empty.
 func ReadTail(path string, maxBytes int64, tail *runner.Tail) error {
-	f, err := os.Open(path) //nolint:gosec // The path is the session's log in the state directory.
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

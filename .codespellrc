@@ -1,3 +1,4 @@
 [codespell]
 skip = mise.lock,uv.lock,Cargo.lock,pnpm-lock.yaml,go.sum
 check-hidden = true
+ignore-words-list = decorder

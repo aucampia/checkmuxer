@@ -405,7 +405,7 @@ func requirePipefail(t *testing.T, shell []string) {
 
 	spec.Require(t, shell[0])
 
-	if err := exec.Command(shell[0], append(shell[1:], "-c", "set -o pipefail")...).Run(); err != nil { //nolint:noctx,gosec // A quick probe.
+	if err := exec.Command(shell[0], append(shell[1:], "-c", "set -o pipefail")...).Run(); err != nil {
 		t.Skipf("%v has no set -o pipefail", shell)
 	}
 }

@@ -18,7 +18,6 @@ import (
 	"testing"
 )
 
-//nolint:gochecknoglobals // Set once by TestMain for every spec test.
 var binary, repoRoot, coverDir string
 
 // CoverDirVar names the directory, an absolute path, that a checkmuxer built
@@ -26,7 +25,6 @@ var binary, repoRoot, coverDir string
 // coverage.
 const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
 
-//nolint:gochecknoglobals // Once per test process.
 var sourcesRead sync.Once
 
 // Build builds checkmuxer into a temporary directory, for TestMain, and

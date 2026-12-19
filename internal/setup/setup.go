@@ -112,7 +112,6 @@ func (f *Flow) Listen(ctx context.Context) (string, error) {
 	return f.base() + "/", nil
 }
 
-//nolint:gochecknoglobals // Parsed once.
 var startPage = template.Must(template.New("start").Parse(`<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Register {{.Name}}</title></head>
@@ -126,7 +125,6 @@ var startPage = template.Must(template.New("start").Parse(`<!DOCTYPE html>
 </html>
 `))
 
-//nolint:gochecknoglobals // Parsed once.
 var donePage = template.Must(template.New("done").Parse(`<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><title>{{.}}</title></head>

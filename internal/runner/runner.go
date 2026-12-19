@@ -55,7 +55,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 		return Result{}, errors.New("no command given")
 	}
 
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // Running the given command is the point.
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdin = opts.Stdin
 
 	var p *pipes

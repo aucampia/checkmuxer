@@ -221,7 +221,6 @@ func stableSummary(summary string) string {
 
 // sarifResults reads the tool's name and the results from a SARIF document.
 func sarifResults(sarif []byte) (string, []reportResult) {
-	//nolint:tagliatelle // SARIF's own field names.
 	var doc struct {
 		Runs []struct {
 			Tool struct {

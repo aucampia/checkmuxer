@@ -427,7 +427,6 @@ func (c *RunCmd) checkName(env *Env, argv []string) string {
 	return filepath.Base(argv[0])
 }
 
-//nolint:ireturn // The reporter is chosen at run time.
 func newReporter(ctx context.Context, cfg config.Config, log logger) (checks.Reporter, error) {
 	if cfg.DryRun {
 		return &checks.DryRun{Log: log.notice}, nil
@@ -459,6 +458,8 @@ func newReporter(ctx context.Context, cfg config.Config, log logger) (checks.Rep
 		default:
 			return nil, fmt.Errorf("the GitHub App's token: %w", err)
 		}
+	case config.CredentialNone:
+		return nil, errors.New("no credential")
 	default:
 		return nil, errors.New("no credential")
 	}
