@@ -307,7 +307,7 @@ func mergeSources(sources []appSource) (appSource, error) {
 }
 
 func (s *appSession) noAppError(owner string, isOrg bool) error {
-	create := "checkmuxer github app create"
+	create := s.cmd("create")
 	if isOrg {
 		create += " --owner " + owner
 	}
@@ -335,7 +335,7 @@ func (s *appSession) pickApp(rec *ghapp.RecordFile, owner string) (*ghapp.App, e
 
 	switch len(apps) {
 	case 0:
-		return nil, fmt.Errorf("the App record has no app on %s; create one with `checkmuxer github app create`", s.host)
+		return nil, fmt.Errorf("the App record has no app on %s; create one with `%s`", s.host, s.cmd("create"))
 	case 1:
 		return apps[0], nil
 	}

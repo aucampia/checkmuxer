@@ -78,18 +78,27 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 			return err
 		}
 
-		s.sayf("\nInstall it on a repository next:\n\n  %s\n", s.notice(installHint(app)))
+		s.installHint(app)
 
 		return nil
 	})
 }
 
-func installHint(app *ghapp.App) string {
+// installHint says how to install the app next, one command a line, so
+// each can be copied.
+func (s *appSession) installHint(app *ghapp.App) {
+	targets := []string{"--repo=" + app.Owner + "/NAME", "--current-repo"}
 	if app.OwnerType == ghapp.OwnerOrganization {
-		return "checkmuxer github app install --repo " + app.Owner + "/NAME   (or --org " + app.Owner + ")"
+		targets = append(targets, "--org="+app.Owner, "--current-org")
 	}
 
-	return "checkmuxer github app install --repo " + app.Owner + "/NAME"
+	s.sayf("\nInstall it next, with one of:\n")
+
+	for _, t := range targets {
+		s.sayf("  %s", s.notice(s.cmd("install "+t)))
+	}
+
+	s.sayf("")
 }
 
 type regOpts struct {
@@ -115,8 +124,8 @@ type registration struct {
 // noAppYet stops when the record has an app of owner already.
 func (s *appSession) noAppYet(rec *ghapp.RecordFile, owner string) error {
 	if app := rec.Record.Find(s.server, owner); app != nil {
-		return fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `checkmuxer github app delete --owner %s`",
-			owner, app.Slug, s.host, owner)
+		return fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `%s`",
+			owner, app.Slug, s.host, s.cmd("delete --owner "+owner))
 	}
 
 	return nil
@@ -308,7 +317,13 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 		return nil, nil, err
 	}
 
-	fmt.Fprintf(s.env.Stderr, "Open %s to register the GitHub App %s on GitHub.\n", s.env.Err.Notice(start), s.env.Err.Bold(reg.name))
+	if s.browse {
+		fmt.Fprintf(s.env.Stderr, "Opening the registration page: %s\n", s.env.Err.Notice(start))
+	} else {
+		fmt.Fprintf(s.env.Stderr, "Required user action: go to the registration page: %s\n", s.env.Err.Notice(start))
+	}
+
+	fmt.Fprintf(s.env.Stderr, "Required user action: register the GitHub App %s on GitHub there.\n", s.env.Err.Bold(reg.name))
 
 	if s.browse {
 		s.openBrowser(start)

@@ -210,6 +210,6 @@ func TestColourGitHubAppCreate(t *testing.T) {
 	opts.Env = opts.Env.With("FORCE_COLOR", "1", "BROWSER", "")
 
 	proc := spec.StartCheckmuxer(t, opts, "github", "app", "create", "--key-store", "file", "--no-browser", "--apply")
-	proc.WaitForStderr(t, regexp.MustCompile(`Open \x1b\[36mhttp://127\.0\.0\.1:\d+/\x1b\[0m `))
+	proc.WaitForStderr(t, regexp.MustCompile(`registration page: \x1b\[36mhttp://127\.0\.0\.1:\d+/\x1b\[0m`))
 	proc.KillSession()
 }

@@ -126,7 +126,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 	for _, fp := range orphans {
 		s.warnf("the key %s is orphaned: held by nothing, it still signs as the app until it is deleted on %s; "+
-			"then drop it with `checkmuxer github app key forget --owner %s --key %s --apply`", fp, settings, app.Owner, fp)
+			"then drop it with `%s`", fp, settings, s.cmd("key forget --owner "+app.Owner+" --key "+fp+" --apply"))
 	}
 }
 
@@ -163,7 +163,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 		}
 
 		if k.Stored {
-			return fmt.Errorf("the key %s is the one in key store %s; rotate it first with `checkmuxer github app key rotate`", c.Key, app.KeyStore)
+			return fmt.Errorf("the key %s is the one in key store %s; rotate it first with `%s`", c.Key, app.KeyStore, s.cmd("key rotate"))
 		}
 
 		scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
@@ -277,7 +277,7 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 	holders := scan.holders(old)
 	if len(holders) == 0 && !storeHolds {
 		if entry != nil && entry.Orphaned {
-			return fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `checkmuxer github app key forget --key %s`", old, old)
+			return fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `%s`", old, s.cmd("key forget --key "+old))
 		}
 
 		return fmt.Errorf("nothing holds the key %s, so there is nothing to give a new key to", old)

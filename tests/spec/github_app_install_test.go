@@ -159,7 +159,7 @@ func TestGitHubAppInstallDeletesAKeyFileOnceTheSecretHasIt(t *testing.T) {
 	fp := spec.Fingerprint(t, w.Keys[2])
 
 	// The app is installed already, so the install page is skipped.
-	wantContains(t, "stdout", res.Stdout, "installed on octo-user/tools already", "delete the key file "+fp+" ("+keyFile+")")
+	wantContains(t, "stdout", res.Stdout, "installed on octo-user/tools already", "deleting the key file "+fp+" ("+keyFile+")")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 
 	if _, err := os.Stat(keyFile); !os.IsNotExist(err) {

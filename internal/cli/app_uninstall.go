@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -255,7 +254,7 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 
 		if inst.RepositorySelection == visibilityAll {
 			s.sayf("The app's installation is on all of %s's repositories; uninstalling it by API would remove it from every one.", owner)
-			s.openPage("the installation's settings, to switch to \"Only select repositories\" without "+full, s.installationURL(app, inst.ID))
+			s.openPage("the installation's settings", "switch it there to \"Only select repositories\" without "+full, s.installationURL(app, inst.ID))
 
 			return nil
 		}
@@ -273,7 +272,7 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 			})
 		}
 
-		s.openPage("the installation's settings, to remove "+full+" from it", s.installationURL(app, inst.ID))
+		s.openPage("the installation's settings", "remove "+full+" from it there", s.installationURL(app, inst.ID))
 
 		return nil
 	}
@@ -295,7 +294,7 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 		id = oi.ID
 	}
 
-	s.openPage("the installation's settings, to remove "+full+" from it", s.installationURL(app, id))
+	s.openPage("the installation's settings", "remove "+full+" from it there", s.installationURL(app, id))
 
 	return nil
 }
@@ -352,7 +351,7 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 // and marks it orphaned in the record, or drops it with forget.
 func (s *appSession) orphan(app *ghapp.App, fingerprint string, forget bool) {
 	s.warnf("the key %s is now held by nothing, yet still signs as the app until it is deleted on GitHub", fingerprint)
-	s.openPage("the app's private keys, to delete "+fingerprint, s.appSettingsURL(app, "key_pairs"))
+	s.openPage("the app's private keys", "delete the key "+fingerprint+" there", s.appSettingsURL(app, "key_pairs"))
 
 	if forget {
 		_ = s.local("drop the key "+fingerprint+" from the App record", func() error {
@@ -371,8 +370,8 @@ func (s *appSession) orphan(app *ghapp.App, fingerprint string, forget bool) {
 		return nil
 	})
 
-	s.sayf("Once it is deleted there, drop it from the App record with:\n\n  %s\n",
-		s.notice(fmt.Sprintf("checkmuxer github app key forget --owner %s --key %s --apply", app.Owner, fingerprint)))
+	s.sayf("Required user action: once it is deleted there, drop it from the App record with:\n\n  %s\n",
+		s.notice(s.cmd("key forget --owner "+app.Owner+" --key "+fingerprint+" --apply")))
 }
 
 func (s *appSession) uninstallOrg(org string, forget bool) error {
@@ -502,7 +501,7 @@ func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 		return nil
 	}
 
-	s.openPage("the installation's settings, to uninstall it", s.installationURL(app, oi.ID))
+	s.openPage("the installation's settings", "uninstall it there", s.installationURL(app, oi.ID))
 
 	return nil
 }
@@ -526,6 +525,6 @@ func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) 
 	s.sayf("These repositories keep credentials of their own; take them away with uninstall --repo:\n")
 
 	for _, r := range own {
-		s.sayf("  %s", s.notice("checkmuxer github app uninstall --repo "+r+" --apply"))
+		s.sayf("  %s", s.notice(s.cmd("uninstall --repo "+r+" --apply")))
 	}
 }

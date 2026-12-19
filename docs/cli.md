@@ -145,7 +145,12 @@ through `gh`, and share these rules:
 - Keys are named by their `SHA256:` fingerprint, as the app's settings page
   shows it.
 - A step that GitHub has no API for opens the browser on the page that does
-  it, or prints the URL with `--no-browser`, and says what to do there.
+  it, or prints the URL with `--no-browser`, and says what to do there on a
+  line that starts `Required user action:`. A change on this computer is
+  echoed as it is made, as in `deleting the key file ...`.
+- A command it suggests starts the way checkmuxer was run: `checkmuxer` from
+  `PATH`, a path such as `./checkmuxer` as typed, or `go run .` for a binary
+  that `go run` built.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish.
 - It exits 0 when done, 1 when it refuses or fails, and 2 for wrong flags. A
@@ -257,13 +262,14 @@ checkmuxer github app create [--owner ORG] [--name NAME]
 
 Registers a GitHub App through GitHub's manifest flow, for the user or for
 `--owner`. It listens on a free port of `127.0.0.1` and opens the browser on a
-local page that posts the manifest to GitHub: a private app with no webhook
-and with `checks: write`, `security_events: write` and `metadata: read`. When
-GitHub sends the browser back with a code and the `state` it was given, it
-swaps the code for the app's credentials, puts the key in its
-[store](#key-stores), records the app in the [App record](#the-app-record),
-and prints the `install` command to run next. Without `--apply` it prints the
-manifest, the owner, the store, and what it would set there.
+local page that posts the manifest to GitHub: a private app with no webhook and
+with `checks: write`, `security_events: write` and `metadata: read`. When GitHub
+sends the browser back with a code and the `state` it was given, it swaps the
+code for the app's credentials, puts the key in its [store](#key-stores),
+records the app in the [App record](#the-app-record), and prints the `install`
+commands to run next, one a line: with `--repo=` and `--current-repo`, and for
+an organization's app `--org=` and `--current-org`. Without `--apply` it prints
+the manifest, the owner, the store, and what it would set there.
 
 It stops before registering anything when the owner has an app in the record
 already, naming the `delete` command, when `--owner` is a personal account,

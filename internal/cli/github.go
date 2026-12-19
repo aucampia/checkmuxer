@@ -124,7 +124,7 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 		s.stepDone()
 
 		if repo == "" {
-			s.sayf("\nInstall it on a repository next:\n\n  %s\n", s.notice(installHint(app)))
+			s.installHint(app)
 
 			return nil
 		}
@@ -195,7 +195,7 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 // setupInstallFailed keeps the key when the install fails after the app is
 // registered, and says how to finish.
 func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string) error {
-	finish := "checkmuxer github app install --repo " + repo + " --apply"
+	finish := s.cmd("install --repo " + repo + " --apply")
 
 	if reg.store == ghapp.StoreNone {
 		path, ferr := s.writeFallbackKey(app.Owner, key)
@@ -204,7 +204,7 @@ func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp
 				s.appSettingsURL(app, "key_pairs"), ferr))
 		}
 
-		finish = "checkmuxer github app install --repo " + repo + " --key-file " + shellWord(path) + " --apply"
+		finish = s.cmd("install --repo " + repo + " --key-file " + shellWord(path) + " --apply")
 	}
 
 	fmt.Fprintf(s.env.Stderr, "Finish the install with:\n\n  %s\n\n", finish)

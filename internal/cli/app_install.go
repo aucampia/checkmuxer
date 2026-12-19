@@ -546,21 +546,20 @@ func (s *appSession) generateKey(app *ghapp.App) (*ghapp.Key, error) {
 
 	dir := ghapp.DownloadDir(s.env.Lookup)
 	if !s.apply {
-		s.openPage("the app's private keys, to generate a key", page)
+		s.openPage("the app's private keys", "generate a private key", page)
 		s.sayf("  would wait for the key's download in %s, and move it to %s", dir, s.keysDir())
 
 		return &ghapp.Key{}, nil
 	}
 
+	action := "click \"Generate a private key\" there"
 	if app.Slug == "" {
-		s.sayf("Pick the app %s there, and generate a private key on its page.", orDash(app.ClientID))
-	} else {
-		s.sayf("Click \"Generate a private key\" there.")
+		action = "pick the app " + orDash(app.ClientID) + " there, and generate a private key on its page"
 	}
 
 	waiting := ghapp.KeyWait{Dir: dir, Prefix: app.Slug, Typed: s.stdinTerminal(), Into: s.keysDir()}.Begin()
 
-	s.openPage("the app's private keys", page)
+	s.openPage("the app's private keys", action, page)
 	s.sayf("Waiting for the key's download in %s, up to an hour%s.", dir, typedHint(s.stdinTerminal() != nil))
 
 	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
@@ -626,7 +625,7 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 	}
 
 	if !s.apply {
-		s.openPage("the app's install page, to install it on "+what, page)
+		s.openPage("the app's install page", "install it on "+what, page)
 
 		if key == nil {
 			s.sayf("  would wait for Enter once it is installed")
@@ -642,11 +641,10 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 			"with no key at hand, it can't check the installation itself", what, page)
 	}
 
-	s.sayf("Install the app %s on %s.", s.bold(app.Slug), what)
-	s.openPage("the app's install page", page)
+	s.openPage("the app's install page", "install the app "+s.bold(app.Slug)+" there, on "+what, page)
 
 	if key == nil {
-		return s.waitEnter("Install the app there.")
+		return s.waitEnter("Waiting for the installation.")
 	}
 
 	inst, err := s.pollInstallation(app, key, owner, repo)

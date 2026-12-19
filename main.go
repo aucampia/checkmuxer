@@ -11,7 +11,10 @@ import (
 )
 
 func main() {
+	exe, _ := os.Executable()
+
 	os.Exit(cli.Main(os.Args[1:], cli.Env{
+		Self:    cli.InvokedAs(os.Args[0], exe),
 		Stdin:   os.Stdin,
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,

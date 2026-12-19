@@ -102,8 +102,7 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 	if gone {
 		s.sayf("The app %s is already gone on GitHub.", app.Slug)
 	} else {
-		s.sayf("No API deletes an app: delete it on its Advanced settings page, which also uninstalls it everywhere.")
-		s.openPage("the app's Advanced settings, to delete it", s.appSettingsURL(app, "advanced"))
+		s.openPage("the app's Advanced settings", "delete the app there, since no API does; that also uninstalls it everywhere", s.appSettingsURL(app, "advanced"))
 
 		if key != nil {
 			if err := s.waitAppGone(app, key); err != nil {

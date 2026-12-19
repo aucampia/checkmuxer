@@ -38,13 +38,15 @@ type appFlags struct {
 
 // appSession is one run of a `github app` command.
 type appSession struct {
-	env     *Env
-	ctx     context.Context //nolint:containedctx // One per command run.
-	flags   appFlags
-	apply   bool
-	browse  bool
-	gh      *ghRunner
-	echo    echoer
+	env    *Env
+	ctx    context.Context //nolint:containedctx // One per command run.
+	flags  appFlags
+	apply  bool
+	browse bool
+	gh     *ghRunner
+	echo   echoer
+	// self is how checkmuxer was run, to start the commands it suggests.
+	self    string
 	host    string
 	server  string
 	apiURL  string
@@ -78,7 +80,10 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser}
+	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self}
+	if s.self == "" {
+		s.self = "checkmuxer"
+	}
 	s.echo = echoer{w: env.Stdout, paint: env.Out.Notice}
 	s.gh = &ghRunner{environ: env.environ()}
 
@@ -233,29 +238,60 @@ func (s *appSession) local(desc string, run func() error) error {
 		return nil
 	}
 
-	fmt.Fprintf(s.env.Stdout, "  %s\n", desc)
+	fmt.Fprintf(s.env.Stdout, "  %s\n", doing(desc))
 
 	s.changes++
 
 	return run()
 }
 
-// openPage opens u in the browser, or prints it with --no-browser or when
-// the browser can't be opened.
-func (s *appSession) openPage(what, u string) {
+// cmd is a checkmuxer github app command, run the way checkmuxer was.
+func (s *appSession) cmd(args string) string {
+	return s.self + " github app " + args
+}
+
+// doing turns a change's description, which starts with a verb, as in
+// "delete the key", into what is being done, as in "deleting the key".
+func doing(desc string) string {
+	verb, rest, _ := strings.Cut(desc, " ")
+	if ing, ok := gerunds[verb]; ok {
+		return ing + " " + rest
+	}
+
+	return desc
+}
+
+var gerunds = map[string]string{
+	"delete": "deleting", "drop": "dropping", "keep": "keeping", "mark": "marking", "put": "putting",
+	"record": "recording", "replace": "replacing", "write": "writing",
+}
+
+// openPage opens u in the browser, or with --no-browser prints it, and
+// says what the user is to do there, action, unless it is empty.
+func (s *appSession) openPage(page, action, u string) {
 	if !s.apply {
-		s.sayf("  would open %s: %s", what, s.notice(u))
+		if action == "" {
+			s.sayf("  would open %s: %s", page, s.notice(u))
+		} else {
+			s.sayf("  would open %s, for you to %s there: %s", page, action, s.notice(u))
+		}
 
 		return
 	}
 
-	s.sayf("Open %s: %s", what, s.notice(u))
-
-	if !s.browse {
-		return
+	if s.browse {
+		s.sayf("Opening %s: %s", page, s.notice(u))
+	} else {
+		s.sayf("Required user action: go to %s: %s", page, s.notice(u))
 	}
 
-	s.openBrowser(u)
+	if action != "" {
+		s.sayf("Required user action: %s.", action)
+	}
+
+	if s.browse {
+		s.openBrowser(u)
+	}
 }
 
 // stdinTerminal is stdin, when it is a terminal.

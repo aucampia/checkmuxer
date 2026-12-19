@@ -113,3 +113,6 @@ func walkSources(root string) error {
 		return err
 	})
 }
+
+// Binary is the checkmuxer the spec tests run, as they run it.
+func Binary() string { return binary }

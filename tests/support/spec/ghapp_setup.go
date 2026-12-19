@@ -39,7 +39,7 @@ const (
 func AppVars() []string { return []string{VarID, VarClientID, VarSlug, VarFingerprint} }
 
 var (
-	openURL    = regexp.MustCompile(`Open (http://127\.0\.0\.1:\d+/) `)
+	openURL    = regexp.MustCompile(`registration page: (http://127\.0\.0\.1:\d+/)`)
 	formAction = regexp.MustCompile(`action="([^"]+)"`)
 	formValue  = regexp.MustCompile(`name="manifest" value="([^"]+)"`)
 )

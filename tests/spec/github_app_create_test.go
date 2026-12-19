@@ -60,7 +60,11 @@ func TestGitHubAppCreateRegistersTheAppAndStoresItsKey(t *testing.T) {
 	}
 
 	// B10: the key is named by its fingerprint, and the next command given.
-	wantContains(t, "stdout", res.Stdout, fp, "checkmuxer github app install --repo "+spec.AppUser+"/NAME")
+	// The next commands, one a line, run the way checkmuxer was.
+	wantContains(t, "stdout", res.Stdout, fp,
+		"\n  "+spec.Binary()+" github app install --repo="+spec.AppUser+"/NAME\n",
+		"\n  "+spec.Binary()+" github app install --current-repo\n")
+	wantLacks(t, "stdout", res.Stdout, "--org=", "--current-org")
 	wantLacks(t, "stdout", res.Stdout+res.Stderr, "PRIVATE KEY")
 
 	apps := reg.World.Record(t)
@@ -86,6 +90,11 @@ func TestGitHubAppCreateForAnOrganizationPutsTheKeyInItsSecret(t *testing.T) {
 
 	res := reg.Finish(t)
 	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout,
+		"\n  "+spec.Binary()+" github app install --repo="+spec.AppOrg+"/NAME\n",
+		"\n  "+spec.Binary()+" github app install --current-repo\n",
+		"\n  "+spec.Binary()+" github app install --org="+spec.AppOrg+"\n",
+		"\n  "+spec.Binary()+" github app install --current-org\n")
 
 	key := spec.Keys(t)[3]
 	fp := spec.Fingerprint(t, key)
@@ -155,7 +164,7 @@ func TestGitHubAppCreateWithoutApplyRegistersNothing(t *testing.T) {
 	wantContains(t, "stdout", res.Stdout, `"name": "checkmuxer-acme"`, "the organization acme", "key store org",
 		"would run: GH_HOST=github.example gh secret set CHECKMUXER_APP_PRIVATE_KEY --org acme --visibility selected --no-repos-selected (the new private key on stdin)",
 		"Nothing was registered")
-	wantLacks(t, "stderr", res.Stderr, "Open http")
+	wantLacks(t, "stderr", res.Stderr, "registration page")
 	wantNoChanges(t, w)
 
 	if w.Record(t) != nil {
@@ -194,7 +203,7 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 
 			wantExit(t, res, 1)
 			wantContains(t, "stderr", res.Stderr, tt.want)
-			wantLacks(t, "stderr", res.Stderr, "Open http")
+			wantLacks(t, "stderr", res.Stderr, "registration page")
 		})
 	}
 }
@@ -223,7 +232,7 @@ func TestGitHubAppCreateNeverWritesOverAKeyFile(t *testing.T) {
 
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, keyFile+" is there already")
-	wantLacks(t, "stderr", res.Stderr, "Open http")
+	wantLacks(t, "stderr", res.Stderr, "registration page")
 
 	if got, _ := os.ReadFile(keyFile); string(got) != "keep me" {
 		t.Errorf("key file = %q, overwritten", got)
@@ -297,5 +306,5 @@ func TestGitHubAppSetupChecksTheRepositoryBeforeRegistering(t *testing.T) {
 
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.Fingerprint(t, w.Keys[2]), "install --force")
-	wantLacks(t, "stderr", res.Stderr, "Open http")
+	wantLacks(t, "stderr", res.Stderr, "registration page")
 }

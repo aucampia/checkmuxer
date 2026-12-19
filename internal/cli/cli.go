@@ -18,6 +18,9 @@ const description = "Splits one monolithic CI job into fine-grained GitHub check
 
 // Env is what a command gets from the process, so tests can give their own.
 type Env struct {
+	// Self is how checkmuxer was run, as InvokedAs says, for the commands
+	// it suggests; empty means checkmuxer.
+	Self   string
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer

@@ -11,7 +11,7 @@ import (
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
-var installMsg = regexp.MustCompile(`Install the app \S+ on`)
+var installMsg = regexp.MustCompile(`Required user action: install the app \S+ there, on`)
 
 func wantExit(t *testing.T, res spec.Result, code int) {
 	t.Helper()
