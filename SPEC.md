@@ -7,13 +7,18 @@ a cancelled job leaves behind.
 
 ## Why
 
-One job that runs `task validate` is quick to set up and cheap to run, but a
-PR shows it as one check: a failure says only that something failed, and
-branch protection can't require one tool's check without the others. One job
-per tool fixes that at the cost of a runner, a checkout and a tool install
-each. checkmuxer keeps the one job and reports each step inside it as its own
-check run, whether the steps are commands a runner calls one by one or steps
-a build tool, monorepo runner or container build runs itself.
+Validation that runs in CI should run locally too, so it is best written in a
+tool that runs anywhere, such as a Taskfile, a makefile, a script or a build
+tool, which CI then runs as it is. But a job that runs `task validate` shows
+on a PR as one check: a failure says only that something failed, without the
+detail each step would have had as a step or job of its own in GitHub
+Actions, and branch protection can't require one tool's check without the
+others. Writing the pipeline in GitHub Actions instead gets that detail, but
+the pipeline then runs only in CI, and one job per tool costs a runner, a
+checkout and a tool install each. checkmuxer keeps the best of both: the
+validation stays in the tool and runs the same locally and in CI, while in CI
+the one job reports each step inside it as its own check run, with as much
+detail as GitHub Actions would have given it.
 
 ## Goals
 
