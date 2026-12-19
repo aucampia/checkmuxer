@@ -332,9 +332,13 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 			return err
 		}
 	case sourceAuto:
-		switch has, err := orgHas(); {
-		case p.repoSecret && repoFP != "":
+		if p.repoSecret && repoFP != "" {
 			p.source = sourceRepo
+
+			break
+		}
+
+		switch has, err := orgHas(); {
 		case err != nil:
 			return err
 		case has:
