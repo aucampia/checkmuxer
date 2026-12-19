@@ -69,7 +69,7 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 		fps = append(fps, k.Fingerprint)
 	}
 
-	holders := scan.appHolders(app.ClientID, fps)
+	holders := scan.appHolders(app, fps)
 
 	if !s.apply {
 		s.sayf("Would delete the app %s of %s:", s.bold(app.Slug), app.Owner)

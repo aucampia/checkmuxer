@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -706,4 +707,26 @@ func TestGitHubAppKeyRotateKeepsTheStoredKeyWhenTheNewKeyFileIsALinkToIt(t *test
 	if _, err := os.Stat(keyFile); err != nil {
 		t.Errorf("the stored key is gone: %v", err)
 	}
+}
+
+func TestGitHubAppDeleteRemovesTheCredentialsOfAHolderThatNamesTheAppByIDAndSlugOnly(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", ""))
+
+	// Given a key the record doesn't know, from another computer, and no
+	// client id variable.
+	w.Fake.SetRepoSecret(spec.UserSite, spec.SecretKey, w.Keys[0].KeyPEM)
+	w.Fake.SetRepoVariable(spec.UserSite, spec.VarID, strconv.FormatInt(spec.UserAppID, 10))
+	w.Fake.SetRepoVariable(spec.UserSite, spec.VarSlug, spec.UserAppSlug)
+	w.Fake.SetRepoVariable(spec.UserSite, spec.VarFingerprint, spec.Fingerprint(t, w.Keys[0]))
+
+	res := w.App(t, "delete")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "still hold the app's credentials: octo-user/site")
+
+	res = w.App(t, "delete", "--remove-credentials", "--apply")
+	wantExit(t, res, 0)
+	wantNoRepoCreds(t, w, spec.UserSite)
 }

@@ -396,13 +396,15 @@ func (h *holderScan) holders(fingerprint string) []string {
 	return out
 }
 
-// appHolders lists those that hold any of the app's variables naming
-// clientID, or a fingerprint in fingerprints.
-func (h *holderScan) appHolders(clientID string, fingerprints []string) []string {
+// appHolders lists those whose variables name the app, by its id, client
+// id or slug, or a fingerprint in fingerprints. The scan has left out
+// those that name another app.
+func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string {
 	var out []string
 
 	for holder, vars := range h.vars {
-		if vars[varClientID] == clientID || slices.Contains(fingerprints, vars[varFingerprint]) {
+		if names(vars[varID], strconv.FormatInt(app.ID, 10), app.ID != 0) || names(vars[varClientID], app.ClientID, app.ClientID != "") ||
+			names(vars[varSlug], app.Slug, app.Slug != "") || slices.Contains(fingerprints, vars[varFingerprint]) {
 			out = append(out, holder)
 		}
 	}
@@ -489,4 +491,9 @@ func (s *appSession) installationURL(app *ghapp.App, id int64) string {
 	}
 
 	return base
+}
+
+// names says whether a variable's value is want, when want is known.
+func names(value, want string, known bool) bool {
+	return known && value != "" && value == want
 }
