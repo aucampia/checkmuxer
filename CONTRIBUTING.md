@@ -62,16 +62,31 @@ what the spec tests' fake can't show, such as whether an organization's
 secret reaches a private repository on GitHub Free. Only
 `task test:integration` runs them: it sets `CHECKMUXER_TEST_GITHUB=1`,
 without which they are skipped, so `task test` never touches GitHub. They
-need these variables, which `.envrc` sets, and stop naming the one missing:
+need these variables, set however you like, and stop naming the one missing:
 
 - **`CHECKMUXER_TEST_GITHUB_USER_A`**, **`CHECKMUXER_TEST_GITHUB_USER_B`**:
-  two users, both admins of the organization, logged in to gh, with
-  `admin:org` and `workflow` among their tokens' scopes.
+  two users, both admins of the organization.
 - **`CHECKMUXER_TEST_GITHUB_ORG`**: the organization.
 - **`CHECKMUXER_TEST_GITHUB_ORG_REPO`**: a repository of the organization.
 - **`CHECKMUXER_TEST_GITHUB_USER_REPO`**: a repository of user A.
 
-They name accounts only: each run gets a user's token with
+For example:
+
+```sh
+export CHECKMUXER_TEST_GITHUB_USER_A=example-test-a
+export CHECKMUXER_TEST_GITHUB_USER_B=example-test-b
+export CHECKMUXER_TEST_GITHUB_ORG=example-test
+export CHECKMUXER_TEST_GITHUB_ORG_REPO=example-test/test-repo
+export CHECKMUXER_TEST_GITHUB_USER_REPO=example-test-a/test-repo
+```
+
+Log both users in to gh, adding the scopes the tests need:
+
+```sh
+gh auth login --hostname github.com --scopes admin:org,repo,workflow
+```
+
+The variables name accounts only: each run gets a user's token with
 `gh auth token -u USER` and passes it as `GH_TOKEN`, so no token is written
 to a file, and gh's active account isn't switched. Use accounts made for
 testing, since the tests change their secrets, variables and workflows.

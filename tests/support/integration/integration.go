@@ -74,7 +74,7 @@ func Setup() (*Run, func(), error) {
 	}
 	for _, v := range vars {
 		if *v.to = os.Getenv(v.name); *v.to == "" {
-			return nil, cleanup, fmt.Errorf("%s isn't set; .envrc sets it", v.name)
+			return nil, cleanup, fmt.Errorf("%s isn't set; CONTRIBUTING.md says what it names", v.name)
 		}
 	}
 
