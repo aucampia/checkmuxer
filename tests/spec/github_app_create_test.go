@@ -252,6 +252,78 @@ func TestGitHubAppCreateNeverWritesOverAKeyFile(t *testing.T) {
 	}
 }
 
+// B13: what lands in the key store while the browser flow runs is never
+// written over: the key goes to a file of its own instead, and the app is
+// recorded with store file.
+func TestGitHubAppCreateNeverWritesOverWhatTheStoreGetsDuringTheBrowserFlow(t *testing.T) {
+	t.Parallel()
+
+	t.Run("org", func(t *testing.T) {
+		t.Parallel()
+
+		reg := spec.StartRegistration(t, spec.AppOrg, "Organization", "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply")
+		reg.World.SetOrgCreds(t)
+
+		res := reg.Finish(t)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, "acme holds the app checkmuxer-acme's credentials already")
+
+		if sec, _ := reg.World.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); sec.Value != reg.World.Keys[1].KeyPEM {
+			t.Error("wrote over the organization's secret")
+		}
+
+		if v, _ := reg.World.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); v.Value != spec.OrgAppSlug {
+			t.Errorf("%s = %q, written over", spec.VarSlug, v.Value)
+		}
+
+		keyFile := filepath.Join(reg.World.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
+		wantFallback(t, reg.World, res, keyFile)
+	})
+
+	t.Run("file", func(t *testing.T) {
+		t.Parallel()
+
+		reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+		keyFile := reg.World.UserKeyFile()
+
+		if err := os.MkdirAll(filepath.Dir(keyFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(keyFile, []byte(reg.World.Keys[2].KeyPEM), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		res := reg.Finish(t)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, keyFile+" is there already")
+
+		if got := readFile(t, keyFile); got != reg.World.Keys[2].KeyPEM {
+			t.Error("wrote over the key file")
+		}
+
+		wantFallback(t, reg.World, res, keyFile+".1")
+	})
+}
+
+// wantFallback checks that the new app's key went to path, named in the
+// output, and the app is recorded with store file there.
+func wantFallback(t *testing.T, w *spec.AppWorld, res spec.Result, path string) {
+	t.Helper()
+
+	key := spec.Keys(t)[3]
+
+	if got := readFile(t, path); got != key.KeyPEM {
+		t.Errorf("%s isn't the new app's key", path)
+	}
+
+	wantContains(t, "stderr", res.Stderr, path)
+
+	if apps := w.Record(t); len(apps) != 1 || apps[0].KeyStore != "file" || apps[0].KeyFile != path {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
 func TestGitHubAppSetupKeepsTheKeyInMemory(t *testing.T) {
 	t.Parallel()
 

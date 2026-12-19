@@ -198,25 +198,9 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 			return err
 		}
 
-		vars, err := s.variables(reg.owner)
+		vars, err := s.orgStoreFree(reg.owner)
 		if err != nil {
-			return orgCallError(err, "--key-store org")
-		}
-
-		sec, err := s.orgSecret(reg.owner)
-		if err != nil {
-			return orgCallError(err, "--key-store org")
-		}
-
-		if own := appOnly(vars); len(own) > 0 || sec != nil {
-			which := "an app's credentials"
-			if slug := own[varSlug]; slug != "" {
-				which = "the app " + slug + "'s credentials"
-			}
-
-			return fmt.Errorf("%s holds %s already, which --key-store org would write over: "+
-				"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
-				reg.owner, which, s.cmd("install --org "+reg.owner))
+			return err
 		}
 
 		reg.orgVars = vars
@@ -234,17 +218,39 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 			return fmt.Errorf("the key file %s is there already, and a key file is never written over", reg.keyFile)
 		}
 	case ghapp.StoreKeyring:
-		if err := (ghapp.Keyring{}).Check(ghapp.KeyringAccount(s.host, reg.owner)); err != nil {
-			if errors.Is(err, ghapp.ErrKeyringHasKey) {
-				return fmt.Errorf("%w, which a new app's key would write over, and which may be the only copy of an app's key the App record has lost: "+
-					"recover it, or remove it from the keyring yourself, or pick another key store with --key-store", err)
-			}
-
-			return fmt.Errorf("%w; pick another key store with --key-store", err)
+		if err := (ghapp.Keyring{}).CheckSlot(ghapp.KeyringAccount(s.host, reg.owner)); err != nil {
+			return keyringSlotError(err)
 		}
 	}
 
 	return nil
+}
+
+// orgStoreFree reads owner's variables, and refuses when owner holds an
+// app's secret or variables, which key store org would write over.
+func (s *appSession) orgStoreFree(owner string) (map[string]string, error) {
+	vars, err := s.variables(owner)
+	if err != nil {
+		return nil, orgCallError(err, "--key-store org")
+	}
+
+	sec, err := s.orgSecret(owner)
+	if err != nil {
+		return nil, orgCallError(err, "--key-store org")
+	}
+
+	if own := appOnly(vars); len(own) > 0 || sec != nil {
+		which := "an app's credentials"
+		if slug := own[varSlug]; slug != "" {
+			which = "the app " + slug + "'s credentials"
+		}
+
+		return nil, fmt.Errorf("%s holds %s already, which --key-store org would write over: "+
+			"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
+			owner, which, s.cmd("install --org "+owner))
+	}
+
+	return vars, nil
 }
 
 // appNamePrefix starts every app name checkmuxer picks.
@@ -428,7 +434,16 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Key) error {
 	switch reg.store {
 	case ghapp.StoreOrg:
-		if err := s.setOrgCreds(reg.owner, app, key, visibilitySelected, reg.orgVars); err != nil {
+		// Read again, since the browser flow gives another command time to
+		// set the organization's credentials.
+		delete(s.varCache, reg.owner)
+
+		vars, err := s.orgStoreFree(reg.owner)
+		if err != nil {
+			return err
+		}
+
+		if err := s.setOrgCreds(reg.owner, app, key, visibilitySelected, vars); err != nil {
 			return err
 		}
 
@@ -443,7 +458,11 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 		app.EnsureKey(key.Fingerprint).Stored = true
 	case ghapp.StoreKeyring:
 		account := ghapp.KeyringAccount(s.host, app.Owner)
-		if err := s.keyringSet("put the key "+key.Fingerprint+" in the system keyring as "+ghapp.KeyringService+" "+account, account, key); err != nil {
+		if err := s.keyringPut("put the key "+key.Fingerprint+" in the system keyring as "+ghapp.KeyringService+" "+account, account, key, ""); err != nil {
+			if _, ok := errors.AsType[*ghapp.SlotTakenError](err); ok {
+				return keyringSlotError(err)
+			}
+
 			return err
 		}
 
@@ -451,6 +470,17 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 	}
 
 	return nil
+}
+
+// keyringSlotError is err, from checking that the keyring can take a new
+// app's key, with what to do about it.
+func keyringSlotError(err error) error {
+	if _, ok := errors.AsType[*ghapp.SlotTakenError](err); ok {
+		return fmt.Errorf("%w, which a new app's key would write over, and which may be the only copy of an app's key the App record has lost: "+
+			"recover it, or remove it from the keyring yourself, or pick another key store with --key-store", err)
+	}
+
+	return fmt.Errorf("%w; pick another key store with --key-store", err)
 }
 
 // appsURL is the page that lists the apps reg's owner has registered.

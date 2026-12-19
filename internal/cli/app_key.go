@@ -291,6 +291,17 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 		}
 	}
 
+	if storeHolds {
+		may := []string{old}
+		if key != nil {
+			may = append(may, key.Fingerprint)
+		}
+
+		if err := s.checkStoreSlot(app, old, may...); err != nil {
+			return err
+		}
+	}
+
 	if !s.apply {
 		s.sayf("Would replace the key %s of the app %s:", s.bold(old), s.bold(app.Slug))
 	} else {
@@ -355,7 +366,7 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 	s.stepDone()
 
 	if storeHolds {
-		if err := s.replaceStored(app, key); err != nil {
+		if err := s.replaceStored(app, key, old); err != nil {
 			return err
 		}
 	}
@@ -500,16 +511,39 @@ func (s *appSession) selectedRepoNames(org string) ([]string, error) {
 }
 
 // replaceStored puts key in the app's file or keyring store, in place of
-// the old one.
-func (s *appSession) replaceStored(app *ghapp.App, key *ghapp.Key) error {
+// the key old.
+func (s *appSession) replaceStored(app *ghapp.App, key *ghapp.Key, old string) error {
 	switch app.KeyStore {
 	case ghapp.StoreFile:
-		return s.replaceKeyFile("replace the stored key "+string(app.KeyFile)+" with "+key.Describe()+", mode 0600", string(app.KeyFile), key.PEM)
+		return s.replaceKeyFile("replace the stored key "+old+" in "+string(app.KeyFile)+" with "+key.Describe()+", mode 0600",
+			string(app.KeyFile), key, old)
 	case ghapp.StoreKeyring:
 		account := s.keyringAccount(app)
 
-		return s.keyringSet("replace the stored key in the system keyring, "+ghapp.KeyringService+" "+account+", with "+key.Describe(), account, key)
+		return s.keyringPut("replace the stored key "+old+" in the system keyring, "+ghapp.KeyringService+" "+account+", with "+key.Describe(),
+			account, key, old)
 	}
 
 	return errors.New("no key store to replace the key in")
+}
+
+// checkStoreSlot refuses, before any change, a key store that holds
+// anything but one of the keys may, which replacing it would lose; old is
+// the key the App record says is there.
+func (s *appSession) checkStoreSlot(app *ghapp.App, old string, may ...string) error {
+	var err error
+
+	switch app.KeyStore {
+	case ghapp.StoreFile:
+		err = ghapp.CheckKeyFile(string(app.KeyFile), may...)
+	case ghapp.StoreKeyring:
+		err = ghapp.Keyring{}.CheckSlot(s.keyringAccount(app), may...)
+	}
+
+	if _, ok := errors.AsType[*ghapp.SlotTakenError](err); ok {
+		return fmt.Errorf("%w, where the App record says the stored key %s is, and replacing it would lose it: "+
+			"move it elsewhere, or delete it if no one needs it, then run this again", err, old)
+	}
+
+	return err
 }

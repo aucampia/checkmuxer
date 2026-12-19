@@ -32,6 +32,10 @@ func WriteNewKeyFile(path string, pem []byte) error {
 	}
 
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("the key file %s is there already, and a key file is never written over: %w", path, err)
+	}
+
 	if err != nil {
 		return fmt.Errorf("writing the private key: %w", err)
 	}
@@ -47,13 +51,70 @@ func WriteNewKeyFile(path string, pem []byte) error {
 	return nil
 }
 
-// ReplaceKeyFile puts pem at path, mode 0600, in place of what is there.
-func ReplaceKeyFile(path string, pem []byte) error {
-	if err := atomicfile.WriteFile(path, pem); err != nil {
+// ReplaceKeyFile puts key at path, mode 0600, in place of the key
+// replaces, or of nothing. Anything else there, another key or what isn't a
+// key, it refuses with a *SlotTakenError.
+func ReplaceKeyFile(path string, key *Key, replaces string) error {
+	if err := CheckKeyFile(path, replaces, key.Fingerprint); err != nil {
+		return err
+	}
+
+	if err := atomicfile.WriteFile(path, key.PEM); err != nil {
 		return fmt.Errorf("writing the private key: %w", err)
 	}
 
 	return nil
+}
+
+// CheckKeyFile says whether path may take a key: when nothing is there, or a
+// key whose fingerprint is one of may. Anything else there is a
+// *SlotTakenError.
+func CheckKeyFile(path string, may ...string) error {
+	pem, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("reading %s, which a key would be written over: %w", path, err)
+	}
+
+	return checkSlot("the key file "+path, pem, may)
+}
+
+// SlotTakenError is a key store's slot holding what a write would lose: a
+// key other than the one it replaces, or what isn't a key.
+type SlotTakenError struct {
+	// Where names the slot, as in "the key file PATH".
+	Where string
+	// Found is the fingerprint of the key there, or empty when what is
+	// there isn't a key.
+	Found string
+}
+
+func (e *SlotTakenError) Error() string {
+	if e.Found == "" {
+		return e.Where + " holds something that isn't a key"
+	}
+
+	return e.Where + " holds the key " + e.Found + " already"
+}
+
+// checkSlot says whether a slot holding pem may take a key: when pem is a
+// key whose fingerprint is one of may.
+func checkSlot(where string, pem []byte, may []string) error {
+	key, err := ParseKey(pem, "")
+	if err != nil {
+		return &SlotTakenError{Where: where}
+	}
+
+	for _, fp := range may {
+		if fp != "" && fp == key.Fingerprint {
+			return nil
+		}
+	}
+
+	return &SlotTakenError{Where: where, Found: key.Fingerprint}
 }
 
 // ReadKeyFile reads and fingerprints the key at path.
@@ -75,24 +136,21 @@ func IsKeyMissing(err error) bool {
 // Keyring is the system keyring.
 type Keyring struct{}
 
-// Check says whether the keyring works, by reading account, and has no key
-// as account yet.
-func (Keyring) Check(account string) error {
-	_, err := keyring.Get(KeyringService, account)
+// CheckSlot says whether the keyring works, and may take a key as account:
+// when it holds none there, or a key whose fingerprint is one of may.
+// Anything else there is a *SlotTakenError.
+func (Keyring) CheckSlot(account string, may ...string) error {
+	pem, err := keyring.Get(KeyringService, account)
 
 	switch {
 	case errors.Is(err, keyring.ErrNotFound):
 		return nil
-	case err == nil:
-		return fmt.Errorf("%w: %s %s", ErrKeyringHasKey, KeyringService, account)
+	case err != nil:
+		return fmt.Errorf("the system keyring doesn't work: %w", err)
 	}
 
-	return fmt.Errorf("the system keyring doesn't work: %w", err)
+	return checkSlot("the system keyring, as "+KeyringService+" "+account+",", []byte(pem), may)
 }
-
-// ErrKeyringHasKey is Check finding a key in the keyring as the account
-// already, which a new one would write over.
-var ErrKeyringHasKey = errors.New("the system keyring holds a key already")
 
 // Get reads the key of account.
 func (Keyring) Get(account string) (*Key, error) {
@@ -109,8 +167,13 @@ func (Keyring) Get(account string) (*Key, error) {
 	return key, nil
 }
 
-// Set puts key in the keyring as account, in place of what is there.
-func (Keyring) Set(account string, key *Key) error {
+// Put puts key in the keyring as account, in place of the key replaces,
+// or of nothing. Anything else there it refuses with a *SlotTakenError.
+func (kr Keyring) Put(account string, key *Key, replaces string) error {
+	if err := kr.CheckSlot(account, replaces, key.Fingerprint); err != nil {
+		return err
+	}
+
 	if err := keyring.Set(KeyringService, account, string(key.PEM)); err != nil {
 		return fmt.Errorf("putting the key in the system keyring: %w", err)
 	}

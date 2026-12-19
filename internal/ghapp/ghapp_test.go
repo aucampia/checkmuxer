@@ -120,19 +120,66 @@ func TestKeyFiles(t *testing.T) {
 		t.Error("wrote over a key file")
 	}
 
-	other := newPEM(t)
-	if err := ghapp.ReplaceKeyFile(path, other); err != nil {
+	first := parse(t, data)
+	other := parse(t, newPEM(t))
+	third := parse(t, newPEM(t))
+
+	// Only the key it replaces, or the new key itself, is replaced.
+	if err := ghapp.ReplaceKeyFile(path, other, third.Fingerprint); !isSlotTaken(err, first.Fingerprint) {
+		t.Errorf("ReplaceKeyFile over another key = %v", err)
+	}
+
+	if err := ghapp.ReplaceKeyFile(path, other, first.Fingerprint); err != nil {
 		t.Fatal(err)
 	}
 
+	if err := ghapp.ReplaceKeyFile(path, other, first.Fingerprint); err != nil {
+		t.Errorf("ReplaceKeyFile again = %v", err)
+	}
+
 	key, err := ghapp.ReadKeyFile(path)
-	if err != nil || !bytes.Equal(key.PEM, other) || string(key.Path) != path {
+	if err != nil || !bytes.Equal(key.PEM, other.PEM) || string(key.Path) != path {
 		t.Errorf("ghapp.ReadKeyFile = %+v, %v", key, err)
+	}
+
+	if err := ghapp.ReplaceKeyFile(path+".new", third, ""); err != nil {
+		t.Errorf("ReplaceKeyFile with nothing there = %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte("not a key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ghapp.ReplaceKeyFile(path, third, other.Fingerprint); !isSlotTaken(err, "") {
+		t.Errorf("ReplaceKeyFile over what isn't a key = %v", err)
+	}
+
+	if got, err := os.ReadFile(path); err != nil || string(got) != "not a key" {
+		t.Errorf("wrote over what isn't a key: %q, %v", got, err)
 	}
 
 	if _, err := ghapp.ReadKeyFile(path + ".missing"); err == nil {
 		t.Error("read a missing key file")
 	}
+}
+
+func parse(t *testing.T, pem []byte) *ghapp.Key {
+	t.Helper()
+
+	key, err := ghapp.ParseKey(pem, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return key
+}
+
+// isSlotTaken says whether err is a slot found holding the key found, or
+// what isn't a key when found is empty.
+func isSlotTaken(err error, found string) bool {
+	taken, ok := errors.AsType[*ghapp.SlotTakenError](err)
+
+	return ok && taken.Found == found
 }
 
 func TestKeyring(t *testing.T) {
@@ -141,7 +188,7 @@ func TestKeyring(t *testing.T) {
 	kr := ghapp.Keyring{}
 	account := ghapp.KeyringAccount("github.com", "octo")
 
-	if err := kr.Check(account); err != nil {
+	if err := kr.CheckSlot(account); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,7 +201,7 @@ func TestKeyring(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := kr.Set(account, key); err != nil {
+	if err := kr.Put(account, key, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -163,9 +210,28 @@ func TestKeyring(t *testing.T) {
 		t.Errorf("Get = %+v, %v", got, err)
 	}
 
-	// A key there already is never written over by a new app's.
-	if err := kr.Check(account); !errors.Is(err, ghapp.ErrKeyringHasKey) {
-		t.Errorf("Check with a key there = %v", err)
+	// A key there already is never written over by a new app's, or by a
+	// key that doesn't replace it.
+	if err := kr.CheckSlot(account); !isSlotTaken(err, key.Fingerprint) {
+		t.Errorf("CheckSlot with a key there = %v", err)
+	}
+
+	other := parse(t, newPEM(t))
+
+	if err := kr.Put(account, other, ""); !isSlotTaken(err, key.Fingerprint) {
+		t.Errorf("Put over a key = %v", err)
+	}
+
+	if err := kr.Put(account, other, "SHA256:another"); !isSlotTaken(err, key.Fingerprint) {
+		t.Errorf("Put over a key it doesn't replace = %v", err)
+	}
+
+	if err := kr.Put(account, other, key.Fingerprint); err != nil {
+		t.Errorf("Put in place of the key = %v", err)
+	}
+
+	if got, err := kr.Get(account); err != nil || got.Fingerprint != other.Fingerprint {
+		t.Errorf("Get after replacing = %+v, %v", got, err)
 	}
 
 	for range 2 {
@@ -182,14 +248,18 @@ func TestKeyring(t *testing.T) {
 		t.Error("got a key that isn't one")
 	}
 
-	keyring.MockInitWithError(errors.New("no dbus"))
-
-	if err := kr.Check(account); err == nil || !strings.Contains(err.Error(), "doesn't work") {
-		t.Errorf("Check = %v", err)
+	if err := kr.Put(account, key, other.Fingerprint); !isSlotTaken(err, "") {
+		t.Errorf("Put over what isn't a key = %v", err)
 	}
 
-	if err := kr.Set(account, key); err == nil {
-		t.Error("Set worked without a keyring")
+	keyring.MockInitWithError(errors.New("no dbus"))
+
+	if err := kr.CheckSlot(account); err == nil || !strings.Contains(err.Error(), "doesn't work") {
+		t.Errorf("CheckSlot = %v", err)
+	}
+
+	if err := kr.Put(account, key, ""); err == nil {
+		t.Error("Put worked without a keyring")
 	}
 
 	if err := kr.Delete(account); err == nil {
