@@ -34,3 +34,89 @@ The environment it reads:
   `end` use to find each other.
 - `CHECKMUXER_DRY_RUN`: when true, logs each API call instead of making it.
 - `NO_COLOR`, `FORCE_COLOR`: see [Colour](output.md#colour).
+
+## Workflow
+
+A job that reports each step as its own check installs checkmuxer, runs the
+tool once, and finalizes. checkmuxer has no release yet, so until it does,
+the job builds it from a checkout, as this repository's own workflow does;
+once released, mise installs it:
+
+```yaml
+env:
+  CHECKMUXER_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@<sha> # vX
+      - uses: jdx/mise-action@<sha> # vX, installs checkmuxer from .mise.toml
+      - run: task validate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - if: always()
+        run: checkmuxer finalize
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+```
+
+Once released, `.mise.toml` pins checkmuxer as
+`"github:aucampia/checkmuxer" = "X.Y.Z"`. Each
+check appears on the PR when it starts. When the tool runs inside a container,
+as signalsmith's `docker compose run devtools` does, the `CHECKMUXER_*` and
+`GITHUB_*` variables have to be passed into the container, and checkmuxer has to
+be installed in the container rather than on the runner.
+
+With a GitHub App rather than `GITHUB_TOKEN`, register one once per owner and
+install it on a repository with
+`checkmuxer github app setup --repo OWNER/NAME --apply`, adding
+`--owner ORG` for an organization's repositories, and install it on more
+repositories with `checkmuxer github app install --repo OWNER/NAME --apply`.
+These give each repository the app's variables and its
+`CHECKMUXER_APP_PRIVATE_KEY` secret, as [`cli.md`](cli.md#github-app) says.
+
+The job then mints a token for the app in a step of its own, so that the
+app's private key, which lasts until it is revoked, stays out of reach of the
+tools the job runs. Those get a token for the one repository that expires
+within the hour. Fork PRs get no secrets, so the step is skipped there, and
+checkmuxer reports with `GITHUB_TOKEN`, as it does in this repository's own
+[`validate.yml`](../.github/workflows/validate.yml):
+
+```yaml
+    env:
+      CHECKMUXER_APP_KEY_SET: ${{ secrets.CHECKMUXER_APP_PRIVATE_KEY != '' }}
+    steps:
+      - id: app
+        if: env.CHECKMUXER_APP_KEY_SET == 'true'
+        uses: actions/create-github-app-token@<sha> # vX
+        with:
+          client-id: ${{ vars.CHECKMUXER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CHECKMUXER_APP_PRIVATE_KEY }}
+          permission-checks: write
+          permission-security-events: write
+      - run: task validate
+        env:
+          CHECKMUXER_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+```
+
+checkmuxer can also mint the token itself from `CHECKMUXER_APP_CLIENT_ID` and
+`CHECKMUXER_APP_PRIVATE_KEY`, for a job with no other step to do it, such as
+one in a container; every tool in that step can then read the key.
+
+## Trying it without GitHub
+
+`checkmuxer github fake run` runs a command against a fake GitHub API, so
+checkmuxer can be wired into a tool and tried before it reports to GitHub,
+and writes a report of the check runs as GitHub would show them;
+`checkmuxer github fake serve` keeps the fake running for commands from
+another shell. [`cli.md`](cli.md#github-fake-run) has their flags:
+
+```sh
+checkmuxer github fake run -- task validate
+checkmuxer github fake run --fail 'PATCH check-runs 502 x2' -- task validate
+```

@@ -38,12 +38,16 @@ func linesInOrder(block, file string) (missing string, ok bool) {
 	return "", true
 }
 
-func TestUsageBlocksMatchTheExamples(t *testing.T) {
+func TestDocBlocksMatchTheExamples(t *testing.T) {
 	t.Parallel()
 
-	blocks := spec.DocBlocks(t)
+	blocks, comments := spec.DocBlocks(t)
 	if len(blocks) < 15 {
-		t.Fatalf("found %d named blocks in docs/usage.md, want the examples' blocks", len(blocks))
+		t.Fatalf("found %d named blocks in docs/, want the examples' blocks", len(blocks))
+	}
+
+	if comments != len(blocks) {
+		t.Errorf("found %d example comments in docs/ but %d named blocks: a comment isn't followed by a code block", comments, len(blocks))
 	}
 
 	for _, b := range blocks {
@@ -52,20 +56,25 @@ func TestUsageBlocksMatchTheExamples(t *testing.T) {
 		}
 
 		if missing, ok := linesInOrder(b.Text, spec.RepoFile(t, b.Name)); !ok {
-			t.Errorf("docs/usage.md's block for %s has a line that isn't in it, in order: %q", b.Name, missing)
+			t.Errorf("%s's block for %s has a line that isn't in it, in order: %q", b.Doc, b.Name, missing)
 		}
 	}
 }
 
-func TestUsageShowsWhatBeginFIFOEvalPrints(t *testing.T) {
+func TestDocsShowWhatBeginFIFOEvalPrints(t *testing.T) {
 	t.Parallel()
 
-	var want string
+	var want, doc string
 
-	for _, b := range spec.DocBlocks(t) {
+	blocks, _ := spec.DocBlocks(t)
+	for _, b := range blocks {
 		if b.Name == "begin-fifo-eval-output" {
-			want = b.Text
+			want, doc = b.Text, b.Doc
 		}
+	}
+
+	if want == "" {
+		t.Fatal("no doc under docs/ shows begin-fifo-eval-output")
 	}
 
 	fake := spec.Fake(t)
@@ -73,7 +82,7 @@ func TestUsageShowsWhatBeginFIFOEvalPrints(t *testing.T) {
 
 	got := regexp.MustCompile(`'/[^']*/(stdout|stderr)'`).ReplaceAllString(res.Stdout, "'/path/to/$1'")
 	if got != want {
-		t.Errorf("begin --fifo --eval printed\n%s\nwhere docs/usage.md shows\n%s", got, want)
+		t.Errorf("begin --fifo --eval printed\n%s\nwhere %s shows\n%s", got, doc, want)
 	}
 
 	spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, "end", "docs-eval", "0")

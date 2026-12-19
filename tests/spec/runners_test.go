@@ -130,7 +130,7 @@ func TestIntegrationMethodsFromPython(t *testing.T) {
 }
 
 // deferredEndTaskfile brackets a task's commands with begin and an end
-// under defer, as docs/usage.md shows for go-task, so end gets the exit
+// under defer, as docs/tools/go-task.md shows, so end gets the exit
 // code of the command that failed, or of the interrupt.
 const deferredEndTaskfile = `version: '3'
 set: [errexit, nounset, pipefail]
