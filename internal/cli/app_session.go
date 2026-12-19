@@ -81,7 +81,7 @@ type appSession struct {
 const browserGrace = 2 * time.Second
 
 // runApp runs fn in a session, and reports what was done and what wasn't
-// when it stops part way. A rate limit that any call hit is what it
+// when it stops part way. A rate limit that any call hit is in what it
 // returns, whatever fn returned.
 func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession) error) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -100,10 +100,7 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 		s.gh.trace = func(line string) { fmt.Fprintln(env.Stderr, env.Err.Dim(line)) }
 	}
 
-	err := fn(s)
-	if rl := s.limits.Err(); rl != nil {
-		err = rl
-	}
+	err := s.withRateLimit(fn(s))
 
 	if err != nil && s.apply && len(s.steps) > 0 {
 		s.reportStop()
@@ -112,6 +109,23 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 	s.waitBrowsers()
 
 	return err
+}
+
+// withRateLimit is err, given the rate limit the session keeps: err as it
+// is when it says the rate limit already, the rate limit alone in place of
+// the context it cancelled, and both otherwise, so that a failure after it,
+// such as to keep a key, still shows.
+func (s *appSession) withRateLimit(err error) error {
+	rl := s.limits.Err()
+
+	switch {
+	case rl == nil || errors.Is(err, rl):
+		return err
+	case err == nil || errors.Is(err, context.Canceled) && errors.Is(context.Cause(s.ctx), rl):
+		return rl
+	default:
+		return errors.Join(rl, err)
+	}
 }
 
 // openBrowser opens u in the background, so that the command goes on, such

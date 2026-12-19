@@ -857,16 +857,21 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 		// installed is the repository the app is installed on once GitHub
 		// registers it, so the install doesn't wait for the browser.
 		installed string
+		// recordedAs is what the error says of how the app is recorded,
+		// beside the rate limit.
+		recordedAs string
 	}{
 		{
 			name: "create, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
-			args: []string{"create", "--owner", spec.AppOrg, "--apply"},
-			fail: rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+			args:       []string{"create", "--owner", spec.AppOrg, "--apply"},
+			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+			recordedAs: "the app is recorded with key store file",
 		},
 		{
 			name: "setup, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
-			args: []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--apply"},
-			fail: rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+			args:       []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--apply"},
+			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+			recordedAs: "the app is recorded with key store file",
 		},
 		{
 			name: "setup, giving the repository the app's credentials", owner: spec.AppUser, ownerType: "User",
@@ -893,6 +898,10 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 			// key is in the file the output names.
 			if apps := reg.World.Record(t); len(apps) != 1 || apps[0].ID != 33 || apps[0].Slug != "checkmuxer-new" {
 				t.Fatalf("record = %+v", apps)
+			}
+
+			if tt.recordedAs != "" {
+				wantContains(t, "stderr", res.Stderr, tt.recordedAs)
 			}
 
 			m := regexp.MustCompile(`Wrote the private key \S+ to (\S+), so it isn't lost`).FindStringSubmatch(res.Stderr)
