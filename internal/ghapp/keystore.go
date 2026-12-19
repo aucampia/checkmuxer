@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/zalando/go-keyring"
+
+	"github.com/aucampia/checkmuxer/internal/atomicfile"
 )
 
 // KeyringService is the system keyring's service the keys are kept under,
@@ -47,7 +49,7 @@ func WriteNewKeyFile(path string, pem []byte) error {
 
 // ReplaceKeyFile puts pem at path, mode 0600, in place of what is there.
 func ReplaceKeyFile(path string, pem []byte) error {
-	if err := writeAtomic(path, pem); err != nil {
+	if err := atomicfile.WriteFile(path, pem); err != nil {
 		return fmt.Errorf("writing the private key: %w", err)
 	}
 
