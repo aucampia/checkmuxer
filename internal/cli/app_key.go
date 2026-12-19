@@ -315,7 +315,7 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 
 	s.stepDone()
 
-	var given, failed []string
+	var given, failed, staleFP []string
 
 	for _, h := range holders {
 		if err := s.giveHolderKey(h, key); err != nil {
@@ -328,6 +328,7 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 				}
 
 				given = append(given, h)
+				staleFP = append(staleFP, h)
 
 				continue
 			}
@@ -369,11 +370,15 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 
 	s.stepDone()
 
-	if key.Path != "" && !sameFile(key.Path, app.KeyFile) {
+	switch {
+	case key.Path != "" && !sameFile(key.Path, app.KeyFile) && len(staleFP) > 0:
+		s.warnf("the new key's file %s is kept, since %s's %s still names the old key; delete it once that is set to %s",
+			key.Path, joinNames(staleFP), varFingerprint, key.Fingerprint)
+	case key.Path != "" && !sameFile(key.Path, app.KeyFile):
 		if err := s.deleteKeyFile(key); err != nil {
 			return err
 		}
-	} else if !s.apply {
+	case !s.apply:
 		_ = s.local("delete the new key's download", nil)
 	}
 

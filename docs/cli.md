@@ -434,15 +434,16 @@ checkmuxer github app key rotate [--owner OWNER] [--key FINGERPRINT] [--key-file
   [--forget-key] [--no-browser] [--apply] [--hostname HOST] [-v]
 ```
 
-Replaces a key wherever it is held. It takes the new key from `--key-file`,
-or opens the app's private keys page to generate one and waits for the
-download, as `install --key-source new` does, and refuses it when it is the
-old key or isn't the app's. It puts it in the secret, and the fingerprint
-variable, of every holder, keeping an organization secret's visibility, then
-in the key store, and deletes the new key's file. A holder it can't write
-keeps the old key, with a warning, and the old key then isn't orphaned;
-otherwise the old key is orphaned, as `uninstall` does, since it works until
-it is deleted on GitHub.
+Replaces a key wherever it is held. It takes the new key from `--key-file`, or
+opens the app's private keys page to generate one and waits for the download, as
+`install --key-source new` does, and refuses it when it is the old key or isn't
+the app's. It puts it in the secret, and the fingerprint variable, of every
+holder, keeping an organization secret's visibility, then in the key store, and
+deletes the new key's file, unless setting a holder's fingerprint variable
+failed, which leaves the variable naming the old key, with a warning. A holder
+it can't write keeps the old key, with a warning, and the old key then isn't
+orphaned; otherwise the old key is orphaned, as `uninstall` does, since it works
+until it is deleted on GitHub.
 
 It refuses an orphaned key, a key nothing holds, and, with store `none`, to
 guess the key without `--key`.

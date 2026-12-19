@@ -359,9 +359,17 @@ func TestGitHubAppKeyRotateCountsAHolderWhoseSecretTookTheNewKey(t *testing.T) {
 
 		fp2 := spec.Fingerprint(t, w.Keys[2])
 
-		res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+		newKey := w.WriteKey(t, "new.pem", w.Keys[2])
+
+		res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", newKey, "--apply")
 		wantExit(t, res, tt.code)
 		wantContains(t, "stderr", res.Stderr, "octo-user/tools's secret holds the new key "+fp2, "set it to "+fp2)
+
+		// The holder's variable still names the old key, so the new key's
+		// file stays until it is set.
+		if _, err := os.Stat(newKey); err != nil {
+			t.Errorf("%s: the new key's file is gone: %v", tt.name, err)
+		}
 
 		if got, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); got != w.Keys[2].KeyPEM {
 			t.Errorf("%s: the repository's secret isn't the new key", tt.name)
