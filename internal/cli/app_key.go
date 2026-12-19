@@ -264,9 +264,6 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 	}
 
 	entry := app.Key(old)
-	if entry != nil && entry.Orphaned {
-		return fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `checkmuxer github app key forget --key %s`", old, old)
-	}
 
 	storeHolds := entry != nil && entry.Stored && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring)
 
@@ -275,8 +272,14 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 		return err
 	}
 
+	// The scan, not the record's orphaned flag, says whether anything holds
+	// it, since another computer may have given it to a holder since.
 	holders := scan.holders(old)
 	if len(holders) == 0 && !storeHolds {
+		if entry != nil && entry.Orphaned {
+			return fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `checkmuxer github app key forget --key %s`", old, old)
+		}
+
 		return fmt.Errorf("nothing holds the key %s, so there is nothing to give a new key to", old)
 	}
 
