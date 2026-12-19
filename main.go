@@ -12,9 +12,10 @@ import (
 
 func main() {
 	exe, _ := os.Executable()
+	goCache, _ := cli.DeclaredLookup(os.LookupEnv)("GOCACHE")
 
 	os.Exit(cli.Main(os.Args[1:], cli.Env{
-		Self:    cli.InvokedAs(os.Args[0], exe, os.Getenv("GOCACHE")),
+		Self:    cli.InvokedAs(os.Args[0], exe, goCache),
 		Stdin:   os.Stdin,
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
