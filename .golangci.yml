@@ -116,6 +116,10 @@ linters:
           msg: change files through the github app session, such as s.removeFile
         - pattern: ^ghapp\.(WriteNewKeyFile|ReplaceKeyFile|LockedRecord\.Save)$
           msg: write key files and the App record through the github app session, s.writeKeyFile, s.replaceKeyFile or s.saveRecord
+        # A record read anywhere else is one a command can decide from before
+        # it holds the lock, as create and setup once did.
+        - pattern: ^ghapp\.(ReadRecord|LockRecord)$
+          msg: open the App record through the github app session, s.openRecord or s.lockRecord, before deciding anything from it
         - pattern: ^ghapp\.Keyring\.(Set|Delete)$
           msg: change the keyring through the github app session, s.keyringSet or s.keyringDelete
         - pattern: ^exec\.Command(Context)?$
