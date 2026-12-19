@@ -179,8 +179,21 @@ func (s *Server) jwtAuth(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
+		// DeleteApp and AddAppKey change the app as requests run, so what
+		// is checked is read under the lock.
 		s.mu.Lock()
+
+		var (
+			id      int64
+			deleted bool
+			keys    []*rsa.PublicKey
+		)
+
 		app := s.appByIssuer(claims.Issuer)
+		if app != nil {
+			id, deleted, keys = app.ID, app.deleted, slices.Clone(app.Keys)
+		}
+
 		s.mu.Unlock()
 
 		if app == nil {
@@ -188,17 +201,17 @@ func (s *Server) jwtAuth(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if app.deleted {
+		if deleted {
 			writeError(w, http.StatusNotFound, "Integration not found")
 			return
 		}
 
-		if !verifiedByAny(token, app.Keys) {
+		if !verifiedByAny(token, keys) {
 			writeError(w, http.StatusUnauthorized, "A JSON web token could not be decoded")
 			return
 		}
 
-		h(w, r.WithContext(context.WithValue(r.Context(), appCtxKey, app.ID)))
+		h(w, r.WithContext(context.WithValue(r.Context(), appCtxKey, id)))
 	}
 }
 
