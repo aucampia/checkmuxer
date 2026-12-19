@@ -1,7 +1,8 @@
 // Package spec sets up and drives checkmuxer for the spec tests: it builds
 // the binary, starts the fake GitHub API, gives checkmuxer a GitHub Actions
 // environment, runs it and the tools it is used with, and reads the
-// examples from docs/usage.md. Assertions stay in the spec tests.
+// examples from docs/usage.md and the sections of other docs. Assertions stay
+// in the spec tests.
 package spec
 
 import (
