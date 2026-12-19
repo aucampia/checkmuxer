@@ -193,8 +193,6 @@ func scopeStale(scope string) bool {
 
 // Run implements the command.
 func (c *TeeCmd) Run(env *Env) error {
-	defer catchSIGPIPE()()
-
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
 		c.copyThrough(env, log)
@@ -234,8 +232,6 @@ func (c *TeeCmd) copyThrough(env *Env, log logger) {
 
 // Run implements the command.
 func (c *EndCmd) Run(env *Env) error {
-	defer catchSIGPIPE()()
-
 	exitCode, parsed := parseExitCode(c.ExitCode)
 
 	sc, ok := newSessionContext(env, c.Name)

@@ -7,8 +7,9 @@ import (
 )
 
 // catchSIGPIPE makes a write to a closed stdout or stderr fail with EPIPE,
-// which the caller can report, rather than kill checkmuxer before it
-// completes a check run, until stop is called. A caught signal, unlike an
+// which the command can report, rather than kill checkmuxer part way, as
+// before it completes a check run or between two changes on GitHub, until
+// stop is called. A caught signal, unlike an
 // ignored one, is reset to its default in the commands checkmuxer runs, so
 // they still die of SIGPIPE.
 func catchSIGPIPE() (stop func()) {

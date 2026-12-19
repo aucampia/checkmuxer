@@ -101,6 +101,8 @@ func Main(args []string, env Env) int {
 	env.Out = colour.New(colour.Enabled(cli.Color, env.Stdout, env.Lookup))
 	env.Err = colour.New(colour.Enabled(cli.Color, env.Stderr, env.Lookup))
 
+	defer catchSIGPIPE()()
+
 	err = ctx.Run()
 
 	var code exitCodeError

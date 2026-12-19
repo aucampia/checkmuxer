@@ -57,8 +57,6 @@ func (c *RunCmd) Validate() error {
 
 // Run implements the command.
 func (c *RunCmd) Run(env *Env) error {
-	defer catchSIGPIPE()()
-
 	cfg, log := loadConfig(env)
 
 	argv := c.Command
