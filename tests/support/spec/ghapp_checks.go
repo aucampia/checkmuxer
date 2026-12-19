@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
+	"slices"
 	"strconv"
 	"testing"
 )
@@ -34,7 +35,8 @@ func NewApp(owner string) AppIdentity {
 // credentials, as "A repository given the app sees credentials it can use"
 // (B7) says: it sees, its own or its organization's, all four variables
 // and the secret, naming app, with the fingerprint naming the key in the
-// secret. None when it can use them.
+// secret, which is one of the app's keys on GitHub. None when it can use
+// them.
 func (w *AppWorld) CredsProblems(repo string, app AppIdentity) []string {
 	secrets, vars := w.Fake.SeenBy(repo)
 
@@ -60,6 +62,11 @@ func (w *AppWorld) CredsProblems(repo string, app AppIdentity) []string {
 	fp, ok := PEMFingerprint(secret)
 	if !ok {
 		return append(out, fmt.Sprintf("%s sees a %s that isn't a private key", repo, SecretKey))
+	}
+
+	pub, _ := pemPublicKey(secret)
+	if !slices.ContainsFunc(w.Fake.AppKeys(app.ID), func(k *rsa.PublicKey) bool { return pub.Equal(k) }) {
+		out = append(out, fmt.Sprintf("%s sees a %s with the key %s, which isn't one of app %d's", repo, SecretKey, fp, app.ID))
 	}
 
 	if got, seen := vars[VarFingerprint]; seen && got != fp {
@@ -116,23 +123,8 @@ func (w *AppWorld) WantRecorded(t *testing.T, app AppIdentity) {
 // PEMFingerprint is the SHA-256 fingerprint, as GitHub shows it, of the
 // RSA private key in PEM; false when it holds none.
 func PEMFingerprint(data string) (string, bool) {
-	block, _ := pem.Decode([]byte(data))
-	if block == nil {
-		return "", false
-	}
-
-	var pub *rsa.PublicKey
-
-	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-		pub = &key.PublicKey
-	} else if parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
-		key, ok := parsed.(*rsa.PrivateKey)
-		if !ok {
-			return "", false
-		}
-
-		pub = &key.PublicKey
-	} else {
+	pub, ok := pemPublicKey(data)
+	if !ok {
 		return "", false
 	}
 
@@ -144,4 +136,29 @@ func PEMFingerprint(data string) (string, bool) {
 	sum := sha256.Sum256(der)
 
 	return "SHA256:" + base64.StdEncoding.EncodeToString(sum[:]), true
+}
+
+// pemPublicKey is the public half of the RSA private key in PEM; false
+// when it holds none.
+func pemPublicKey(data string) (*rsa.PublicKey, bool) {
+	block, _ := pem.Decode([]byte(data))
+	if block == nil {
+		return nil, false
+	}
+
+	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return &key.PublicKey, true
+	}
+
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, false
+	}
+
+	key, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, false
+	}
+
+	return &key.PublicKey, true
 }
