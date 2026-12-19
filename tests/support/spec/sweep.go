@@ -69,16 +69,28 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	t.Helper()
 
 	var (
-		mu   sync.Mutex
-		seen = map[string]bool{}
+		mu sync.Mutex
+		// made are the runs made, by name, and swept the cases that made
+		// theirs; a case -run leaves out makes none.
+		made  = map[string]bool{}
+		swept = map[string]bool{}
 	)
 
-	judge := func(t *testing.T, name string, problems []string) {
-		t.Helper()
+	sweep := sweeper{
+		made: func(c string, runs []string) {
+			mu.Lock()
+			defer mu.Unlock()
 
-		mu.Lock()
-		seen[name] = true
-		mu.Unlock()
+			for _, run := range runs {
+				made[run] = true
+			}
+
+			swept[c] = true
+		},
+	}
+
+	sweep.judge = func(t *testing.T, name string, problems []string) {
+		t.Helper()
 
 		byRule := map[string][]string{}
 
@@ -106,9 +118,10 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	t.Cleanup(func() {
 		for _, key := range slices.Sorted(maps.Keys(known)) {
 			run, _ := splitKnown(key)
+			c, _, _ := strings.Cut(run, " | ")
 
 			// Root makes no read-only fault, as faults says.
-			if !seen[run] && (os.Geteuid() != 0 || !strings.Contains(run, " | "+faultReadOnly+" ")) {
+			if swept[c] && !made[run] && (os.Geteuid() != 0 || !strings.Contains(run, " | "+faultReadOnly+" ")) {
 				t.Errorf("%q is listed as a known failure, but no run has that name", key)
 			}
 		}
@@ -117,7 +130,7 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
-			sweepCase(t, c, judge)
+			sweepCase(t, c, sweep)
 		})
 	}
 }
@@ -142,7 +155,13 @@ func tagged(rule string, problems []string) []string {
 	return out
 }
 
-type judgeFunc func(t *testing.T, name string, problems []string)
+// sweeper is what a case reports to Sweep.
+type sweeper struct {
+	// made says case c makes the runs named.
+	made func(c string, runs []string)
+	// judge judges a run by the problems it found.
+	judge func(t *testing.T, name string, problems []string)
+}
 
 // fault is one failure the sweep makes.
 type fault struct {
@@ -158,7 +177,7 @@ type fault struct {
 	dir string
 }
 
-func sweepCase(t *testing.T, c SweepCase, judge judgeFunc) {
+func sweepCase(t *testing.T, c SweepCase, sweep sweeper) {
 	t.Helper()
 
 	w, args := c.world(t)
@@ -179,12 +198,20 @@ func sweepCase(t *testing.T, c SweepCase, judge judgeFunc) {
 		problems = append(problems, tagged("B4", refusal(before, base, res))...)
 	}
 
-	judge(t, c.Name+" | base", problems)
+	faults := c.faults(w, before, base)
 
-	for _, f := range c.faults(w, before, base) {
+	runs := []string{c.Name + " | base"}
+	for _, f := range faults {
+		runs = append(runs, c.Name+" | "+f.name)
+	}
+
+	sweep.made(c.Name, runs)
+	sweep.judge(t, c.Name+" | base", problems)
+
+	for _, f := range faults {
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()
-			judge(t, c.Name+" | "+f.name, c.sweepFault(t, f, base))
+			sweep.judge(t, c.Name+" | "+f.name, c.sweepFault(t, f, base))
 		})
 	}
 }
