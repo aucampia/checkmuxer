@@ -71,8 +71,11 @@ line naming a script that failed, as tried with npm-run-all2 9.1.0:
 ERROR: "b" exited with 3.
 ```
 
-So `checkmuxer run --split` around `run-p --print-label` could report each
-script as a check with no `checkmuxer run` in the scripts themselves. With
+So `checkmuxer run --split` around
+`run-p --continue-on-error --print-label` could report each script as a
+check with no `checkmuxer run` in the scripts themselves. Without
+`--continue-on-error`, `run-p` stops the other scripts when one fails, with
+no line to say so, so they would look as if they had passed. With
 several scripts failing, though, the `ERROR:` line names only one of them,
 `"b"` when `a` exited 2 and `b` 3, so the others can't be told from the
 scripts that passed.
