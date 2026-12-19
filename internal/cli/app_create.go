@@ -445,9 +445,7 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 		app.EnsureKey(key.Fingerprint).Stored = true
 	case ghapp.StoreKeyring:
 		account := ghapp.KeyringAccount(s.host, app.Owner)
-		if err := s.local("put the key "+key.Fingerprint+" in the system keyring as "+ghapp.KeyringService+" "+account, func() error {
-			return ghapp.Keyring{}.Set(account, key)
-		}); err != nil {
+		if err := s.keyringSet("put the key "+key.Fingerprint+" in the system keyring as "+ghapp.KeyringService+" "+account, account, key); err != nil {
 			return err
 		}
 

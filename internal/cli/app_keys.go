@@ -88,9 +88,7 @@ func (s *appSession) deleteKeyFile(key *ghapp.Key) error {
 		desc = "delete the new key's file"
 	}
 
-	return s.local(desc+", which only the secret is to hold", func() error {
-		return os.Remove(key.Path)
-	})
+	return s.removeFile(desc+", which only the secret is to hold", key.Path)
 }
 
 // writeFallbackKey writes a key that would otherwise be lost to the

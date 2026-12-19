@@ -518,9 +518,7 @@ func (s *appSession) replaceStored(app *ghapp.App, key *ghapp.Key) error {
 	case ghapp.StoreKeyring:
 		account := s.keyringAccount(app)
 
-		return s.local("replace the stored key in the system keyring, "+ghapp.KeyringService+" "+account+", with "+key.Describe(), func() error {
-			return ghapp.Keyring{}.Set(account, key)
-		})
+		return s.keyringSet("replace the stored key in the system keyring, "+ghapp.KeyringService+" "+account+", with "+key.Describe(), account, key)
 	}
 
 	return errors.New("no key store to replace the key in")

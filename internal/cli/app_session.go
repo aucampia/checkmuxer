@@ -245,6 +245,35 @@ func (s *appSession) local(desc string, run func() error) error {
 	return run()
 }
 
+// removeFile deletes the file at path, as a change on this computer.
+func (s *appSession) removeFile(desc, path string) error {
+	return s.local(desc, func() error { return os.Remove(path) })
+}
+
+// removeFileIfAny is removeFile, for a file that may already be gone.
+func (s *appSession) removeFileIfAny(desc, path string) error {
+	return s.local(desc, func() error {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
+		return err
+	})
+}
+
+// keyringSet puts key in the system keyring as account, as a change on this
+// computer.
+func (s *appSession) keyringSet(desc, account string, key *ghapp.Key) error {
+	return s.local(desc, func() error { return ghapp.Keyring{}.Set(account, key) })
+}
+
+// keyringDelete deletes account's key from the system keyring, as a change
+// on this computer.
+func (s *appSession) keyringDelete(desc, account string) error {
+	return s.local(desc, func() error { return ghapp.Keyring{}.Delete(account) })
+}
+
 // making says a change on this computer is being made, and counts it.
 func (s *appSession) making(desc string) {
 	fmt.Fprintf(s.env.Stdout, "  %s\n", doing(desc))
