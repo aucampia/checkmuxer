@@ -33,6 +33,10 @@ func keyPathCompare(m dsl.Matcher) {
 		Where(m["a"].Type.Is("ghapp.KeyPath") && m["m"].Type.Is("map[ghapp.KeyPath]$_")).
 		Report(`key paths as map keys are compared by spelling: two spellings can name one file`)
 
+	m.Match(`$_{$*_}`, `make($_, $*_)`).
+		Where(m["$$"].Type.Is("map[ghapp.KeyPath]$_")).
+		Report(`key paths as map keys are compared by spelling: two spellings can name one file`)
+
 	m.Match(`slices.Contains($_, $a)`, `slices.Index($_, $a)`).
 		Where(m["a"].Type.Is("ghapp.KeyPath")).
 		Report(`compare key paths with SameFile: two spellings can name one file`)

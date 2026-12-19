@@ -33,9 +33,12 @@ func keyPathCompare(a, b ghapp.KeyPath, s string) {
 	case b:
 	}
 
-	kept := map[ghapp.KeyPath]bool{}
-	kept[a] = true // want `key paths as map keys are compared by spelling`
-	_ = kept[b]    // want `key paths as map keys are compared by spelling`
+	_ = map[ghapp.KeyPath]bool{a: true, b: false} // want `key paths as map keys are compared by spelling`
+	_ = make(map[ghapp.KeyPath]bool, 1)           // want `key paths as map keys are compared by spelling`
+	_ = map[string]bool{s: true}
+	kept := map[ghapp.KeyPath]bool{} // want `key paths as map keys are compared by spelling`
+	kept[a] = true                   // want `key paths as map keys are compared by spelling`
+	_ = kept[b]                      // want `key paths as map keys are compared by spelling`
 	_ = map[string]bool{}[s]
 }
 
