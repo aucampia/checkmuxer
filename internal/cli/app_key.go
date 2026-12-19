@@ -382,7 +382,8 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 	if key.Fingerprint != "" {
 		nk := app.EnsureKey(key.Fingerprint)
 		nk.Holders = given
-		nk.Stored = storeHolds
+		// The new key may be the stored one already.
+		nk.Stored = nk.Stored || storeHolds
 	}
 
 	if entry == nil {
