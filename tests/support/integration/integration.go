@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,6 +33,9 @@ const (
 	ghMaxCalls     = 300
 	minCoreLeft    = 1000
 	commandTimeout = 5 * time.Minute
+	// outputWait is how long a command's output is waited for once it is
+	// killed.
+	outputWait = 10 * time.Second
 )
 
 // Accounts are the test accounts, from the CHECKMUXER_TEST_GITHUB_*
@@ -262,6 +266,7 @@ func (r *Run) gh(user string, stdin []byte, args ...string) ([]byte, error) {
 
 	cmd := exec.CommandContext(ctx, filepath.Join(r.binDir, "gh"), args...)
 	cmd.Env = r.env(user)
+	killGroupOnCancel(cmd)
 
 	var stdout, stderr bytes.Buffer
 
@@ -304,6 +309,7 @@ func (w *World) App(t *testing.T, args ...string) Result {
 
 	cmd := exec.CommandContext(ctx, w.r.binary, full...)
 	cmd.Dir = w.Dir
+	killGroupOnCancel(cmd)
 	cmd.Env = append(append(w.r.env(w.User),
 		"XDG_DATA_HOME="+w.Data,
 		"XDG_DOWNLOAD_DIR="+filepath.Join(w.tmpDir, "downloads"),
@@ -406,3 +412,13 @@ const (
 	FakeAppSlug     = "checkmuxer-integration-none"
 	FakeAppClientID = "Iv23integrationnone"
 )
+
+// killGroupOnCancel runs cmd in a process group of its own, which the
+// context's end kills whole, the gh that ghpace or checkmuxer started
+// included, and bounds the wait for its output after that, since a child
+// left running would hold the pipes open.
+func killGroupOnCancel(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = outputWait
+}
