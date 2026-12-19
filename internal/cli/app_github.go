@@ -114,7 +114,14 @@ func (s *appSession) orgFree(org string) bool {
 		} `json:"plan"`
 	}
 
-	if err := s.gh.api(s.ctx, "orgs/"+org, &o); err != nil || o.Plan == nil {
+	err := s.gh.api(s.ctx, "orgs/"+org, &o)
+	if err != nil {
+		s.warnf("can't read %s's plan, so taking it as GitHub Free: %v", org, err)
+
+		return true
+	}
+
+	if o.Plan == nil {
 		s.warnf("can't read %s's plan, which needs an owner of it; taking it as GitHub Free", org)
 
 		return true
