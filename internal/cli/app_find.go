@@ -219,12 +219,7 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	if o.isOrg {
 		app.OwnerType = ghapp.OwnerOrganization
 
-		has, err := s.hasSecret(o.owner)
-		if isRateLimit(err) {
-			return nil, err
-		}
-
-		if err == nil && has {
+		if has, err := s.hasSecret(o.owner); err == nil && has {
 			app.KeyStore = ghapp.StoreOrg
 		}
 	}

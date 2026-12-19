@@ -264,12 +264,8 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		return nil, err
 	}
 
-	freePrivate := false
-	if isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) {
-		if freePrivate, err = s.orgFree(owner); err != nil {
-			return nil, err
-		}
-	}
+	freePrivate := isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) &&
+		s.orgFree(owner)
 
 	if err := s.pickRepoKey(p, in, fileKey, freePrivate); err != nil {
 		return nil, err
@@ -434,10 +430,6 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	if p.pollKey != nil && p.pollKey.Fingerprint != "" && p.app.ClientID != "" {
 		inst, _, err := s.appClient(issuer(p.app), p.pollKey).Installation(s.ctx, owner, name)
 		if err != nil {
-			if isRateLimit(err) {
-				return err
-			}
-
 			// A key the secret is to hold must be one GitHub accepts; only
 			// a key held just to check the installation, or a call that
 			// didn't reach GitHub, can give way to the browser.
@@ -455,12 +447,7 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	}
 
 	if isOrg {
-		inst, err := s.orgAppInstallationIfKnown(owner, p.app)
-		if err != nil {
-			return err
-		}
-
-		if inst != nil && inst.RepositorySelection == visibilityAll {
+		if inst := s.orgAppInstallationIfKnown(owner, p.app); inst != nil && inst.RepositorySelection == visibilityAll {
 			p.installed = &ghapp.Installation{ID: inst.ID, RepositorySelection: inst.RepositorySelection}
 		}
 	}
@@ -489,16 +476,16 @@ func (s *appSession) orgAppInstallation(org string, app *ghapp.App) (*orgInstall
 }
 
 // orgAppInstallationIfKnown is orgAppInstallation where a listing that
-// fails, short of a rate limit, only means it isn't known to be installed.
-func (s *appSession) orgAppInstallationIfKnown(org string, app *ghapp.App) (*orgInstallation, error) {
+// fails only means it isn't known to be installed.
+func (s *appSession) orgAppInstallationIfKnown(org string, app *ghapp.App) *orgInstallation {
 	inst, err := s.orgAppInstallation(org, app)
-	if err != nil && !isRateLimit(err) {
+	if err != nil {
 		s.trace("can't list " + org + "'s installations: " + err.Error())
 
-		return nil, nil
+		return nil
 	}
 
-	return inst, err
+	return inst
 }
 
 // newKeyIfAsked gets the key for --key-source new from the browser, as B16
@@ -526,12 +513,7 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 	if p.installed == nil {
 		_, name := splitRepo(p.repo.FullName)
 
-		inst, _, err := s.appClient(issuer(p.app), key).Installation(s.ctx, p.repo.ownerName(), name)
-		if isRateLimit(err) {
-			return err
-		}
-
-		if err == nil {
+		if inst, _, err := s.appClient(issuer(p.app), key).Installation(s.ctx, p.repo.ownerName(), name); err == nil {
 			p.installed = inst
 		}
 	}
@@ -904,10 +886,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			org, sec.Visibility)
 	}
 
-	free, err := s.orgFree(org)
-	if err != nil {
-		return err
-	}
+	free := s.orgFree(org)
 
 	if free {
 		if err := s.warnFreeOrg(org); err != nil {
@@ -927,21 +906,11 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	)
 
 	if pollKey != nil && pollKey.Fingerprint != "" {
-		inst, _, err := s.appClient(issuer(app), pollKey).Installation(s.ctx, org, "")
-		if isRateLimit(err) {
-			return err
-		}
-
-		if err == nil && inst != nil {
+		if inst, _, err := s.appClient(issuer(app), pollKey).Installation(s.ctx, org, ""); err == nil && inst != nil {
 			installed, instID, selection = true, inst.ID, inst.RepositorySelection
 		}
 	} else {
-		inst, err := s.orgAppInstallationIfKnown(org, app)
-		if err != nil {
-			return err
-		}
-
-		if inst != nil {
+		if inst := s.orgAppInstallationIfKnown(org, app); inst != nil {
 			installed, instID, selection = true, inst.ID, inst.RepositorySelection
 		}
 	}
@@ -1076,10 +1045,6 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 // private and internal repositories, naming them.
 func (s *appSession) warnFreeOrg(org string) error {
 	repos, err := s.ownerRepos(org, true)
-	if isRateLimit(err) {
-		return err
-	}
-
 	if err != nil {
 		s.warnf("%s is on GitHub Free, where its secrets and variables reach its public repositories only", org)
 

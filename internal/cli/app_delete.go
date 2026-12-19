@@ -66,8 +66,6 @@ func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool)
 			s.warnf("GitHub refuses the stored key %s, so the steps that need it are done in the browser", key.Fingerprint)
 
 			key, unusable = nil, true
-		case isRateLimit(err):
-			return err
 		}
 	}
 
@@ -199,7 +197,7 @@ func (s *appSession) waitAppGone(app *ghapp.App, key *ghapp.Key) error {
 			return nil
 		}
 
-		if isRateLimit(err) || errors.Is(err, ghapp.ErrKeyRefused) {
+		if errors.Is(err, ghapp.ErrKeyRefused) {
 			return err
 		}
 
