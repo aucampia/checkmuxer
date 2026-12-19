@@ -29,8 +29,9 @@ output to the job log as it reads it, through the output `begin` was given.
 Under mise, which waits for a command's output to close before running the
 next `run` entry when it runs tasks in parallel, that would hang, so there
 the collector holds no pipe and `end` prints the output instead.
-`--job-log live` or `--job-log at-end` chooses either. The FIFO examples
-are tried in checkmuxer's spec tests. The
+`--job-log live` or `--job-log at-end` chooses either. checkmuxer's spec
+tests try the FIFOs in each shell and under go-task, make, mise, npm and
+Python. The
 examples are plain POSIX shell, and the go-task ones were tried in go-task
 3.54.0's own shell.
 

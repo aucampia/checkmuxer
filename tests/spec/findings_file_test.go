@@ -68,6 +68,42 @@ func TestRunFindingsFileAnnotatesAndUploadsTheFile(t *testing.T) {
 	}
 }
 
+// Checkstyle and PMD, as Maven and Gradle run them, write SARIF to a file,
+// naming each file by an absolute file: URI, Checkstyle's with one slash.
+// Their files here were written by Checkstyle 14.5.0 and PMD 7.17.0 for an
+// empty catch block, with the workspace's path taken out.
+func TestRunFindingsFileReadsCheckstyleAndPMD(t *testing.T) {
+	t.Parallel()
+
+	for _, file := range []string{"checkstyle.sarif", "pmd.sarif.json"} {
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env, dir := workspace(t, spec.ActionsEnv(t, fake))
+			doc := strings.ReplaceAll(spec.RepoFile(t, "tests/spec/testdata/sarif/"+file), "@WORKSPACE@", dir)
+
+			args := append([]string{"run", "--findings-format", "sarif", "--findings-file", file, "--code-scanning", "--name", "lint", "--"},
+				writing(t, doc, file, 1)...)
+			spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...)
+
+			run := onlyCheckRun(t, fake)
+			if run.Conclusion != "failure" || len(run.Annotations) != 1 {
+				t.Fatalf("check run = %+v, want a failure with one annotation", run)
+			}
+
+			if a := run.Annotations[0]; a.Path != "src/main/java/com/example/greeter/Greeter.java" || a.StartLine != 26 ||
+				!strings.Contains(strings.ToLower(a.Message), "empty catch block") {
+				t.Errorf("annotation = %+v, want the empty catch block at Greeter.java line 26", a)
+			}
+
+			if ups := fake.SARIFUploads(); len(ups) != 1 {
+				t.Errorf("SARIF uploads = %d, want the file uploaded", len(ups))
+			}
+		})
+	}
+}
+
 func TestRunFindingsFileReadsGitLabCodeQuality(t *testing.T) {
 	t.Parallel()
 

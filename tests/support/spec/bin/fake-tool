@@ -1,0 +1,42 @@
+#!/bin/sh
+# A stand-in for the tools the spec tests' fixtures call, named by the link
+# it is run through. It prints NAME: done, and fails when its name is in the
+# comma-separated CHECKMUXER_SPEC_FAIL. It first takes a minute when named
+# in CHECKMUXER_SPEC_SLOW, to give a run time to be cancelled, leaving a
+# file in the directory CHECKMUXER_SPEC_STARTED names, if any, as it starts.
+# Named in CHECKMUXER_SPEC_WAIT, it first waits for CHECKMUXER_SPEC_WAIT_FOR
+# such files, so it fails only once the slow tools have started.
+set -eu
+name="$(basename "$0")"
+
+case ",${CHECKMUXER_SPEC_SLOW:-}," in
+*",${name},"*)
+    if [ -n "${CHECKMUXER_SPEC_STARTED:-}" ]; then
+        : >"${CHECKMUXER_SPEC_STARTED}/${name}.$$"
+    fi
+    sleep 60
+    ;;
+esac
+
+case ",${CHECKMUXER_SPEC_WAIT:-}," in
+*",${name},"*)
+    tries=0
+    while [ "$(find "${CHECKMUXER_SPEC_STARTED}" -type f | wc -l)" -lt "${CHECKMUXER_SPEC_WAIT_FOR}" ]; do
+        tries=$((tries + 1))
+        if [ "${tries}" -gt 300 ]; then
+            echo "${name}: the slow tools never started" >&2
+            exit 2
+        fi
+        sleep 0.1
+    done
+    ;;
+esac
+
+case ",${CHECKMUXER_SPEC_FAIL:-}," in
+*",${name},"*)
+    echo "${name}: 1 problem found" >&2
+    exit 1
+    ;;
+esac
+
+echo "${name}: done"

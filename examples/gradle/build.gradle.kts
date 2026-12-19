@@ -29,7 +29,6 @@ checkstyle {
 
 pmd {
     toolVersion = "7.30.0"
-    isConsoleOutput = true
 }
 
 tasks.test {

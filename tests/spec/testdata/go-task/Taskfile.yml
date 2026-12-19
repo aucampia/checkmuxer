@@ -1,0 +1,41 @@
+# Each integration method under go-task, which names the check with .TASK
+# and ends a check from a deferred command.
+version: '3'
+
+set: [errexit, nounset, pipefail]
+
+tasks:
+  validate:
+    deps: [style, tee, fifo, eval]
+
+  style:
+    cmds:
+      - checkmuxer run --name {{shellQuote .TASK}} -- lint
+
+  tee:
+    vars:
+      TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
+    cmds:
+      - checkmuxer begin {{shellQuote .TASK}}
+      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+      - prepare {{.TEE}}
+      - build {{.TEE}}
+
+  fifo:
+    vars:
+      IO: >-
+        >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
+    cmds:
+      - checkmuxer begin --fifo {{shellQuote .TASK}}
+      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+      - prepare {{.IO}}
+      - build {{.IO}}
+
+  eval:
+    cmds:
+      - |
+        sh -eu <<'SCRIPT'
+        eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
+        prepare
+        build
+        SCRIPT

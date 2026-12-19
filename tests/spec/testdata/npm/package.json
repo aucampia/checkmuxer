@@ -1,0 +1,11 @@
+{
+  "name": "checkmuxer-spec-npm",
+  "private": true,
+  "scripts": {
+    "validate": "status=0; for check in style several eval; do npm run -s \"$check\" || status=1; done; exit \"$status\"",
+    "style": "checkmuxer run -- lint",
+    "several": "checkmuxer run -- npm run -s several:steps",
+    "several:steps": "prepare && build",
+    "eval": "eval \"$(checkmuxer begin --fifo --eval eval)\" && prepare && build"
+  }
+}

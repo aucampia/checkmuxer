@@ -16,170 +16,148 @@ import (
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
-// toolExample says how to run one tool's example in examples/, and what
-// it should report.
-type toolExample struct {
-	// requires are the programs the example needs.
+// fixture says how to run a fixture in tests/spec/testdata/ that makes
+// checks with the integration methods, and what it should report. Its
+// checks call the fake tools: style runs lint, a name of its own, so a
+// check named after its command can't pass for one named by its runner;
+// the others run prepare then build, as a check of several commands.
+type fixture struct {
+	// requires are the programs the fixture needs.
 	requires []string
-	// example is the directory in examples/.
-	example string
+	// dir is the directory in tests/spec/testdata/.
+	dir string
 	// env is added to the environment, such as mise's trust.
 	env func(dir string) []string
-	// setup runs in each copy of the example before it is used, such as
-	// to install its dependencies.
-	setup []string
-	// all runs every check in the example.
+	// all runs every check in the fixture, carrying on after a failure.
 	all []string
-	// checks are the check runs all makes, each with text its output holds.
-	checks map[string]string
-	// failTool is a fake tool to fail, failing failChecks.
-	failTool   string
-	failChecks []string
-	// session runs one check that uses begin and end, for the parallel and
-	// cancelled runs, which are left out without it; sessionTool is a fake
-	// tool it calls.
-	session     []string
-	sessionName string
-	sessionTool string
-	// pipefailShell, when set, is the shell whose set -o pipefail the
-	// example needs.
-	pipefailShell []string
+	// checks are the check runs all makes. style's output holds lint's,
+	// the others' build's.
+	checks []string
+	// session runs the named check, one that uses begin and end, for the
+	// cases of several sessions and of cancelled and killed runs.
+	session func(name string) []string
+	// sessions are the checks those cases run.
+	sessions []string
 }
 
-const failText = "1 problem found"
+// The fake tool that fails, and so fails every check but style, and is
+// slowed to cancel a run.
+const failTool = "build"
 
-const docsDone = "sphinx-build -b doctest docs build/doctest: all checks passed"
+const failText = "build: 1 problem found"
 
-// docsChecks are the checks every example makes of several commands,
-// which fail with uv.
-func docsChecks() []string { return []string{"docs", "docs-fifo", "docs-eval"} }
-
-// exampleChecks are the checks every example makes, each with text its
-// output holds, so that their reports match.
-func exampleChecks() map[string]string {
-	checks := map[string]string{
-		"lint":             "ruff check .: all checks passed",
-		"typecheck":        "mypy src: all checks passed",
-		"test-unit":        "pytest tests/unit: all checks passed",
-		"test-integration": "pytest tests/integration: all checks passed",
-		"shellcheck":       "shellcheck --severity=error scripts/build.sh scripts/release.sh: all checks passed",
-	}
-	for _, name := range docsChecks() {
-		checks[name] = docsDone
+func passText(check string) string {
+	if check == "style" {
+		return "lint: done"
 	}
 
-	return checks
+	return "build: done"
 }
 
-func runToolExample(t *testing.T, tool toolExample) {
+func runFixture(t *testing.T, fx fixture) {
 	t.Helper()
 
-	spec.Require(t, tool.requires...)
-
-	if tool.pipefailShell != nil {
-		requirePipefail(t, tool.pipefailShell)
-	}
+	spec.Require(t, fx.requires...)
 
 	t.Run("every check passes", func(t *testing.T) {
 		t.Parallel()
-		tool.checkAll(t, nil)
+		fx.checkAll(t, "")
 	})
 
 	t.Run("a failing tool fails its checks", func(t *testing.T) {
 		t.Parallel()
-		tool.checkAll(t, spec.Fail(tool.failTool))
+		fx.checkAll(t, failTool)
+	})
+
+	t.Run("a failing first command fails its checks and stops them", func(t *testing.T) {
+		t.Parallel()
+		fx.checkAll(t, "prepare")
 	})
 
 	t.Run("outside Actions only the tool runs", func(t *testing.T) {
 		t.Parallel()
-		tool.checkPassthrough(t)
+		fx.checkPassthrough(t)
 	})
 
-	t.Run("the same check twice at once in one session", func(t *testing.T) {
-		t.Parallel()
+	for _, name := range fx.sessions {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		if tool.session == nil {
-			t.Skip("the example has no check made of several commands")
-		}
-		tool.checkTwiceInOneSession(t)
-	})
+			argv := fx.session(name)
 
-	t.Run("the same check at once in two sessions", func(t *testing.T) {
-		t.Parallel()
+			t.Run("the same check twice at once in one session", func(t *testing.T) {
+				t.Parallel()
+				fx.checkTwiceInOneSession(t, name, argv)
+			})
 
-		if tool.session == nil {
-			t.Skip("the example has no check made of several commands")
-		}
-		tool.checkInTwoSessions(t)
-	})
+			t.Run("the same check at once in two sessions", func(t *testing.T) {
+				t.Parallel()
+				fx.checkInTwoSessions(t, argv)
+			})
 
-	t.Run("a cancelled run never reports success", func(t *testing.T) {
-		t.Parallel()
+			t.Run("a cancelled run never reports success", func(t *testing.T) {
+				t.Parallel()
+				fx.checkCancelled(t, argv)
+			})
 
-		if tool.session == nil {
-			t.Skip("the example has no check made of several commands")
-		}
-
-		tool.checkCancelled(t)
-	})
-
-	t.Run("a run killed between begin and end", func(t *testing.T) {
-		t.Parallel()
-
-		if tool.session == nil {
-			t.Skip("the example has no check made of several commands")
-		}
-		tool.checkKilled(t)
-	})
+			t.Run("a run killed between begin and end", func(t *testing.T) {
+				t.Parallel()
+				fx.checkKilled(t, argv)
+			})
+		})
+	}
 }
 
-func (tool toolExample) options(t *testing.T, env spec.Env, extra []string) spec.Options {
+func (fx fixture) options(t *testing.T, env spec.Env, extra []string) spec.Options {
 	t.Helper()
 
-	dir := spec.Example(t, tool.example)
+	dir := spec.Fixture(t, fx.dir)
 	env = env.With(extra...)
 
-	if tool.env != nil {
-		env = env.With(tool.env(dir)...)
+	if fx.env != nil {
+		env = env.With(fx.env(dir)...)
 	}
 
-	opts := spec.Options{Env: env, Dir: dir, Path: []string{spec.ExampleTools()}}
-
-	if tool.setup != nil {
-		if res := spec.Run(t, opts, tool.setup...); res.TimedOut || res.ExitCode != 0 {
-			t.Fatalf("setting up the example: %+v", res)
-		}
-	}
-
-	return opts
+	return spec.Options{Env: env, Dir: dir, Path: []string{spec.FakeTools()}}
 }
 
-func (tool toolExample) checkAll(t *testing.T, fail []string) {
+// checkAll runs every check with the fake tool named fail failing, or
+// none when it is empty.
+func (fx fixture) checkAll(t *testing.T, fail string) {
 	t.Helper()
 
+	var env []string
+	if fail != "" {
+		env = spec.Fail(fail)
+	}
+
 	fake := spec.Fake(t)
-	res := spec.Run(t, tool.options(t, spec.ActionsEnv(t, fake), fail), tool.all...)
+	res := spec.Run(t, fx.options(t, spec.ActionsEnv(t, fake), env), fx.all...)
 
 	if res.TimedOut {
 		t.Fatalf("timed out: %+v", res)
 	}
 
-	if (res.ExitCode != 0) != (fail != nil) {
+	if (res.ExitCode != 0) != (fail != "") {
 		t.Errorf("exit code = %d, want it to say whether a tool failed; result %+v", res.ExitCode, res)
 	}
 
 	runs := byName(t, fake)
 
-	if got, want := slices.Sorted(maps.Keys(runs)), slices.Sorted(maps.Keys(tool.checks)); !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(runs)), slices.Sorted(slices.Values(fx.checks)); !slices.Equal(got, want) {
 		t.Fatalf("check runs %v, want %v", got, want)
 	}
 
-	for name, text := range tool.checks {
+	for _, name := range fx.checks {
 		run := runs[name]
 
-		want := "success"
-		if fail != nil && slices.Contains(tool.failChecks, name) {
-			want, text = "failure", failText
+		want, text := "success", passText(name)
+		if fail != "" && name != "style" {
+			want, text = "failure", fail+": 1 problem found"
+		}
+
+		if fail == "prepare" && name != "style" && strings.Contains(run.Output.Text, "build: done") {
+			t.Errorf("%s: output text %q, want build not run after prepare failed", name, run.Output.Text)
 		}
 
 		if run.Status != "completed" || run.Conclusion != want || run.Updates != 1 {
@@ -196,13 +174,13 @@ func (tool toolExample) checkAll(t *testing.T, fail []string) {
 	}
 }
 
-func (tool toolExample) checkPassthrough(t *testing.T) {
+func (fx fixture) checkPassthrough(t *testing.T) {
 	t.Helper()
 
 	fake := spec.Fake(t)
 	env := spec.LocalEnv(t)
-	opts := tool.options(t, env, spec.Fail(tool.failTool))
-	res := spec.Run(t, opts, tool.all...)
+	opts := fx.options(t, env, spec.Fail(failTool))
+	res := spec.Run(t, opts, fx.all...)
 
 	if res.TimedOut || res.ExitCode == 0 || !strings.Contains(res.Stdout+res.Stderr, failText) {
 		t.Errorf("result = %+v, want the failing tool's output and a non-zero exit code", res)
@@ -213,12 +191,12 @@ func (tool toolExample) checkPassthrough(t *testing.T) {
 	}
 }
 
-func (tool toolExample) checkTwiceInOneSession(t *testing.T) {
+func (fx fixture) checkTwiceInOneSession(t *testing.T, name string, argv []string) {
 	t.Helper()
 
 	fake := spec.Fake(t)
-	opts := tool.options(t, spec.ActionsEnv(t, fake), nil)
-	cmd := shellJoin(tool.session)
+	opts := fx.options(t, spec.ActionsEnv(t, fake), nil)
+	cmd := shellJoin(argv)
 	res := spec.Run(t, opts, "sh", "-c", cmd+" & "+cmd+" & wait")
 
 	if res.TimedOut {
@@ -231,15 +209,15 @@ func (tool toolExample) checkTwiceInOneSession(t *testing.T) {
 	}
 
 	for _, run := range runs {
-		if run.Name != tool.sessionName || run.Status != "completed" || run.Conclusion != "success" || run.Updates != 1 {
-			t.Errorf("check run = %+v, want %s completed once as success", run, tool.sessionName)
+		if run.Name != name || run.Status != "completed" || run.Conclusion != "success" || run.Updates != 1 {
+			t.Errorf("check run = %+v, want %s completed once as success", run, name)
 		}
 	}
 
 	checkJournal(t, opts.Env)
 }
 
-func (tool toolExample) checkInTwoSessions(t *testing.T) {
+func (fx fixture) checkInTwoSessions(t *testing.T, argv []string) {
 	t.Helper()
 
 	fake := spec.Fake(t)
@@ -247,9 +225,9 @@ func (tool toolExample) checkInTwoSessions(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	for _, fail := range [][]string{nil, spec.Fail(tool.sessionTool)} {
+	for _, fail := range [][]string{nil, spec.Fail(failTool)} {
 		wg.Go(func() {
-			res := spec.Run(t, tool.options(t, env, fail), tool.session...)
+			res := spec.Run(t, fx.options(t, env, fail), argv...)
 			if res.TimedOut {
 				t.Errorf("timed out: %+v", res)
 			}
@@ -284,13 +262,13 @@ func (tool toolExample) checkInTwoSessions(t *testing.T) {
 	checkJournal(t, env)
 }
 
-// startSlow starts the session check with its tool slowed down, and
-// waits for its check run.
-func (tool toolExample) startSlow(t *testing.T, fake *githubfake.Server) (*spec.Process, spec.Options) {
+// startSlow starts a session check with its build slowed down, and waits
+// for its check run.
+func (fx fixture) startSlow(t *testing.T, fake *githubfake.Server, argv []string) (*spec.Process, spec.Options) {
 	t.Helper()
 
-	opts := tool.options(t, spec.ActionsEnv(t, fake), []string{"CHECKMUXER_EXAMPLE_SLOW", tool.sessionTool})
-	proc := spec.Start(t, opts, tool.session...)
+	opts := fx.options(t, spec.ActionsEnv(t, fake), spec.Slow(failTool))
+	proc := spec.Start(t, opts, argv...)
 
 	deadline := time.Now().Add(15 * time.Second)
 	for len(fake.CheckRuns()) == 0 {
@@ -309,11 +287,11 @@ func (tool toolExample) startSlow(t *testing.T, fake *githubfake.Server) (*spec.
 // checkCancelled interrupts the run as Ctrl-C does, then as a cancelled
 // job's runner does with SIGTERM. A check run may stay open, for finalize
 // to cancel, but must never report success.
-func (tool toolExample) checkCancelled(t *testing.T) {
+func (fx fixture) checkCancelled(t *testing.T, argv []string) {
 	t.Helper()
 
 	fake := spec.Fake(t)
-	proc, _ := tool.startSlow(t, fake)
+	proc, _ := fx.startSlow(t, fake, argv)
 
 	if err := proc.SignalGroup(syscall.SIGINT); err != nil {
 		t.Fatal(err)
@@ -337,11 +315,11 @@ func (tool toolExample) checkCancelled(t *testing.T) {
 	}
 }
 
-func (tool toolExample) checkKilled(t *testing.T) {
+func (fx fixture) checkKilled(t *testing.T, argv []string) {
 	t.Helper()
 
 	fake := spec.Fake(t)
-	proc, opts := tool.startSlow(t, fake)
+	proc, opts := fx.startSlow(t, fake, argv)
 
 	proc.KillSession()
 
@@ -418,13 +396,40 @@ func shellJoin(argv []string) string {
 	return strings.Join(quoted, " ")
 }
 
-// requirePipefail skips a test whose shell lacks set -o pipefail.
-func requirePipefail(t *testing.T, shell []string) {
-	t.Helper()
+// hasPipefail says whether shell has set -o pipefail, which the tee
+// check needs.
+func hasPipefail(shell []string) bool {
+	return exec.Command(shell[0], append(shell[1:], "-c", "set -o pipefail")...).Run() == nil
+}
 
-	spec.Require(t, shell[0])
+// TestIntegrationMethodsFromAShellScript makes a check with each method
+// from a POSIX shell script, in each shell, each check in a subshell of
+// its own, as docs/usage.md shows.
+func TestIntegrationMethodsFromAShellScript(t *testing.T) {
+	t.Parallel()
 
-	if err := exec.Command(shell[0], append(shell[1:], "-c", "set -o pipefail")...).Run(); err != nil {
-		t.Skipf("%v has no set -o pipefail", shell)
+	for _, shell := range [][]string{{"bash"}, {"bash", "--posix"}, {"busybox", "sh"}, {"dash"}} {
+		t.Run(strings.Join(shell, " "), func(t *testing.T) {
+			t.Parallel()
+			spec.Require(t, shell[0])
+
+			checks := []string{"style", "fifo", "eval"}
+			if hasPipefail(shell) {
+				checks = []string{"style", "tee", "fifo", "eval"}
+			}
+
+			script := func(names ...string) []string {
+				return append(append(slices.Clone(shell), "./checks.sh"), names...)
+			}
+
+			runFixture(t, fixture{
+				requires: shell[:1],
+				dir:      "shell",
+				all:      script(checks...),
+				checks:   checks,
+				session:  func(name string) []string { return script(name) },
+				sessions: checks[1:],
+			})
+		})
 	}
 }

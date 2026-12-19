@@ -1,0 +1,42 @@
+# Each integration method under mise, which names the check with
+# MISE_TASK_NAME and runs validate's tasks in parallel.
+
+[tasks.validate]
+depends = ["style", "tee", "fifo", "eval"]
+
+[tasks.style]
+run = "checkmuxer run -- lint"
+
+[tasks.tee]
+shell = "bash -c"
+run = """
+set -eu -o pipefail
+checkmuxer begin tee
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'checkmuxer end tee "$?"' EXIT
+prepare 2>&1 | checkmuxer tee tee
+build 2>&1 | checkmuxer tee tee
+"""
+
+[tasks.fifo]
+run = """
+set -eu
+checkmuxer begin --fifo fifo
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'rc=$?; exec >&3 2>&4; checkmuxer end fifo "$rc"' EXIT
+exec 3>&1 4>&2 >>"$(checkmuxer fifo fifo stdout)" 2>>"$(checkmuxer fifo fifo stderr)"
+prepare
+build
+"""
+
+[tasks.eval]
+run = """
+set -eu
+eval "$(checkmuxer begin --fifo --eval eval)"
+prepare
+build
+"""

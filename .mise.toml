@@ -12,7 +12,8 @@ terraform = "1.17.3"
 task = "3.55.0"
 prek = "0.6.1"
 uv = "0.13.14"
-# The npm example's spec tests run npm.
+# The npm example, and the spec tests of what checkmuxer relies on from npm,
+# run npm.
 node = "26.15.0"
 # The Maven and Gradle examples build real Java projects; Gradle comes
 # through the example's wrapper.
