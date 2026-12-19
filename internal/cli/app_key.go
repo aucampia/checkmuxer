@@ -350,6 +350,15 @@ func (s *appSession) rotate(rec *ghapp.RecordFile, app *ghapp.App, c *GitHubAppK
 		failed = append(failed, h)
 	}
 
+	if len(given) == 0 && len(holders) > 0 && !storeHolds {
+		kept := ""
+		if key.Path != "" {
+			kept = "; the new key is kept in " + key.Path
+		}
+
+		return fmt.Errorf("no holder took the new key %s, so the old key %s stays in use%s", key.Fingerprint, old, kept)
+	}
+
 	s.stepDone()
 
 	if storeHolds {
