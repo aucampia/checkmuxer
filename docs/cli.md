@@ -404,10 +404,10 @@ deleting the stored key. It first lists, with a warning, the repositories and
 organization that still hold the app's credentials; with `--remove-credentials`
 it takes them away first. It then drops orphaned keys, deletes the stored key,
 and removes the app from the record. An app already gone on GitHub skips the
-browser. When the stored key is there but can't be read, it can't tell when the
-app is gone, so after opening the page it stops with exit 1, keeping the stored
-key and the app's record: once the app is deleted, delete the stored key and run
-`delete` again.
+browser. When the stored key is there but can't be read, or GitHub refuses it,
+it can't tell when the app is gone, so after opening the page it stops with exit
+1, keeping the stored key and the app's record: once the app is deleted, delete
+the stored key and run `delete` again.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.

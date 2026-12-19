@@ -51,8 +51,9 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 		s.warnf("can't read the stored key, so the steps that need it are done in the browser: %v", keyErr)
 	}
 
-	// A stored key that is there but can't be read may be the only copy.
-	unreadable := keyErr != nil && !ghapp.IsKeyMissing(keyErr)
+	// A stored key that is there but can't be read, or that GitHub refuses,
+	// may be the only copy, and can't tell when the app is gone.
+	unusable := keyErr != nil && !ghapp.IsKeyMissing(keyErr)
 
 	gone := false
 
@@ -62,6 +63,10 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 		switch {
 		case errors.Is(err, ghapp.ErrAppGone):
 			gone = true
+		case errors.Is(err, ghapp.ErrKeyRefused):
+			s.warnf("GitHub refuses the stored key %s, so the steps that need it are done in the browser", key.Fingerprint)
+
+			key, unusable = nil, true
 		case isRateLimit(err):
 			return err
 		}
@@ -114,13 +119,16 @@ func (s *appSession) deleteApp(rec *ghapp.RecordFile, app *ghapp.App, removeCred
 
 		if key != nil {
 			if err := s.waitAppGone(app, key); err != nil {
+				if errors.Is(err, ghapp.ErrKeyRefused) {
+					return s.keptForDelete(app, err)
+				}
+
 				return err
 			}
 		}
 
-		if unreadable {
-			return fmt.Errorf("can't tell when the app is gone without the stored key, which can't be read, so the stored key and the app's record are kept: "+
-				"once the app is deleted, delete the stored key yourself and run `%s`", s.cmd("delete --owner "+app.Owner))
+		if unusable {
+			return s.keptForDelete(app, nil)
 		}
 	}
 
@@ -192,7 +200,7 @@ func (s *appSession) waitAppGone(app *ghapp.App, key *ghapp.Key) error {
 			return nil
 		}
 
-		if isRateLimit(err) {
+		if isRateLimit(err) || errors.Is(err, ghapp.ErrKeyRefused) {
 			return err
 		}
 
@@ -202,6 +210,18 @@ func (s *appSession) waitAppGone(app *ghapp.App, key *ghapp.Key) error {
 		case <-time.After(pollInterval):
 		}
 	}
+}
+
+// keptForDelete is delete stopping, without a stored key that works, before
+// it deletes the stored key and the app's record.
+func (s *appSession) keptForDelete(app *ghapp.App, cause error) error {
+	err := fmt.Errorf("can't tell when the app is gone without a stored key that works, so the stored key and the app's record are kept: "+
+		"once the app is deleted, delete the stored key yourself and run `%s`", s.cmd("delete --owner "+app.Owner))
+	if cause != nil {
+		return fmt.Errorf("%w: %w", err, cause)
+	}
+
+	return err
 }
 
 // deleteStoredKey deletes the app's key from its file or the keyring.

@@ -277,6 +277,30 @@ func TestGitHubAppDeleteKeepsAStoredKeyItCantRead(t *testing.T) {
 	}
 }
 
+func TestGitHubAppDeleteKeepsAStoredKeyGitHubRefuses(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t)
+
+	// Keys[3] isn't the app's, so GitHub refuses it, as it does a deleted key.
+	if err := os.WriteFile(keyFile, []byte(w.Keys[3].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := w.App(t, "delete", "--apply", "--no-browser")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "GitHub refuses the stored key", "the stored key and the app's record are kept")
+
+	if _, err := os.Stat(keyFile); err != nil {
+		t.Errorf("deleted the stored key: %v", err)
+	}
+
+	if len(w.Record(t)) != 1 {
+		t.Errorf("record = %+v", w.Record(t))
+	}
+}
+
 func TestGitHubAppDeleteSkipsTheBrowserForAnAppAlreadyGone(t *testing.T) {
 	t.Parallel()
 
