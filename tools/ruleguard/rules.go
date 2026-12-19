@@ -26,8 +26,13 @@ func overwriteInPlace(m dsl.Matcher) {
 		Report(`don't overwrite a file in place: make it with O_EXCL, or replace it whole with atomicfile.WriteFile`)
 
 	m.Match(`os.OpenFile($_, $flags, $_)`).
-		Where(m["flags"].Text.Matches(`\bO_TRUNC\b`)).
+		Where(m["flags"].Text.Matches(`\bO_TRUNC\b`) && !m["flags"].Text.Matches(`\bO_EXCL\b`)).
 		Report(`don't overwrite a file in place: make it with O_EXCL, or replace it whole with atomicfile.WriteFile`)
+
+	// The rules above read the flags' spelling, which a name for them hides.
+	m.Match(`os.OpenFile($_, $flags, $_)`).
+		Where(!m["flags"].Text.Matches(`\bO_[A-Z]+\b`)).
+		Report(`spell os.OpenFile's flags out at the call, so whether it truncates can be seen`)
 }
 
 // errorText refuses deciding anything from an error's text, which changes

@@ -23,12 +23,16 @@ func keyPathCompare(a, b ghapp.KeyPath, s string) {
 	_ = a.SameFile(b)
 }
 
+const truncate = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+
 func overwriteInPlace(path string) {
 	_ = os.WriteFile(path, nil, 0o600) // want `don't overwrite a file in place`
 	_, _ = os.Create(path)             // want `don't overwrite a file in place`
 
 	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // want `don't overwrite a file in place`
 	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_TRUNC, 0o600)
+	_, _ = os.OpenFile(path, truncate, 0o600) // want `spell os.OpenFile's flags out at the call`
 	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
 	_, _ = os.CreateTemp("", "x")
 }
