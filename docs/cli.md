@@ -377,12 +377,14 @@ Takes the app away from a repository:
 2. Uninstalls the app from it: by API, signed as the app, when the key is at
    hand and the repository is the installation's only one; otherwise it opens
    the installation's settings page to remove it there.
-3. When nothing else holds the key the repository held, as the fingerprint
-   variables on GitHub show, warns that it is orphaned, opens the app's
-   private keys page to delete it, marks it `orphaned` in the record, and
-   prints the `key forget` command. The key in the store, and the
-   organization's, are never orphaned this way. When a repository that may
-   hold it can't be read, the key isn't called orphaned.
+3. When nothing else holds a key the repository held, as the fingerprint
+   variables on GitHub show, warns that it is orphaned, opens the app's private
+   keys page to delete it, marks it `orphaned` in the record, and prints the
+   `key forget` command. The keys it held are the one its fingerprint variable
+   names and those the record says it holds, so a run after one that stopped
+   once the secret was gone still checks them. The key in the store, and the
+   organization's, are never orphaned this way. When a repository that may hold
+   it can't be read, the key isn't called orphaned.
 4. Records that the repository holds no key.
 
 A repository with no credentials, or an app not installed there, skips that

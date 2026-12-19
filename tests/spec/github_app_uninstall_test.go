@@ -277,6 +277,33 @@ func TestGitHubAppDeleteKeepsAStoredKeyItCantRead(t *testing.T) {
 	}
 }
 
+func TestGitHubAppUninstallSettlesTheKeyOnARetryAfterTheSecretWentFirst(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t)
+	fp2 := spec.Fingerprint(t, w.Keys[2])
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true}, spec.KeyRecord{FP: fp2, Holders: []string{spec.UserRepo}}))
+
+	// An earlier run deleted the secret, and stopped before the variables.
+	for name, v := range spec.AppVarValues(t, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2]) {
+		w.Fake.SetRepoVariable(spec.UserRepo, name, v)
+	}
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+
+	orphaned := false
+	for _, k := range w.Record(t)[0].Keys {
+		orphaned = orphaned || (k.Fingerprint == fp2 && k.Orphaned && len(k.Holders) == 0)
+	}
+
+	if !orphaned {
+		t.Errorf("record = %+v", w.Record(t))
+	}
+}
+
 func TestGitHubAppDeleteKeepsAStoredKeyGitHubRefuses(t *testing.T) {
 	t.Parallel()
 

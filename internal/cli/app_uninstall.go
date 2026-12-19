@@ -113,9 +113,14 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 		s.warnf("%s's secret has no %s beside it, so its key can't be traced; check the app's private keys on its settings page", full, varFingerprint)
 	}
 
-	if app != nil && repoSecret && repoFP != "" {
-		if err := s.settleKey(app, repoFP, full, forget); err != nil {
-			return err
+	if app != nil {
+		for _, fp := range heldKeys(app, full, repoFP) {
+			if err := s.settleKey(app, fp, full, forget); err != nil {
+				// Its credentials are gone, so the record says so.
+				app.RemoveHolder(full)
+
+				return errors.Join(err, s.saveRecord(rec))
+			}
 		}
 	}
 
@@ -136,6 +141,25 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 	}
 
 	return nil
+}
+
+// heldKeys is the keys holder held: the one its fingerprint variable names,
+// and those the record says it holds, so a run after one that stopped once
+// the secret was gone still settles them.
+func heldKeys(app *ghapp.App, holder, varFP string) []string {
+	var fps []string
+
+	if varFP != "" {
+		fps = append(fps, varFP)
+	}
+
+	for _, k := range app.Keys {
+		if slices.ContainsFunc(k.Holders, func(h string) bool { return strings.EqualFold(h, holder) }) && !slices.Contains(fps, k.Fingerprint) {
+			fps = append(fps, k.Fingerprint)
+		}
+	}
+
+	return fps
 }
 
 func appSlug(app *ghapp.App) string {
@@ -430,9 +454,14 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 
 	s.stepDone()
 
-	if fp := orgVars[varFingerprint]; app != nil && sec != nil && fp != "" {
-		if err := s.settleKey(app, fp, org, forget); err != nil {
-			return err
+	if app != nil {
+		for _, fp := range heldKeys(app, org, orgVars[varFingerprint]) {
+			if err := s.settleKey(app, fp, org, forget); err != nil {
+				// Its credentials are gone, so the record says so.
+				app.RemoveHolder(org)
+
+				return errors.Join(err, s.saveRecord(rec))
+			}
 		}
 	}
 
