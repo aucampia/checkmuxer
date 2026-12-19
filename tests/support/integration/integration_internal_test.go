@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -53,5 +54,24 @@ func TestKillGroupOnCancelKillsTheChildrenToo(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 
 		t.Errorf("the child %d still runs", pid)
+	}
+}
+
+func TestNothingThere(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		stderr string
+		want   bool
+	}{
+		{"failed to delete secret CMX_NONE: HTTP 404 (https://api.github.com/repos/o/r/actions/secrets/CMX_NONE)", true},
+		{"gh: Not Found (HTTP 404)", true},
+		{"ghpace: a gh run hit GitHub's rate limit earlier, so no more run", false},
+		{"gh: API rate limit exceeded for user ID 1. (HTTP 403)", false},
+	} {
+		err := fmt.Errorf("gh secret delete: exit status 1: %s", tt.stderr)
+		if got := nothingThere(err); got != tt.want {
+			t.Errorf("nothingThere(%q) = %t, want %t", tt.stderr, got, tt.want)
+		}
 	}
 }

@@ -172,6 +172,31 @@ func (r *Run) TryGH(user string, stdin []byte, args ...string) ([]byte, error) {
 	return r.gh(user, stdin, args...)
 }
 
+// Undo runs gh as user to undo, at the end of a test, what the test set on
+// GitHub, and returns its stdout. Nothing there to undo, a 404, is fine;
+// any other failure, a rate limit included, fails the test and names the
+// command to run by hand, so nothing is left on GitHub unsaid.
+func (r *Run) Undo(t *testing.T, user string, args ...string) ([]byte, bool) {
+	t.Helper()
+
+	out, err := r.gh(user, nil, args...)
+	if err == nil {
+		return out, true
+	}
+
+	if !nothingThere(err) {
+		t.Errorf("cleanup failed, so run this by hand as %s once it can: gh %s\n%v", user, strings.Join(args, " "), err)
+	}
+
+	return nil, false
+}
+
+// nothingThere says whether gh failed with a 404, as gh 2.108.0 words it
+// for secret delete, variable delete and api.
+func nothingThere(err error) bool {
+	return strings.Contains(err.Error(), "HTTP 404")
+}
+
 // Result is what a checkmuxer run gave.
 type Result struct {
 	Stdout, Stderr string

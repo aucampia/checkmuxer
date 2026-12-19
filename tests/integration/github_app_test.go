@@ -63,10 +63,10 @@ func deleteOrgCreds(t *testing.T, user string) {
 	t.Helper()
 
 	t.Cleanup(func() {
-		_, _ = it.TryGH(user, nil, "secret", "delete", secretKey, "--org", it.Org)
+		it.Undo(t, user, "secret", "delete", secretKey, "--org", it.Org)
 
 		for _, name := range appVars() {
-			_, _ = it.TryGH(user, nil, "variable", "delete", name, "--org", it.Org)
+			it.Undo(t, user, "variable", "delete", name, "--org", it.Org)
 		}
 	})
 }
@@ -76,10 +76,10 @@ func deleteRepoCreds(t *testing.T, user, repo string) {
 	t.Helper()
 
 	t.Cleanup(func() {
-		_, _ = it.TryGH(user, nil, "secret", "delete", secretKey, "--repo", repo)
+		it.Undo(t, user, "secret", "delete", secretKey, "--repo", repo)
 
 		for _, name := range appVars() {
-			_, _ = it.TryGH(user, nil, "variable", "delete", name, "--repo", repo)
+			it.Undo(t, user, "variable", "delete", name, "--repo", repo)
 		}
 	})
 }
@@ -295,8 +295,8 @@ func TestOrganizationCredentialsOnGitHubFree(t *testing.T) {
 	want := plan != "free" || visibility == "public"
 
 	t.Cleanup(func() {
-		_, _ = it.TryGH(user, nil, "secret", "delete", "CHECKMUXER_IT_SECRET", "--org", it.Org)
-		_, _ = it.TryGH(user, nil, "variable", "delete", "CHECKMUXER_IT_VARIABLE", "--org", it.Org)
+		it.Undo(t, user, "secret", "delete", "CHECKMUXER_IT_SECRET", "--org", it.Org)
+		it.Undo(t, user, "variable", "delete", "CHECKMUXER_IT_VARIABLE", "--org", it.Org)
 	})
 
 	it.GH(t, user, []byte("set"), "secret", "set", "CHECKMUXER_IT_SECRET", "--org", it.Org, "--visibility", "selected", "--repos", it.OrgRepo)
@@ -306,12 +306,12 @@ func TestOrganizationCredentialsOnGitHubFree(t *testing.T) {
 		"-f", "message=test: add the checkmuxer integration workflow",
 		"-f", "content="+base64.StdEncoding.EncodeToString([]byte(workflow)), "--silent")
 	t.Cleanup(func() {
-		sha, err := it.TryGH(user, nil, "api", "repos/"+it.OrgRepo+"/contents/"+workflowPath, "--jq", ".sha")
-		if err != nil {
+		sha, ok := it.Undo(t, user, "api", "repos/"+it.OrgRepo+"/contents/"+workflowPath, "--jq", ".sha")
+		if !ok {
 			return
 		}
 
-		_, _ = it.TryGH(user, nil, "api", "--method", "DELETE", "repos/"+it.OrgRepo+"/contents/"+workflowPath,
+		it.Undo(t, user, "api", "--method", "DELETE", "repos/"+it.OrgRepo+"/contents/"+workflowPath,
 			"-f", "message=test: remove the checkmuxer integration workflow", "-f", "sha="+strings.TrimSpace(string(sha)), "--silent")
 	})
 
@@ -331,7 +331,7 @@ func TestOrganizationCredentialsOnGitHubFree(t *testing.T) {
 
 	runID := waitForRun(t, user, started)
 	t.Cleanup(func() {
-		_, _ = it.TryGH(user, nil, "api", "--method", "DELETE", "repos/"+it.OrgRepo+"/actions/runs/"+runID, "--silent")
+		it.Undo(t, user, "api", "--method", "DELETE", "repos/"+it.OrgRepo+"/actions/runs/"+runID, "--silent")
 	})
 
 	m := reported.FindStringSubmatch(string(it.GH(t, user, nil, "run", "view", runID, "--repo", it.OrgRepo, "--log")))
