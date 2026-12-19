@@ -73,6 +73,8 @@ type WorldOptions struct {
 	ExtraApps []githubfake.App
 	// ExtraRepos are more repositories of AppUser.
 	ExtraRepos []githubfake.Repo
+	// ExtraOrgRepos are more repositories of AppOrg.
+	ExtraOrgRepos []githubfake.Repo
 }
 
 // NewAppWorld starts the fake with the accounts and apps above, and gives
@@ -110,6 +112,7 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 	}
 
 	cfg.Accounts[0].Repos = append(cfg.Accounts[0].Repos, opts.ExtraRepos...)
+	cfg.Accounts[1].Repos = append(cfg.Accounts[1].Repos, opts.ExtraOrgRepos...)
 	w.Fake = githubfaketest.New(t, cfg)
 
 	for _, d := range []string{"data", "downloads", "home"} {

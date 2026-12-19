@@ -138,6 +138,25 @@ func TestGitHubAppKeyRotateForTheOrganizationsSecret(t *testing.T) {
 	}
 }
 
+func TestGitHubAppKeyRotateKeepsTheOrganizationsSecretVisibleToARepositoryTheListingLeavesOut(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{ExtraOrgRepos: []githubfake.Repo{{Name: "hidden", ID: 203, Visibility: "private", Unlisted: true}}})
+	w.OrgAppOrgStore(t)
+	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected", Repos: []int64{201, 203}})
+
+	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "acme keeps the old key", "the listing of acme's repositories names only 1")
+
+	// The secret, and the repositories it is visible to, are as they were.
+	sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
+	if sec.Value != w.Keys[1].KeyPEM || !slices.Equal(sec.Repos, []int64{201, 203}) {
+		t.Errorf("secret = %+v", sec)
+	}
+}
+
 func TestGitHubAppDeleteRemovesTheOrganizationsCredentials(t *testing.T) {
 	t.Parallel()
 

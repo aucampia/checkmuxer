@@ -497,6 +497,13 @@ func (s *appSession) selectedRepoNames(org string) ([]string, error) {
 		}
 	}
 
+	// gh sets the secret's repositories by name, so one the listing leaves
+	// out would lose the secret.
+	if len(names) < len(ids) {
+		return nil, fmt.Errorf("%s's secret is visible to %d repositories, of which the listing of %s's repositories names only %d, "+
+			"so it isn't changed, since that would take it away from the others", org, len(ids), org, len(names))
+	}
+
 	return names, nil
 }
 
