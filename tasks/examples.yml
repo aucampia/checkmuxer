@@ -18,11 +18,6 @@ vars:
       python: python3 checks.py
       maven: ./checks.sh
       gradle: ./checks.sh
-  # What an example needs done in it before it runs, such as installing
-  # its dependencies.
-  EXAMPLE_SETUP:
-    map:
-      npm: npm ci --no-audit --no-fund
   # The examples that build a real Java project, which their failing.patch
   # breaks in place of a fake tool, and whose reports are written from a
   # copy of the example, so their build output stays out of examples/.
@@ -46,14 +41,21 @@ tasks:
     deps: [_build]
     vars:
       EXAMPLE: '{{index .MATCH 0}}'
+      DEPS:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-deps.XXXXXX"
     requires:
       vars:
         - name: EXAMPLE
           enum: {ref: .EXAMPLES}
     cmds:
+      - defer: rm -rf {{.DEPS | q}}
+      - task: _deps
+        if: '{{eq .EXAMPLE "npm"}}'
+        vars: {DEPS: '{{.DEPS}}'}
       - task: _fake
         vars:
           EXAMPLE: '{{.EXAMPLE}}'
+          DEPS: '{{.DEPS}}'
           COMMAND: '{{.CLI_ARGS | default (get .EXAMPLE_COMMANDS .EXAMPLE)}}'
 
   '*:local:exec':
@@ -62,24 +64,34 @@ tasks:
     vars:
       EXAMPLE: '{{index .MATCH 0}}'
       COMMAND: '{{.CLI_ARGS | default (get .EXAMPLE_COMMANDS .EXAMPLE)}}'
+      DEPS:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-deps.XXXXXX"
     requires:
       vars:
         - name: EXAMPLE
           enum: {ref: .EXAMPLES}
     dir: examples/{{.EXAMPLE}}
     cmds:
-      - task: _setup
-        vars: {EXAMPLE: '{{.EXAMPLE}}'}
+      - defer: rm -rf {{.DEPS | q}}
+      - task: _deps
+        if: '{{eq .EXAMPLE "npm"}}'
+        vars: {DEPS: '{{.DEPS}}'}
       - >-
-        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} npm_config_update_notifier=false {{.COMMAND}}
+        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .DEPS "/node_modules/.bin" | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} npm_config_update_notifier=false {{.COMMAND}}
 
   reports:
     desc: Write each example's check runs, passing and with a tool failing, to examples/EXAMPLE/reports/
     deps: [_build]
+    vars:
+      DEPS:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-deps.XXXXXX"
     cmds:
+      - defer: rm -rf {{.DEPS | q}}
+      - task: _deps
+        vars: {DEPS: '{{.DEPS}}'}
       - for: {var: EXAMPLES}
         task: _reports
-        vars: {EXAMPLE: '{{.ITEM}}', OUT_DIR: examples}
+        vars: {EXAMPLE: '{{.ITEM}}', OUT_DIR: examples, DEPS: '{{.DEPS}}'}
 
   reports:check:
     desc: Check that the reports in examples/EXAMPLE/reports/ are up to date
@@ -92,9 +104,11 @@ tasks:
       - '{{.CM_BEGIN}}'
       - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}{{end}}'
       - defer: rm -rf {{.REPORTS_CHECK_DIR | q}}
+      - task: _deps
+        vars: {DEPS: '{{.REPORTS_CHECK_DIR}}/deps'}
       - for: {var: CHECKED_EXAMPLES}
         task: _reports
-        vars: {EXAMPLE: '{{.ITEM}}', OUT_DIR: '{{.REPORTS_CHECK_DIR}}'}
+        vars: {EXAMPLE: '{{.ITEM}}', OUT_DIR: '{{.REPORTS_CHECK_DIR}}', DEPS: '{{.REPORTS_CHECK_DIR}}/deps'}
       - for: {var: CHECKED_EXAMPLES}
         cmd: >-
           { diff -ru examples/{{.ITEM}}/reports {{print .REPORTS_CHECK_DIR "/" .ITEM "/reports" | q}} || { echo 'examples/{{.ITEM}}/reports is out of date: run task example:reports' >&2; exit 1; }; } {{.CM_TEE}}
@@ -114,7 +128,7 @@ tasks:
       REPORTS: '{{.OUT_DIR}}/{{.EXAMPLE}}/reports'
     cmds:
       - task: '{{if has .EXAMPLE .PATCHED_EXAMPLES}}_reports:patched{{else}}_reports:fake-tools{{end}}'
-        vars: {EXAMPLE: '{{.EXAMPLE}}', COMMAND: '{{.COMMAND}}', REPORTS: '{{.REPORTS}}'}
+        vars: {EXAMPLE: '{{.EXAMPLE}}', COMMAND: '{{.COMMAND}}', REPORTS: '{{.REPORTS}}', DEPS: '{{.DEPS}}'}
 
   _reports:fake-tools:
     internal: true
@@ -124,12 +138,14 @@ tasks:
           EXAMPLE: '{{.EXAMPLE}}'
           REPORT: '{{.REPORTS}}/passing.md'
           COMMAND: '{{.COMMAND}}'
+          DEPS: '{{.DEPS}}'
       # The command must fail, as the report records.
       - task: _fake
         vars:
           EXAMPLE: '{{.EXAMPLE}}'
           REPORT: '{{.REPORTS}}/failing.md'
           COMMAND: env CHECKMUXER_EXAMPLE_FAIL={{.EXAMPLE_FAIL_TOOL}} {{.COMMAND}}
+          DEPS: '{{.DEPS}}'
           EXPECT_FAILURE: true
 
   _reports:patched:
@@ -157,18 +173,19 @@ tasks:
           sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' "${report}" > "${report}.tmp" &&
           mv "${report}.tmp" "${report}"
 
-  _setup:
+  # Installs the npm example's dependencies in DEPS, a directory of the
+  # run's own whose node_modules/.bin goes on PATH, rather than in
+  # examples/npm, where one run's npm ci would remove them from under
+  # another's.
+  _deps:
     internal: true
-    run: when_changed
-    dir: examples/{{.EXAMPLE}}
     cmds:
-      - cmd: npm_config_update_notifier=false {{get .EXAMPLE_SETUP .EXAMPLE}}
-        if: '{{hasKey .EXAMPLE_SETUP .EXAMPLE}}'
+      - mkdir -p {{.DEPS | q}}
+      - cp examples/npm/package.json examples/npm/package-lock.json {{.DEPS | q}}
+      - npm_config_update_notifier=false npm ci --prefix {{.DEPS | q}} --no-audit --no-fund
 
   _fake:
     internal: true
     cmds:
-      - task: _setup
-        vars: {EXAMPLE: '{{.EXAMPLE}}'}
       - cmd: >-
-          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
+          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .DEPS "/node_modules/.bin:${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
