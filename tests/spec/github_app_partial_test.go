@@ -589,3 +589,30 @@ func TestGitHubAppSaysWhenItStoppedPartWayThroughAStep(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "Stopped part way.", "Partly done:")
 	wantLacks(t, "stderr", res.Stderr, "Stopped before changing anything")
 }
+
+func TestGitHubAppSetupWritesTheKeyWhenRecordingTheAppFails(t *testing.T) {
+	t.Parallel()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "setup", "--repo", spec.UserRepo, "--apply")
+	keyFile := reg.World.UserKeyFile()
+
+	// The App record can't be written, but the key's directory can.
+	if err := os.MkdirAll(filepath.Dir(keyFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(reg.World.DataDir(), 0o500); err != nil { //nolint:gosec // A directory, read only.
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(reg.World.DataDir(), 0o700) }) //nolint:gosec // A directory.
+
+	res := reg.Finish(t)
+	wantExit(t, res, 1)
+
+	if got, _ := os.ReadFile(keyFile); string(got) != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", keyFile)
+	}
+
+	wantContains(t, "stderr", res.Stderr, "--key-file "+keyFile)
+}

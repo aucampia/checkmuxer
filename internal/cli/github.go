@@ -112,6 +112,12 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 		s.stepDone()
 
 		if err := s.storeKey(reg, app, key, rec); err != nil {
+			// With store none the key is only in memory, for the install
+			// to put in the secret; the fallback writes it to a file.
+			if reg.store == ghapp.StoreNone && repo != "" {
+				return s.setupInstallFailed(err, reg, app, key, repo)
+			}
+
 			return err
 		}
 
