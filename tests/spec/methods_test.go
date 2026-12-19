@@ -61,12 +61,17 @@ func runFixture(t *testing.T, fx fixture) {
 
 	t.Run("every check passes", func(t *testing.T) {
 		t.Parallel()
-		fx.checkAll(t, nil)
+		fx.checkAll(t, "")
 	})
 
 	t.Run("a failing tool fails its checks", func(t *testing.T) {
 		t.Parallel()
-		fx.checkAll(t, spec.Fail(failTool))
+		fx.checkAll(t, failTool)
+	})
+
+	t.Run("a failing first command fails its checks and stops them", func(t *testing.T) {
+		t.Parallel()
+		fx.checkAll(t, "prepare")
 	})
 
 	t.Run("outside Actions only the tool runs", func(t *testing.T) {
@@ -116,17 +121,24 @@ func (fx fixture) options(t *testing.T, env spec.Env, extra []string) spec.Optio
 	return spec.Options{Env: env, Dir: dir, Path: []string{spec.FakeTools()}}
 }
 
-func (fx fixture) checkAll(t *testing.T, fail []string) {
+// checkAll runs every check with the fake tool named fail failing, or
+// none when it is empty.
+func (fx fixture) checkAll(t *testing.T, fail string) {
 	t.Helper()
 
+	var env []string
+	if fail != "" {
+		env = spec.Fail(fail)
+	}
+
 	fake := spec.Fake(t)
-	res := spec.Run(t, fx.options(t, spec.ActionsEnv(t, fake), fail), fx.all...)
+	res := spec.Run(t, fx.options(t, spec.ActionsEnv(t, fake), env), fx.all...)
 
 	if res.TimedOut {
 		t.Fatalf("timed out: %+v", res)
 	}
 
-	if (res.ExitCode != 0) != (fail != nil) {
+	if (res.ExitCode != 0) != (fail != "") {
 		t.Errorf("exit code = %d, want it to say whether a tool failed; result %+v", res.ExitCode, res)
 	}
 
@@ -140,8 +152,12 @@ func (fx fixture) checkAll(t *testing.T, fail []string) {
 		run := runs[name]
 
 		want, text := "success", passText(name)
-		if fail != nil && name != "style" {
-			want, text = "failure", failText
+		if fail != "" && name != "style" {
+			want, text = "failure", fail+": 1 problem found"
+		}
+
+		if fail == "prepare" && name != "style" && strings.Contains(run.Output.Text, "build: done") {
+			t.Errorf("%s: output text %q, want build not run after prepare failed", name, run.Output.Text)
 		}
 
 		if run.Status != "completed" || run.Conclusion != want || run.Updates != 1 {
