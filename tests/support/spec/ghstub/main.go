@@ -45,7 +45,14 @@ func main() {
 
 	out, err := run(args, stdin)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "gh: "+err.Error())
+		// gh api prefixes its errors with gh:, and secret and variable
+		// don't.
+		if _, plain := errors.AsType[*commandError](err); plain {
+			fmt.Fprintln(os.Stderr, err.Error())
+		} else {
+			fmt.Fprintln(os.Stderr, "gh: "+err.Error())
+		}
+
 		os.Exit(1)
 	}
 
@@ -132,15 +139,15 @@ func run(args []string, stdin []byte) ([]byte, error) {
 	case pos[0] == "api" && len(pos) == 2:
 		return api(pos[1], fl)
 	case len(pos) == 3 && pos[0] == cmdSecret && pos[1] == subSet:
-		return nil, secretSet(pos[2], fl, stdin)
+		return nil, commandFailed("set secret "+pos[2], secretSet(pos[2], fl, stdin))
 	case len(pos) == 3 && pos[0] == "variable" && pos[1] == subSet:
-		return nil, variableSet(pos[2], fl)
+		return nil, commandFailed("set variable "+pos[2], variableSet(pos[2], fl))
 	case len(pos) == 3 && (pos[0] == cmdSecret || pos[0] == "variable") && pos[1] == "delete":
 		kind := pos[0] + "s"
 
 		_, err := call(http.MethodDelete, target(fl)+"/actions/"+kind+"/"+pos[2], nil)
 
-		return nil, err
+		return nil, commandFailed("delete "+pos[0]+" "+pos[2], err)
 	}
 
 	return nil, fmt.Errorf("the stub doesn't know: gh %s", strings.Join(args, " "))
@@ -234,7 +241,7 @@ func call(method, path string, body any) ([]byte, error) {
 
 		_ = json.Unmarshal(data, &msg)
 
-		return nil, fmt.Errorf("%s (HTTP %d)", msg.Message, resp.StatusCode)
+		return nil, &httpError{status: resp.StatusCode, message: msg.Message, url: req.URL.String()}
 	}
 
 	return data, nil
@@ -370,9 +377,47 @@ func variableSet(name string, fl map[string][]string) error {
 	}
 
 	_, err := call(http.MethodPost, target(fl)+"/actions/variables", body)
-	if err != nil && strings.Contains(err.Error(), "(HTTP 409)") {
+	if he, ok := errors.AsType[*httpError](err); ok && he.status == http.StatusConflict {
 		_, err = call(http.MethodPatch, target(fl)+"/actions/variables/"+name, body)
 	}
 
 	return err
+}
+
+// httpError is GitHub answering with an error, which gh api words as
+// "MESSAGE (HTTP STATUS)".
+type httpError struct {
+	status       int
+	message, url string
+}
+
+func (e *httpError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.message, e.status) }
+
+// commandError is gh secret or variable failing, worded as gh 2.108.0
+// does: "failed to WHAT: HTTP STATUS: MESSAGE (URL)", without the message
+// when there is none.
+type commandError struct {
+	what string
+	err  error
+}
+
+func (e *commandError) Error() string {
+	he, ok := errors.AsType[*httpError](e.err)
+	if !ok {
+		return "failed to " + e.what + ": " + e.err.Error()
+	}
+
+	if he.message == "" {
+		return fmt.Sprintf("failed to %s: HTTP %d (%s)", e.what, he.status, he.url)
+	}
+
+	return fmt.Sprintf("failed to %s: HTTP %d: %s (%s)", e.what, he.status, he.message, he.url)
+}
+
+func commandFailed(what string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return &commandError{what: what, err: err}
 }

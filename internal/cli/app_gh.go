@@ -66,7 +66,9 @@ func (e *ghError) Error() string {
 	return e.cmd + ": " + msg
 }
 
-var httpStatus = regexp.MustCompile(`\(HTTP (\d{3})\)`)
+// httpStatus finds GitHub's status in gh's errors, which gh api words as
+// "MESSAGE (HTTP 403)", and secret and variable as "HTTP 403: MESSAGE (URL)".
+var httpStatus = regexp.MustCompile(`\bHTTP (\d{3})\b`)
 
 // isStatus says whether err is a gh api call GitHub answered with status.
 func isStatus(err error, status int) bool {
