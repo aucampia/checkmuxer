@@ -752,6 +752,15 @@ func (s *appSession) selectRepoInOrg(org string, p *repoPlan) error {
 		vars[name] = v
 	}
 
+	// Workflows need every variable that names the app.
+	for _, kv := range missingIdentity(p.app, vis) {
+		if err := s.setOrgVariable(org, kv[0], kv[1], visibilitySelected, false); err != nil {
+			return err
+		}
+
+		vars[kv[0]] = visibilitySelected
+	}
+
 	if !secret && len(vars) == 0 {
 		s.sayf("%s's secret and variables are visible to %s already.", org, p.repo.FullName)
 
@@ -939,7 +948,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	s.stepDone()
 
 	if in.source == sourceOrg {
-		err = s.widenOrgCreds(org, orgVars)
+		err = s.widenOrgCreds(org, app, orgVars)
 	} else {
 		err = s.setOrgCreds(org, app, key, visibilityAll, orgVars)
 	}
@@ -983,12 +992,19 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 // widenOrgCreds makes the organization's variables visible to all its
 // repositories, and its secret, whose value isn't at hand, to each of its
 // repositories now.
-func (s *appSession) widenOrgCreds(org string, orgVars map[string]string) error {
+func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[string]string) error {
 	for _, name := range appVars {
 		if v, ok := orgVars[name]; ok {
 			if err := s.setOrgVariable(org, name, v, visibilityAll, true); err != nil {
 				return err
 			}
+		}
+	}
+
+	// Workflows need every variable that names the app.
+	for _, kv := range missingIdentity(app, orgVars) {
+		if err := s.setOrgVariable(org, kv[0], kv[1], visibilityAll, false); err != nil {
+			return err
 		}
 	}
 

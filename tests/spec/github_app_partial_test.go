@@ -495,3 +495,51 @@ func TestGitHubAppInstallWithTheOrganizationsSecretDeletesTheRepositorysLeftover
 	wantExit(t, res, 0)
 	wantNoRepoCreds(t, w, spec.OrgRepo)
 }
+
+func TestGitHubAppInstallRestoresTheOrganizationsMissingIdentityVariables(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		args []string
+		want func(t *testing.T, v githubfake.OrgItem)
+	}{
+		{[]string{"--repo", spec.OrgRepo}, func(t *testing.T, v githubfake.OrgItem) {
+			t.Helper()
+
+			if !slices.Equal(v.Repos, []int64{201}) {
+				t.Errorf("visible to %v", v.Repos)
+			}
+		}},
+		{[]string{"--org", spec.AppOrg}, func(t *testing.T, v githubfake.OrgItem) {
+			t.Helper()
+
+			if v.Visibility != "all" {
+				t.Errorf("visibility = %s", v.Visibility)
+			}
+		}},
+	} {
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "org", "",
+			spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.AppOrg}}))
+		w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+		// The organization's credentials lack the client id variable.
+		w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected"})
+
+		for name, v := range spec.AppVarValues(t, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1]) {
+			if name != spec.VarClientID {
+				w.Fake.SetOrgVariable(spec.AppOrg, name, githubfake.OrgItem{Value: v, Visibility: "selected"})
+			}
+		}
+
+		res := w.App(t, append([]string{"install", "--apply"}, tt.args...)...)
+		wantExit(t, res, 0)
+
+		v, ok := w.Fake.OrgVariable(spec.AppOrg, spec.VarClientID)
+		if !ok || v.Value != spec.OrgAppClientID {
+			t.Fatalf("%v: client id variable = %+v, %v", tt.args, v, ok)
+		}
+
+		tt.want(t, v)
+	}
+}
