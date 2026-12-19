@@ -18,8 +18,15 @@ import (
 	"net/url"
 	"time"
 
+	gh "github.com/google/go-github/v93/github"
+
+	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
 )
+
+// ErrNoCredentials is a registration that GitHub may have made, but whose
+// app's id and key checkmuxer couldn't get.
+var ErrNoCredentials = errors.New("GitHub may have registered the app, but checkmuxer couldn't get its id and key")
 
 const (
 	// Homepage is the app's homepage, and its webhook URL, which is never
@@ -230,9 +237,16 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 		return App{}, err
 	}
 
+	// The code works once, so the client waits out a short rate limit here
+	// rather than lose the app's id and key; a longer one is returned as a
+	// ghapp.RateLimitError, for the session.
 	cfg, _, err := client.Apps.CompleteAppManifest(ctx, code)
 	if err != nil {
-		return App{}, fmt.Errorf("getting the GitHub App's credentials: %w", err)
+		if until, ok := rateLimited(err); ok {
+			err = &ghapp.RateLimitError{Call: "POST /app-manifests/CODE/conversions", Until: until}
+		}
+
+		return App{}, fmt.Errorf("%w: %w", ErrNoCredentials, err)
 	}
 
 	app := App{ID: cfg.GetID(), Slug: cfg.GetSlug(), ClientID: cfg.GetClientID(), PEM: cfg.GetPEM()}
@@ -241,4 +255,26 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 	}
 
 	return app, nil
+}
+
+// rateLimited says whether err is GitHub refusing a call on a rate limit,
+// and when it lifts, when GitHub says.
+func rateLimited(err error) (time.Time, bool) {
+	if rl, ok := errors.AsType[*gh.RateLimitError](err); ok {
+		return rl.Rate.Reset.Time, true
+	}
+
+	if abuse, ok := errors.AsType[*gh.AbuseRateLimitError](err); ok {
+		if abuse.RetryAfter != nil {
+			return time.Now().Add(*abuse.RetryAfter), true
+		}
+
+		return time.Time{}, true
+	}
+
+	if er, ok := errors.AsType[*gh.ErrorResponse](err); ok && er.Response != nil && er.Response.StatusCode == http.StatusTooManyRequests {
+		return time.Time{}, true
+	}
+
+	return time.Time{}, false
 }

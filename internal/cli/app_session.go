@@ -148,6 +148,15 @@ func onlyCancelled(err error) bool {
 	return errors.Is(err, context.Canceled)
 }
 
+// keepRateLimit keeps a rate limit that err holds from a call made outside
+// the session, such as the manifest conversion's, as one a call through it
+// hit.
+func (s *appSession) keepRateLimit(err error) {
+	if rl, ok := errors.AsType[*ghapp.RateLimitError](err); ok {
+		s.limits.Keep(rl)
+	}
+}
+
 // openBrowser opens u in the background, so that the command goes on, such
 // as to serve the page the browser loads, while the browser runs. Once a
 // rate limit stopped the session, it opens nothing.

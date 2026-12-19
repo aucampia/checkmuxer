@@ -166,7 +166,10 @@ through `gh`, and share these rules:
   running them again doesn't register a second. It exits 1 with the rate
   limit's message, which names the call that hit it and, when GitHub says,
   when it resets, and lists what was done and what wasn't, whatever the step
-  that hit it would have made of the error.
+  that hit it would have made of the error. The one call that waits out a
+  rate limit of up to a minute is the one that gets a newly registered app's
+  id and key, since its code works only once; on a longer one, the command
+  says GitHub may have registered the app, and where to delete it.
 
 Every `github app` command takes these, beside `--color`:
 

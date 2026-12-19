@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -348,6 +349,12 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 	}
 
 	got, err := flow.Wait(ctx)
+	if errors.Is(err, setup.ErrNoCredentials) {
+		s.keepRateLimit(err)
+
+		return nil, nil, fmt.Errorf("%w; delete it on %s if it is there, then run this again", err, s.appsURL(reg))
+	}
+
 	if err != nil {
 		return nil, nil, fmt.Errorf("nothing was registered: %w", err)
 	}
@@ -444,4 +451,13 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 	}
 
 	return nil
+}
+
+// appsURL is the page that lists the apps reg's owner has registered.
+func (s *appSession) appsURL(reg *registration) string {
+	if reg.isOrg {
+		return s.server + "/organizations/" + url.PathEscape(reg.owner) + "/settings/apps"
+	}
+
+	return s.server + "/settings/apps"
 }

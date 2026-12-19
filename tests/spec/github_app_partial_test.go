@@ -963,3 +963,33 @@ func TestGitHubAppCreateChangesNothingOnThisComputerAfterARateLimit(t *testing.T
 		t.Errorf("opened %v", opened)
 	}
 }
+
+func TestGitHubAppCreateWaitsOutAShortRateLimitOnTheAppsCredentials(t *testing.T) {
+	t.Parallel()
+
+	// The code GitHub gives for the new app's id and key works once, so a
+	// short rate limit on it is waited out rather than lose them.
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+	reg.World.Fake.Fail(githubfake.Failure{Method: http.MethodPost, PathPrefix: "/app-manifests/", Times: 1,
+		Status: http.StatusTooManyRequests, Header: map[string]string{"Retry-After": "1"}})
+
+	res := reg.Finish(t)
+	wantExit(t, res, 0)
+
+	if apps := reg.World.Record(t); len(apps) != 1 || apps[0].ID != 33 {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppCreateSaysTheAppMayBeRegisteredOnALongRateLimit(t *testing.T) {
+	t.Parallel()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+	reg.World.Fake.Fail(githubfake.Failure{Method: http.MethodPost, PathPrefix: "/app-manifests/", Times: 1,
+		Status: http.StatusForbidden, Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour})
+
+	res := reg.Finish(t)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "POST /app-manifests/CODE/conversions hit GitHub's rate limit", "GitHub may have registered the app", "/settings/apps")
+	wantLacks(t, "stderr", res.Stderr, "nothing was registered")
+}

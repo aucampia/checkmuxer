@@ -80,11 +80,10 @@ func (r *RateLimits) Err() error {
 	return r.first
 }
 
-// Report keeps rl when it is the first rate limit, cancelling the context,
-// and returns the first.
-func (r *RateLimits) Report(rl *RateLimitError) error {
+// Keep keeps rl when it is the first rate limit, cancelling the context.
+func (r *RateLimits) Keep(rl *RateLimitError) {
 	if r == nil {
-		return rl
+		return
 	}
 
 	r.mu.Lock()
@@ -94,8 +93,17 @@ func (r *RateLimits) Report(rl *RateLimitError) error {
 		r.first = rl
 		r.cancel(rl)
 	}
+}
 
-	return r.first
+// Report keeps rl as Keep does, and returns the first rate limit.
+func (r *RateLimits) Report(rl *RateLimitError) error {
+	if r == nil {
+		return rl
+	}
+
+	r.Keep(rl)
+
+	return r.Err()
 }
 
 // StatusError is any other answer that isn't a success.
