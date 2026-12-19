@@ -69,70 +69,93 @@ var sweepDirs = []string{"data", "downloads", "home", "given"}
 func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	t.Helper()
 
-	var (
-		mu sync.Mutex
-		// made are the runs made, by name, and swept the cases that made
-		// theirs; a case -run leaves out makes none.
-		made  = map[string]bool{}
-		swept = map[string]bool{}
-	)
-
-	sweep := sweeper{
-		made: func(c string, runs []string) {
-			mu.Lock()
-			defer mu.Unlock()
-
-			for _, run := range runs {
-				made[run] = true
-			}
-
-			swept[c] = true
-		},
-	}
-
-	sweep.judge = func(t *testing.T, name string, problems []string) {
-		t.Helper()
-
-		byRule := map[string][]string{}
-
-		for _, p := range problems {
-			rule, _, _ := strings.Cut(p, ":")
-			byRule[rule] = append(byRule[rule], p)
-		}
-
-		for _, key := range slices.Sorted(maps.Keys(known)) {
-			run, rule := splitKnown(key)
-			if run == name && len(byRule[rule]) == 0 {
-				t.Errorf("%q is listed as a known failure (%s), but doesn't break %s now: take it off the list", name, known[key], rule)
-			}
-		}
-
-		for _, rule := range slices.Sorted(maps.Keys(byRule)) {
-			if why, ok := known[name+" | "+rule]; ok {
-				t.Logf("known failure (%s):\n  %s", why, strings.Join(byRule[rule], "\n  "))
-			} else {
-				t.Errorf("%s breaks %s:\n  %s", name, rule, strings.Join(byRule[rule], "\n  "))
-			}
-		}
-	}
-
-	t.Cleanup(func() {
-		for _, key := range slices.Sorted(maps.Keys(known)) {
-			run, _ := splitKnown(key)
-			c, _, _ := strings.Cut(run, " | ")
-
-			// Root makes no read-only fault, as faults says.
-			if swept[c] && !made[run] && (os.Geteuid() != 0 || !strings.Contains(run, " | "+faultReadOnly+" ")) {
-				t.Errorf("%q is listed as a known failure, but no run has that name", key)
-			}
-		}
-	})
+	sweep := newKnownRuns(t, known)
 
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
 			sweepCase(t, c, sweep)
 		})
+	}
+}
+
+// knownRuns judges a sweep's runs against its known failures, each named
+// as "CASE | FAULT | RULE" with its bug.
+type knownRuns struct {
+	known map[string]string
+
+	mu sync.Mutex
+	// made are the runs made, by name, and swept the cases that made
+	// theirs; a case -run leaves out makes none.
+	made  map[string]bool
+	swept map[string]bool
+}
+
+// newKnownRuns makes the judge of a sweep's runs, which, once the test
+// ends, fails it for each known failure no run of a case swept has the
+// name of.
+func newKnownRuns(t *testing.T, known map[string]string) *knownRuns {
+	t.Helper()
+
+	k := &knownRuns{known: known, made: map[string]bool{}, swept: map[string]bool{}}
+
+	t.Cleanup(func() {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+
+		for _, key := range slices.Sorted(maps.Keys(known)) {
+			run, _ := splitKnown(key)
+			c, _, _ := strings.Cut(run, " | ")
+
+			// Root makes no read-only fault, as the sweeps' faults say.
+			if k.swept[c] && !k.made[run] && (os.Geteuid() != 0 || !strings.Contains(run, " | "+faultReadOnly+" ")) {
+				t.Errorf("%q is listed as a known failure, but no run has that name", key)
+			}
+		}
+	})
+
+	return k
+}
+
+// makes says case c makes the runs named.
+func (k *knownRuns) makes(c string, runs []string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	for _, run := range runs {
+		k.made[run] = true
+	}
+
+	k.swept[c] = true
+}
+
+// judge fails the test for each rule the run name breaks, by the problems
+// it found, each prefixed with its rule, unless it is a known failure; and
+// for each known failure of the run that it no longer breaks, so the list
+// keeps up with the fixes.
+func (k *knownRuns) judge(t *testing.T, name string, problems []string) {
+	t.Helper()
+
+	byRule := map[string][]string{}
+
+	for _, p := range problems {
+		rule, _, _ := strings.Cut(p, ":")
+		byRule[rule] = append(byRule[rule], p)
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(k.known)) {
+		run, rule := splitKnown(key)
+		if run == name && len(byRule[rule]) == 0 {
+			t.Errorf("%q is listed as a known failure (%s), but doesn't break %s now: take it off the list", name, k.known[key], rule)
+		}
+	}
+
+	for _, rule := range slices.Sorted(maps.Keys(byRule)) {
+		if why, ok := k.known[name+" | "+rule]; ok {
+			t.Logf("known failure (%s):\n  %s", why, strings.Join(byRule[rule], "\n  "))
+		} else {
+			t.Errorf("%s breaks %s:\n  %s", name, rule, strings.Join(byRule[rule], "\n  "))
+		}
 	}
 }
 
@@ -156,14 +179,6 @@ func tagged(rule string, problems []string) []string {
 	return out
 }
 
-// sweeper is what a case reports to Sweep.
-type sweeper struct {
-	// made says case c makes the runs named.
-	made func(c string, runs []string)
-	// judge judges a run by the problems it found.
-	judge func(t *testing.T, name string, problems []string)
-}
-
 // fault is one failure the sweep makes.
 type fault struct {
 	// name says what fails, as in "500 at PUT /repos/o/r/actions/secrets/S".
@@ -171,14 +186,17 @@ type fault struct {
 	// fail, when set, fails a request.
 	fail *githubfake.Failure
 	// step is the request fail fails, as its index among the run's
-	// changing requests.
+	// requests, or its changing requests for a `github app` command.
 	step int
 	// dir, when set, is the directory, relative to the world's, made
 	// read-only.
 	dir string
+	// during, when set, is the step of a ReportingCase, from 1, during
+	// which the state directory is read-only.
+	during int
 }
 
-func sweepCase(t *testing.T, c SweepCase, sweep sweeper) {
+func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
 	t.Helper()
 
 	w, args := c.world(t)
@@ -206,7 +224,7 @@ func sweepCase(t *testing.T, c SweepCase, sweep sweeper) {
 		runs = append(runs, c.Name+" | "+f.name)
 	}
 
-	sweep.made(c.Name, runs)
+	sweep.makes(c.Name, runs)
 	sweep.judge(t, c.Name+" | base", problems)
 
 	for _, f := range faults {
@@ -219,10 +237,7 @@ func sweepCase(t *testing.T, c SweepCase, sweep sweeper) {
 
 // faults are the failures to make, from the base run in w.
 func (c SweepCase) faults(w *AppWorld, before, base snapshot) []fault {
-	var (
-		out      []fault
-		changing []githubfake.Request
-	)
+	var changing []githubfake.Request
 
 	for _, r := range w.Fake.Requests() {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -240,10 +255,29 @@ func (c SweepCase) faults(w *AppWorld, before, base snapshot) []fault {
 		}
 	}
 
+	out := requestFaults(changing, from, true)
+
+	// A read-only directory fails writes in it, but not for root.
+	if os.Geteuid() != 0 {
+		for _, dir := range base.writtenDirs(before) {
+			out = append(out, fault{name: faultReadOnly + " " + dir, dir: dir})
+		}
+	}
+
+	return out
+}
+
+// requestFaults are the faults at each of reqs from the one at index from:
+// a 500 and a spent rate limit. Those of changing requests count only the
+// requests that change something, any method but GET and HEAD, as reqs
+// then holds them.
+func requestFaults(reqs []githubfake.Request, from int, changing bool) []fault {
+	var out []fault
+
 	times := map[string]int{}
 
-	for k := from; k < len(changing); k++ {
-		r := changing[k]
+	for k := from; k < len(reqs); k++ {
+		r := reqs[k]
 		at := r.Method + " " + r.Path
 
 		times[at]++
@@ -253,19 +287,12 @@ func (c SweepCase) faults(w *AppWorld, before, base snapshot) []fault {
 
 		out = append(out,
 			fault{name: faultStatus + " at " + at, step: k, fail: &githubfake.Failure{
-				Changing: true, After: k, Times: 1, Status: http.StatusInternalServerError, Body: "Internal Server Error",
+				Changing: changing, After: k, Times: 1, Status: http.StatusInternalServerError, Body: "Internal Server Error",
 			}},
 			fault{name: faultRateLimit + " at " + at, step: k, fail: &githubfake.Failure{
-				Changing: true, After: k, Times: 1, Status: http.StatusForbidden,
+				Changing: changing, After: k, Times: 1, Status: http.StatusForbidden,
 				Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
 			}})
-	}
-
-	// A read-only directory fails writes in it, but not for root.
-	if os.Geteuid() != 0 {
-		for _, dir := range base.writtenDirs(before) {
-			out = append(out, fault{name: faultReadOnly + " " + dir, dir: dir})
-		}
 	}
 
 	return out

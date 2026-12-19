@@ -255,3 +255,30 @@ func TestManyTerminalsWithFIFOsAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestEndSaysWhatTheCollectorCouldntEcho(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The collector echoes to begin's stdout, a pipe whose reader has
+	// exited by the time the output comes.
+	res := spec.Run(t, spec.Options{Env: env}, "bash", "-c", `
+		checkmuxer begin --fifo --job-log live docs | true
+		echo kept >"$(checkmuxer fifo docs stdout)"
+		checkmuxer end docs 0
+	`)
+
+	if res.TimedOut {
+		t.Fatalf("timed out: %+v", res)
+	}
+
+	if !strings.Contains(res.Stderr, "the collector couldn't keep or echo all the output") {
+		t.Errorf("stderr = %q, want end to say the collector couldn't echo", res.Stderr)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "success" || !strings.Contains(run.Output.Text, "kept") {
+		t.Errorf("check run = %+v, want success with the output kept", run)
+	}
+}

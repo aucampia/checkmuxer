@@ -55,6 +55,9 @@ type Record struct {
 	Conclusion string    `json:"conclusion,omitempty"`
 	ExitCode   *int      `json:"exit_code,omitempty"`
 	DurationS  float64   `json:"duration_s,omitempty"`
+	// Error, on collector_stopped, says why the collector couldn't keep
+	// or echo all the output.
+	Error string `json:"error,omitempty"`
 }
 
 // Journal is the append-only journal in a job's state directory.

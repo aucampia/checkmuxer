@@ -28,6 +28,9 @@ type Session struct {
 	CollectorPID     int
 	CollectorHost    string
 	CollectorStopped bool
+	// CollectorError says why the collector couldn't keep or echo all
+	// the output, empty when it could.
+	CollectorError string
 }
 
 // Open says the session can still be joined, left or written to.
@@ -72,6 +75,7 @@ func Sessions(records []Record) []*Session {
 			s.CollectorPID, s.CollectorHost = r.PID, r.Host
 		case EventCollectorStopped:
 			s.CollectorStopped = true
+			s.CollectorError = r.Error
 		}
 	}
 

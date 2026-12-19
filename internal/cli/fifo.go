@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -90,11 +91,14 @@ func (c *CollectCmd) Run(env *Env) error {
 		Gone: func() bool { return scopeStale(c.Scope) },
 	}.Run()
 
-	if appendErr := journal.Append(state.Record{Event: state.EventCollectorStopped, Key: c.Key}); appendErr != nil && err == nil {
-		err = appendErr
+	// Its stderr is /dev/null unless the output goes live to the job log,
+	// so the journal tells end and finalize what failed.
+	stopped := state.Record{Event: state.EventCollectorStopped, Key: c.Key}
+	if err != nil {
+		stopped.Error = err.Error()
 	}
 
-	return err
+	return errors.Join(err, journal.Append(stopped))
 }
 
 // startCollector makes the session's FIFOs and starts a collector for them
@@ -164,18 +168,30 @@ func (sc *sessionContext) waitForCollector(key string) *state.Session {
 	return sc.waitFor(key, func(s *state.Session) bool { return !s.FIFO || s.CollectorPID != 0 })
 }
 
-// stopCollector stops the session's collector and waits for it to have
-// read everything.
+// stopCollector stops the session's collector, waits for it to have read
+// everything, and warns of what it couldn't keep or echo.
 func (sc *sessionContext) stopCollector(s *state.Session) {
 	if !s.FIFO {
 		return
 	}
 
 	s = sc.waitForCollector(s.Key)
-	if s == nil || s.CollectorPID == 0 || s.CollectorStopped {
+	if s == nil || s.CollectorPID == 0 {
 		return
 	}
 
+	if !s.CollectorStopped {
+		s = sc.signalCollector(s)
+	}
+
+	if s != nil && s.CollectorError != "" {
+		sc.warnf("the collector couldn't keep or echo all the output: %s", s.CollectorError)
+	}
+}
+
+// signalCollector tells the session's collector to stop, and returns the
+// session once it has, or nil when it doesn't in time.
+func (sc *sessionContext) signalCollector(s *state.Session) *state.Session {
 	if state.OnThisHost(s.CollectorHost) {
 		if err := unix.Kill(s.CollectorPID, unix.SIGTERM); err != nil && err != unix.ESRCH {
 			sc.warnf("could not stop the collector: %v", err)
@@ -184,7 +200,10 @@ func (sc *sessionContext) stopCollector(s *state.Session) {
 
 	if s = sc.waitFor(s.Key, func(s *state.Session) bool { return s.CollectorStopped }); s == nil || !s.CollectorStopped {
 		sc.warnf("the collector didn't stop, so some output may be missing")
+		return nil
 	}
+
+	return s
 }
 
 // waitFor waits a few seconds for the session to satisfy done, and returns
