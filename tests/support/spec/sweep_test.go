@@ -95,8 +95,15 @@ func TestSweepChecksCatchARefusalThatSaysItChangedNothing(t *testing.T) {
 		t.Errorf("refusal = %v, want one", got)
 	}
 
-	if got := refusal(before, after, Result{Stderr: "Stopped part way.\nDone:\n"}); len(got) != 0 {
-		t.Errorf("refusal = %v, want none", got)
+	// Stopping part way lists at least a step done.
+	if got := refusal(before, after, Result{Stderr: "Stopped part way.\nDone:\nNot done:\n  - record it\n"}); len(got) != 1 {
+		t.Errorf("refusal = %v, want one", got)
+	}
+
+	for _, done := range []string{"Done:\n  - set it\n", "Partly done:\n  - set it\nNot done:\n  - record it\n"} {
+		if got := refusal(before, after, Result{Stderr: "Stopped part way.\n" + done}); len(got) != 0 {
+			t.Errorf("refusal = %v, want none, for %q", got, done)
+		}
 	}
 
 	if got := refusal(before, before, Result{Stderr: "Stopped before changing anything."}); len(got) != 0 {
