@@ -461,3 +461,21 @@ func TestGitHubAppInstallRefusesAnAppOfAnotherOwnerNamedByFlag(t *testing.T) {
 		t.Errorf("record = %+v", apps)
 	}
 }
+
+func TestGitHubAppInstallRefusesAStoredKeyGitHubRejects(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.UserAppFileStore(t)
+
+	// The stored key isn't one of the app's on GitHub, say since it was
+	// deleted there.
+	if err := os.WriteFile(keyFile, []byte(w.Keys[3].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "record", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "would go in octo-user/tools's secret, doesn't work as the app")
+	wantNoChanges(t, w)
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -427,6 +428,13 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 		if err != nil {
 			if isRateLimit(err) {
 				return err
+			}
+
+			// A key the secret is to hold must be one GitHub accepts; only
+			// a key held just to check the installation, or a call that
+			// didn't reach GitHub, can give way to the browser.
+			if se, ok := errors.AsType[*ghapp.StatusError](err); ok && se.Status == http.StatusUnauthorized && p.pollKey == p.key {
+				return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", p.key.Fingerprint, full, p.app.Slug, err)
 			}
 
 			s.warnf("can't check the installation as the app: %v", err)
