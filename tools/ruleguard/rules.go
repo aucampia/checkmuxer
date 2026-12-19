@@ -61,9 +61,10 @@ func overwriteInPlace(m dsl.Matcher) {
 				m["flags"].Text.Matches(`\b(O_WRONLY|O_RDWR)\b`) && !m["flags"].Text.Matches(`\bO_APPEND\b`))).
 		Report(`don't overwrite a file in place: make it with O_EXCL, append to it, or replace it whole with atomicfile.WriteFile`)
 
-	// The rule above reads the flags' spelling, which a name for them hides.
+	// The rule above reads the flags' spelling, which a name for them, or for
+	// any of them, hides: every operand is a flag of os, syscall or unix.
 	m.Match(`os.OpenFile($_, $flags, $_)`).
-		Where(!m["flags"].Text.Matches(`\bO_[A-Z]+\b`)).
+		Where(!m["flags"].Text.Matches(`^((os|syscall|unix)\.O_[A-Z]+)(\s*\|\s*(os|syscall|unix)\.O_[A-Z]+)*$`)).
 		Report(`spell os.OpenFile's flags out at the call, so whether it overwrites can be seen`)
 }
 
