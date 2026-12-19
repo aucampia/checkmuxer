@@ -150,7 +150,9 @@ through `gh`, and share these rules:
   echoed as it is made, as in `deleting the key file ...`.
 - A command it suggests starts the way checkmuxer was run: `checkmuxer` from
   `PATH`, a path such as `./checkmuxer` as typed, or `go run .` for a binary
-  that `go run` built.
+  that `go run` built, and it ends with `--hostname HOST` when the host came
+  from `--hostname` or the working directory's repository rather than from
+  `GH_HOST` or gh's default.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish.
 - It exits 0 when done, 1 when it refuses or fails, and 2 for wrong flags. A

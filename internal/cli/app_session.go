@@ -46,8 +46,10 @@ type appSession struct {
 	gh     *ghRunner
 	echo   echoer
 	// self is how checkmuxer was run, to start the commands it suggests.
-	self    string
-	host    string
+	self string
+	host string
+	// hostArg says the host goes in suggested commands as --hostname.
+	hostArg bool
 	server  string
 	apiURL  string
 	login   string
@@ -247,6 +249,10 @@ func (s *appSession) local(desc string, run func() error) error {
 
 // cmd is a checkmuxer github app command, run the way checkmuxer was.
 func (s *appSession) cmd(args string) string {
+	if s.hostArg {
+		args += " --hostname " + s.host
+	}
+
 	return s.self + " github app " + args
 }
 
@@ -335,6 +341,10 @@ func (s *appSession) resolveHost(repoHint string) error {
 	if host == "" {
 		host = s.lookup("GH_HOST")
 	}
+
+	// A host neither GH_HOST nor gh's default gives goes in the commands it
+	// suggests, so they reach the same server.
+	s.hostArg = host == "" && repoHint != "" || s.flags.Hostname != ""
 
 	if host == "" {
 		host = repoHint

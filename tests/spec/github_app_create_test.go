@@ -184,6 +184,10 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 		want     string
 	}{
 		{"a second app", true, false, []string{"create", "--key-store", "file"}, nil, "checkmuxer github app delete --owner octo-user"},
+		// A host given with --hostname, rather than GH_HOST, goes in the
+		// command it names.
+		{"a second app on a host given with --hostname", true, false, []string{"create", "--key-store", "file", "--hostname", spec.AppHost},
+			[]string{"GH_HOST", ""}, "checkmuxer github app delete --owner octo-user --hostname " + spec.AppHost},
 		{"store org for a personal account", false, false, []string{"create", "--key-store", "org"}, nil, "--key-store org is for an organization"},
 		{"store org without admin:org", false, false, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
 			[]string{"CHECKMUXER_SPEC_GH_SCOPES", "repo"}, "gh auth refresh -s admin:org"},
