@@ -327,3 +327,39 @@ func TestGitHubAppSetupChecksTheRepositoryBeforeRegistering(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, spec.Fingerprint(t, w.Keys[2]), "install --force")
 	wantLacks(t, "stderr", res.Stderr, "registration page")
 }
+
+var waitingForRecord = regexp.MustCompile(`another checkmuxer command has the App record open; waiting for it`)
+
+// B6: create --apply holds the App record's lock through the browser flow, so
+// a second command that writes the record waits, saying so, and Ctrl-C stops
+// the wait. One that waits it out finds the app recorded.
+func TestGitHubAppCreateHoldsTheRecordThroughTheBrowserFlow(t *testing.T) {
+	t.Parallel()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+
+	stopped := reg.World.StartApp(t, "create", "--key-store", "file", "--no-browser", "--apply")
+	stopped.WaitForStderr(t, waitingForRecord)
+
+	waiting := reg.World.StartApp(t, "create", "--key-store", "file", "--no-browser", "--apply")
+	waiting.WaitForStderr(t, waitingForRecord)
+
+	if err := stopped.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	res := stopped.Wait()
+	wantExit(t, res, 1)
+	wantLacks(t, "stderr", res.Stderr, "http://127.0.0.1:")
+
+	wantExit(t, reg.Finish(t), 0)
+
+	res = waiting.Wait()
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, spec.AppUser+" already has the app checkmuxer-new")
+	wantLacks(t, "stderr", res.Stderr, "http://127.0.0.1:")
+
+	if apps := reg.World.Record(t); len(apps) != 1 || apps[0].ID != spec.NewAppID {
+		t.Errorf("record = %+v", apps)
+	}
+}
