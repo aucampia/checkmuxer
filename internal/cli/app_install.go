@@ -504,7 +504,13 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 
 	if p.installed == nil {
 		_, name := splitRepo(p.repo.FullName)
-		if inst, _, err := s.appClient(issuer(p.app), key).Installation(s.ctx, p.repo.ownerName(), name); err == nil {
+
+		inst, _, err := s.appClient(issuer(p.app), key).Installation(s.ctx, p.repo.ownerName(), name)
+		if isRateLimit(err) {
+			return err
+		}
+
+		if err == nil {
 			p.installed = inst
 		}
 	}
