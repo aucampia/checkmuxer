@@ -243,8 +243,19 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	w, args := c.world(t)
 	before := w.snapshot(t)
 
+	// What was on this computer when the rate limit hit.
+	var (
+		atLimit    map[string]string
+		atLimitErr error
+	)
+
 	if f.fail != nil {
-		w.Fake.Fail(*f.fail)
+		fail := *f.fail
+		if fail.ResetIn > 0 {
+			fail.OnFail = func() { atLimit, atLimitErr = w.files() }
+		}
+
+		w.Fake.Fail(fail)
 	} else {
 		dir := filepath.Join(w.dir, f.dir)
 		chmod(t, dir, 0o500)
@@ -271,6 +282,12 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 
 	if f.fail != nil && f.fail.ResetIn > 0 {
 		problems = append(problems, tagged("B1", stoppedAtRateLimit(w, f, res))...)
+
+		if atLimitErr != nil {
+			t.Fatal(atLimitErr)
+		}
+
+		problems = append(problems, tagged("B1", keptStillAtRateLimit(w, atLimit, after.files, res))...)
 	}
 
 	if res.ExitCode == 0 {
@@ -480,6 +497,38 @@ func stoppedAtRateLimit(w *AppWorld, f fault, res Result) []string {
 	}
 
 	return append(problems, "the run made no request for the rate limit to answer")
+}
+
+// keptStillAtRateLimit checks a run a rate limit stopped changed nothing
+// on this computer after it, from the files at the limit to those after,
+// but for saving the App record and writing a key to a file the output
+// names.
+func keptStillAtRateLimit(w *AppWorld, atLimit, after map[string]string, res Result) []string {
+	if atLimit == nil {
+		return nil
+	}
+
+	out := res.Stdout + res.Stderr
+
+	var problems []string
+
+	paths := maps.Clone(atLimit)
+	maps.Copy(paths, after)
+
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		was, now := atLimit[path], after[path]
+
+		switch {
+		case was == now, filepath.Join(w.dir, path) == w.RecordPath():
+		case strings.Contains(now, " key ") && strings.Contains(out, filepath.Join(w.dir, path)):
+		case now == "":
+			problems = append(problems, "deleted "+path+" after the rate limit")
+		default:
+			problems = append(problems, "changed "+path+" after the rate limit")
+		}
+	}
+
+	return problems
 }
 
 // refusal checks "A refusal changes nothing" (B4) for a run that exited 1:
@@ -731,11 +780,22 @@ type snapshot struct {
 func (w *AppWorld) snapshot(t *testing.T) snapshot {
 	t.Helper()
 
-	s := snapshot{fake: w.Fake.State(), files: map[string]string{}}
+	files, err := w.files()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return snapshot{fake: w.Fake.State(), files: files}
+}
+
+// files are the world's files, by path, each as its mode and content, with
+// a key as its fingerprint.
+func (w *AppWorld) files() (map[string]string, error) {
+	out := map[string]string{}
 
 	root, err := os.OpenRoot(w.dir)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	defer root.Close()
 
@@ -762,16 +822,16 @@ func (w *AppWorld) snapshot(t *testing.T) snapshot {
 				content = "key " + fp
 			}
 
-			s.files[path] = fmt.Sprintf("%v %s", info.Mode().Perm(), content)
+			out[path] = fmt.Sprintf("%v %s", info.Mode().Perm(), content)
 
 			return nil
 		})
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 	}
 
-	return s
+	return out, nil
 }
 
 // lines are the snapshot one item a line, in order.
