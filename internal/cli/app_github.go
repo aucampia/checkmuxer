@@ -310,6 +310,10 @@ func (s *appSession) scanHolders(owner string, isOrg bool) (*holderScan, error) 
 	if isOrg {
 		vars, err := s.variables(owner)
 		if err != nil {
+			if isRateLimit(err) {
+				return nil, err
+			}
+
 			if needsAdminOrg(err) {
 				return nil, adminOrgError("reading " + owner + "'s variables")
 			}
