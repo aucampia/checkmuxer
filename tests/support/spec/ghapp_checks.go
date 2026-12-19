@@ -1,0 +1,147 @@
+package spec
+
+import (
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"strconv"
+	"testing"
+)
+
+// AppIdentity is an app as its credentials and the App record name it.
+type AppIdentity struct {
+	ID       int64
+	Slug     string
+	ClientID string
+	Owner    string
+}
+
+// The apps of the world, as their credentials name them.
+var (
+	UserApp = AppIdentity{ID: UserAppID, Slug: UserAppSlug, ClientID: UserAppClientID, Owner: AppUser}
+	OrgApp  = AppIdentity{ID: OrgAppID, Slug: OrgAppSlug, ClientID: OrgAppClientID, Owner: AppOrg}
+)
+
+// NewApp is the app the manifest flow registers for owner.
+func NewApp(owner string) AppIdentity {
+	return AppIdentity{ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, Owner: owner}
+}
+
+// CredsProblems says what keeps a workflow in repo from using app's
+// credentials, as "A repository given the app sees credentials it can use"
+// (B7) says: it sees, its own or its organization's, all four variables
+// and the secret, naming app, with the fingerprint naming the key in the
+// secret. None when it can use them.
+func (w *AppWorld) CredsProblems(repo string, app AppIdentity) []string {
+	secrets, vars := w.Fake.SeenBy(repo)
+
+	var out []string
+
+	want := map[string]string{VarID: strconv.FormatInt(app.ID, 10), VarClientID: app.ClientID, VarSlug: app.Slug}
+	for _, name := range AppVars() {
+		got, ok := vars[name]
+
+		switch {
+		case !ok:
+			out = append(out, fmt.Sprintf("%s sees no %s", repo, name))
+		case name != VarFingerprint && got != want[name]:
+			out = append(out, fmt.Sprintf("%s sees %s=%s, want %s", repo, name, got, want[name]))
+		}
+	}
+
+	secret, ok := secrets[SecretKey]
+	if !ok {
+		return append(out, fmt.Sprintf("%s sees no %s", repo, SecretKey))
+	}
+
+	fp, ok := PEMFingerprint(secret)
+	if !ok {
+		return append(out, fmt.Sprintf("%s sees a %s that isn't a private key", repo, SecretKey))
+	}
+
+	if got, seen := vars[VarFingerprint]; seen && got != fp {
+		out = append(out, fmt.Sprintf("%s sees %s=%s, but its %s holds %s", repo, VarFingerprint, got, SecretKey, fp))
+	}
+
+	return out
+}
+
+// WantUsableCreds fails the test unless each repo can use app's
+// credentials, as CredsProblems says.
+func (w *AppWorld) WantUsableCreds(t *testing.T, app AppIdentity, repos ...string) {
+	t.Helper()
+
+	for _, repo := range repos {
+		for _, p := range w.CredsProblems(repo, app) {
+			t.Error(p)
+		}
+	}
+}
+
+// RecordProblems says how the App record fails to hold app, as "A command
+// that succeeds records the app" (B9) says it must after a command with
+// --apply exits 0. None when it holds it.
+func (w *AppWorld) RecordProblems(t *testing.T, app AppIdentity) []string {
+	t.Helper()
+
+	for _, a := range w.Record(t) {
+		if a.ServerURL != AppServer || a.Owner != app.Owner {
+			continue
+		}
+
+		if a.ID != app.ID || a.Slug != app.Slug || a.ClientID != app.ClientID {
+			return []string{fmt.Sprintf("the App record holds app %d (%s, %s) for %s, want %d (%s, %s)",
+				a.ID, a.Slug, a.ClientID, app.Owner, app.ID, app.Slug, app.ClientID)}
+		}
+
+		return nil
+	}
+
+	return []string{fmt.Sprintf("the App record holds no app of %s on %s", app.Owner, AppServer)}
+}
+
+// WantRecorded fails the test unless the App record holds app, as
+// RecordProblems says.
+func (w *AppWorld) WantRecorded(t *testing.T, app AppIdentity) {
+	t.Helper()
+
+	for _, p := range w.RecordProblems(t, app) {
+		t.Error(p)
+	}
+}
+
+// PEMFingerprint is the SHA-256 fingerprint, as GitHub shows it, of the
+// RSA private key in PEM; false when it holds none.
+func PEMFingerprint(data string) (string, bool) {
+	block, _ := pem.Decode([]byte(data))
+	if block == nil {
+		return "", false
+	}
+
+	var pub *rsa.PublicKey
+
+	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		pub = &key.PublicKey
+	} else if parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+		key, ok := parsed.(*rsa.PrivateKey)
+		if !ok {
+			return "", false
+		}
+
+		pub = &key.PublicKey
+	} else {
+		return "", false
+	}
+
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return "", false
+	}
+
+	sum := sha256.Sum256(der)
+
+	return "SHA256:" + base64.StdEncoding.EncodeToString(sum[:]), true
+}

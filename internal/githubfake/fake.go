@@ -93,10 +93,16 @@ type Request struct {
 // Failure is a canned response for the next Times requests that match.
 type Failure struct {
 	Method string
+	// Changing, when set, matches any method but GET and HEAD, the
+	// requests that change something; Method is then ignored.
+	Changing bool
 	// PathPrefix matches the start of the request path.
 	PathPrefix string
 	// Path, when set, matches the whole request path instead.
-	Path   string
+	Path string
+	// After lets the first After matching requests through, answered as
+	// usual, before the failure takes effect.
+	After  int
 	Times  int
 	Status int
 	Header map[string]string
@@ -348,22 +354,38 @@ func notef(w http.ResponseWriter, format string, args ...any) {
 // takeFailure must be called with mu held.
 func (s *Server) takeFailure(r *http.Request) *Failure {
 	for i, f := range s.failures {
-		matches := strings.HasPrefix(r.URL.Path, f.PathPrefix)
-		if f.Path != "" {
-			matches = r.URL.Path == f.Path
+		if !f.matches(r) {
+			continue
 		}
 
-		if (f.Method == "" || f.Method == r.Method) && matches {
-			f.Times--
-			if f.Times <= 0 {
-				s.failures = slices.Delete(s.failures, i, i+1)
-			}
+		if f.After > 0 {
+			f.After--
 
-			return f
+			continue
 		}
+
+		f.Times--
+		if f.Times <= 0 {
+			s.failures = slices.Delete(s.failures, i, i+1)
+		}
+
+		return f
 	}
 
 	return nil
+}
+
+func (f *Failure) matches(r *http.Request) bool {
+	switch {
+	case f.Changing && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		return false
+	case !f.Changing && f.Method != "" && f.Method != r.Method:
+		return false
+	case f.Path != "":
+		return r.URL.Path == f.Path
+	default:
+		return strings.HasPrefix(r.URL.Path, f.PathPrefix)
+	}
 }
 
 func (s *Server) repoAuth(h http.HandlerFunc) http.HandlerFunc {

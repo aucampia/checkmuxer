@@ -55,6 +55,9 @@ type Process struct {
 	timer          *time.Timer
 	timedOut       chan struct{}
 	left           string
+	// exited is closed once the command has ended, with waitErr.
+	exited  chan struct{}
+	waitErr error
 }
 
 // Start starts argv in a session of its own, as a terminal starts its
@@ -77,6 +80,13 @@ func Start(t *testing.T, opts Options, argv ...string) *Process {
 	if err := p.cmd.Start(); err != nil {
 		t.Fatalf("starting %v: %v", argv, err)
 	}
+
+	p.exited = make(chan struct{})
+
+	go func() {
+		p.waitErr = p.cmd.Wait()
+		close(p.exited)
+	}()
 
 	timeout := opts.Timeout
 	if timeout == 0 {
@@ -137,6 +147,31 @@ func (p *Process) WaitForStderr(t *testing.T, re *regexp.Regexp) []string {
 	}
 }
 
+// WaitForStderrOrExit waits until the command's stderr matches re, and
+// returns the submatches, or until it ends, and returns nil.
+func (p *Process) WaitForStderrOrExit(t *testing.T, re *regexp.Regexp) []string {
+	t.Helper()
+
+	deadline := time.Now().Add(DefaultTimeout)
+	for {
+		if m := re.FindStringSubmatch(p.stderr.String()); m != nil {
+			return m
+		}
+
+		select {
+		case <-p.exited:
+			return re.FindStringSubmatch(p.stderr.String())
+		default:
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("stderr never matched %s: %s", re, p.stderr.String())
+		}
+
+		time.Sleep(pollInterval)
+	}
+}
+
 // WaitForStdout waits until the command's stdout matches re, and returns
 // the submatches.
 func (p *Process) WaitForStdout(t *testing.T, re *regexp.Regexp) []string {
@@ -177,7 +212,8 @@ func (p *Process) KillSession() {
 
 // Wait waits for the command and for its output to close.
 func (p *Process) Wait() Result {
-	err := p.cmd.Wait()
+	<-p.exited
+	err := p.waitErr
 	p.timer.Stop()
 
 	res := Result{Stdout: p.stdout.String(), Stderr: p.stderr.String(), ExitCode: p.cmd.ProcessState.ExitCode()}
