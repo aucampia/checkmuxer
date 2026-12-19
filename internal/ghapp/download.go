@@ -131,6 +131,25 @@ func (w KeyWait) appeared(before map[string]time.Time) string {
 	return ""
 }
 
+// writeInto writes pem into Into as name, or, when a key kept from an
+// earlier run has that name, as name with -2, -3 and so on before its
+// .private-key.pem.
+func (w KeyWait) writeInto(name string, pem []byte) (string, error) {
+	base := strings.TrimSuffix(name, ".private-key.pem")
+
+	for i := 1; ; i++ {
+		dst := filepath.Join(w.Into, name)
+		if i > 1 {
+			dst = filepath.Join(w.Into, fmt.Sprintf("%s-%d.private-key.pem", base, i))
+		}
+
+		err := WriteNewKeyFile(dst, pem)
+		if err == nil || !errors.Is(err, os.ErrExist) || i >= 100 {
+			return dst, err
+		}
+	}
+}
+
 // take reads the key at path, writes it into Into mode 0600, and deletes
 // path.
 func (w KeyWait) take(path string) (*Key, error) {
@@ -139,8 +158,8 @@ func (w KeyWait) take(path string) (*Key, error) {
 		return nil, err
 	}
 
-	dst := filepath.Join(w.Into, filepath.Base(path))
-	if err := WriteNewKeyFile(dst, key.PEM); err != nil {
+	dst, err := w.writeInto(filepath.Base(path), key.PEM)
+	if err != nil {
 		return nil, err
 	}
 

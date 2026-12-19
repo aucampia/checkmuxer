@@ -252,6 +252,42 @@ func TestKeyWaitTakesADownloadMadeBetweenBeginAndWait(t *testing.T) {
 	}
 }
 
+func TestKeyWaitKeepsAKeyKeptFromAnEarlierRun(t *testing.T) {
+	t.Parallel()
+
+	dir, into := t.TempDir(), t.TempDir()
+	kept := filepath.Join(into, "app.2026-01-02.private-key.pem")
+
+	if err := os.WriteFile(kept, newPEM(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	waiting := ghapp.KeyWait{Dir: dir, Prefix: "app", Into: into}.Begin()
+
+	data := newPEM(t)
+	download := filepath.Join(dir, "app.2026-01-02.private-key.pem")
+
+	if err := os.WriteFile(download, data, 0o644); err != nil { //nolint:gosec // As a browser writes it.
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	key, err := waiting.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if key.Path == kept || !bytes.Equal(key.PEM, data) || filepath.Dir(key.Path) != into {
+		t.Errorf("key = %+v", key)
+	}
+
+	if _, err := os.Stat(download); !os.IsNotExist(err) {
+		t.Error("the download is still there")
+	}
+}
+
 func TestKeyWaitTakesATypedPath(t *testing.T) {
 	t.Parallel()
 
