@@ -102,7 +102,7 @@ func TestTailKeepsTheLastLines(t *testing.T) {
 	w := tail.Writer()
 
 	for _, l := range []string{"1\n", "2\n", "3\n", "4\n", "5\n"} {
-		_, _ = w.Write([]byte(l))
+		write(t, w, []byte(l))
 	}
 
 	if got, want := tail.String(), "... (earlier output left out) ...\n3\n4\n5\n"; got != want {
@@ -114,7 +114,7 @@ func TestTailCutsAtALineToFitTheByteLimit(t *testing.T) {
 	t.Parallel()
 
 	tail := runner.NewTail(100, 10)
-	_, _ = tail.Writer().Write([]byte("aaaa\nbbbb\ncccc\n"))
+	write(t, tail.Writer(), []byte("aaaa\nbbbb\ncccc\n"))
 
 	if got, want := tail.String(), "... (earlier output left out) ...\nbbbb\ncccc\n"; got != want {
 		t.Errorf("tail = %q, want %q", got, want)
@@ -125,7 +125,7 @@ func TestTailStripsEscapesAndInvalidUTF8(t *testing.T) {
 	t.Parallel()
 
 	tail := runner.NewTail(10, 1000)
-	_, _ = tail.Writer().Write([]byte("\x1b[31mred\x1b[0m \x1b]8;;https://x\x07link\x1b]8;;\x07 \xff\n"))
+	write(t, tail.Writer(), []byte("\x1b[31mred\x1b[0m \x1b]8;;https://x\x07link\x1b]8;;\x07 \xff\n"))
 
 	if got, want := tail.String(), "red link �\n"; got != want {
 		t.Errorf("tail = %q, want %q", got, want)
@@ -138,9 +138,9 @@ func TestTailKeepsLinesOfTwoStreamsWhole(t *testing.T) {
 	tail := runner.NewTail(10, 1000)
 	out, errw := tail.Writer(), tail.Writer()
 
-	_, _ = out.Write([]byte("hello "))
-	_, _ = errw.Write([]byte("warning\n"))
-	_, _ = out.Write([]byte("world\n"))
+	write(t, out, []byte("hello "))
+	write(t, errw, []byte("warning\n"))
+	write(t, out, []byte("world\n"))
 
 	if got, want := tail.String(), "warning\nhello world\n"; got != want {
 		t.Errorf("tail = %q, want %q", got, want)
@@ -151,7 +151,7 @@ func TestTailBoundsALineWithoutNewline(t *testing.T) {
 	t.Parallel()
 
 	tail := runner.NewTail(10, 8)
-	_, _ = tail.Writer().Write(bytes.Repeat([]byte("x"), 100))
+	write(t, tail.Writer(), bytes.Repeat([]byte("x"), 100))
 
 	got := tail.String()
 	body := strings.TrimPrefix(got, "... (earlier output left out) ...\n")
@@ -189,5 +189,13 @@ func TestTailGetsEverythingWhenStdoutFails(t *testing.T) {
 
 	if got := tail.String(); got != "one\ntwo\nthree\n" {
 		t.Errorf("tail = %q", got)
+	}
+}
+
+func write(t *testing.T, w io.Writer, p []byte) {
+	t.Helper()
+
+	if _, err := w.Write(p); err != nil {
+		t.Fatal(err)
 	}
 }

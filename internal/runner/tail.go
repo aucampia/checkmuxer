@@ -42,7 +42,12 @@ func (t *Tail) LeftOut() {
 }
 
 // Writer returns a new writer into the tail, for one stream.
-func (t *Tail) Writer() io.Writer {
+func (t *Tail) Writer() io.Writer { return t.writer() }
+
+// Add writes p into the tail, as a stream of its own.
+func (t *Tail) Add(p []byte) { t.writer().add(p) }
+
+func (t *Tail) writer() *tailWriter {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -54,6 +59,12 @@ func (t *Tail) Writer() io.Writer {
 
 // Write implements io.Writer. It never fails.
 func (w *tailWriter) Write(p []byte) (int, error) {
+	w.add(p)
+
+	return len(p), nil
+}
+
+func (w *tailWriter) add(p []byte) {
 	t := w.t
 
 	t.mu.Lock()
@@ -78,8 +89,6 @@ func (w *tailWriter) Write(p []byte) (int, error) {
 		w.partial = w.partial[len(w.partial)-t.MaxBytes:]
 		t.dropped = true
 	}
-
-	return len(p), nil
 }
 
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)

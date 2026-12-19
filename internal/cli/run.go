@@ -194,12 +194,18 @@ func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv 
 		fmt.Fprintf(env.Stderr, "checkmuxer: %v\n", res.StartErr)
 	}
 
+	if res.SignalErr != nil {
+		fmt.Fprintf(env.Stderr, "checkmuxer: %s: %v\n", name, res.SignalErr)
+	}
+
 	if out != nil {
 		if out.err != nil {
 			fmt.Fprintf(env.Stderr, "checkmuxer: %s: %s isn't %s: %v\n", name, c.source(), c.Format, out.err)
 
 			if !out.fromFile {
-				_, _ = env.Stdout.Write(out.raw)
+				if _, err := env.Stdout.Write(out.raw); err != nil {
+					fmt.Fprintf(env.Stderr, "checkmuxer: %s: could not print the output: %v\n", name, err)
+				}
 			}
 		} else {
 			fmt.Fprintf(env.Stderr, "%s: %s\n%s", name, findings.Count(out.findings), findings.ListStyled(out.findings, len(out.findings), findingsStyle(env.Err)))
@@ -250,6 +256,10 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 
 	if res.StartErr != nil {
 		fmt.Fprintf(env.Stderr, "checkmuxer: %v\n", res.StartErr)
+	}
+
+	if res.SignalErr != nil {
+		log.warning(fmt.Sprintf("%s: %v", name, res.SignalErr))
 	}
 
 	if res.OutputErr != nil {
@@ -315,7 +325,7 @@ func (c *RunCmd) describe(completion *checks.Completion, cfg config.Config, out 
 		}
 
 		raw := runner.NewTail(tailLines, formatTailBytes)
-		_, _ = raw.Writer().Write(out.raw)
+		raw.Add(out.raw)
 		completion.Text = "The output:\n\n" + checks.CodeBlock(raw.String()) + tailBlock
 
 		return
@@ -324,7 +334,11 @@ func (c *RunCmd) describe(completion *checks.Completion, cfg config.Config, out 
 	completion.Summary += " " + findings.Count(out.findings)
 	completion.Text = strings.TrimSpace(findings.List(out.findings, listedFindings) + tailBlock)
 
-	dir, _ := os.Getwd()
+	dir, err := os.Getwd()
+	if err != nil {
+		completion.Summary += fmt.Sprintf(" They aren't annotated, since the working directory can't be read: %v.", err)
+		return
+	}
 
 	workspace := cfg.Workspace
 	if workspace == "" {
@@ -362,7 +376,11 @@ func (c *RunCmd) upload(ctx context.Context, cfg config.Config, log logger, repo
 		return
 	}
 
-	dir, _ := os.Getwd()
+	dir, err := os.Getwd()
+	if err != nil {
+		log.warning(fmt.Sprintf("%s: could not upload the SARIF to code scanning: %v", name, err))
+		return
+	}
 
 	id, err := reporter.UploadSARIF(ctx, checks.Upload{
 		SARIF: sarif, Ref: ref, CheckoutURI: (&url.URL{Scheme: "file", Path: dir}).String(), ToolName: name, StartedAt: started,
