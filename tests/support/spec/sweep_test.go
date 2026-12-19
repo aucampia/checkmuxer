@@ -55,6 +55,12 @@ func TestSweepChecksCatchAFingerprintThatNamesAnotherKey(t *testing.T) {
 		t.Errorf("fingerprintsHeld = %v, want none", got)
 	}
 
+	// On one line: the two apart don't say what to set where.
+	apart := Result{Stderr: "Partly done:\n  - " + UserRepo + "\nThe key " + Fingerprint(t, w.Keys[2]) + " is stored.\n"}
+	if got := fingerprintsHeld(before, after, apart); len(got) != 1 {
+		t.Errorf("fingerprintsHeld = %v, want one", got)
+	}
+
 	// Nor one out of step from the start.
 	if got := fingerprintsHeld(after, after, Result{}); len(got) != 0 {
 		t.Errorf("fingerprintsHeld = %v, want none", got)

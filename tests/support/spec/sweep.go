@@ -538,7 +538,7 @@ func fingerprintsHeld(before, after snapshot, res Result) []string {
 			continue
 		}
 
-		if fp, ok := heldKey(after.fake, holder); strings.Contains(out, holder) && (!ok || strings.Contains(out, fp)) {
+		if namesFix(out, holder, after.fake) {
 			continue
 		}
 
@@ -588,6 +588,21 @@ func mismatches(st githubfake.State) map[string]string {
 }
 
 // heldKey is the fingerprint of the key in holder's secret.
+// namesFix says whether a line of out names holder and the fingerprint to
+// set, that of the key holder's secret holds; when it holds none, there is
+// none to set, and naming holder is enough.
+func namesFix(out, holder string, st githubfake.State) bool {
+	want, _ := heldKey(st, holder)
+
+	for line := range strings.Lines(out) {
+		if strings.Contains(line, holder) && strings.Contains(line, want) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func heldKey(st githubfake.State, holder string) (string, bool) {
 	if secret, ok := st.RepoSecrets[holder][SecretKey]; ok {
 		return PEMFingerprint(secret)
