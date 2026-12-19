@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aucampia/checkmuxer/internal/githubfake"
 )
 
 // The sweep's checks, each shown catching the case it is for.
@@ -52,6 +54,19 @@ func TestSweepChecksCatchAFingerprintThatNamesAnotherKey(t *testing.T) {
 	// Unless the output names the holder and the fingerprint to set.
 	out := Result{Stderr: UserRepo + " keeps " + Fingerprint(t, w.Keys[2])}
 	if got := fingerprintsHeld(before, after, out); len(got) != 0 {
+		t.Errorf("fingerprintsHeld = %v, want none", got)
+	}
+
+	// The holder's whole name: another repository's that starts with it,
+	// or its organization's alone, doesn't name it.
+	fp := Fingerprint(t, w.Keys[2])
+	for _, other := range []string{UserRepo + "-extra", "x" + UserRepo, AppUser} {
+		if got := fingerprintsHeld(before, after, Result{Stderr: other + " keeps " + fp}); len(got) != 1 {
+			t.Errorf("fingerprintsHeld = %v, want one, for %s named", got, other)
+		}
+	}
+
+	if got := fingerprintsHeld(before, after, Result{Stderr: "set " + UserRepo + "'s fingerprint to " + fp}); len(got) != 0 {
 		t.Errorf("fingerprintsHeld = %v, want none", got)
 	}
 
@@ -358,5 +373,26 @@ func TestSweepChecksCatchAChangeOnThisComputerAfterARateLimit(t *testing.T) {
 	// A key written to a file the output doesn't name is a change too.
 	if got := keptStillAtRateLimit(w, atLimit, after, Result{}); len(got) != 2 {
 		t.Errorf("keptStillAtRateLimit = %v, want two", got)
+	}
+}
+
+func TestNamesFixMatchesTheHoldersWholeName(t *testing.T) {
+	t.Parallel()
+
+	// With no secret, there is no fingerprint to set: naming the holder is
+	// enough.
+	for _, tt := range []struct {
+		out, holder string
+		want        bool
+	}{
+		{"set acme's fingerprint", AppOrg, true},
+		{"set acme/api's fingerprint", AppOrg, false},
+		{"set " + OrgRepo + "-extra's fingerprint", OrgRepo, false},
+		{"set " + OrgRepo + "'s fingerprint", OrgRepo, true},
+		{"- " + OrgRepo + "\n", OrgRepo, true},
+	} {
+		if got := namesFix(tt.out, tt.holder, githubfake.State{}); got != tt.want {
+			t.Errorf("namesFix(%q, %s) = %v, want %v", tt.out, tt.holder, got, tt.want)
+		}
 	}
 }

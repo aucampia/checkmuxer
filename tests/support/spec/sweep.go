@@ -703,8 +703,12 @@ func mismatches(st githubfake.State) map[string]string {
 func namesFix(out, holder string, st githubfake.State) bool {
 	want, _ := heldKey(st, holder)
 
+	// The holder's whole name, not one that starts or ends with it, as
+	// acme/api does acme.
+	name := regexp.MustCompile(`(^|[^\w./-])` + regexp.QuoteMeta(holder) + `($|[^\w./-])`)
+
 	for line := range strings.Lines(out) {
-		if strings.Contains(line, holder) && strings.Contains(line, want) {
+		if name.MatchString(line) && strings.Contains(line, want) {
 			return true
 		}
 	}
