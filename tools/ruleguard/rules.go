@@ -6,14 +6,15 @@ package gorules
 
 import "github.com/quasilyte/go-ruleguard/dsl"
 
-// keyPathCompare refuses == and != on two key paths: two spellings, such as
-// a/./b or a symbolic link, can name one file.
+// keyPathCompare refuses == and != on two key paths, constants included:
+// two spellings, such as a/./b or a symbolic link, can name one file. Only a
+// comparison with "", for a path that isn't set, is let be.
 func keyPathCompare(m dsl.Matcher) {
 	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
 
 	m.Match(`$a == $b`, `$a != $b`).
 		Where(m["a"].Type.Is("ghapp.KeyPath") && m["b"].Type.Is("ghapp.KeyPath") &&
-			!m["a"].Const && !m["b"].Const).
+			m["a"].Text != `""` && m["b"].Text != `""`).
 		Report(`compare key paths with SameFile: two spellings can name one file`)
 }
 

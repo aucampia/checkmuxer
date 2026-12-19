@@ -14,9 +14,11 @@ import (
 )
 
 func keyPathCompare(a, b ghapp.KeyPath, s string) {
-	_ = a == b // want `compare key paths with SameFile`
-	_ = a != b // want `compare key paths with SameFile`
-	_ = a == "" || b != ""
+	_ = a == b                             // want `compare key paths with SameFile`
+	_ = a != b                             // want `compare key paths with SameFile`
+	_ = a == ghapp.KeyPath("keys/app.pem") // want `compare key paths with SameFile`
+	_ = "keys/app.pem" != b                // want `compare key paths with SameFile`
+	_ = a == "" || "" != b
 	_ = string(a) == s
 	_ = a.SameFile(b)
 }
