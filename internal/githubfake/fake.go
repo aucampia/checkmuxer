@@ -111,6 +111,9 @@ type Failure struct {
 	// ResetIn after it is sent, as X-RateLimit-Remaining and
 	// X-RateLimit-Reset say.
 	ResetIn time.Duration
+	// OnFail, when set, is called as the failure takes effect, before the
+	// response is sent.
+	OnFail func()
 }
 
 // Answer is a request and how the fake answered it.
@@ -308,6 +311,10 @@ func (s *Server) record(next http.Handler) http.Handler {
 		rec := &recorder{ResponseWriter: w}
 
 		if failure != nil {
+			if failure.OnFail != nil {
+				failure.OnFail()
+			}
+
 			for k, v := range failure.Header {
 				w.Header().Set(k, v)
 			}

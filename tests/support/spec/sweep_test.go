@@ -281,3 +281,28 @@ func TestSnapshotsDifferWhenTheirKeysSwapWhatTheyAre(t *testing.T) {
 		t.Errorf("diffLines = %s, want none", d)
 	}
 }
+
+func TestSweepChecksCatchAChangeOnThisComputerAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := NewAppWorld(t, WorldOptions{})
+	record, err := filepath.Rel(w.dir, w.RecordPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	saved := "home/kept.pem"
+
+	atLimit := map[string]string{record: "0600 apps: []", "given/new.pem": "0600 key SHA256:new"}
+	after := map[string]string{record: "0600 apps: [one]", saved: "0600 key SHA256:old"}
+
+	got := keptStillAtRateLimit(w, atLimit, after, Result{Stderr: "kept the key in " + filepath.Join(w.dir, saved)})
+	if len(got) != 1 || got[0] != "deleted given/new.pem after the rate limit" {
+		t.Errorf("keptStillAtRateLimit = %v, want given/new.pem deleted", got)
+	}
+
+	// A key written to a file the output doesn't name is a change too.
+	if got := keptStillAtRateLimit(w, atLimit, after, Result{}); len(got) != 2 {
+		t.Errorf("keptStillAtRateLimit = %v, want two", got)
+	}
+}

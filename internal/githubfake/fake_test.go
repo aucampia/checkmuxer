@@ -3,6 +3,7 @@ package githubfake_test
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -69,5 +70,28 @@ func TestFailureAfterLetsTheFirstMatchesThrough(t *testing.T) {
 		if got := status(t, fake, http.MethodGet, "/repos/o/r/installation") == http.StatusTeapot; got != want {
 			t.Errorf("request %d failed = %v, want %v", i+1, got, want)
 		}
+	}
+}
+
+func TestFailureOnFailRunsAsTheFailureTakesEffect(t *testing.T) {
+	t.Parallel()
+
+	fake := githubfaketest.New(t, githubfake.Config{User: "u", Accounts: []githubfake.Account{
+		{Login: "u", ID: 1, Type: "User", Repos: []githubfake.Repo{{Name: "r", ID: 2, Visibility: "private"}}},
+	}})
+
+	var calls atomic.Int32
+
+	fake.Fail(githubfake.Failure{
+		Changing: true, After: 1, Times: 1, Status: http.StatusTeapot,
+		OnFail: func() { calls.Add(1) },
+	})
+
+	for range 3 {
+		status(t, fake, http.MethodDelete, "/repos/u/r/actions/variables/A")
+	}
+
+	if got := calls.Load(); got != 1 {
+		t.Errorf("OnFail ran %d times, want 1", got)
 	}
 }
