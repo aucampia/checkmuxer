@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -441,4 +442,19 @@ func TestRecordLocking(t *testing.T) {
 	if _, err := ghapp.ReadRecord(path); err == nil {
 		t.Error("read a broken record")
 	}
+}
+
+func TestOpenBrowserFromSeveralGoroutinesAtOnce(t *testing.T) {
+	// No browser to find, so each call fails at once, after setting up
+	// cli/browser's output.
+	t.Setenv("PATH", t.TempDir())
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			_ = ghapp.OpenBrowser(t.Context(), "", "https://example.com/", io.Discard, io.Discard)
+		})
+	}
+
+	wg.Wait()
 }

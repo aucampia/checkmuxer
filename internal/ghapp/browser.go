@@ -6,16 +6,22 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"sync"
 
 	"github.com/cli/browser"
 )
 
+// browserOutput sets cli/browser's output, which is package globals, once,
+// so browsers opened from several goroutines only read them.
+var browserOutput sync.Once
+
 // OpenBrowser opens url as gh does: with BROWSER, split into words like a
 // shell command and run with url as its last argument, when it is set, and
-// otherwise with github.com/cli/browser.
+// otherwise with github.com/cli/browser, whose output goes to the stdout
+// and stderr of the first call.
 func OpenBrowser(ctx context.Context, browserVar, url string, stdout, stderr io.Writer) error {
 	if strings.TrimSpace(browserVar) == "" {
-		browser.Stdout, browser.Stderr = stdout, stderr
+		browserOutput.Do(func() { browser.Stdout, browser.Stderr = stdout, stderr })
 
 		return browser.OpenURL(url)
 	}
