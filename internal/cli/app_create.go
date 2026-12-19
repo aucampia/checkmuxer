@@ -130,12 +130,12 @@ func (s *appSession) prepareRegistration(o regOpts) (*registration, error) {
 	if reg.owner == "" {
 		reg.owner = s.login
 	} else {
-		typ, err := s.accountType(reg.owner)
+		acct, err := s.account(reg.owner)
 		if err != nil {
 			return nil, err
 		}
 
-		if typ != ghTypeOrganization {
+		if acct.Type != ghTypeOrganization {
 			return nil, fmt.Errorf("--owner %s is a personal account, not an organization; leave --owner out to register the app for %s", reg.owner, s.login)
 		}
 

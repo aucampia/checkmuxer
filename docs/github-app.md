@@ -62,7 +62,14 @@ Installations:
 - A first installation is made in the browser only, at
   `SERVER/apps/SLUG/installations/new`. For an organization's private app it
   goes straight to the organization's install page, with "All repositories"
-  picked by default, which is why `install` names the choice to make.
+  picked by default. `SERVER/apps/SLUG/installations/new/permissions` takes
+  `suggested_target_id`, the owner's id, and `repository_ids[]`, up to 100
+  repository ids, and opens the page with the owner and "Only select
+  repositories" with those repositories picked, or "All repositories" without
+  them
+  ([GitHub's docs](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/migrating-oauth-apps-to-github-apps)).
+  Tried on 2026-12-19 with private apps of a user and of an organization:
+  `install` opens it this way, and names the choice it picked.
 - gh's own token (`gho_`) is refused on `/user/installations`, which adds
   and removes repositories of an installation (tried with gh 2.107.0), so
   that is a browser step too.

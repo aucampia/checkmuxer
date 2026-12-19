@@ -87,10 +87,12 @@ func TestGitHubAppInstallWaitsForTheInstallationThenGivesTheRepositoryItsCredent
 
 	fp := spec.Fingerprint(t, w.Keys[0])
 
-	wantContains(t, "stdout", res.Stdout, `"Only select repositories" and octo-user/tools`, "The app is installed")
+	wantContains(t, "stdout", res.Stdout, `with "Only select repositories" and octo-user/tools picked`, "The app is installed")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
-	if opened := w.Opened(t); len(opened) != 1 || opened[0] != spec.AppServer+"/apps/"+spec.UserAppSlug+"/installations/new" {
+	// The install page has the owner and the repository picked.
+	if opened := w.Opened(t); len(opened) != 1 ||
+		opened[0] != spec.AppServer+"/apps/"+spec.UserAppSlug+"/installations/new/permissions?suggested_target_id=10&repository_ids[]=101" {
 		t.Errorf("opened %v", opened)
 	}
 
@@ -324,7 +326,8 @@ func TestGitHubAppInstallWithoutAKeyNeedsATerminal(t *testing.T) {
 	// No key at hand to poll with, and no installation on all repositories.
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, spec.AppServer+"/apps/"+spec.OrgAppSlug+"/installations/new", "from a terminal", "Stopped before changing anything")
+	wantContains(t, "stderr", res.Stderr, spec.AppServer+"/apps/"+spec.OrgAppSlug+"/installations/new/permissions?suggested_target_id=20&repository_ids[]=201",
+		"from a terminal", "Stopped before changing anything")
 	wantNoChanges(t, w)
 }
 
@@ -422,4 +425,17 @@ func TestGitHubAppInstallForAWholeOrganizationOnGitHubFreeWarns(t *testing.T) {
 	res := w.App(t, "install", "--org", spec.FreeOrg)
 	wantContains(t, "stderr", res.Stderr, "freeco is on GitHub Free", spec.FreeRepo)
 	wantLacks(t, "stderr", res.Stderr, spec.FreeSite)
+}
+
+func TestGitHubAppInstallForAWholeOrganizationOpensTheInstallPageWithAllRepositoriesPicked(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+
+	res := w.App(t, "install", "--org", spec.AppOrg)
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, `acme as a whole, with "All repositories" picked`,
+		spec.AppServer+"/apps/"+spec.OrgAppSlug+"/installations/new/permissions?suggested_target_id=20")
+	wantLacks(t, "stdout", res.Stdout, "suggested_target_id=20&")
 }

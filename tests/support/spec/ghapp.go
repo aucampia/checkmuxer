@@ -89,15 +89,15 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 	cfg := githubfake.Config{
 		User: AppUser,
 		Accounts: []githubfake.Account{
-			{Login: AppUser, Type: "User", Repos: []githubfake.Repo{
+			{Login: AppUser, ID: 10, Type: "User", Repos: []githubfake.Repo{
 				{Name: "tools", ID: 101, Visibility: visPrivate},
 				{Name: "site", ID: 102, Visibility: visPublic},
 			}},
-			{Login: AppOrg, Type: orgType, Plan: "team", Repos: []githubfake.Repo{
+			{Login: AppOrg, ID: 20, Type: orgType, Plan: "team", Repos: []githubfake.Repo{
 				{Name: "api", ID: 201, Visibility: visPrivate},
 				{Name: "web", ID: 202, Visibility: visPublic},
 			}},
-			{Login: FreeOrg, Type: orgType, Plan: "free", Repos: []githubfake.Repo{
+			{Login: FreeOrg, ID: 30, Type: orgType, Plan: "free", Repos: []githubfake.Repo{
 				{Name: strings.TrimPrefix(FreeRepo, FreeOrg+"/"), ID: 301, Visibility: visPrivate},
 				{Name: "docs", ID: 302, Visibility: visPublic},
 			}},

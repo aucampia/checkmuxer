@@ -146,7 +146,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		s.stepDone()
 	}
 
-	if err := s.waitForInstall(p.app, p.pollKey, r.ownerName(), full, p.installed != nil); err != nil {
+	spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID}
+	if err := s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil); err != nil {
 		if p.key != nil && p.deleteKey && s.apply {
 			s.warnf("the key %s is still on disk", p.key.Describe())
 		}
@@ -583,10 +584,23 @@ func typedHint(terminal bool) string {
 	return ""
 }
 
+// installSpot is where an app is to be installed: one repository, or with
+// repo empty the owner as a whole. The ids, when known, pick it on the
+// install page.
+type installSpot struct {
+	owner   string
+	ownerID int64
+	repo    string
+	repoID  int64
+}
+
 // waitForInstall opens the install page and waits until the app is
 // installed on the repository, or with repo empty on the organization owner,
 // as B3 says. installed skips it.
-func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, owner, repo string, installed bool) error {
+func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSpot, installed bool) error {
+	owner, repo := at.owner, at.repo
+	page := s.installURL(app, at.ownerID, at.repoID)
+
 	if installed {
 		on := repo
 		if on == "" {
@@ -598,13 +612,21 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, owner, repo 
 		return nil
 	}
 
-	what := owner + " as a whole, picking \"All repositories\""
+	choice := "\"All repositories\""
+	on := owner + " as a whole"
+
 	if repo != "" {
-		what = repo + ", picking \"Only select repositories\" and " + repo
+		choice = "\"Only select repositories\" and " + repo
+		on = repo
+	}
+
+	what := on + ", picking " + choice
+	if at.ownerID != 0 {
+		what = on + ", with " + choice + " picked"
 	}
 
 	if !s.apply {
-		s.openPage("the app's install page, to install it on "+what, s.installURL(app))
+		s.openPage("the app's install page, to install it on "+what, page)
 
 		if key == nil {
 			s.sayf("  would wait for Enter once it is installed")
@@ -617,11 +639,11 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, owner, repo 
 
 	if key == nil && s.stdinTerminal() == nil {
 		return fmt.Errorf("install the app on %s at %s, then run this again, or run it from a terminal, where it can wait for Enter: "+
-			"with no key at hand, it can't check the installation itself", what, s.installURL(app))
+			"with no key at hand, it can't check the installation itself", what, page)
 	}
 
 	s.sayf("Install the app %s on %s.", s.bold(app.Slug), what)
-	s.openPage("the app's install page", s.installURL(app))
+	s.openPage("the app's install page", page)
 
 	if key == nil {
 		return s.waitEnter("Install the app there.")
@@ -772,7 +794,8 @@ func (s *appSession) selectRepoInOrg(org string, p *repoPlan) error {
 
 // installOrg installs the app on the organization as a whole, as B20 says.
 func (s *appSession) installOrg(org string, in installOpts) error {
-	if err := s.requireOrg(org); err != nil {
+	orgID, err := s.requireOrg(org)
+	if err != nil {
 		return err
 	}
 
@@ -941,7 +964,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		s.stepDone()
 	}
 
-	if err := s.waitForInstall(app, pollKey, org, "", installed); err != nil {
+	if err := s.waitForInstall(app, pollKey, installSpot{owner: org, ownerID: orgID}, installed); err != nil {
 		return err
 	}
 

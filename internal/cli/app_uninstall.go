@@ -376,7 +376,7 @@ func (s *appSession) orphan(app *ghapp.App, fingerprint string, forget bool) {
 }
 
 func (s *appSession) uninstallOrg(org string, forget bool) error {
-	if err := s.requireOrg(org); err != nil {
+	if _, err := s.requireOrg(org); err != nil {
 		return err
 	}
 

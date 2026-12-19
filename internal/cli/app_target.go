@@ -67,28 +67,29 @@ func (s *appSession) resolveTarget(t targetFlags) (target, error) {
 
 	owner, _ := splitRepo(repo)
 
-	typ, err := s.accountType(owner)
+	acct, err := s.account(owner)
 	if err != nil {
 		return target{}, err
 	}
 
-	if typ != ghTypeOrganization {
+	if acct.Type != ghTypeOrganization {
 		return target{}, fmt.Errorf("--current-org: %s, the owner of %s, is a personal account, not an organization", owner, repo)
 	}
 
 	return target{org: owner}, nil
 }
 
-// requireOrg refuses an organization target that is a personal account.
-func (s *appSession) requireOrg(org string) error {
-	typ, err := s.accountType(org)
+// requireOrg refuses an organization target that is a personal account,
+// and returns the organization's id.
+func (s *appSession) requireOrg(org string) (int64, error) {
+	acct, err := s.account(org)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	if typ != ghTypeOrganization {
-		return fmt.Errorf("--org %s is a personal account, which has no account-wide secrets or installation; use --repo", org)
+	if acct.Type != ghTypeOrganization {
+		return 0, fmt.Errorf("--org %s is a personal account, which has no account-wide secrets or installation; use --repo", org)
 	}
 
-	return nil
+	return acct.ID, nil
 }

@@ -42,6 +42,7 @@ type repoInfo struct {
 	Owner      struct {
 		Login string `json:"login"`
 		Type  string `json:"type"`
+		ID    int64  `json:"id"`
 	} `json:"owner"`
 	Permissions struct {
 		Admin bool `json:"admin"`
@@ -82,21 +83,25 @@ func (s *appSession) repo(full string) (repoInfo, error) {
 	return r, nil
 }
 
-// accountType is "User" or "Organization", from GET /users/NAME.
-func (s *appSession) accountType(name string) (string, error) {
-	var acct struct {
-		Type string `json:"type"`
-	}
+// ghAccount is a user or organization, from GET /users/NAME.
+type ghAccount struct {
+	// Type is "User" or "Organization".
+	Type string `json:"type"`
+	ID   int64  `json:"id"`
+}
+
+func (s *appSession) account(name string) (ghAccount, error) {
+	var acct ghAccount
 
 	if err := s.gh.api(s.ctx, "users/"+name, &acct); err != nil {
 		if isNotFound(err) {
-			return "", fmt.Errorf("there is no account %s on %s", name, s.host)
+			return acct, fmt.Errorf("there is no account %s on %s", name, s.host)
 		}
 
-		return "", err
+		return acct, err
 	}
 
-	return acct.Type, nil
+	return acct, nil
 }
 
 // orgFree says whether org is on GitHub Free, as GET /orgs/ORG's plan.name
@@ -457,8 +462,20 @@ func (s *appSession) appSettingsURL(app *ghapp.App, page string) string {
 	return base
 }
 
-func (s *appSession) installURL(app *ghapp.App) string {
-	return s.server + "/apps/" + url.PathEscape(app.Slug) + "/installations/new"
+// installURL is the app's install page, with the owner and, when repoID
+// isn't 0, the one repository picked, or all of them when it is.
+func (s *appSession) installURL(app *ghapp.App, ownerID, repoID int64) string {
+	u := s.server + "/apps/" + url.PathEscape(app.Slug) + "/installations/new"
+	if ownerID == 0 {
+		return u
+	}
+
+	q := "?suggested_target_id=" + strconv.FormatInt(ownerID, 10)
+	if repoID != 0 {
+		q += "&repository_ids[]=" + strconv.FormatInt(repoID, 10)
+	}
+
+	return u + "/permissions" + q
 }
 
 func (s *appSession) installationURL(app *ghapp.App, id int64) string {

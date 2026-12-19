@@ -304,8 +304,9 @@ credentials:
    checked by signing `GET /app` with it, and refused when it isn't the app's.
    It stops when the repository holds a secret of its own that this would
    write over or shadow, naming its fingerprint, unless given `--force`.
-3. Opens the app's install page, unless the app is installed on the
-   repository already, and waits: by polling as the app, every 5 seconds,
+3. Opens the app's install page, with the owner, "Only select repositories"
+   and the repository picked, unless the app is installed on the repository
+   already, and waits: by polling as the app, every 5 seconds,
    when the key is at hand, otherwise for Enter. Without a key and without a
    terminal, it stops, printing the install URL. It warns when the app was
    installed on all the owner's repositories.

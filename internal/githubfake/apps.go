@@ -22,6 +22,7 @@ import (
 // Account is a user or an organization, with its repositories.
 type Account struct {
 	Login string
+	ID    int64
 	// Type is "User" or "Organization".
 	Type string
 	// Plan is an organization's plan, such as "free" or "team"; empty
@@ -423,7 +424,7 @@ func repoJSON(acct *Account, repo *Repo) map[string]any {
 	return map[string]any{
 		"id": repo.ID, keyName: repo.Name, "full_name": acct.Login + "/" + repo.Name,
 		"private": repo.Visibility != "public", keyVisibility: repo.Visibility, "archived": repo.Archived,
-		"owner":       map[string]any{keyLogin: acct.Login, keyType: acct.Type},
+		"owner":       map[string]any{keyLogin: acct.Login, keyType: acct.Type, "id": acct.ID},
 		"permissions": map[string]any{"admin": !repo.NotAdmin},
 	}
 }
@@ -435,7 +436,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{keyLogin: acct.Login, keyType: acct.Type})
+	writeJSON(w, http.StatusOK, map[string]any{keyLogin: acct.Login, keyType: acct.Type, "id": acct.ID})
 }
 
 func (s *Server) getOrg(w http.ResponseWriter, r *http.Request) {
