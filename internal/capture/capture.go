@@ -28,8 +28,15 @@ type LineLog struct {
 // NewLineLog appends to f, which LineLog doesn't close.
 func NewLineLog(f *os.File) *LineLog { return &LineLog{f: f} }
 
-// Write implements io.Writer.
+// Write implements io.Writer. It never fails: Err has the log's first
+// error.
 func (l *LineLog) Write(p []byte) (int, error) {
+	l.put(p)
+
+	return len(p), nil
+}
+
+func (l *LineLog) put(p []byte) {
 	l.pending = append(l.pending, p...)
 	if i := bytes.LastIndexByte(l.pending, '\n'); i >= 0 {
 		l.write(l.pending[:i+1])
@@ -39,8 +46,6 @@ func (l *LineLog) Write(p []byte) (int, error) {
 	if len(l.pending) >= maxPartial {
 		l.Flush()
 	}
-
-	return len(p), nil
 }
 
 // Flush writes out a partial line, ending it.
@@ -98,11 +103,15 @@ type writerNoFail struct {
 }
 
 func (w *writerNoFail) Write(p []byte) (int, error) {
+	w.put(p)
+
+	return len(p), nil
+}
+
+func (w *writerNoFail) put(p []byte) {
 	if w.err == nil {
 		_, w.err = w.w.Write(p)
 	}
-
-	return len(p), nil
 }
 
 func openLog(path string) (*os.File, error) {
