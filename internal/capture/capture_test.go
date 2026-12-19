@@ -2,10 +2,12 @@ package capture_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/capture"
@@ -18,8 +20,8 @@ func TestTeeCopiesAndLogs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s", "log")
 
 	var out bytes.Buffer
-	if err := capture.Tee(strings.NewReader("a\nb\nno newline"), &out, path); err != nil {
-		t.Fatal(err)
+	if outErr, logErr := capture.Tee(strings.NewReader("a\nb\nno newline"), &out, path); outErr != nil || logErr != nil {
+		t.Fatal(outErr, logErr)
 	}
 
 	logged, _ := os.ReadFile(path)
@@ -39,7 +41,9 @@ func TestTeesInParallelKeepLinesWhole(t *testing.T) {
 	for range 16 {
 		wg.Go(func() {
 			var out bytes.Buffer
-			_ = capture.Tee(strings.NewReader(strings.Repeat(line, 50)), &out, path)
+			if outErr, logErr := capture.Tee(strings.NewReader(strings.Repeat(line, 50)), &out, path); outErr != nil || logErr != nil {
+				t.Error(outErr, logErr)
+			}
 		})
 	}
 
@@ -58,9 +62,33 @@ func TestTeeWithAnUnwritableLogStillCopies(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err := capture.Tee(strings.NewReader("kept\n"), &out, "/dev/null/log")
-	if err == nil || out.String() != "kept\n" {
-		t.Errorf("err = %v, out = %q", err, out.String())
+	outErr, logErr := capture.Tee(strings.NewReader("kept\n"), &out, "/dev/null/log")
+	if outErr != nil || logErr == nil || out.String() != "kept\n" {
+		t.Errorf("outErr = %v, logErr = %v, out = %q", outErr, logErr, out.String())
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+func TestTeeWithAFailingOutStillLogs(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "log")
+
+	outErr, logErr := capture.Tee(strings.NewReader("one\ntwo\n"), failingWriter{}, path)
+	if !errors.Is(outErr, syscall.EPIPE) || logErr != nil {
+		t.Errorf("outErr = %v, logErr = %v", outErr, logErr)
+	}
+
+	logged, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(logged) != "one\ntwo\n" {
+		t.Errorf("log = %q", logged)
 	}
 }
 

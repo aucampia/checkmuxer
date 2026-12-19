@@ -65,13 +65,14 @@ func (l *LineLog) write(p []byte) {
 }
 
 // Tee copies r to out as it comes, and appends it to the log at path whole
-// lines at a time. It keeps copying to out when the log can't be written,
-// and returns the log's first error after r ends.
-func Tee(r io.Reader, out io.Writer, path string) error {
+// lines at a time. Neither failing stops the copy into the other. After r
+// ends, it returns out's first error, and the log's first error or r's.
+func Tee(r io.Reader, out io.Writer, path string) (outErr, logErr error) {
 	f, openErr := openLog(path)
 	log := NewLineLog(f)
+	echo := &writerNoFail{w: out}
 
-	_, readErr := io.Copy(io.MultiWriter(writerNoFail{out}, log), r)
+	_, readErr := io.Copy(io.MultiWriter(echo, log), r)
 	log.Flush()
 
 	errs := []error{openErr, log.Err(), readErr}
@@ -81,19 +82,26 @@ func Tee(r io.Reader, out io.Writer, path string) error {
 
 	for _, err := range errs {
 		if err != nil {
-			return err
+			return echo.err, err
 		}
 	}
 
-	return nil
+	return echo.err, nil
 }
 
 // writerNoFail keeps a failing writer, such as a closed stdout, from
-// stopping a copy that still has a log to write.
-type writerNoFail struct{ w io.Writer }
+// stopping a copy that still has a log to write. It keeps the first error,
+// and writes nothing more after it.
+type writerNoFail struct {
+	w   io.Writer
+	err error
+}
 
-func (w writerNoFail) Write(p []byte) (int, error) {
-	_, _ = w.w.Write(p)
+func (w *writerNoFail) Write(p []byte) (int, error) {
+	if w.err == nil {
+		_, w.err = w.w.Write(p)
+	}
+
 	return len(p), nil
 }
 

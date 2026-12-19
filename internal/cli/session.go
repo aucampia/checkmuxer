@@ -191,7 +191,7 @@ func scopeStale(scope string) bool {
 func (c *TeeCmd) Run(env *Env) error {
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
-		_, _ = io.Copy(env.Stdout, env.Stdin)
+		c.copyThrough(env, log)
 		return nil
 	}
 
@@ -202,16 +202,28 @@ func (c *TeeCmd) Run(env *Env) error {
 	s := state.FindOpen(records, c.Name, scope)
 	if s == nil {
 		log.warning(c.Name + ": no open check run from begin, so this output only goes to the job log")
-		_, _ = io.Copy(env.Stdout, env.Stdin)
+		c.copyThrough(env, log)
 
 		return nil
 	}
 
-	if err := capture.Tee(env.Stdin, env.Stdout, journal.SessionLog(s.Key)); err != nil {
-		log.warning(fmt.Sprintf("%s: could not keep the output for the check run: %v", c.Name, err))
+	outErr, logErr := capture.Tee(env.Stdin, env.Stdout, journal.SessionLog(s.Key))
+	if outErr != nil {
+		log.warning(fmt.Sprintf("%s: some of the output didn't reach the job log: %v", c.Name, outErr))
+	}
+
+	if logErr != nil {
+		log.warning(fmt.Sprintf("%s: could not keep the output for the check run: %v", c.Name, logErr))
 	}
 
 	return nil
+}
+
+// copyThrough copies stdin to the job log alone.
+func (c *TeeCmd) copyThrough(env *Env, log logger) {
+	if _, err := io.Copy(env.Stdout, env.Stdin); err != nil {
+		log.warning(fmt.Sprintf("%s: some of the output didn't reach the job log: %v", c.Name, err))
+	}
 }
 
 // Run implements the command.
@@ -344,7 +356,9 @@ func (sc *sessionContext) printLog(env *Env, key string) {
 	}
 	defer f.Close()
 
-	_, _ = io.Copy(env.Stdout, f)
+	if _, err := io.Copy(env.Stdout, f); err != nil {
+		sc.warnf("could not print the output: %v", err)
+	}
 }
 
 func parseExitCode(s string) (*int, bool) {
