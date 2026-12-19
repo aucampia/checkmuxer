@@ -72,6 +72,8 @@ jobs:
           client-id: ${{ vars.CHECKMUXER_APP_CLIENT_ID }}
           private-key: ${{ secrets.CHECKMUXER_APP_PRIVATE_KEY }}
           permission-checks: write
+      - name: Echo the PR title, unsafely, for the failing demo
+        run: echo "${{ github.event.pull_request.title }}"
       - name: Run validation
         run: task --output group --output-group-begin '::group::{{.TASK}}' --output-group-end '::endgroup::' validate VALIDATE_PARALLEL=true
         env:
