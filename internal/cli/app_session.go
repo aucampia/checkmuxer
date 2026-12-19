@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -56,7 +57,16 @@ type appSession struct {
 
 	// varCache holds the variables read, until something changes.
 	varCache map[string]map[string]string
+
+	// browsers are the browsers being opened, which the command doesn't
+	// wait on, since one run straight from BROWSER can stay running until
+	// its window closes.
+	browsers sync.WaitGroup
 }
+
+// browserGrace is how long a command, once done, waits for the browsers it
+// opened to start.
+const browserGrace = 2 * time.Second
 
 // runApp runs fn in a session, and reports what was done and what wasn't
 // when it stops part way.
@@ -77,7 +87,35 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 		s.reportStop()
 	}
 
+	s.waitBrowsers()
+
 	return err
+}
+
+// openBrowser opens u in the background, so that the command goes on, such
+// as to serve the page the browser loads, while the browser runs.
+func (s *appSession) openBrowser(u string) {
+	s.browsers.Go(func() {
+		if err := ghapp.OpenBrowser(context.WithoutCancel(s.ctx), s.lookup("BROWSER"), u, s.env.Stderr, s.env.Stderr); err != nil {
+			s.warnf("couldn't open a browser (%v); open the URL yourself", err)
+		}
+	})
+}
+
+// waitBrowsers gives the browsers opened a moment to start, or to fail,
+// and leaves those still running.
+func (s *appSession) waitBrowsers() {
+	done := make(chan struct{})
+
+	go func() {
+		s.browsers.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(browserGrace):
+	}
 }
 
 // plan names the steps a command with --apply takes, in order, for the
@@ -191,9 +229,7 @@ func (s *appSession) openPage(what, u string) {
 		return
 	}
 
-	if err := ghapp.OpenBrowser(s.ctx, s.lookup("BROWSER"), u, s.env.Stderr, s.env.Stderr); err != nil {
-		s.warnf("couldn't open a browser (%v); open the URL yourself", err)
-	}
+	s.openBrowser(u)
 }
 
 // stdinTerminal is stdin, when it is a terminal.

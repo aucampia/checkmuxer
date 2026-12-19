@@ -292,9 +292,7 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 	fmt.Fprintf(s.env.Stderr, "Open %s to register the GitHub App %s on GitHub.\n", s.env.Err.Notice(start), s.env.Err.Bold(reg.name))
 
 	if s.browse {
-		if err := ghapp.OpenBrowser(ctx, s.lookup("BROWSER"), start, s.env.Stderr, s.env.Stderr); err != nil {
-			s.warnf("couldn't open a browser (%v); open the URL yourself", err)
-		}
+		s.openBrowser(start)
 	}
 
 	got, err := flow.Wait(ctx)
