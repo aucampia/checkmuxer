@@ -144,9 +144,9 @@ tasks:
       - task: test
 
   validate:
-    desc: Run check, then test and report coverage, then check the examples' reports are up to date, all in parallel with VALIDATE_PARALLEL=true
+    desc: Run check, then test and report coverage, both in parallel with VALIDATE_PARALLEL=true; examples runs the examples
     vars:
-      TASKS: check coverage example:reports:check
+      TASKS: check coverage
       # Exactly one is non-empty, and an empty for var runs nothing.
       VALIDATE_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.TASKS}}{{end}}'
       VALIDATE_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.TASKS}}{{end}}'
@@ -156,6 +156,11 @@ tasks:
     cmds:
       - for: {var: VALIDATE_CMDS}
         task: '{{.ITEM}}'
+
+  examples:
+    desc: Run every example whose tools are installed, writing its reports, and fail if any report changed; validate, and so CI, runs none
+    cmds:
+      - task: example:run
 
   check:slow:
     desc: Run the slow checks, which validate leaves out, such as checking external links

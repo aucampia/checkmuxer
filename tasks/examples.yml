@@ -18,14 +18,21 @@ vars:
       python: python3 checks.py
       maven: ./checks.sh
       gradle: ./checks.sh
+  # The programs each example needs, without which run skips it.
+  EXAMPLE_TOOLS:
+    map:
+      go-task: task
+      make: make bash
+      mise: mise bash
+      npm: npm node
+      shell: bash
+      python: python3
+      maven: mvn java
+      gradle: java
   # The examples that build a real Java project, which their failing.patch
   # breaks in place of a fake tool, and whose reports are written from a
   # copy of the example, so their build output stays out of examples/.
   PATCHED_EXAMPLES: [maven, gradle]
-  # reports:check leaves those out unless CHECKMUXER_JVM_EXAMPLES is set,
-  # for now, since their real builds made validate three times slower.
-  CHECKED_EXAMPLES: >-
-    {{if .CHECKMUXER_JVM_EXAMPLES}}{{.EXAMPLES | join " "}}{{else}}{{without .EXAMPLES "maven" "gradle" | join " "}}{{end}}
   # The tool the failing reports make fail.
   EXAMPLE_FAIL_TOOL: sphinx-build
   # The fake tools, then the checkmuxer _build puts in .cache/bin.
@@ -79,39 +86,29 @@ tasks:
       - >-
         env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .DEPS "/node_modules/.bin" | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} npm_config_update_notifier=false {{.COMMAND}}
 
-  reports:
-    desc: Write each example's check runs, passing and with a tool failing, to examples/EXAMPLE/reports/
+  run:
+    desc: Run every example whose tools are installed, writing its reports to examples/EXAMPLE/reports/, and fail if any report changed
     deps: [_build]
     vars:
-      DEPS:
-        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-deps.XXXXXX"
+      RUN_DIR:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-examples.XXXXXX"
     cmds:
-      - defer: rm -rf {{.DEPS | q}}
-      - task: _deps
-        vars: {DEPS: '{{.DEPS}}'}
+      - defer: rm -rf {{.RUN_DIR | q}}
       - for: {var: EXAMPLES}
-        task: _reports
-        vars: {EXAMPLE: '{{.ITEM}}', OUT_DIR: examples, DEPS: '{{.DEPS}}'}
-
-  reports:check:
-    desc: Check that the reports in examples/EXAMPLE/reports/ are up to date
-    deps: [_build]
-    vars:
-      # A directory of its own, so validate runs at once don't clash.
-      REPORTS_CHECK_DIR:
-        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-reports-check.XXXXXX"
-    cmds:
-      - '{{.CM_BEGIN}}'
-      - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}{{end}}'
-      - defer: rm -rf {{.REPORTS_CHECK_DIR | q}}
+        cmd: mkdir -p {{print .RUN_DIR "/before" | q}} && cp -R examples/{{.ITEM}}/reports {{print .RUN_DIR "/before/" .ITEM | q}}
       - task: _deps
-        vars: {DEPS: '{{.REPORTS_CHECK_DIR}}/deps'}
-      - for: {var: CHECKED_EXAMPLES}
-        task: _reports
-        vars: {EXAMPLE: '{{.ITEM}}', OUT_DIR: '{{.REPORTS_CHECK_DIR}}', DEPS: '{{.REPORTS_CHECK_DIR}}/deps'}
-      - for: {var: CHECKED_EXAMPLES}
-        cmd: >-
-          { diff -ru examples/{{.ITEM}}/reports {{print .REPORTS_CHECK_DIR "/" .ITEM "/reports" | q}} || { echo 'examples/{{.ITEM}}/reports is out of date: run task example:reports' >&2; exit 1; }; } {{.CM_TEE}}
+        if: command -v npm >/dev/null
+        vars: {DEPS: '{{.RUN_DIR}}/deps'}
+      - for: {var: EXAMPLES}
+        task: _run
+        vars: {EXAMPLE: '{{.ITEM}}', DEPS: '{{.RUN_DIR}}/deps'}
+      - >-
+        status=0;
+        for example in {{.EXAMPLES | join " "}}; do
+        diff -ru {{print .RUN_DIR "/before" | q}}/"${example}" examples/"${example}"/reports ||
+        { echo "examples/${example}/reports changed: check the change, and commit it if it is right" >&2; status=1; };
+        done;
+        exit "${status}"
 
   _build:
     internal: true
@@ -120,6 +117,20 @@ tasks:
     generates: [.cache/bin/checkmuxer]
     cmds:
       - '{{.GO}} build -o .cache/bin/checkmuxer .'
+
+  _run:
+    internal: true
+    vars:
+      TOOLS: '{{get .EXAMPLE_TOOLS .EXAMPLE}}'
+      HAS_TOOLS: >-
+        {{.MISE_EXEC}} sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
+    cmds:
+      - task: _reports
+        if: '{{.HAS_TOOLS}}'
+        vars: {EXAMPLE: '{{.EXAMPLE}}', OUT_DIR: examples, DEPS: '{{.DEPS}}'}
+      - cmd: >-
+          echo 'examples/{{.EXAMPLE}}: skipped, as it needs {{.TOOLS}}' >&2
+        if: '! {{.HAS_TOOLS}}'
 
   _reports:
     internal: true

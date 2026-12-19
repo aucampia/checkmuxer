@@ -113,7 +113,6 @@ Exit code 1 after [duration]. 1 finding: 1 warning.
 The tail of the output:
 
 ```
-./src/main/java/com/example/greeter/Greeter.java:26:	EmptyCatchBlock:	Avoid empty catch blocks
 
 FAILURE: Build failed with an exception.
 

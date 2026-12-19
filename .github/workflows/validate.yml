@@ -23,8 +23,8 @@ jobs:
       CHECKMUXER_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       # Secrets can't be read in an if, and fork PRs get none.
       CHECKMUXER_APP_KEY_SET: ${{ secrets.CHECKMUXER_APP_PRIVATE_KEY != '' }}
-      # validate leaves the Maven and Gradle examples out for now, so CI
-      # doesn't install their JDK and Maven.
+      # validate runs no examples, so CI doesn't install the JDK and Maven
+      # the Maven and Gradle examples need.
       MISE_DISABLE_TOOLS: java,maven
     steps:
       - name: Checkout code
@@ -52,7 +52,7 @@ jobs:
             go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-
             go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-
             go-${{ github.job }}-v1-
-      - name: Install busybox for the shell examples' spec tests
+      - name: Install busybox for the shell spec tests
         run: sudo apt-get install --yes --no-install-recommends busybox
       # CI reports with the checkmuxer of the commit under review, so a
       # change to it is tried on its own checks.
