@@ -392,7 +392,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 		app.EnsureKey(key.Fingerprint).Stored = true
 		rec.Record.Apps = append(rec.Record.Apps, app)
 
-		if serr := s.saveRecord(rec); serr != nil {
+		if serr := s.saveRecordOfChanges(rec); serr != nil {
 			return errors.Join(err, serr)
 		}
 

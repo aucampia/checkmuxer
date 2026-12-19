@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"testing"
@@ -842,4 +843,72 @@ func TestGitHubAppDeleteRemovesTheCredentialsOfAHolderThatNamesTheAppByIDAndSlug
 	res = w.App(t, "delete", "--remove-credentials", "--apply")
 	wantExit(t, res, 0)
 	wantNoRepoCreds(t, w, spec.UserSite)
+}
+
+func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name      string
+		owner     string
+		ownerType string
+		args      []string
+		fail      githubfake.Failure
+		// installed is the repository the app is installed on once GitHub
+		// registers it, so the install doesn't wait for the browser.
+		installed string
+	}{
+		{
+			name: "create, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
+			args: []string{"create", "--owner", spec.AppOrg, "--apply"},
+			fail: rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+		},
+		{
+			name: "setup, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
+			args: []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--apply"},
+			fail: rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
+		},
+		{
+			name: "setup, giving the repository the app's credentials", owner: spec.AppUser, ownerType: "User",
+			args: []string{"setup", "--repo", spec.UserRepo, "--apply"}, installed: spec.UserRepo,
+			fail: githubfake.Failure{Method: http.MethodPut, PathPrefix: "/repos/octo-user/tools/actions/secrets/", Times: 1,
+				Status: http.StatusForbidden, Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reg := spec.StartRegistration(t, tt.owner, tt.ownerType, tt.args...)
+			reg.World.Fake.Fail(tt.fail)
+
+			if tt.installed != "" {
+				reg.World.Fake.Install(33, tt.owner, "selected", tt.installed)
+			}
+
+			res := reg.Finish(t)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "rate limit")
+
+			// B1: GitHub registered the app, so the record holds it, and its
+			// key is in the file the output names.
+			if apps := reg.World.Record(t); len(apps) != 1 || apps[0].ID != 33 || apps[0].Slug != "checkmuxer-new" {
+				t.Fatalf("record = %+v", apps)
+			}
+
+			m := regexp.MustCompile(`Wrote the private key \S+ to (\S+), so it isn't lost`).FindStringSubmatch(res.Stderr)
+			if m == nil {
+				t.Fatalf("stderr names no key file:\n%s", res.Stderr)
+			}
+
+			if got := readFile(t, m[1]); got != spec.Keys(t)[3].KeyPEM {
+				t.Errorf("the key isn't in %s", m[1])
+			}
+
+			// Running it again finds the app recorded, rather than
+			// registering a second one.
+			again := reg.World.App(t, tt.args...)
+			wantExit(t, again, 1)
+			wantContains(t, "stderr", again.Stderr, "checkmuxer-new")
+		})
+	}
 }

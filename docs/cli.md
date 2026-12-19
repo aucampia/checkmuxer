@@ -158,9 +158,12 @@ through `gh`, and share these rules:
 - It exits 0 when done, 1 when it refuses or fails, and 2 for wrong flags.
 - A rate limit stops it at once, without retrying. The call that hits one,
   through `gh` or signed as the app, is the last made to GitHub, and no change
-  goes through after it, on GitHub or on this computer, the
-  [App record](#the-app-record)'s save included, but for writing a key that
-  would otherwise be lost to a file, which it names. It exits 1 with the rate
+  goes through after it, on GitHub or on this computer, but for writing a key
+  that would otherwise be lost to a file, which it names, and saving the
+  [App record](#the-app-record) with what the changes that went through made
+  it hold, such as an app GitHub registered and its key, never with anything
+  a read decided. So `create` and `setup` record an app they registered, and
+  running them again doesn't register a second. It exits 1 with the rate
   limit's message, which names the call that hit it and, when GitHub says,
   when it resets, and lists what was done and what wasn't, whatever the step
   that hit it would have made of the error.
@@ -259,8 +262,8 @@ owner and server, each with `server_url`, `owner`, `owner_type`, `id`, `slug`,
 nothing holds it and it isn't known to be deleted on GitHub, and `holders`,
 the repositories or organization given it. The holders are a cache: the
 commands read the fingerprint variables on GitHub, which win. A command that a
-rate limit stops leaves the record as it was, so it can be out of date until
-the next command that reads the holders puts it right.
+rate limit stops records nothing it read, so the record can be out of date
+until the next command that reads the holders puts it right.
 
 An app found on GitHub that isn't in the record is added to it, with store
 `org` when the organization has the app's secret and `none` otherwise, and the

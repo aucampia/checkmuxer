@@ -730,6 +730,18 @@ func (s *appSession) saveRecord(rec *appRecord) error {
 		return err
 	}
 
+	return s.writeRecord(rec)
+}
+
+// saveRecordOfChanges saves the record with --apply even after a rate limit,
+// for a record that holds only what the changes that went through made it
+// hold, such as an app GitHub registered and its key, and nothing a read
+// decided.
+func (s *appSession) saveRecordOfChanges(rec *appRecord) error {
+	return s.writeRecord(rec)
+}
+
+func (s *appSession) writeRecord(rec *appRecord) error {
 	if !s.apply {
 		return nil
 	}
