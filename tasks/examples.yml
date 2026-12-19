@@ -18,15 +18,16 @@ vars:
       python: ./checks.py
       maven: ./checks.sh
       gradle: ./checks.sh
-  # The programs each example needs, without which run skips it.
+  # The programs each example needs, without which run skips it. The fake
+  # tools are bash scripts, so every example but Maven and Gradle needs bash.
   EXAMPLE_TOOLS:
     map:
-      go-task: task
+      go-task: task bash
       make: make bash
       mise: mise bash
-      npm: npm node
+      npm: npm node bash
       bash: bash
-      python: uv
+      python: uv bash
       maven: mvn java
       gradle: java
   # The examples that build a real Java project, which their failing.patch
