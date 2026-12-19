@@ -326,7 +326,10 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 // stops.
 func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key, rec *ghapp.RecordFile) error {
 	err := s.putInStore(reg, app, key)
-	if err == nil && s.ctx.Err() != nil {
+
+	// With store none there is nothing to store: the app is recorded, and an
+	// interrupt stops setup's install, which writes the key to a file.
+	if err == nil && s.ctx.Err() != nil && reg.store != ghapp.StoreNone {
 		err = s.ctx.Err()
 	}
 
