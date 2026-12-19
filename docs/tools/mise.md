@@ -33,11 +33,6 @@ failure, so every check reports, as `make -k` does. Without it, mise stops
 the other tasks running in parallel, whose checks then report as
 `cancelled`.
 
-- **Benefits**: the check's name comes from `MISE_TASK_NAME`, so a
-  one-command task needs only the bare prefix.
-- **Drawbacks**: a check of several commands needs one of the methods
-  below.
-
 ## Bracketing commands
 
 mise has nothing like go-task's `defer:` to run an `end` after a failing
@@ -65,10 +60,6 @@ sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs
 sphinx-build -b doctest docs build/doctest 2>&1 | checkmuxer tee docs
 """
 ```
-
-- **Benefits**: the output keeps the order it was written in, through one
-  `tee`.
-- **Drawbacks**: the traps, and a `tee` on each command.
 
 ## Redirecting a script
 
@@ -113,11 +104,6 @@ sphinx-build -W -b html docs build/html
 sphinx-build -b doctest docs build/doctest
 """
 ```
-
-- **Benefits**: with `eval`, the commands are written as they are, after
-  one line of setup.
-- **Drawbacks**: under mise, the output reaches the job log only when the
-  check ends.
 
 ## The example
 
