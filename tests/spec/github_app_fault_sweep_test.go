@@ -3,6 +3,7 @@ package spec_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/tests/support/spec"
@@ -105,6 +106,9 @@ type sweepCommand struct {
 	given   []string
 	reg     string
 	forgets bool
+	// refuses are the names of the worlds the command refuses, exiting 1
+	// without a fault.
+	refuses []string
 }
 
 func (sc sweepCommand) cases() []spec.SweepCase {
@@ -113,6 +117,7 @@ func (sc sweepCommand) cases() []spec.SweepCase {
 	for _, world := range sc.worlds {
 		out = append(out, spec.SweepCase{
 			Name: sc.name + ", " + world.name, Registers: sc.reg, App: sc.app, Given: sc.given, Forgets: sc.forgets,
+			Exit: exitIf(slices.Contains(sc.refuses, world.name)),
 			Setup: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
 
@@ -125,6 +130,14 @@ func (sc sweepCommand) cases() []spec.SweepCase {
 	}
 
 	return out
+}
+
+func exitIf(refuses bool) int {
+	if refuses {
+		return 1
+	}
+
+	return 0
 }
 
 // sweepCommands are the commands the sweep runs, as "The fault sweep" in
@@ -148,13 +161,16 @@ func sweepCommands() []sweepCommand {
 				storedKeyRefused, storedKeyUnreadable,
 			},
 			app: spec.UserApp, given: []string{spec.UserRepo},
+			refuses: []string{storedKeyRefused.name, storedKeyUnreadable.name},
 		},
 		{
 			name: "install --repo on an organization's repository, key source org, --force",
 			setUp: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
 				w.OrgAppOrgStore(t)
-				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
+				// On all repositories, since without a key at hand it
+				// can't check a selection without a terminal.
+				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 				w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
 
 				return []string{"install", "--repo", spec.OrgRepo, "--key-source", "org", "--force", "--apply"}
@@ -177,6 +193,7 @@ func sweepCommands() []sweepCommand {
 				cleanWorld, otherAppsCreds(spec.OrgSite), storedKeyRefused, storedKeyUnreadable,
 			},
 			app: spec.OrgApp, given: []string{spec.OrgRepo, spec.OrgSite},
+			refuses: []string{storedKeyRefused.name, storedKeyUnreadable.name},
 		},
 		{
 			name: "uninstall --repo on an organization's repository with its own and the organization's credentials",
@@ -240,6 +257,7 @@ func sweepCommands() []sweepCommand {
 				otherAppsCreds(spec.UserRepo), storedKeyRefused, storedKeyUnreadable,
 			},
 			app: spec.UserApp, forgets: true,
+			refuses: []string{storedKeyUnreadable.name},
 		},
 		{
 			name: "create --key-store org",

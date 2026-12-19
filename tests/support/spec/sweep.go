@@ -36,6 +36,9 @@ type SweepCase struct {
 	Given []string
 	// Forgets says the command takes the app out of the App record.
 	Forgets bool
+	// Exit is what the command exits with without a fault: 0, or 1 in a
+	// world it refuses.
+	Exit int
 }
 
 // The failures the sweep makes at each changing request.
@@ -163,6 +166,11 @@ func sweepCase(t *testing.T, c SweepCase, judge judgeFunc) {
 	res := c.run(t, w, args)
 	base := w.snapshot(t)
 	base.exit = res.ExitCode
+
+	// A base run that stops early leaves nothing to sweep.
+	if res.ExitCode != c.Exit {
+		t.Fatalf("without a fault, it exits %d, want %d", res.ExitCode, c.Exit)
+	}
 
 	problems := tagged("B8", otherAppsLeftAlone(t, w, c.App, before, base))
 	if res.ExitCode == 0 {
