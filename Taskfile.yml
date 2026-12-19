@@ -20,7 +20,12 @@ vars:
   # Coding agents' names, which commits mustn't contain (agent-names:*).
   AGENT_NAMES: claude|opencode|codex|copilot
   GO: '{{.GO | default (print .MISE_EXEC " go")}}'
-  GOLANGCI_LINT: '{{.GOLANGCI_LINT | default (print .MISE_EXEC " golangci-lint")}}'
+  # golangci-lint's cache doesn't notice a change to the ruleguard rules, so
+  # each version of tools/ruleguard/rules.go gets a cache of its own, under
+  # the directory CI caches.
+  GOLANGCI_LINT_CACHE:
+    sh: echo "${XDG_CACHE_HOME:-$HOME/.cache}/golangci-lint/rules-$(git hash-object tools/ruleguard/rules.go)"
+  GOLANGCI_LINT: '{{.GOLANGCI_LINT | default (print "env GOLANGCI_LINT_CACHE=" (shellQuote .GOLANGCI_LINT_CACHE) " " .MISE_EXEC " golangci-lint")}}'
   # Where test writes its coverage profiles, which .testcoverage.yml and CI's
   # coverage-badge job read: cover.out for the code the tests run themselves,
   # spec.out for the checkmuxer binary the spec tests run.
