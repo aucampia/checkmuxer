@@ -47,6 +47,29 @@ func TestBeginTeeEndMakeOneCheckRun(t *testing.T) {
 	}
 }
 
+func TestTeeKeepsTheOutputWhenItsStdoutIsAClosedPipe(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The reader of tee's stdout exits at once, so its writes fail.
+	res := spec.Run(t, spec.Options{Env: env}, "bash", "-c", `
+		checkmuxer begin docs
+		{ sleep 0.5; echo kept; } | checkmuxer tee docs | true
+		echo "tee=${PIPESTATUS[1]}" >&2
+		checkmuxer end docs 0
+	`)
+
+	if !strings.Contains(res.Stderr, "tee=0\n") || !strings.Contains(res.Stderr, "didn't reach the job log") {
+		t.Fatalf("stderr = %q, want tee to warn and exit 0", res.Stderr)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Status != "completed" || !strings.Contains(run.Output.Text, "kept") {
+		t.Errorf("check run = %+v", run)
+	}
+}
+
 func TestEndConcludesFromItsExitCode(t *testing.T) {
 	t.Parallel()
 

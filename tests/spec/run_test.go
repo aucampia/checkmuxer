@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -316,5 +317,52 @@ func TestRunRetriesWhenGitHubStumbles(t *testing.T) {
 
 	if run := onlyCheckRun(t, fake); run.Conclusion != "success" {
 		t.Errorf("conclusion = %q, want success", run.Conclusion)
+	}
+}
+
+func TestRunReportsTheCommandWhenItsStdoutIsAClosedPipe(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The reader of checkmuxer's stdout exits at once, so its writes fail.
+	res := spec.Run(t, spec.Options{Env: env}, "bash", "-c",
+		`checkmuxer run --name lint -- sh -c 'sleep 0.5; echo first; echo second' | true; echo "exit=${PIPESTATUS[0]}" >&2`)
+
+	if !strings.Contains(res.Stderr, "exit=0\n") {
+		t.Fatalf("stderr = %q, want checkmuxer to exit 0", res.Stderr)
+	}
+
+	run := onlyCheckRun(t, fake)
+	if run.Status != "completed" || run.Conclusion != "success" || !strings.Contains(run.Output.Text, "second") {
+		t.Errorf("check run = %+v", run)
+	}
+}
+
+func TestRunLeavesTheCommandToDieOfSIGPIPE(t *testing.T) {
+	t.Parallel()
+
+	if _, err := os.Stat("/proc/self/status"); err != nil {
+		t.Skip("no /proc/self/status here")
+	}
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--name", "lint", "--", "sh", "-c", "grep ^SigIgn: /proc/self/status")
+
+	_, mask, ok := strings.Cut(strings.TrimSpace(res.Stdout), "\t")
+	if res.ExitCode != 0 || !ok {
+		t.Fatalf("exit code = %d, stdout = %q, stderr = %s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+
+	ignored, err := strconv.ParseUint(mask, 16, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if ignored&(1<<(syscall.SIGPIPE-1)) != 0 {
+		t.Errorf("the command ignores SIGPIPE: SigIgn = %s", mask)
 	}
 }
