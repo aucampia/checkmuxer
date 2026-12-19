@@ -315,6 +315,11 @@ func (s *appSession) describeRegistration(reg *registration) error {
 // register runs the manifest flow and returns the app, with its key in
 // memory.
 func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error) {
+	// Nothing is to be registered once a rate limit stopped the session.
+	if err := s.limits.Err(); err != nil {
+		return nil, nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
 	defer cancel()
 

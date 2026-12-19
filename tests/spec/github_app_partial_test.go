@@ -930,3 +930,24 @@ func TestGitHubAppKeyRotateDoesntCountAStepDoneAfterARateLimit(t *testing.T) {
 	// done, not done.
 	wantContains(t, "stderr", res.Stderr, "rate limit", "Done:\n  - get the new key\nPartly done:\n  - give it to every holder of ")
 }
+
+func TestGitHubAppCreateChangesNothingOnThisComputerAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.Fail(rateLimit(http.MethodGet, "/orgs/acme"))
+
+	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "file", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "rate limit")
+	wantLacks(t, "stderr", res.Stderr, "Required user action")
+
+	// B1: nothing is recorded, nor the browser opened, after it.
+	if apps := w.Record(t); len(apps) != 0 {
+		t.Errorf("record = %+v", apps)
+	}
+
+	if opened := w.Opened(t); len(opened) != 0 {
+		t.Errorf("opened %v", opened)
+	}
+}

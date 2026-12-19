@@ -115,8 +115,13 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 }
 
 // openBrowser opens u in the background, so that the command goes on, such
-// as to serve the page the browser loads, while the browser runs.
+// as to serve the page the browser loads, while the browser runs. Once a
+// rate limit stopped the session, it opens nothing.
 func (s *appSession) openBrowser(u string) {
+	if s.limits.Err() != nil {
+		return
+	}
+
 	s.browsers.Go(func() {
 		if err := ghapp.OpenBrowser(context.WithoutCancel(s.ctx), s.lookup("BROWSER"), u, s.env.Stderr, s.env.Stderr); err != nil {
 			s.warnf("couldn't open a browser (%v); open the URL yourself", err)
@@ -700,8 +705,13 @@ func (r *appRecord) Close() error {
 }
 
 // lockRecord takes the App record's lock for a command that writes it,
-// saying so while another command holds it.
+// saying so while another command holds it. It makes the record's directory
+// and lock file, so not after a rate limit.
 func (s *appSession) lockRecord() (*appRecord, error) {
+	if err := s.limits.Err(); err != nil {
+		return nil, err
+	}
+
 	locked, err := ghapp.LockRecord(s.ctx, ghapp.RecordPath(s.dataDir), func() {
 		s.warnf("another checkmuxer command has the App record open; waiting for it")
 	})
