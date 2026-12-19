@@ -176,9 +176,9 @@ linters:
       - linters:
           - errcheck
         source: '^\s*defer [\w.]+\.Close\(\)'
-      # noctx: only HTTP calls stay checked. Every exec.Command here runs
-      # without a context on purpose: it outlives its caller, as the collector
-      # and the browser opener do, or can't hang.
+      # noctx: only HTTP calls stay checked. exec.Command is ruleguard's, which
+      # takes each one in what checkmuxer ships with a reason, and leaves the
+      # tests' be.
       - linters:
           - noctx
         text: "^os/exec\\.Command must not be called"
