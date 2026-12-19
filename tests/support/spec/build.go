@@ -85,8 +85,11 @@ func readSources(t *testing.T) {
 	t.Helper()
 
 	sourcesRead.Do(func() {
-		if err := walkSources(repoRoot); err != nil {
-			t.Fatalf("reading the sources: %v", err)
+		// The gh stub is built from tests, which the walk leaves out.
+		for _, root := range []string{repoRoot, filepath.Join(repoRoot, "tests", "support", "spec", "ghstub")} {
+			if err := walkSources(root); err != nil {
+				t.Fatalf("reading the sources: %v", err)
+			}
 		}
 	})
 }
