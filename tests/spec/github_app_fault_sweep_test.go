@@ -76,6 +76,13 @@ func keyFileTaken(owner string) sweepWorld {
 	}}
 }
 
+// orgCredsThere gives AppOrg an app's credentials with no App record, which
+// a new app's key store org would write over.
+var orgCredsThere = sweepWorld{name: spec.AppOrg + " holds an app's credentials", setUp: func(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+	w.SetOrgCreds(t)
+}}
+
 func writeStoredKey(t *testing.T, w *spec.AppWorld, content string) {
 	t.Helper()
 
@@ -241,6 +248,9 @@ func sweepCommands() []sweepCommand {
 				storedKeyRefused, storedKeyUnreadable,
 			},
 			app: spec.UserApp, given: []string{spec.UserRepo, spec.UserSite},
+			// B13: the key store holds what isn't the stored key, which
+			// replacing it would lose.
+			refuses: []string{storedKeyRefused.name, storedKeyUnreadable.name},
 		},
 		{
 			name: "delete --remove-credentials",
@@ -265,8 +275,9 @@ func sweepCommands() []sweepCommand {
 			setUp: func(*testing.T, *spec.AppWorld) []string {
 				return []string{"create", "--owner", spec.AppOrg, "--key-store", "org", "--no-browser", "--apply"}
 			},
-			worlds: []sweepWorld{cleanWorld, keyFileTaken(spec.AppOrg), otherAppsCreds(spec.OrgSite)},
-			app:    spec.NewApp(spec.AppOrg),
+			worlds:  []sweepWorld{cleanWorld, keyFileTaken(spec.AppOrg), otherAppsCreds(spec.OrgSite), orgCredsThere},
+			app:     spec.NewApp(spec.AppOrg),
+			refuses: []string{orgCredsThere.name},
 		},
 		{
 			name: "setup --repo, key store none",
@@ -501,32 +512,6 @@ var knownSweepFailures = knownFailures(
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PUT /repos/octo-user/site/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, the stored key is refused | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at POST /repos/octo-user/site/actions/variables | B5",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at POST /repos/octo-user/site/actions/variables | B7",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at POST /repos/octo-user/tools/actions/variables | B5",
-			"key rotate with two holders, key store file, the stored key is refused | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at POST /repos/octo-user/tools/actions/variables | B7",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at PUT /repos/octo-user/site/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
-			"key rotate with two holders, key store file, the stored key is refused | 500 at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
-			"key rotate with two holders, key store file, the stored key is refused | rate limit at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at POST /repos/octo-user/site/actions/variables | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at POST /repos/octo-user/site/actions/variables | B7",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at POST /repos/octo-user/tools/actions/variables | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at POST /repos/octo-user/tools/actions/variables | B7",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at PUT /repos/octo-user/site/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | 500 at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | rate limit at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
 		},
 	},
 	knownFailure{
@@ -534,8 +519,6 @@ var knownSweepFailures = knownFailures(
 		runs: []string{
 			"key rotate with two holders, key store file, clean | read-only data/checkmuxer | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only data/checkmuxer | B5",
-			"key rotate with two holders, key store file, the stored key is refused | read-only data/checkmuxer | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | read-only data/checkmuxer | B5",
 		},
 	},
 	knownFailure{
@@ -545,10 +528,6 @@ var knownSweepFailures = knownFailures(
 			"key rotate with two holders, key store file, clean | read-only given | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only data/checkmuxer/keys/github.example | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only given | B5",
-			"key rotate with two holders, key store file, the stored key is refused | read-only data/checkmuxer/keys/github.example | B5",
-			"key rotate with two holders, key store file, the stored key is refused | read-only given | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | read-only data/checkmuxer/keys/github.example | B5",
-			"key rotate with two holders, key store file, the stored key is unreadable | read-only given | B5",
 		},
 	},
 	knownFailure{

@@ -344,10 +344,10 @@ func (s *appSession) writeKeyFile(desc, path string, pem []byte) error {
 	return s.local(desc, func() error { return ghapp.WriteNewKeyFile(path, pem) })
 }
 
-// replaceKeyFile puts pem at path in place of the key file there, as a
-// change on this computer.
-func (s *appSession) replaceKeyFile(desc, path string, pem []byte) error {
-	return s.local(desc, func() error { return ghapp.ReplaceKeyFile(path, pem) })
+// replaceKeyFile puts key at path in place of the key replaces, as a change
+// on this computer; it refuses anything else there.
+func (s *appSession) replaceKeyFile(desc, path string, key *ghapp.Key, replaces string) error {
+	return s.local(desc, func() error { return ghapp.ReplaceKeyFile(path, key, replaces) })
 }
 
 // writeFallbackKey writes a key that would otherwise be lost to the
@@ -372,10 +372,11 @@ func (s *appSession) writeFallbackKey(owner string, key *ghapp.Key) (string, err
 	}
 }
 
-// keyringSet puts key in the system keyring as account, as a change on this
-// computer.
-func (s *appSession) keyringSet(desc, account string, key *ghapp.Key) error {
-	return s.local(desc, func() error { return ghapp.Keyring{}.Set(account, key) })
+// keyringPut puts key in the system keyring as account, in place of the key
+// replaces or of nothing, as a change on this computer; it refuses anything
+// else there.
+func (s *appSession) keyringPut(desc, account string, key *ghapp.Key, replaces string) error {
+	return s.local(desc, func() error { return ghapp.Keyring{}.Put(account, key, replaces) })
 }
 
 // keyringDelete deletes account's key from the system keyring, as a change

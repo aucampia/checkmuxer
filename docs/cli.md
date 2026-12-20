@@ -175,6 +175,12 @@ through `gh`, and share these rules:
 - Whichever way it gets a key or an app's identity, from a flag, a file, a
   download, a variable or the App record, it refuses one that belongs to
   another app or another owner.
+- It never writes a key, secret, variable or file over one there already
+  that the [App record](#the-app-record) doesn't say is the app's: it
+  refuses, naming what it found and how to take it over or remove it, such
+  as `--force` where a command takes one. Replacing the stored key
+  names the fingerprint it replaces. A downloaded key always ends up in the
+  keys directory, mode `0600`, under a name no other file there has.
 - A rate limit stops it at once, without retrying. The call that hits one,
   with `gh`'s token, through `gh` or signed as the app, is the last made to
   GitHub, and no change
@@ -322,7 +328,9 @@ or when the organization holds an app's secret or variables already, naming
 `install --org`, `keyring` without a working keyring or with a key for the owner
 there already, or a `--key-file` that is there already, since a key file is
 never written over), and it ignores a return from GitHub with another `state`.
-When storing the key fails, or the command is interrupted, after the app is
+It checks the store again as it puts the key there, since the browser flow
+gives something else time to fill it. When storing the key fails, or the
+command is interrupted, after the app is
 registered, it writes the key to the default `file` path, or that path with `.1`
 and on added when it is taken, records the app with store `file`, and exits 1,
 so the key is never lost.
@@ -497,7 +505,9 @@ orphaned; otherwise the old key is orphaned, as `uninstall` does, since it works
 until it is deleted on GitHub.
 
 It refuses an orphaned key, a key nothing holds, and, with store `none`, to
-guess the key without `--key`.
+guess the key without `--key`. Before changing anything, it refuses a key
+store that holds anything but the key it replaces, or the new key, such as
+another key or what isn't a key, naming what it found.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.

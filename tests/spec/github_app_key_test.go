@@ -110,6 +110,9 @@ func TestGitHubAppKeyRotateGivesTheNewKeyToEveryHolder(t *testing.T) {
 		t.Error("the new key's file is still there")
 	}
 
+	// B13: replacing the stored key names the key it replaces.
+	wantContains(t, "stdout", res.Stdout, "replacing the stored key "+fp0+" in "+keyFile)
+
 	// B18: the old key is orphaned, and its page opened.
 	wantContains(t, "stderr", res.Stderr, "the key "+fp0+" is now held by nothing")
 
@@ -145,6 +148,48 @@ func TestGitHubAppKeyRotateRefusesTheSameKeyAndAnotherAppsKey(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "isn't the app checkmuxer-octo's")
 	wantNoChanges(t, w)
+}
+
+// B13: a key store holding anything but the key the App record says is
+// there isn't written over, and nothing changes.
+func TestGitHubAppKeyRotateNeverWritesOverWhatTheStoreHolds(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		there func(w *spec.AppWorld) string
+		want  func(t *testing.T, w *spec.AppWorld) string
+	}{
+		{"another key", func(w *spec.AppWorld) string { return w.Keys[3].KeyPEM }, func(t *testing.T, w *spec.AppWorld) string {
+			t.Helper()
+
+			return "holds the key " + spec.Fingerprint(t, w.Keys[3]) + " already"
+		}},
+		{"what isn't a key", func(*spec.AppWorld) string { return "not a key\n" }, func(*testing.T, *spec.AppWorld) string {
+			return "holds something that isn't a key"
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			keyFile := w.UserAppFileStore(t, spec.UserRepo)
+			w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+			if err := os.WriteFile(keyFile, []byte(tt.there(w)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, keyFile+" "+tt.want(t, w), spec.Fingerprint(t, w.Keys[0]), "move it elsewhere")
+			wantNoChanges(t, w)
+
+			if got := readFile(t, keyFile); got != tt.there(w) {
+				t.Error("wrote over the key store")
+			}
+		})
+	}
 }
 
 func TestGitHubAppCommandsNeedOwnerWithSeveralApps(t *testing.T) {
