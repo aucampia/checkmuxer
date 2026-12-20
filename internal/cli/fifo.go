@@ -165,7 +165,7 @@ func collectorRunning(s *state.Session) bool {
 // collectorAlive says the session's collector process still runs, which
 // only this host can tell, so one on another host always counts as alive.
 func collectorAlive(s *state.Session) bool {
-	return !state.OnThisHost(s.CollectorHost) || unix.Kill(s.CollectorPID, 0) == nil
+	return !state.OnThisHost(s.CollectorHost) || state.ProcessRuns(s.CollectorPID)
 }
 
 // waitForCollector waits for the session's opening begin to start its
