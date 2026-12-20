@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -24,7 +25,7 @@ func (c *FinalizeCmd) Run(env *Env) error {
 		return nil
 	}
 
-	err := sc.locked(func(records []state.Record) error {
+	finalize := func(records []state.Record) error {
 		for _, s := range state.Sessions(records) {
 			if !s.Completed && s.CollectorPID != 0 {
 				sc.stopCollector(s)
@@ -47,7 +48,16 @@ func (c *FinalizeCmd) Run(env *Env) error {
 		sc.writeSummary(runs)
 
 		return sc.journal.Append(state.Record{Event: state.EventFinalized, Key: state.NewKey()})
-	})
+	}
+
+	// The job has ended, so no begin or end races finalize, and the check
+	// runs left open and the step summary matter more than the lock.
+	err := sc.locked(finalize)
+	if errors.Is(err, errNoLock) {
+		sc.warnf("%v; finalizing without it", err)
+		err = finalize(sc.read())
+	}
+
 	if err != nil {
 		sc.warnf("%v", err)
 	}
