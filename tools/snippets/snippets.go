@@ -140,7 +140,13 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 
 		end := -1
 
+		var inner fence
+
 		for j := i + 1; j < len(lines); j++ {
+			if inner.step(lines[j]) {
+				continue
+			}
+
 			if pageBegin.MatchString(lines[j]) {
 				break
 			}
