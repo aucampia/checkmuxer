@@ -90,6 +90,10 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			}
 		}
 
+		if reg.unfinished != nil {
+			return s.finishSetup(reg, rec, repo)
+		}
+
 		if !s.apply {
 			if err := s.describeRegistration(reg); err != nil {
 				return err
@@ -100,6 +104,10 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			}
 
 			return nil
+		}
+
+		if err := s.recordWritable(rec); err != nil {
+			return err
 		}
 
 		s.plan(registrationSteps...)
@@ -121,23 +129,50 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			return err
 		}
 
-		if repo == "" {
-			s.installHint(app)
+		return s.setupInstall(reg, rec, repo, app, key)
+	})
+}
 
-			return nil
+// finishSetup finishes what an earlier create or setup left unfinished:
+// it puts the key in the store, then installs the app as setup does.
+func (s *appSession) finishSetup(reg *registration, rec *appRecord, repo string) error {
+	app, key, err := s.finishStore(reg, rec)
+	if err != nil {
+		return err
+	}
+
+	if !s.apply {
+		if repo != "" {
+			s.sayf("Would then install it on %s, and give %s the app's credentials, with the key %s.", s.bold(repo), repo, setupKeyDesc(reg))
 		}
 
-		in := installOpts{source: sourceMemory, key: key, app: app, rec: rec}
-		if reg.store == ghapp.StoreOrg {
-			in.source = sourceOrg
-		}
-
-		if err := s.installRepo(repo, in); err != nil {
-			return s.setupInstallFailed(err, reg, app, key, repo, true)
-		}
+		s.sayf("\nNothing was changed; run it again with --apply.")
 
 		return nil
-	})
+	}
+
+	return s.setupInstall(reg, rec, repo, app, key)
+}
+
+// setupInstall installs the app setup has, with its key in memory, on
+// repo, or with no repository says how to install it.
+func (s *appSession) setupInstall(reg *registration, rec *appRecord, repo string, app *ghapp.App, key *ghapp.Key) error {
+	if repo == "" {
+		s.installHint(app)
+
+		return nil
+	}
+
+	in := installOpts{source: sourceMemory, key: key, app: app, rec: rec}
+	if reg.store == ghapp.StoreOrg {
+		in.source = sourceOrg
+	}
+
+	if err := s.installRepo(repo, in); err != nil {
+		return s.setupInstallFailed(err, reg, app, key, repo, true)
+	}
+
+	return nil
 }
 
 func setupKeyDesc(reg *registration) string {
