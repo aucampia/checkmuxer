@@ -1,0 +1,101 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/aucampia/checkmuxer/internal/state"
+)
+
+// TestMain lets startCollector run this test binary as the collector, as
+// it runs checkmuxer.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "collect" {
+		os.Exit(Main(os.Args[1:], Env{Stdout: os.Stdout, Stderr: os.Stderr, Lookup: os.LookupEnv, Environ: os.Environ}))
+	}
+
+	os.Exit(m.Run())
+}
+
+func TestACollectorThatCantOpenItsLogIsNeverHandedOut(t *testing.T) {
+	t.Parallel()
+
+	journal := state.Journal{Dir: t.TempDir()}
+	opened := &state.Record{Event: state.EventOpened, Key: "k", Name: "build", FIFO: true, JobLog: state.JobLogAtEnd}
+
+	if err := journal.Append(*opened); err != nil {
+		t.Fatal(err)
+	}
+
+	// A directory where the log goes, which the collector can't open for
+	// writing.
+	if err := os.MkdirAll(journal.SessionLog(opened.Key), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var warnings bytes.Buffer
+
+	sc := &sessionContext{journal: journal, log: logger{w: &warnings}, name: opened.Name}
+
+	err := sc.startCollector(&Env{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}, opened, false)
+	if err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("err = %v, want the collector's reason it couldn't open the log", err)
+	}
+
+	records, errs := journal.Read()
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+
+	for _, r := range records {
+		if r.Event == state.EventCollector {
+			t.Errorf("recorded the collector, pid %d, which couldn't start", r.PID)
+		}
+	}
+
+	s := state.FindByKey(records, opened.Key)
+	if s == nil || collectorRunning(s) {
+		t.Fatalf("session %+v has a running collector, so fifo would name a FIFO no one reads", s)
+	}
+
+	// Else a joining begin and end wait for a collector that never comes.
+	if !s.CollectorStopped || !strings.Contains(s.CollectorError, "is a directory") {
+		t.Errorf("collector stopped %v, with %q; want stopped, with why", s.CollectorStopped, s.CollectorError)
+	}
+
+	stopped := 0
+
+	for _, r := range records {
+		if r.Event == state.EventCollectorStopped {
+			stopped++
+		}
+	}
+
+	if stopped != 1 {
+		t.Errorf("%d collector_stopped records, want 1", stopped)
+	}
+
+	if warnings.Len() > 0 {
+		t.Errorf("warned: %s", warnings.String())
+	}
+}
+
+func TestAwaitReadyTakesACollectorThatSaysNothingAsFailed(t *testing.T) {
+	t.Parallel()
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := awaitReady(r); err == nil {
+		t.Error("ready, from a collector that exited without a word")
+	}
+}

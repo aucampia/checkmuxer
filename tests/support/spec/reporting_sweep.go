@@ -184,7 +184,7 @@ func jobScript(steps []ReportingStep, during int) string {
 
 	for i, step := range steps {
 		if during == i+1 {
-			script.WriteString(collectorsStarted + readOnlyState)
+			script.WriteString(readOnlyState)
 		}
 
 		fmt.Fprintf(&script, "%s\necho \"$?\" >\"$%s/%d\"\n", step.Script, exitsVar, i+1)
@@ -200,18 +200,6 @@ func jobScript(steps []ReportingStep, during int) string {
 // exitsVar names the directory each step's exit code is written to, in
 // the job's environment, so the script needn't quote its path.
 const exitsVar = "SPEC_SWEEP_EXITS"
-
-// collectorsStarted waits, for up to 10 seconds, for each collector an
-// earlier step started to have opened its session's log, so a fault fails
-// only its own step's writes rather than a collector still starting. The
-// collector opens its FIFOs after its log, which readOnlyState leaves
-// alone.
-const collectorsStarted = `started() {
-	n=0
-	while [ -p "$1/stdout" ] && [ ! -e "$1/log" ] && [ "$n" -lt 1000 ]; do sleep 0.01; n=$((n + 1)); done
-}
-for d in "$CHECKMUXER_STATE_DIR"/*/sessions/*; do started "$d"; done
-`
 
 // readOnlyState makes the state directory and its files read-only, but for
 // the FIFOs: opening one is how a collector and a writer meet, not a write

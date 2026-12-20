@@ -103,7 +103,12 @@ collector and, with `at-end`, prints `log`, so the output isn't lost.
 **`begin --fifo`**: the member that opens the session records `fifo` and
 `job_log` (`live` or `at-end`) in `opened`, makes the `stdout` and `stderr`
 FIFOs, starts the collector in a session of its own, so a terminal's Ctrl-C
-doesn't stop it, and appends `collector` (`key`, `pid`, `host`). Members
+doesn't stop it, and waits a few seconds for it to have opened `log` and
+both FIFOs, so a writer never opens a FIFO before its reader is there. Once
+it has, `begin` appends `collector` (`key`, `pid`, `host`); when it can't,
+`begin` says why in the job log, stops it, and appends `collector_stopped`
+with that `error` rather than `collector`, so `fifo` names `/dev/stdout` and
+`/dev/stderr` and no one waits for it. Members
 that join reuse them, waiting a few seconds for `collector` when the
 opening `begin` runs in parallel. The collector opens both FIFOs for
 reading and writing, so it never sees end of file between writers, and

@@ -36,7 +36,13 @@ type CollectCmd struct {
 	Dir   string `required:""`
 	Key   string `required:""`
 	Scope string `required:""`
+	// ReadyFD is the pipe begin waits on, told "ready" once the collector
+	// reads its FIFOs, or why it couldn't start.
+	ReadyFD int `name:"ready-fd"`
 }
+
+// collectorReady is what the collector sends begin once it reads its FIFOs.
+const collectorReady = "ready\n"
 
 // Run implements the command.
 func (c *FifoCmd) Run(env *Env) error {
@@ -80,16 +86,50 @@ func (c *CollectCmd) Run(env *Env) error {
 		close(stop)
 	}()
 
+	var ready *os.File
+	if c.ReadyFD > 0 {
+		ready = os.NewFile(uintptr(c.ReadyFD), "ready")
+	}
+
+	// tell sends begin msg, once; begin takes a message it doesn't get as
+	// a failure to start.
+	var (
+		tellErr error
+		started bool
+	)
+
+	tell := func(msg string) {
+		if ready == nil {
+			return
+		}
+
+		_, err := io.WriteString(ready, msg)
+		tellErr = errors.Join(err, ready.Close())
+		ready = nil
+	}
+
 	journal := state.Journal{Dir: c.Dir}
 	err := capture.Collector{
 		Streams: []capture.Stream{
 			{FIFO: journal.SessionFIFO(c.Key, streamStdout), Echo: env.Stdout},
 			{FIFO: journal.SessionFIFO(c.Key, streamStderr), Echo: env.Stderr},
 		},
-		Log:  journal.SessionLog(c.Key),
-		Stop: stop,
-		Gone: func() bool { return scopeStale(c.Scope) },
+		Log:   journal.SessionLog(c.Key),
+		Stop:  stop,
+		Gone:  func() bool { return scopeStale(c.Scope) },
+		Ready: func() { started = true; tell(collectorReady) },
 	}.Run()
+
+	if err != nil {
+		tell(err.Error())
+	}
+
+	err = errors.Join(err, tellErr)
+
+	// begin records a collector that never started, once it has stopped it.
+	if c.ReadyFD > 0 && !started {
+		return err
+	}
 
 	// Its stderr is /dev/null unless the output goes live to the job log,
 	// so the journal tells end and finalize what failed.
@@ -116,9 +156,16 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 		return err
 	}
 
+	ready, readyW, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer ready.Close()
+
 	//nolint:gocritic // The collector outlives begin on purpose, in a session of its own.
-	cmd := exec.Command(exe, "collect", "--dir", sc.journal.Dir, "--key", opened.Key, "--scope", opened.Scope)
+	cmd := exec.Command(exe, "collect", "--dir", sc.journal.Dir, "--key", opened.Key, "--scope", opened.Scope, "--ready-fd", "3")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.ExtraFiles = []*os.File{readyW}
 
 	if opened.JobLog == state.JobLogLive {
 		// $(...) around begin --eval waits for its stdout to close, so the
@@ -132,8 +179,28 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 		cmd.Stderr = fileOf(env.Stderr)
 	}
 
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	if closeErr := readyW.Close(); closeErr != nil {
+		sc.warnf("could not close the collector's ready pipe: %v", closeErr)
+	}
+
+	if err != nil {
 		return err
+	}
+
+	// Until the collector has its FIFOs open, a writer that opens one
+	// would block, and for ever if the collector then fails.
+	if err := awaitReady(ready); err != nil {
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			sc.warnf("could not stop the collector: %v", err)
+		}
+
+		_ = cmd.Wait() //nolint:errcheck // It was killed, or has failed and said why.
+
+		// Recorded as stopped, joining begins and end don't wait for it.
+		stopped := state.Record{Event: state.EventCollectorStopped, Key: opened.Key, Error: err.Error()}
+
+		return errors.Join(err, sc.journal.Append(stopped))
 	}
 
 	pid := cmd.Process.Pid
@@ -142,6 +209,29 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 	}
 
 	return sc.journal.Append(state.Record{Event: state.EventCollector, Key: opened.Key, PID: pid, Host: state.Hostname()})
+}
+
+// awaitReady waits a few seconds for the collector to say it is ready, and
+// returns why it isn't when it doesn't.
+func awaitReady(ready *os.File) error {
+	if err := ready.SetReadDeadline(time.Now().Add(createdWait)); err != nil {
+		return err
+	}
+
+	msg, err := io.ReadAll(ready)
+
+	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return errors.New("the collector didn't start in time")
+	case err != nil:
+		return err
+	case string(msg) == collectorReady:
+		return nil
+	case len(msg) == 0:
+		return errors.New("the collector exited before it started")
+	default:
+		return errors.New(string(msg))
+	}
 }
 
 // fileOf hands a stream to a child as is, which only works for a file. A
@@ -169,9 +259,10 @@ func collectorAlive(s *state.Session) bool {
 }
 
 // waitForCollector waits for the session's opening begin to start its
-// collector, as when begins run in parallel.
+// collector, as when begins run in parallel, or for the collector to
+// record that it couldn't.
 func (sc *sessionContext) waitForCollector(key string) *state.Session {
-	return sc.waitFor(key, func(s *state.Session) bool { return !s.FIFO || s.CollectorPID != 0 })
+	return sc.waitFor(key, func(s *state.Session) bool { return !s.FIFO || s.CollectorPID != 0 || s.CollectorStopped })
 }
 
 // stopCollector stops the session's collector, waits for it to have read
