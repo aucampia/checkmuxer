@@ -39,6 +39,9 @@ def docs_check() -> int:
         except KeyboardInterrupt:
             exit_code = 130
             raise
+        except Exception:
+            exit_code = 1
+            raise
         finally:
             tee.wait()
             subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
@@ -61,6 +64,9 @@ def docs_check_fifo() -> int:
                     break
     except KeyboardInterrupt:
         exit_code = 130
+        raise
+    except Exception:
+        exit_code = 1
         raise
     finally:
         subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)

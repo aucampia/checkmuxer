@@ -43,6 +43,9 @@ def bracketed_check(name: str, commands: list[Command]) -> int:
         except KeyboardInterrupt:
             exit_code = 130
             raise
+        except Exception:
+            exit_code = 1
+            raise
         finally:
             tee.wait()
             subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
@@ -70,6 +73,9 @@ def bracketed_fifo_check(name: str, commands: list[Command]) -> int:
                     break
     except KeyboardInterrupt:
         exit_code = 130
+        raise
+    except Exception:
+        exit_code = 1
         raise
     finally:
         subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
