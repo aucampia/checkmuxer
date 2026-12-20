@@ -175,6 +175,10 @@ func TestAPIChangeLine(t *testing.T) {
 			"gh api --method DELETE orgs/acme/actions/variables/CHECKMUXER_APP_ID/repositories/201",
 		},
 		{deleteSecret("acme"), defaultHost, "gh api --method DELETE orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY"},
+		{
+			setOrgVariableValue("acme", varSlug, ""), defaultHost,
+			"gh api --method PATCH orgs/acme/actions/variables/CHECKMUXER_APP_SLUG -f name=CHECKMUXER_APP_SLUG -f value=",
+		},
 	} {
 		if got := tt.change.String(tt.host); got != tt.want {
 			t.Errorf("got  %s\nwant %s", got, tt.want)

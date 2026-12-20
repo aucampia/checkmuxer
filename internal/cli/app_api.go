@@ -14,9 +14,11 @@ import (
 )
 
 // apiField is a field of a gh api command line: flag -f for a string, -F
-// for a number or an array's item; name[] with no value is an empty array.
+// for a number or an array's item, or with empty set, -F name[] alone for an
+// empty array.
 type apiField struct {
 	flag, name, value string
+	empty             bool
 }
 
 func stringField(name, value string) apiField { return apiField{flag: "-f", name: name, value: value} }
@@ -24,7 +26,7 @@ func stringField(name, value string) apiField { return apiField{flag: "-f", name
 // idFields are an array of repository ids, empty when ids is.
 func idFields(name string, ids []int64) []apiField {
 	if len(ids) == 0 {
-		return []apiField{{flag: "-F", name: name + "[]"}}
+		return []apiField{{flag: "-F", name: name + "[]", empty: true}}
 	}
 
 	out := make([]apiField, 0, len(ids))
@@ -61,7 +63,7 @@ func (c *apiChange) String(host string) string {
 
 	for _, f := range c.fields {
 		arg := f.name
-		if f.value != "" {
+		if !f.empty {
 			arg += "=" + f.value
 		}
 
