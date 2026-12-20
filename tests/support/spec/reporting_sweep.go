@@ -141,22 +141,9 @@ func (c ReportingCase) run(t *testing.T, fake *githubfake.Server, f fault) repor
 	exits := t.TempDir()
 	summary := filepath.Join(t.TempDir(), "summary.md")
 	env["GITHUB_STEP_SUMMARY"] = summary
+	env[exitsVar] = exits
 
-	var script strings.Builder
-
-	for i, step := range c.steps() {
-		if f.during == i+1 {
-			script.WriteString(collectorsStarted + readOnlyState)
-		}
-
-		fmt.Fprintf(&script, "%s\necho \"$?\" >%s\n", step.Script, filepath.Join(exits, strconv.Itoa(i+1)))
-
-		if f.during == i+1 {
-			script.WriteString(`chmod -R u+w "$CHECKMUXER_STATE_DIR"` + "\n")
-		}
-	}
-
-	res := Shell(t, Options{Env: env}, script.String())
+	res := Shell(t, Options{Env: env}, jobScript(c.steps(), f.during))
 
 	t.Logf("exit %d\n%s", res.ExitCode, indent(res.Stdout+res.Stderr))
 
@@ -188,6 +175,31 @@ func (c ReportingCase) run(t *testing.T, fake *githubfake.Server, f fault) repor
 
 	return out
 }
+
+// jobScript runs steps one after another, writing each one's exit code to
+// a file of its own in the directory exitsVar names, with the state
+// directory read-only during the step during names, if any.
+func jobScript(steps []ReportingStep, during int) string {
+	var script strings.Builder
+
+	for i, step := range steps {
+		if during == i+1 {
+			script.WriteString(collectorsStarted + readOnlyState)
+		}
+
+		fmt.Fprintf(&script, "%s\necho \"$?\" >\"$%s/%d\"\n", step.Script, exitsVar, i+1)
+
+		if during == i+1 {
+			script.WriteString(`chmod -R u+w "$CHECKMUXER_STATE_DIR"` + "\n")
+		}
+	}
+
+	return script.String()
+}
+
+// exitsVar names the directory each step's exit code is written to, in
+// the job's environment, so the script needn't quote its path.
+const exitsVar = "SPEC_SWEEP_EXITS"
 
 // collectorsStarted waits, for up to 10 seconds, for each collector an
 // earlier step started to have opened its session's log, so a fault fails

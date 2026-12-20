@@ -561,3 +561,27 @@ func TestReportingSweepChecksCountOnlyWholeLinesOfOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestReportingSweepJobScriptWritesExitCodesUnderAPathWithASpace(t *testing.T) {
+	t.Parallel()
+
+	exits := filepath.Join(t.TempDir(), "with space")
+	if err := os.Mkdir(exits, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	script := jobScript([]ReportingStep{{Script: "true"}, {Script: "false"}}, 0)
+
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), exitsVar+"="+exits)
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sh: %v\n%s", err, out)
+	}
+
+	for step, want := range map[string]string{"1": "0\n", "2": "1\n"} {
+		if got, err := os.ReadFile(filepath.Join(exits, step)); err != nil || string(got) != want {
+			t.Errorf("step %s's exit code = %q, %v, want %q", step, got, err, want)
+		}
+	}
+}
