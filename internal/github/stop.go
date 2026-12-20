@@ -2,6 +2,7 @@ package github
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,9 @@ type stopTransport struct {
 	basePath string
 	trace    func(call string, status int, body []byte)
 	now      func() time.Time
+	// timeout caps the call, its answer's body included, and not the time
+	// the token above it takes.
+	timeout time.Duration
 }
 
 func (t *stopTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -30,10 +34,16 @@ func (t *stopTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	call := req.Method + " " + t.path(req)
 
-	resp, err := t.base.RoundTrip(req)
+	ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
+
+	resp, err := t.base.RoundTrip(req.WithContext(ctx))
 	if err != nil {
+		cancel()
+
 		return nil, err
 	}
+
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
 
 	limited := resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests
 	if !limited && t.trace == nil {

@@ -47,8 +47,10 @@ type Options struct {
 	// Trace, when set, gets each call made under Stop, its status and the
 	// answer's body.
 	Trace func(call string, status int, body []byte)
-	// Timeout caps a call, the retries and their waits included. By default
-	// it is long enough for Retry's waits, and 30 seconds under Stop.
+	// Timeout caps a call, the retries, their waits and getting the token
+	// included. By default it is long enough for Retry's waits, and under
+	// Stop none, since getting gh's token may take as long as gh's refresh;
+	// Retry's AttemptTimeout caps each attempt either way.
 	Timeout time.Duration
 }
 
@@ -68,8 +70,10 @@ func NewClient(opts Options) (*gh.Client, error) {
 	timeout := opts.Timeout
 
 	if opts.Stop != nil {
-		transport = &stopTransport{base: opts.Retry.base(), limits: opts.Stop, basePath: strings.TrimSuffix(u.EscapedPath(), "/"), trace: opts.Trace, now: opts.Retry.now}
-		timeout = orDefaultDuration(timeout, callTimeout)
+		transport = &stopTransport{
+			base: opts.Retry.base(), limits: opts.Stop, basePath: strings.TrimSuffix(u.EscapedPath(), "/"), trace: opts.Trace, now: opts.Retry.now,
+			timeout: opts.Retry.attemptTimeout(),
+		}
 	} else {
 		retry := opts.Retry
 		transport = &retry

@@ -260,7 +260,9 @@ func TestTimeoutsPerPolicy(t *testing.T) {
 		// after it.
 		{name: "wait", opts: github.Options{}, want: 2*time.Minute + time.Minute + 30*time.Second},
 		{name: "wait, with its own limits", opts: github.Options{Retry: github.RetryTransport{MaxElapsed: time.Minute, MaxWait: 5 * time.Second}}, want: time.Minute + 5*time.Second + 30*time.Second},
-		{name: "stop", opts: github.Options{Stop: limits}, want: 30 * time.Second},
+		// Each attempt is cut short below the token, which may take as long
+		// as gh's refresh.
+		{name: "stop", opts: github.Options{Stop: limits}, want: 0},
 		{name: "given", opts: github.Options{Timeout: time.Second}, want: time.Second},
 	} {
 		tt.opts.APIURL = "https://api.github.com"
@@ -301,6 +303,61 @@ func TestEachAttemptIsCutShort(t *testing.T) {
 
 	if _, _, err := client.Users.Get(t.Context(), "octo"); err != nil || calls.Load() != 2 {
 		t.Errorf("Get = %v after %d calls, want a success after 2", err, calls.Load())
+	}
+}
+
+// slowToken is a token that takes a while, as gh's does while it refreshes.
+type slowToken time.Duration
+
+func (d slowToken) Token(ctx context.Context) (string, error) {
+	select {
+	case <-time.After(time.Duration(d)):
+		return "gho_x", nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func TestStopCutsTheCallShortButNotTheToken(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name    string
+		hang    bool
+		wantErr bool
+	}{
+		{name: "a token slower than the call's timeout"},
+		{name: "a call that hangs", hang: true, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, _ := server(t, func(w http.ResponseWriter, r *http.Request, _ int32) {
+				if tt.hang {
+					<-r.Context().Done()
+
+					return
+				}
+
+				if _, err := w.Write([]byte(`{"login":"octo"}`)); err != nil {
+					t.Error(err)
+				}
+			})
+
+			_, limits := github.NewRateLimits(t.Context())
+
+			client, err := github.NewClient(github.Options{
+				APIURL: srv.URL, Auth: slowToken(300 * time.Millisecond), Stop: limits,
+				Retry: github.RetryTransport{AttemptTimeout: 100 * time.Millisecond},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, _, err := client.Users.Get(t.Context(), "octo"); (err != nil) != tt.wantErr {
+				t.Errorf("Get = %v, want an error: %v", err, tt.wantErr)
+			}
+		})
 	}
 }
 
