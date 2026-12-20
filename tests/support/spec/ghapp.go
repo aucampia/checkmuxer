@@ -2,6 +2,7 @@ package spec
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -69,6 +70,8 @@ type AppWorld struct {
 	// workDir is the working directory commands run in; the test's when
 	// empty.
 	workDir string
+	// arg0 is how commands run checkmuxer; Binary when empty.
+	arg0 string
 }
 
 // WorldOptions change the world.
@@ -197,6 +200,15 @@ func (w *AppWorld) In(dir string) *AppWorld {
 	return &e
 }
 
+// As is the world with checkmuxer run as arg0, such as ./checkmuxer from
+// the directory Binary is in.
+func (w *AppWorld) As(arg0 string) *AppWorld {
+	e := *w
+	e.arg0 = arg0
+
+	return &e
+}
+
 // WorkDir is the working directory commands run in; the test's when
 // empty.
 func (w *AppWorld) WorkDir() string { return w.workDir }
@@ -223,14 +235,18 @@ func (w *AppWorld) OnSecondHost(args []string) []string {
 func (w *AppWorld) App(t *testing.T, args ...string) Result {
 	t.Helper()
 
-	return Checkmuxer(t, w.Options(), append([]string{githubCmd, "app"}, args...)...)
+	return Run(t, w.Options(), w.argv(args)...)
 }
 
 // StartApp starts `checkmuxer github app` with args.
 func (w *AppWorld) StartApp(t *testing.T, args ...string) *Process {
 	t.Helper()
 
-	return StartCheckmuxer(t, w.Options(), append([]string{githubCmd, "app"}, args...)...)
+	return Start(t, w.Options(), w.argv(args)...)
+}
+
+func (w *AppWorld) argv(args []string) []string {
+	return append([]string{cmp.Or(w.arg0, binary), githubCmd, "app"}, args...)
 }
 
 // DataDir is the data directory, $XDG_DATA_HOME/checkmuxer.

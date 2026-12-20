@@ -81,6 +81,25 @@ func TestGitHubAppCreateRegistersTheAppAndStoresItsKey(t *testing.T) {
 	}
 }
 
+func TestGitHubAppCreateSuggestsAPathAsAnAbsoluteOne(t *testing.T) {
+	t.Parallel()
+
+	// B14: checkmuxer run by a relative path suggests commands that start
+	// with its absolute one, so they run from any directory.
+	dir := filepath.Dir(spec.Binary())
+	w := spec.NewRegistrationWorld(t, spec.AppUser, "User").In(dir).As("./checkmuxer")
+	res := w.StartRegistration(t, "create", "--key-store", "file", "--no-browser", "--apply").Finish(t)
+	wantExit(t, res, 0)
+
+	abs, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantContains(t, "stdout", res.Stdout,
+		"\n  "+filepath.Join(abs, "checkmuxer")+" github app install --current-repo"+w.Suggests()+"\n")
+}
+
 func TestGitHubAppCreateForAnOrganizationPutsTheKeyInItsSecret(t *testing.T) {
 	t.Parallel()
 
