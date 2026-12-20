@@ -603,7 +603,7 @@ func (s *appSession) resolveDataDir() error {
 		return errors.New("none of --data-dir, CHECKMUXER_DATA_DIR, XDG_DATA_HOME and HOME is set")
 	}
 
-	abs, err := filepath.Abs(dir)
+	abs, err := physicalAbs(dir)
 	if err != nil {
 		return fmt.Errorf("the data directory %s: %w", dir, err)
 	}
@@ -614,6 +614,28 @@ func (s *appSession) resolveDataDir() error {
 	s.dataDirArg = fromEnv != "" || !filepath.IsAbs(home) || abs != filepath.Clean(def)
 
 	return nil
+}
+
+// physicalAbs is dir as an absolute path, a relative one taken from the
+// working directory with its symlinks resolved, as the system takes it,
+// rather than from the shell's PWD, against which ".." can name another
+// parent.
+func physicalAbs(dir string) (string, error) {
+	if filepath.IsAbs(dir) {
+		return filepath.Clean(dir), nil
+	}
+
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+
+	wd, err = filepath.EvalSymlinks(wd)
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(wd, dir), nil
 }
 
 const ghAuthSuccess = "success"

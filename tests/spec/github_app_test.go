@@ -151,3 +151,29 @@ func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
 		})
 	}
 }
+
+// B14: a relative data directory is taken from the working directory as
+// the system resolves it, so ".." under a symlinked directory names the
+// same directory the command and the one it suggests open.
+func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	sub := filepath.Join(w.WorkDir(), "real", "sub")
+	link := filepath.Join(w.WorkDir(), "link")
+
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(sub, link); err != nil {
+		t.Fatal(err)
+	}
+
+	in := w.In(link)
+	in.Env = in.Env.With("XDG_DATA_HOME", "../xdg", "PWD", link)
+	res := in.App(t, "install", "--repo", spec.OrgRepo)
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, " --data-dir "+filepath.Join(w.WorkDir(), "real", "xdg", "checkmuxer")+"`")
+}

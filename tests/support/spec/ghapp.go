@@ -180,6 +180,11 @@ func (w *AppWorld) Elsewhere(t *testing.T) *AppWorld {
 		t.Fatal(err)
 	}
 
+	return w.In(dir)
+}
+
+// In is the world with commands run in dir.
+func (w *AppWorld) In(dir string) *AppWorld {
 	e := *w
 	e.workDir = dir
 
