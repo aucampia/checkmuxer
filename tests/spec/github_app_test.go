@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -73,6 +74,17 @@ func wantNoChanges(t *testing.T, w *spec.AppWorld) {
 
 	if ch := w.GHChanges(t); len(ch) != 0 {
 		t.Errorf("gh changed something: %v", ch)
+	}
+}
+
+// wantOpened checks that the browser was opened on exactly the pages wants
+// names, in any order, since each page is opened in the background.
+func wantOpened(t *testing.T, w *spec.AppWorld, wants ...string) {
+	t.Helper()
+
+	got := slices.Sorted(slices.Values(w.Opened(t)))
+	if want := slices.Sorted(slices.Values(wants)); !slices.Equal(got, want) {
+		t.Errorf("opened %v, want %v in any order", got, want)
 	}
 }
 
