@@ -116,15 +116,25 @@ func (s *appSession) deleteRepoCreds(repo string, vars map[string]string, secret
 // setOrgCreds sets the organization's variables and secret with
 // visibility, all or selected; selected with no repositories yet.
 func (s *appSession) setOrgCreds(org string, app *ghapp.App, key *ghapp.Key, visibility string, existing map[string]string) error {
+	if err := s.setOrgSecret(org, key, visibility); err != nil {
+		return err
+	}
+
+	return s.setOrgVars(org, app, key, visibility, existing)
+}
+
+// setOrgSecret sets the organization's secret to key, as setOrgCreds does.
+func (s *appSession) setOrgSecret(org string, key *ghapp.Key, visibility string) error {
 	args := []string{"secret", "set", secretKey, "--org", org, "--visibility", visibility}
 	if visibility == visibilitySelected {
 		args = append(args, "--no-repos-selected")
 	}
 
-	if err := s.ghChange(gh(args...).withKey(key)); err != nil {
-		return orgCallError(err, "setting "+org+"'s secret")
-	}
+	return orgCallError(s.ghChange(gh(args...).withKey(key)), "setting "+org+"'s secret")
+}
 
+// setOrgVars sets the organization's variables, as setOrgCreds does.
+func (s *appSession) setOrgVars(org string, app *ghapp.App, key *ghapp.Key, visibility string, existing map[string]string) error {
 	for _, kv := range s.shownVarValues(app, key) {
 		_, exists := existing[kv[0]]
 		if err := s.setOrgVariable(org, kv[0], kv[1], visibility, exists); err != nil {

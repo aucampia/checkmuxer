@@ -189,6 +189,12 @@ linters:
           - gosec
         path: ^tests/support/integration/proxy\.go$
         text: "^G70[45]: "
+      # The tests make a directory read-only, 0500, and writable again,
+      # 0700, to fail a command's writes there.
+      - linters:
+          - gosec
+        path: ^tests/
+        text: "^G302: "
       # Deferred Close of files that are read, or of an append-only log:
       # nothing to do if it fails.
       - linters:
