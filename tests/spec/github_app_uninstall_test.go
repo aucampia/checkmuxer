@@ -119,9 +119,9 @@ func TestGitHubAppUninstallOpensTheInstallationsSettingsWhenOtherRepositoriesHav
 	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--forget-key", "--apply")
 	wantExit(t, res, 0)
 
-	if opened := w.Opened(t); len(opened) == 0 || opened[0] != spec.AppServer+"/settings/installations/"+itoa(id) {
-		t.Errorf("opened %v", opened)
-	}
+	wantOpened(t, w,
+		spec.AppServer+"/settings/installations/"+itoa(id),
+		spec.AppServer+"/settings/apps/"+spec.UserAppSlug+"/key_pairs")
 
 	if len(w.Fake.Installations()) != 1 {
 		t.Error("uninstalled the app from every repository")
@@ -177,9 +177,9 @@ func TestGitHubAppUninstallForAWholeOrganization(t *testing.T) {
 		t.Error("the organization's variables are still there")
 	}
 
-	if opened := w.Opened(t); len(opened) == 0 || opened[0] != spec.AppServer+"/organizations/acme/settings/installations/"+itoa(id) {
-		t.Errorf("opened %v", opened)
-	}
+	wantOpened(t, w,
+		spec.AppServer+"/organizations/acme/settings/installations/"+itoa(id),
+		spec.AppServer+"/organizations/acme/settings/apps/"+spec.OrgAppSlug+"/key_pairs")
 
 	wantContains(t, "stdout", res.Stdout, "checkmuxer github app uninstall --repo acme/web --apply")
 }
