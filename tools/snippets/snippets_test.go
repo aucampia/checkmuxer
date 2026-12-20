@@ -204,6 +204,32 @@ func TestOnlyAClosingFenceLineEndsAFencedBlock(t *testing.T) {
 	}
 }
 
+func TestMarkersInAFilledBlockAreLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t, map[string]string{
+		"page.sh": "cat <<'EOF'\n<!-- endSnippet -->\n<!-- snippet: other.sh -->\nEOF\n",
+		"page.md": "<!-- snippet: page.sh -->\n<!-- endSnippet -->\n\nafter\n",
+	})
+
+	if code, _, stderr := runIn(t, root, filepath.Join(root, "page.md")); code != 0 {
+		t.Fatalf("filling exited %d:\n%s", code, stderr)
+	}
+
+	filled := read(t, root, "page.md")
+
+	for _, args := range [][]string{{"-check"}, {}} {
+		code, stdout, stderr := runIn(t, root, append(args, filepath.Join(root, "page.md"))...)
+		if code != 0 || !strings.Contains(stdout, "page.md:1: page.sh: ok\n") {
+			t.Errorf("args %v: exit %d, stdout:\n%s\nstderr:\n%s", args, code, stdout, stderr)
+		}
+	}
+
+	if got := read(t, root, "page.md"); got != filled {
+		t.Errorf("a second fill changed the page to\n%s\nfrom\n%s", got, filled)
+	}
+}
+
 func TestPathsResolveFromThePageWhereverItRuns(t *testing.T) {
 	root := tree(t, map[string]string{
 		"docs/tools/bash/code/checks.sh": "# begin-snippet: tee\necho tee\n# end-snippet\n",
