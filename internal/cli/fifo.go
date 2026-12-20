@@ -258,6 +258,14 @@ func collectorAlive(s *state.Session) bool {
 	return !state.OnThisHost(s.CollectorHost) || state.ProcessRuns(s.CollectorPID)
 }
 
+func (sc *sessionContext) collectorAlive(s *state.Session) bool {
+	if sc.alive != nil {
+		return sc.alive(s)
+	}
+
+	return collectorAlive(s)
+}
+
 // waitForCollector waits for the session's opening begin to start its
 // collector, as when begins run in parallel, or for the collector to
 // record that it couldn't.
@@ -295,9 +303,9 @@ func (sc *sessionContext) signalCollector(s *state.Session) *state.Session {
 		}
 	}
 
-	s = sc.waitFor(s.Key, func(s *state.Session) bool { return s.CollectorStopped || !collectorAlive(s) })
+	s = sc.waitFor(s.Key, func(s *state.Session) bool { return s.CollectorStopped || !sc.collectorAlive(s) })
 
-	if s != nil && !s.CollectorStopped && !collectorAlive(s) {
+	if s != nil && !s.CollectorStopped && !sc.collectorAlive(s) {
 		// It may have recorded collector_stopped between the read and its
 		// exit, so read again now that it can't append any more.
 		s = state.FindByKey(sc.read(), s.Key)
