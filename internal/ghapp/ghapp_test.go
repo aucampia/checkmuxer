@@ -159,6 +159,30 @@ func TestKeyFiles(t *testing.T) {
 		t.Errorf("wrote over what isn't a key: %q, %v", got, err)
 	}
 
+	// Nor is a key with more around it, which a write would lose.
+	for name, data := range moreThanAKey(first.PEM, other.PEM) {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := ghapp.ReplaceKeyFile(path, third, first.Fingerprint); !isSlotTaken(err, "") {
+			t.Errorf("ReplaceKeyFile over %s = %v", name, err)
+		}
+
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, data) {
+			t.Errorf("wrote over %s: %q, %v", name, got, err)
+		}
+	}
+
+	// A key with only space around it is a key.
+	if err := os.WriteFile(path, append(append([]byte("\n"), first.PEM...), "\n\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ghapp.ReplaceKeyFile(path, third, first.Fingerprint); err != nil {
+		t.Errorf("ReplaceKeyFile over a key with space around it = %v", err)
+	}
+
 	// A link to nothing isn't a key either.
 	link := path + ".link"
 	if err := os.Symlink(path+".nowhere", link); err != nil {
@@ -189,6 +213,16 @@ func TestKeyFiles(t *testing.T) {
 
 	if _, err := ghapp.ReadKeyFile(path + ".missing"); err == nil {
 		t.Error("read a missing key file")
+	}
+}
+
+// moreThanAKey is slots holding key with something else, which a write
+// would lose.
+func moreThanAKey(key, other []byte) map[string][]byte {
+	return map[string][]byte{
+		"a key and another":         append(append([]byte{}, key...), other...),
+		"a key with text after it":  append(append([]byte{}, key...), "notes\n"...),
+		"a key with text before it": append([]byte("notes\n"), key...),
 	}
 }
 
@@ -261,6 +295,20 @@ func TestKeyring(t *testing.T) {
 
 	if got, err := kr.Get(account); err != nil || got.Fingerprint != other.Fingerprint {
 		t.Errorf("Get after replacing = %+v, %v", got, err)
+	}
+
+	for name, data := range moreThanAKey(other.PEM, key.PEM) {
+		if err := keyring.Set(ghapp.KeyringService, account, string(data)); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := kr.Put(account, key, other.Fingerprint); !isSlotTaken(err, "") {
+			t.Errorf("Put over %s = %v", name, err)
+		}
+
+		if got, err := keyring.Get(ghapp.KeyringService, account); err != nil || got != string(data) {
+			t.Errorf("wrote over %s: %q, %v", name, got, err)
+		}
 	}
 
 	for range 2 {

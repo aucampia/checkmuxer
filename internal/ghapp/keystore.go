@@ -1,6 +1,8 @@
 package ghapp
 
 import (
+	"bytes"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -137,10 +139,16 @@ func (e *SlotTakenError) Error() string {
 	return e.Where + " holds the key " + e.Found + " already"
 }
 
-// checkSlot says whether a slot holding pem may take a key: when pem is a
-// key whose fingerprint is one of may.
-func checkSlot(where string, pem []byte, may []string) error {
-	key, err := ParseKey(pem, "")
+// checkSlot says whether a slot holding data may take a key: when data is
+// one key, and nothing else, whose fingerprint is one of may.
+func checkSlot(where string, data []byte, may []string) error {
+	// ParseKey reads the first PEM block alone, yet a write loses the rest.
+	data = bytes.TrimSpace(data)
+	if block, rest := pem.Decode(data); block == nil || len(rest) > 0 || !bytes.HasPrefix(data, []byte("-----BEGIN ")) {
+		return &SlotTakenError{Where: where}
+	}
+
+	key, err := ParseKey(data, "")
 	if err != nil {
 		return &SlotTakenError{Where: where}
 	}
