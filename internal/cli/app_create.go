@@ -632,6 +632,26 @@ func (s *appSession) appsURL(reg *registration) string {
 	return s.server + "/settings/apps"
 }
 
+// keepOrgHolder records, on the app still unfinished, that the organization
+// holds its key, when putting it there set the organization's secret before
+// failing, so that running it again knows the secret is the app's; even
+// after a rate limit, since a change made it so. It returns err, with a
+// failure to save.
+func (s *appSession) keepOrgHolder(reg *registration, rec *appRecord, app, finished *ghapp.App, key *ghapp.Key, err error) error {
+	k := finished.Key(key.Fingerprint)
+	if reg.store != ghapp.StoreOrg || k == nil || !slices.ContainsFunc(k.Holders, func(h string) bool { return equalOwner(h, reg.owner) }) {
+		return err
+	}
+
+	app.AddHolder(key.Fingerprint, reg.owner)
+
+	if serr := s.saveRecordOfChanges(rec); serr != nil {
+		return errors.Join(err, serr)
+	}
+
+	return err
+}
+
 // finishCreate finishes what an earlier create left unfinished: it puts
 // the key that create left in a file in the key store, records the app with
 // that store, and deletes the file.
@@ -679,7 +699,8 @@ func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
 		finished.EnsureKey(key.Fingerprint).Stored = true
 	default:
 		if err := s.putInStore(reg, &finished, key); err != nil {
-			return fmt.Errorf("putting the key in key store %s failed, so it is still in %s; run this again to finish: %w", reg.store, path, err)
+			return fmt.Errorf("putting the key in key store %s failed, so it is still in %s; run this again to finish: %w",
+				reg.store, path, s.keepOrgHolder(reg, rec, app, &finished, key, err))
 		}
 	}
 
