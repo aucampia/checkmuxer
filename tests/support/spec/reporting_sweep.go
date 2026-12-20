@@ -289,7 +289,17 @@ func (c ReportingCase) left(r reportingRun) []string {
 		}
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(made)) {
+	// The summary lists each check the journal started, with ➖ for one
+	// never created.
+	started := maps.Clone(made)
+
+	for _, rec := range r.journal {
+		if rec.Event == state.EventStart || rec.Event == state.EventOpened {
+			started[rec.Name] = made[rec.Name]
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(started)) {
 		if made[name] > 1 {
 			problems = append(problems, fmt.Sprintf("B16 state: made %d check runs %s, want one", made[name], name))
 		}
