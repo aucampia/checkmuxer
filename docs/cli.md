@@ -149,9 +149,10 @@ through `gh`, and share these rules:
   line that starts `Required user action:`. A change on this computer is
   echoed as it is made, as in `deleting the key file ...`.
 - A command it suggests acts on the same host and App record as the command
-  that printed it, run as printed from any directory. It starts the way
+  that printed it, from whichever directory it runs. It starts the way
   checkmuxer was run: `checkmuxer` from `PATH`, a path such as `./checkmuxer`
-  as typed, or `go run .` for a binary that `go run` built. It ends with
+  as typed, or `go run .` for a binary that `go run` built, and those last
+  two still run only from the directory the first ran in. It ends with
   `--hostname HOST`, wherever the host came from, and with
   `--data-dir DIR`, the data directory as an absolute path, unless that is
   the default, `~/.local/share/checkmuxer` under an absolute `HOME`, and
