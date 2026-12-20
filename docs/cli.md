@@ -537,8 +537,9 @@ the install goes on by itself. Before registering, it checks what `install`
 would stop on, such as a repository secret of its own, so no app is made that
 can't be installed. When the install fails or is interrupted after the app is
 registered, a key of store `none` is written to the default `file` path, and it
-prints the `install` command that finishes the job. Without a repository it only
-creates the app, and `none` is refused.
+prints the `install` command that finishes the job, which names the app with
+`--app-client-id` when the App record couldn't be saved. Without a repository it
+only creates the app, and `none` is refused.
 
 - **`--owner ORG`**, **`--name NAME`**, **`--key-file PATH`**: as for
   `create`.
