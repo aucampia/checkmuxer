@@ -5,44 +5,42 @@ Settled design decisions, each with its reason and the options set aside.
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place
 steps are defined. A checkmuxer config file listing checks was set aside
-until a need for it shows up. Settled 2026-12-11.
+until a need for it shows up.
 
 **Check runs only**: `run` reports through the Checks API alone. Reporting
 through the commit status API, for tokens that can write statuses but not
 checks, such as a personal access token outside Actions, was set aside for
 now and is to be explored later. Statuses carry only a state, a short
 description and a link, with no output or annotations.
-Settled 2026-12-11.
 
 **No `declare`**: a `declare NAME...` command, showing every check as
 queued from the start of the job for `run` and `begin` to claim by name, was
 dropped. It isn't worth its cost: checks a job declares but never runs stay
 queued unless `finalize` runs, which it can't when the runner dies, and
 queued checks block merging when they are required. Each check appears when
-it starts instead. Settled 2026-12-11.
+it starts instead.
 
 **No annotations from plain tool output**: problem-matcher-like patterns
 turning lines such as `file:line:col: message` into annotations were
 dropped. Annotations come from `--findings-format sarif` and `gitlab`, from
-tools that write those. Settled 2026-12-11.
+tools that write those.
 
 **No `::group::` wrapping, for now**: checkmuxer doesn't wrap the output it
 echoes to the job log in `::group::` lines. The runner can, as
 `task --output group` does, and Actions doesn't nest groups, so checkmuxer's
 would clash with the runner's. Keeping parallel checks' groups apart would
 also mean buffering each check's output until it ends. Each check's output
-is in its own check run as well. Settled 2026-12-11.
+is in its own check run as well.
 
 **A GitHub App, not a personal access token**: `GITHUB_TOKEN` can report,
 but its check runs land in whichever `github-actions` suite comes first on
 the sha, which can be another workflow's. No personal access token can create
 check runs. So checkmuxer supports a GitHub App of its own, set up with
 `github app setup`, and makes no personal access tokens.
-Settled 2026-12-11.
 
 **`begin` and `end`**: one check can cover several commands, a pipeline or a
 script, which a command prefix can't. A private port left four tasks
-unreported for want of it. Settled 2026-12-11.
+unreported for want of it.
 
 **Output between `begin` and `end` through `tee` first**: commands pipe their
 output, with `2>&1 |`, into `checkmuxer tee NAME`, which echoes it to the job
@@ -53,14 +51,14 @@ background collector, which keeps the streams apart at the cost of exact order,
 followed as an option, `begin --fifo`. An fd pair the shell redirects into for a
 whole stretch was set aside: go-task's shell rejects fds above 2, each `cmds:`
 entry is a fresh shell, and a child process can't redirect its parent's fds
-anyway. Settled 2026-12-11.
+anyway.
 
 **`--format sarif|gitlab` and `--code-scanning`**, `--format` now
 `--findings-format`: findings come as SARIF or
 as GitLab Code Quality JSON, which ty emits, and become annotations either
 way. Uploading SARIF to code scanning is a separate flag, since private
 repositories need GitHub Code Security for it. This replaces `--sarif`, as
-a private port of the script found it needed. Settled 2026-12-11.
+a private port of the script found it needed.
 
 **Findings fail the exit code too**: with `--findings-format`, a command that
 exits 0 with findings, or with output that isn't the format, makes `run` exit 1,
@@ -69,7 +67,7 @@ with findings, and keeping their 0 would pass the job while its check failed.
 Annotations stop at 1,000, 20 requests, so a tool with thousands of findings
 doesn't use up the rate limit; the summary says so. Each SARIF run uploaded
 without an `automationDetails.id` gets the check's name as one, so two checks
-running one tool don't replace each other's alerts. Settled 2026-12-11.
+running one tool don't replace each other's alerts.
 
 **Sessions scoped by session id**: `begin`, `tee`, `fifo` and `end` find each
 other by check name and scope, which is the session id with its leader's
@@ -79,14 +77,14 @@ mise and npm change it between commands. Two runs of one check in one scope
 share a session, which fails if either fails, rather than guessing which
 `end` belongs to which `begin`. Without reporting nothing is tracked at all,
 so local runs in several terminals can't collide. See
-[`state.md`](state.md). Settled 2026-12-11.
+[`state.md`](state.md).
 
 **No tool icons**: per-tool icons in a PR's checks list were wanted, but the
 Checks API has no icon field on a check run, and the list shows the GitHub
 App's own avatar
 ([check runs](https://docs.github.com/en/rest/checks/runs)). Icons only on
 the check run's page or in the step summary, an emoji in the check name, and
-a database of tools and their icons were set aside. Settled 2026-12-11.
+a database of tools and their icons were set aside.
 
 **Libraries**: chosen on 2026-12-11 with the oss-health scores, out of 100,
 then.
@@ -111,14 +109,12 @@ then.
   of their fields are read. `caarlos0/env` (74) and `owenrumney/go-sarif`
   (60, two committers) were set aside.
 
-Settled 2026-12-11.
-
 **Retrying requests that aren't idempotent**: a request that failed in
 transit, or got a 5xx, is retried even when it creates something, such as a
 check run. GitHub may have made the check run before the failure, so a retry
 can leave a duplicate `in_progress` one, which `finalize` doesn't know of.
 That is rarer and less harmful than losing the check run, which not retrying
-would do. Settled 2026-12-11.
+would do.
 
 **stdout and stderr kept apart**: `run` gives the command a pipe for stdout
 and one for stderr, copied to checkmuxer's own stdout and stderr, and both
@@ -127,7 +123,7 @@ merged stderr into stdout, which kept their order exactly but sent stderr
 wherever stdout was redirected, so `checkmuxer run -- tool > out.json` would
 have put the tool's warnings in the JSON. Without reporting, the command
 gets checkmuxer's stdout and stderr as they are, so a terminal stays a
-terminal. Settled 2026-12-11.
+terminal.
 
 **FIFO output live, except under mise**: the `begin --fifo` collector
 echoes what it reads to the job log live, through the stdout and stderr
@@ -141,8 +137,7 @@ there the collector holds no pipe and `end` prints the output.
 Actions runner waits up to 5 seconds for a step's pipes after its shell
 exits
 ([`ProcessInvoker.cs`](https://github.com/actions/runner/blob/main/src/Runner.Sdk/ProcessInvoker.cs)),
-which only costs time when `end` never ran. Settled 2026-12-11 with the
-operator, who asked for both.
+which only costs time when `end` never ran.
 
 **Signal traps beside every `EXIT` trap**: the examples that end a check
 from an `EXIT` trap also trap `HUP`, `INT` and `TERM` with `exit 129`, `exit
@@ -153,12 +148,10 @@ a cancelled run as `success`, and busybox doesn't run it at all. With the
 traps, both run it with the signal's code, and `end` reports `cancelled`,
 which it now also does for 129. mise 2026.12.3 sends `SIGTERM` to a task's
 process group when another task fails, which is how this came to light.
-Settled 2026-12-11.
 
 **Runnable examples**: each supported tool has an example under `examples/`,
 with fake tools and the fake GitHub API of `github fake`, which
-`docs/usage.md` quotes, with a spec test keeping the quotes in step. Asked
-for by the operator 2026-12-11.
+`docs/usage.md` quotes, with a spec test keeping the quotes in step.
 
 **Spec tests test methods, examples run locally**: the spec tests test each
 way of using checkmuxer, `run`, `begin`, `tee` and `end`, FIFOs and `eval`,
@@ -169,7 +162,6 @@ examples. `task examples` runs the examples and fails if a report changed;
 Running it is left to people and agents, before a PR that changes how
 checks are reported, run or named, and after any large change. A scheduled
 or manual workflow running it is the way back if examples break unnoticed.
-Settled with the operator 2026-12-19.
 
 **The fake GitHub API ships as `github fake`**: the fake that the examples
 and spec tests run against is part of checkmuxer, as `github fake run` and
@@ -180,7 +172,7 @@ temporary file by default, so a run always leaves one to look at and two
 runs never share one, and `--no-report` turns it off. The fake logs each
 request it gets, can fail requests on demand to show checkmuxer's retries,
 poses as any repository and commit, and reports code scanning uploads and
-JSON as well. Settled with the operator 2026-12-12.
+JSON as well.
 
 **Colour, and a line on each check's result**: checkmuxer colours what it prints
 for people, on a terminal and under GitHub Actions too, whose job log renders
@@ -188,7 +180,7 @@ colour, with `NO_COLOR`, `FORCE_COLOR` and `--color` to choose, spelt as other
 tools spell them. It prints a line on each check's result whether colour is on
 or not, and `run` prints it also when it doesn't report, so a local run shows
 each check's result too. Help stays plain: kong has no colour, and working
-around that wasn't wanted. Settled with the operator 2026-12-12.
+around that wasn't wanted.
 
 **`--findings-format` and `--findings-file`**: `run --format` is renamed
 `--findings-format`, as `--format` didn't say what it is the format of, and
@@ -198,5 +190,4 @@ under Maven and Gradle. "Findings" is checkmuxer's word for what it reads
 from the document; "results", SARIF's word, would clash with the result
 line, and "report" is `github fake`'s. `--format` goes without an alias,
 as checkmuxer has no release yet. A file older than the command counts as
-not written, so a stale report never decides a check. Settled with the
-operator 2026-12-13.
+not written, so a stale report never decides a check.

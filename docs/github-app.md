@@ -55,7 +55,7 @@ Apps and keys:
   once. The last key can't be deleted until another is made, and an app can
   have up to 25.
 - The manifest flow may send the browser back to `http://127.0.0.1`, as the
-  first run of `setup` showed on 2026-12-11.
+  first run of `setup` showed.
 
 Installations:
 
