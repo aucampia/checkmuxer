@@ -23,6 +23,12 @@ and how it is built is in [SPEC.md](./SPEC.md).
   their helpers in `tests/support/integration/`.
 - `examples/` — runnable examples for each supported runner, with their
   committed reports; see [`examples/README.md`](examples/README.md).
+- `docs/tools/TOOL/code/` — the doc examples, whose regions the code blocks
+  of the pages in `docs/tools/` and `docs/integration.md` are copied from,
+  between `<!-- snippet: ... -->` and `<!-- endSnippet -->`. Change the code
+  here, not on the page, and `task fix`, or `task snippets:fix`, copies it
+  in; `task check` fails on a block that doesn't match.
+- `tools/snippets/` — the command that copies and checks those blocks.
 
 ## Setup
 
@@ -55,6 +61,10 @@ Run `task --list` for every task. The everyday ones:
   and fail if any report changed, so the change can be checked and
   committed. Run it before a PR that changes how checks are reported, run
   or named, and after any large change.
+- `task doc-examples`: the same for the doc examples in
+  `docs/tools/TOOL/code/`, writing their reports to `reports/` there; and
+  `task doc-example:go-task:gha:exec -- task docs-tee` runs one, as
+  `example:` does.
 - `task check:slow`: the slow checks, such as external links.
 - `task example:go-task:gha:exec -- task validate`: run an example in
   [`examples/`](examples/) against the fake GitHub API, or with `local` in

@@ -101,20 +101,25 @@ Each command between them sends its output to the check one of two ways.
 **Piped into `tee`**: the commands pipe their output into
 `checkmuxer tee NAME`, which puts it in the check run. One pipe keeps stdout
 and stderr in the order they were written, and `set -o pipefail` keeps the
-command's own exit code:
+command's own exit code. Here and below, each check is a function of a bash
+script in strict mode, run in a subshell of its own so that its traps and
+redirects end with it, as [Bash](tools/bash.md) runs them:
 
-```sh
-set -Eeuo pipefail
-checkmuxer begin docs
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'checkmuxer end docs "$?"' EXIT
-{
-    uv sync --group docs
-    sphinx-build -W -b html docs build/html
-} 2>&1 | checkmuxer tee docs
+<!-- snippet: tools/bash/code/checks.sh#bracket-tee -->
+```bash
+docs_tee() {
+    checkmuxer begin docs-tee
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'checkmuxer end docs-tee "$?"' EXIT
+    {
+        uv sync --group docs
+        sphinx-build -W -b html docs build/html
+    } 2>&1 | checkmuxer tee docs-tee
+}
 ```
+<!-- endSnippet -->
 
 **Redirected into FIFOs**: `begin --fifo NAME` instead opens a FIFO for
 stdout and one for stderr, which `checkmuxer fifo NAME stdout|stderr` names,
@@ -153,29 +158,36 @@ once, for the rest of the script, rather than on each command. After
 `exec`, and puts them back in the `EXIT` trap before `end`. There is no pipe
 and no subshell, so variables survive and no `pipefail` is needed:
 
-```sh
-checkmuxer begin --fifo docs
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs "$rc"' EXIT
-exec 3>&1 4>&2 \
-    >>"$(checkmuxer fifo docs stdout)" \
-    2>>"$(checkmuxer fifo docs stderr)"
-uv sync --group docs
-sphinx-build -W -b html docs build/html
+<!-- snippet: tools/bash/code/checks.sh#redirect-exec -->
+```bash
+docs_fifo() {
+    checkmuxer begin --fifo docs-fifo
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"' EXIT
+    exec 3>&1 4>&2 \
+        >>"$(checkmuxer fifo docs-fifo stdout)" \
+        2>>"$(checkmuxer fifo docs-fifo stderr)"
+    uv sync --group docs
+    sphinx-build -W -b html docs build/html
+}
 ```
+<!-- endSnippet -->
 
 `begin --fifo --eval NAME` prints that `exec` and those traps as shell code,
 so `eval` does the setup in one line. It sets no shell options, so `set -e`
 stops the script at its first failure, whose exit code the trap passes on:
 
-```sh
-set -Eeuo pipefail
-eval "$(checkmuxer begin --fifo --eval docs-eval)"
-uv sync --group docs
-sphinx-build -W -b html docs build/html
+<!-- snippet: tools/bash/code/checks.sh#redirect-eval -->
+```bash
+docs_eval() {
+    eval "$(checkmuxer begin --fifo --eval docs-eval)"
+    uv sync --group docs
+    sphinx-build -W -b html docs build/html
+}
 ```
+<!-- endSnippet -->
 
 It prints, with the FIFOs' paths:
 

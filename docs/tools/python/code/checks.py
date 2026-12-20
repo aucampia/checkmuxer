@@ -15,6 +15,13 @@ CHECKS: dict[str, Command] = {
 
 def run_check(name: str, command: Command) -> int:
     return subprocess.run(["checkmuxer", "run", "--name", name, "--", *command], check=False).returncode
+
+
+def run_checks() -> bool:
+    failed = False
+    for name, command in CHECKS.items():
+        failed |= run_check(name, command) != 0
+    return failed
 # end-snippet
 
 
@@ -86,7 +93,6 @@ def docs_check() -> int:
 # end-snippet
 
 
-# begin-snippet: main
 DOCS: list[Command] = [
     ["uv", "sync", "--group", "docs"],
     ["sphinx-build", "-W", "-b", "html", "docs", "build/html"],
@@ -94,9 +100,7 @@ DOCS: list[Command] = [
 
 
 def main() -> int:
-    failed = False
-    for name, command in CHECKS.items():
-        failed |= run_check(name, command) != 0
+    failed = run_checks()
     failed |= bracketed_check("docs-tee", DOCS) != 0
     failed |= bracketed_fifo_check("docs-fifo", DOCS) != 0
     failed |= docs_check() != 0
@@ -105,4 +109,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-# end-snippet

@@ -12,6 +12,7 @@ commands simplest.
 go-task doesn't export the task's name to the environment, so a var takes it
 from `{{.TASK}}` and gives the prefix:
 
+<!-- snippet: go-task/code/Taskfile.yml#wrap -->
 ```yaml
 version: '3'
 
@@ -22,15 +23,19 @@ vars:
 
 tasks:
   validate:
+    desc: Run the checks in parallel
     deps: [lint, test]
   lint:
+    desc: Lint
     cmds:
       - '{{.CM}} ruff check .'
   test:
+    desc: Run the unit and integration tests, as a check each
     cmds:
       - checkmuxer run --name test-unit -- pytest tests/unit
       - checkmuxer run --name test-integration -- pytest tests/integration
 ```
+<!-- endSnippet -->
 
 The checks appear as `lint`, `test-unit` and `test-integration`; a task with
 more than one command names each. `validate` runs the checks in parallel,
@@ -45,16 +50,18 @@ doesn't reach a script handed to another shell, and the quoted `'SCRIPT'`
 keeps the shell from expanding anything in it; go-task still expands
 `{{...}}` in it first:
 
+<!-- snippet: go-task/code/Taskfile.yml#pipeline -->
 ```yaml
-tasks:
-  shellcheck:
-    cmds:
-      - |
-        {{.CM}} bash <<'SCRIPT'
-        set -Eeuo pipefail
-        git ls-files '*.sh' | xargs shellcheck --severity=error
-        SCRIPT
+shellcheck:
+  desc: Check the shell scripts, a pipeline as one check
+  cmds:
+    - |
+      {{.CM}} bash <<'SCRIPT'
+      set -Eeuo pipefail
+      git ls-files '*.sh' | xargs shellcheck --severity=error
+      SCRIPT
 ```
+<!-- endSnippet -->
 
 A command in an `sh:` var runs while the task's vars are resolved, before any
 of its `cmds:`, so a failure there can't be reported as a check: it has to
@@ -68,17 +75,19 @@ traps. Each `cmds:` entry runs in a shell of its own, so each pipes into
 `tee` itself, and the Taskfile's `set: [pipefail]` keeps each command's exit
 code through the pipe:
 
+<!-- snippet: go-task/code/Taskfile.yml#bracket-tee -->
 ```yaml
-tasks:
-  docs:
-    vars:
-      TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
-    cmds:
-      - checkmuxer begin {{shellQuote .TASK}}
-      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
-      - uv sync --group docs {{.TEE}}
-      - sphinx-build -W -b html docs build/html {{.TEE}}
+docs-tee:
+  desc: Build the docs, the commands piped into checkmuxer tee
+  vars:
+    TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
+  cmds:
+    - checkmuxer begin {{shellQuote .TASK}}
+    - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+    - uv sync --group docs {{.TEE}}
+    - sphinx-build -W -b html docs build/html {{.TEE}}
 ```
+<!-- endSnippet -->
 
 A command that doesn't pipe into `tee` still counts towards the check's
 conclusion, but its output shows only in the job log.
@@ -86,36 +95,40 @@ conclusion, but its output shows only in the job log.
 With `begin --fifo`, each command redirects into the FIFOs instead, which
 keeps stdout and stderr apart:
 
+<!-- snippet: go-task/code/Taskfile.yml#bracket-fifo -->
 ```yaml
-tasks:
-  docs:
-    vars:
-      IO: >-
-        >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
-    cmds:
-      - checkmuxer begin --fifo {{shellQuote .TASK}}
-      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
-      - uv sync --group docs {{.IO}}
-      - sphinx-build -W -b html docs build/html {{.IO}}
+docs-fifo:
+  desc: Build the docs, each command redirected into the FIFOs
+  vars:
+    IO: >-
+      >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
+  cmds:
+    - checkmuxer begin --fifo {{shellQuote .TASK}}
+    - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+    - uv sync --group docs {{.IO}}
+    - sphinx-build -W -b html docs build/html {{.IO}}
 ```
+<!-- endSnippet -->
 
 ## Redirecting a script
 
 go-task's own shell rejects file descriptors above 2, which the redirect
 needs, so the check goes to `bash` through a heredoc as one `cmds:` entry:
 
+<!-- snippet: go-task/code/Taskfile.yml#redirect -->
 ```yaml
-tasks:
-  docs:
-    cmds:
-      - |
-        bash <<'SCRIPT'
-        set -Eeuo pipefail
-        eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
-        uv sync --group docs
-        sphinx-build -W -b html docs build/html
-        SCRIPT
+docs-eval:
+  desc: Build the docs, the whole script redirected into the FIFOs
+  cmds:
+    - |
+      bash <<'SCRIPT'
+      set -Eeuo pipefail
+      eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
+      uv sync --group docs
+      sphinx-build -W -b html docs build/html
+      SCRIPT
 ```
+<!-- endSnippet -->
 
 ## Example
 
@@ -128,3 +141,8 @@ task example:go-task:gha:exec -- task validate
 task example:go-task:gha:exec -- task --concurrency 1 validate
 task example:go-task:gha:exec -- task docs-fifo
 ```
+
+The code above is copied from
+[`go-task/code/Taskfile.yml`](go-task/code/Taskfile.yml), which runs the same
+way, with `task doc-example:go-task:gha:exec`, and with `task doc-examples`
+along with the other pages' code.

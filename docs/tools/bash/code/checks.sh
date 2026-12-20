@@ -13,6 +13,20 @@ test() { checkmuxer run --name test -- pytest tests; }
 shellcheck_() {
     checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 }
+
+run_checks() {
+    local check status=0
+    for check in "$@"; do
+        set +e
+        (
+            set -e
+            "${check}"
+        )
+        [[ $? -eq 0 ]] || status=1
+        set -e
+    done
+    return "${status}"
+}
 # end-snippet
 
 # begin-snippet: bracket-tee
@@ -52,16 +66,4 @@ docs_eval() {
 }
 # end-snippet
 
-# begin-snippet: run
-status=0
-for check in lint test shellcheck_ docs_tee docs_fifo docs_eval; do
-    set +e
-    (
-        set -e
-        "${check}"
-    )
-    [[ $? -eq 0 ]] || status=1
-    set -e
-done
-exit "${status}"
-# end-snippet
+run_checks lint test shellcheck_ docs_tee docs_fifo docs_eval

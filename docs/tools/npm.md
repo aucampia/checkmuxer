@@ -14,13 +14,16 @@ wrapping a script of its own does the same.
 given. A script that makes two checks names them, and several commands that
 make one check go in a script of their own, which the check's script wraps:
 
+<!-- snippet: npm/code/package.jsonc -->
 ```json
 {
+  "private": true,
   "scripts": {
-    "validate": "run-p --continue-on-error lint test docs",
+    "validate": "run-p --continue-on-error lint test docs docs-eval",
     "lint": "checkmuxer run -- ruff check .",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
     "docs": "checkmuxer run -- npm run -s docs:build",
+    "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
     "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html"
   },
   "devDependencies": {
@@ -28,6 +31,7 @@ make one check go in a script of their own, which the check's script wraps:
   }
 }
 ```
+<!-- endSnippet -->
 
 `run-p` from [npm-run-all2](https://github.com/bcomnes/npm-run-all2) runs the
 checks in parallel, and `--continue-on-error` carries on after a failure so
@@ -40,9 +44,11 @@ every check reports, which chaining them with `&&` wouldn't;
 and its `EXIT` trap ends it when the script's shell exits, after a failure
 too:
 
+<!-- snippet: npm/code/package.jsonc#redirect -->
 ```json
-"docs": "eval \"$(checkmuxer begin --fifo --eval docs)\" && npm run -s docs:build"
+"docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
 ```
+<!-- endSnippet -->
 
 ## Example
 
@@ -53,3 +59,8 @@ these, and runs against a fake GitHub API with:
 task example:npm:gha:exec -- npm run -s validate
 task example:npm:gha:exec -- npm run -s docs-eval
 ```
+
+The code above is copied from
+[`npm/code/package.jsonc`](npm/code/package.jsonc), which runs the same way,
+with `task doc-example:npm:gha:exec`, and with `task doc-examples` along with
+the other pages' code.
