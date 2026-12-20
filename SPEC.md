@@ -56,8 +56,8 @@ called from inside a CI job: `run` wraps a command, `begin`, `tee` and `end`
 bracket several, and `finalize` closes the job. They share
 nothing but the journal in the state directory, and reach GitHub through the
 REST API with a token picked from the environment or minted from a GitHub
-App's key. The `github app` commands run outside CI, through `gh`, and keep
-an App record of each owner's app in the data directory.
+App's key. The `github app` commands run outside CI, with `gh`'s login, and
+keep an App record of each owner's app in the data directory.
 
 ## Open questions
 

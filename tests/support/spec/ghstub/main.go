@@ -6,8 +6,8 @@
 //     line of its arguments and what it read on stdin.
 //   - CHECKMUXER_SPEC_GH_LOGIN, CHECKMUXER_SPEC_GH_SCOPES: gh's user and
 //     its token's scopes, as gh auth status gives them.
-//   - CHECKMUXER_SPEC_GH_HOSTS: the hosts gh is logged in to, comma
-//     separated; github.example when unset.
+//   - CHECKMUXER_SPEC_GH_HOSTS: the hosts gh is logged in to, and has a
+//     token for, comma separated; github.example when unset.
 //   - CHECKMUXER_SPEC_GH_REPO: the working directory's repository, as gh
 //     repo view gives it, and CHECKMUXER_SPEC_GH_DEFAULT_REPO, as gh repo
 //     set-default --view does, or CHECKMUXER_SPEC_GH_DEFAULT_REPO_ERROR, its
@@ -30,6 +30,7 @@ import (
 
 const (
 	defaultHost = "github.example"
+	stubOAuth   = "gho_spec_stub"
 	cmdSecret   = "secret"
 	subSet      = "set"
 )
@@ -151,6 +152,8 @@ func run(args []string, stdin []byte) ([]byte, error) {
 	switch {
 	case len(pos) >= 2 && pos[0] == "auth" && pos[1] == "status":
 		return authStatus(one(fl, "--hostname", "-h"))
+	case len(pos) >= 2 && pos[0] == "auth" && pos[1] == "token":
+		return authToken(one(fl, "--hostname", "-h"))
 	case len(pos) >= 2 && pos[0] == "repo" && pos[1] == "view":
 		return repoView()
 	case len(pos) >= 2 && pos[0] == "repo" && pos[1] == "set-default":
@@ -211,6 +214,27 @@ func authStatus(hostname string) ([]byte, error) {
 	return json.Marshal(map[string]any{"hosts": out})
 }
 
+// authToken is the token of a host gh is logged in to, which the fake
+// accepts as gh's.
+func authToken(hostname string) ([]byte, error) {
+	hosts := os.Getenv("CHECKMUXER_SPEC_GH_HOSTS")
+	if hosts == "" {
+		hosts = defaultHost
+	}
+
+	if hostname == "" {
+		hostname = host()
+	}
+
+	for h := range strings.SplitSeq(hosts, ",") {
+		if h == hostname {
+			return []byte(stubOAuth + "\n"), nil
+		}
+	}
+
+	return nil, errors.New("no oauth token found for " + hostname)
+}
+
 func repoView() ([]byte, error) {
 	repo := os.Getenv("CHECKMUXER_SPEC_GH_REPO")
 	if repo == "" {
@@ -246,7 +270,7 @@ func call(method, path string, body any) ([]byte, error) {
 		return nil, err
 	}
 
-	req.Header.Set("Authorization", "token gho_spec_stub")
+	req.Header.Set("Authorization", "token "+stubOAuth)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req) //nolint:gosec // The fake the tests start.

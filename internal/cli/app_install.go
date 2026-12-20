@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 // The key sources, as --key-source names them, and file for --key-file.
@@ -433,7 +434,7 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 			// A key the secret is to hold must be one GitHub accepts; only
 			// a key held just to check the installation, or a call that
 			// didn't reach GitHub, can give way to the browser.
-			if se, ok := errors.AsType[*ghapp.StatusError](err); ok && se.Status == http.StatusUnauthorized && p.pollKey == p.key {
+			if github.Status(err) == http.StatusUnauthorized && p.pollKey == p.key {
 				return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", p.key.Fingerprint, full, p.app.Slug, err)
 			}
 
@@ -1018,7 +1019,7 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 
 	// A repository the secret is visible to already keeps it, even when the
 	// listing leaves it out.
-	ids, err := s.orgSelectedRepos(org, "secrets", secretKey)
+	ids, err := s.orgSelectedRepos(org, kindSecrets, secretKey)
 	if err != nil {
 		return err
 	}

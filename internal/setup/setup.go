@@ -20,7 +20,6 @@ import (
 
 	gh "github.com/google/go-github/v93/github"
 
-	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
 )
 
@@ -250,11 +249,11 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 
 	// The code works once, so the client waits out a short rate limit here
 	// rather than lose the app's id and key; a longer one is returned as a
-	// ghapp.RateLimitError, for the session.
+	// github.RateLimitError, for the session.
 	cfg, _, err := client.Apps.CompleteAppManifest(ctx, code)
 	if err != nil {
 		if until, ok := rateLimited(err); ok {
-			err = &ghapp.RateLimitError{Call: "POST /app-manifests/CODE/conversions", Until: until}
+			err = &github.RateLimitError{Call: "POST /app-manifests/CODE/conversions", Until: until}
 		}
 
 		return App{}, fmt.Errorf("%w: %w", ErrNoCredentials, err)

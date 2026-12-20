@@ -179,6 +179,16 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/cli/app_(session|gh)\.go$
+      # Their tests set up files and commands for the session to find.
+      - linters:
+          - forbidigo
+        path: ^internal/cli/app_[^/]+_test\.go$
+      # The integration tests' API proxy passes each call's path on to
+      # GitHub's API, a fixed host, and GitHub's answer back, as its job is.
+      - linters:
+          - gosec
+        path: ^tests/support/integration/proxy\.go$
+        text: "^G70[45]: "
       # Deferred Close of files that are read, or of an append-only log:
       # nothing to do if it fails.
       - linters:

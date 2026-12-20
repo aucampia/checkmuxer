@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,8 +10,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 // ghCmd is one gh command: its arguments, and the key it reads on stdin.
@@ -70,11 +71,11 @@ func (e *ghError) Error() string {
 // "MESSAGE (HTTP 403)", and secret and variable as "HTTP 403: MESSAGE (URL)".
 var httpStatus = regexp.MustCompile(`\bHTTP (\d{3})\b`)
 
-// isStatus says whether err is a gh api call GitHub answered with status.
+// isStatus says whether err is a call GitHub answered with status.
 func isStatus(err error, status int) bool {
 	var ge *ghError
 
-	return errors.As(err, &ge) && ge.status == status
+	return errors.As(err, &ge) && ge.status == status || github.Status(err) == status
 }
 
 func isNotFound(err error) bool { return isStatus(err, 404) }
@@ -84,7 +85,7 @@ func isNotFound(err error) bool { return isStatus(err, 404) }
 func needsAdminOrg(err error) bool {
 	var ge *ghError
 
-	return errors.As(err, &ge) && strings.Contains(ge.stderr, "admin:org")
+	return errors.As(err, &ge) && strings.Contains(ge.stderr, "admin:org") || github.NeedsScope(err, "admin:org")
 }
 
 // ghRunner runs gh against one host, one command at a time.
@@ -93,7 +94,7 @@ type ghRunner struct {
 	environ []string
 	// limits gets the rate limit a command hits, and refuses every command
 	// after it.
-	limits *ghapp.RateLimits
+	limits *github.RateLimits
 	// trace gets the commands that only read, and what they print, with
 	// --verbose; nil otherwise.
 	trace func(line string)
@@ -135,7 +136,7 @@ func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
 	}
 
 	if rateLimitedGH(ge) {
-		return nil, g.limits.Report(&ghapp.RateLimitError{Call: ge.cmd})
+		return nil, g.limits.Report(&github.RateLimitError{Call: ge.cmd})
 	}
 
 	return nil, ge
@@ -163,46 +164,6 @@ func (g *ghRunner) read(ctx context.Context, c ghCmd) ([]byte, error) {
 	return out, err
 }
 
-// api is gh api GET path, decoded into out.
-func (g *ghRunner) api(ctx context.Context, path string, out any) error {
-	data, err := g.read(ctx, gh("api", path))
-	if err != nil {
-		return err
-	}
-
-	if out == nil {
-		return nil
-	}
-
-	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("gh api %s: reading the answer: %w", path, err)
-	}
-
-	return nil
-}
-
-// apiPages is gh api GET path through every page, each page decoded into a
-// new element given by each.
-func (g *ghRunner) apiPages(ctx context.Context, path string, each func(json.RawMessage) error) error {
-	data, err := g.read(ctx, gh("api", "--paginate", "--slurp", path))
-	if err != nil {
-		return err
-	}
-
-	var pages []json.RawMessage
-	if err := json.Unmarshal(data, &pages); err != nil {
-		return fmt.Errorf("gh api %s: reading the answer: %w", path, err)
-	}
-
-	for _, p := range pages {
-		if err := each(p); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 // echoer prints the commands that change something, before they run.
 type echoer struct {
 	w     io.Writer
@@ -210,3 +171,58 @@ type echoer struct {
 }
 
 func (e echoer) line(s string) { fmt.Fprintf(e.w, "  %s\n", e.paint("$ "+s)) }
+
+// ghToken is gh's token for a host, as gh auth token gives it: the token gh
+// itself calls GitHub with, GH_TOKEN and GH_ENTERPRISE_TOKEN included. It is
+// read once, and again after GitHub refuses it, since gh may have refreshed
+// it meanwhile.
+type ghToken struct {
+	gh   *ghRunner
+	host string
+
+	mu    sync.Mutex
+	token string
+}
+
+func (t *ghToken) Token(ctx context.Context) (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.token == "" {
+		return t.read(ctx)
+	}
+
+	return t.token, nil
+}
+
+func (t *ghToken) Renew(ctx context.Context, refused string) (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.token != refused {
+		return t.token, nil
+	}
+
+	return t.read(ctx)
+}
+
+// read runs gh auth token, never traced, since it prints the token. It runs
+// apart from the call's deadline and cancellation, which would kill gh: gh
+// may be refreshing the token, which revokes the old one, and holds off
+// SIGINT and SIGTERM until it has saved the new one, within its own timeouts,
+// but can't hold off a kill. Ctrl-C still reaches it from the terminal.
+func (t *ghToken) read(ctx context.Context) (string, error) {
+	out, err := t.gh.run(context.WithoutCancel(ctx), gh("auth", "token", "--hostname", t.host))
+	if err != nil {
+		return "", err
+	}
+
+	token := strings.TrimSpace(string(out))
+	if token == "" {
+		return "", fmt.Errorf("gh auth token --hostname %s gave no token", t.host)
+	}
+
+	t.token = token
+
+	return token, nil
+}

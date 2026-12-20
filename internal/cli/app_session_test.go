@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 func TestWithRateLimit(t *testing.T) {
@@ -42,8 +42,8 @@ func TestWithRateLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, limits := ghapp.NewRateLimits(t.Context())
-			rl := limits.Report(&ghapp.RateLimitError{Call: "GET /x"})
+			ctx, limits := github.NewRateLimits(t.Context())
+			rl := limits.Report(&github.RateLimitError{Call: "GET /x"})
 			s := &appSession{ctx: ctx, limits: limits}
 
 			got := s.withRateLimit(tt.err(rl))

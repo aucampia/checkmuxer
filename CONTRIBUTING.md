@@ -100,21 +100,23 @@ to a file, and gh's active account isn't switched. Use accounts made for
 testing, since the tests change their secrets, variables and workflows.
 
 They keep well below GitHub's
-[rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api),
-through a `gh` wrapper first on `PATH`,
-`tests/support/integration/ghpace`, which every `gh` run goes through,
-checkmuxer's included:
+[rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+by pacing every call to GitHub, with the state in a directory of the run,
+as `tests/support/integration/pace` does: each `gh` run goes through
+`tests/support/integration/ghpace`, a `gh` wrapper first on `PATH`,
+checkmuxer's included, and checkmuxer's own calls to the API through a local
+proxy it is given as `GITHUB_API_URL`:
 
-- Tests run one at a time, so only one `gh` runs at once.
-- Each `gh` starts at least two seconds after the last one ended: at most 30
-  a minute and 1,800 an hour.
+- Tests run one at a time, and only one call to GitHub is made at once.
+- Each call starts at least two seconds after the last one ended: at most
+  30 a minute and 1,800 an hour.
 - Before the first test, the run reads each user's `gh api rate_limit`, which
   doesn't count against it, and skips the run, saying why, when fewer than
   1,000 core requests are left.
-- A run makes at most 300 `gh` calls, so a bug that loops can't run up the
+- A run makes at most 300 calls, so a bug that loops can't run up the
   limits.
-- When a `gh` run hits a rate limit, the remaining tests are skipped;
-  nothing is retried.
+- When a call hits a rate limit, the remaining tests are skipped; nothing is
+  retried.
 
 Each test removes every secret, variable and workflow file it sets, with
 `t.Cleanup`, also when it fails. Steps that need an app registered and

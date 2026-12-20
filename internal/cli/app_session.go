@@ -19,9 +19,11 @@ import (
 	"syscall"
 	"time"
 
+	gogh "github.com/google/go-github/v93/github"
 	"golang.org/x/term"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 const (
@@ -45,9 +47,11 @@ type appSession struct {
 	apply  bool
 	browse bool
 	gh     *ghRunner
+	// ghClient calls GitHub with gh's token; client makes it.
+	ghClient *gogh.Client
 	// limits keeps the first rate limit any call hits, which cancels ctx
 	// and refuses every change after it.
-	limits *ghapp.RateLimits
+	limits *github.RateLimits
 	echo   echoer
 	// self is how checkmuxer was run, to start the commands it suggests.
 	self string
@@ -87,7 +91,7 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	ctx, limits := ghapp.NewRateLimits(ctx)
+	ctx, limits := github.NewRateLimits(ctx)
 
 	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self, limits: limits}
 	if s.self == "" {
@@ -152,7 +156,7 @@ func onlyCancelled(err error) bool {
 // the session, such as the manifest conversion's, as one a call through it
 // hit.
 func (s *appSession) keepRateLimit(err error) {
-	if rl, ok := errors.AsType[*ghapp.RateLimitError](err); ok {
+	if rl, ok := errors.AsType[*github.RateLimitError](err); ok {
 		s.limits.Keep(rl)
 	}
 }
@@ -810,6 +814,43 @@ func (s *appSession) writeRecord(rec *appRecord) error {
 
 	return rec.locked.Save()
 }
+
+// client is the GitHub client for the calls made with gh's token, made once
+// the host is known, with the `github app` commands' policy: each call is
+// made once, and a rate limit stops the session.
+func (s *appSession) client() (*gogh.Client, error) {
+	if s.ghClient != nil {
+		return s.ghClient, nil
+	}
+
+	if s.host == "" || s.apiURL == "" {
+		return nil, errors.New("calling GitHub before the host is known")
+	}
+
+	opts := github.Options{APIURL: s.apiURL, Auth: &ghToken{gh: s.gh, host: s.host}, Stop: s.limits}
+	if s.flags.Verbose {
+		opts.Trace = func(call string, status int, body []byte) {
+			s.trace(fmt.Sprintf("%s: %d", call, status))
+
+			if b := strings.TrimSpace(string(body)); b != "" {
+				s.trace("  " + strings.ReplaceAll(b, "\n", "\n  "))
+			}
+		}
+	}
+
+	client, err := github.NewClient(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	s.ghClient = client
+
+	return client, nil
+}
+
+// callError is err from a call to GitHub, with the rate limit that stopped
+// the session in place of the cancellation it caused.
+func (s *appSession) callError(err error) error { return github.CallError(s.ctx, err) }
 
 // appClient signs calls as the app with key.
 func (s *appSession) appClient(issuer string, key *ghapp.Key) *ghapp.AppClient {

@@ -210,7 +210,7 @@ func (s *appSession) takeRepoCreds(r repoInfo, repoVars map[string]string, repoS
 	if sec != nil {
 		switch {
 		case sec.Visibility == visibilitySelected:
-			ids, err := s.orgSelectedRepos(owner, "secrets", secretKey)
+			ids, err := s.orgSelectedRepos(owner, kindSecrets, secretKey)
 			if err != nil {
 				return err
 			}
@@ -226,7 +226,7 @@ func (s *appSession) takeRepoCreds(r repoInfo, repoVars map[string]string, repoS
 	for name, v := range vis {
 		switch {
 		case v == visibilitySelected:
-			ids, err := s.orgSelectedRepos(owner, "variables", name)
+			ids, err := s.orgSelectedRepos(owner, kindVariables, name)
 			if err != nil {
 				return err
 			}

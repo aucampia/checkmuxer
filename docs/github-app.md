@@ -117,6 +117,15 @@ Accounts and repositories:
   `GH_REPO` wins over both.
 - `gh auth status --json hosts` lists the hosts gh is logged in to, with
   each one's user and scopes, and exits 0 when it is logged in to none.
+- `gh auth token --hostname HOST` prints the token `gh api` calls the host
+  with: both take it from gh's `ActiveToken` for the host
+  ([`token.go`](https://github.com/cli/cli/blob/v2.108.0/pkg/cmd/auth/token/token.go),
+  [`http_client.go`](https://github.com/cli/cli/blob/v2.108.0/api/http_client.go)),
+  so `GH_TOKEN` or `GITHUB_TOKEN` for `github.com` and `*.ghe.com`, and
+  `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` for other hosts, win
+  over the stored one, as for `gh` itself. It exits 1, "no oauth token found
+  for HOST", for a host it has none for. gh 2.108.0 may refresh a token it
+  stores, revoking the old one, so checkmuxer reads it again after a 401.
 
 ## Browser steps
 
@@ -139,8 +148,9 @@ prints:
 
 ## Rate limits
 
-checkmuxer calls GitHub through `gh`, one call at a time, and signs its own
-calls as the app with a client of its own. On a rate limit it stops at once,
+checkmuxer calls GitHub one call at a time, through one client,
+`internal/github`'s, with `gh`'s token or signed as the app, and makes the
+changes not yet moved to it through `gh`. On a rate limit it stops at once,
 without retrying, saying which call hit it and, when GitHub says, when it
 resets. No call to GitHub, and no change, follows the one that hit it, but
 for keeping a new key and recording an app GitHub registered, as

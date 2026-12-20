@@ -74,7 +74,7 @@ func TestNothingThere(t *testing.T) {
 	}{
 		{"failed to delete secret CMX_NONE: HTTP 404 (https://api.github.com/repos/o/r/actions/secrets/CMX_NONE)", true},
 		{"gh: Not Found (HTTP 404)", true},
-		{"ghpace: a gh run hit GitHub's rate limit earlier, so no more run", false},
+		{"ghpace: a call hit GitHub's rate limit earlier, so no more is made", false},
 		{"gh: API rate limit exceeded for user ID 1. (HTTP 403)", false},
 	} {
 		err := fmt.Errorf("gh secret delete: exit status 1: %s", tt.stderr)
