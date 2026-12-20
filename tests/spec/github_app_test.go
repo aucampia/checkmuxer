@@ -126,12 +126,17 @@ func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
 		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "xdg"}, nil, "xdg/checkmuxer"},
 		{"CHECKMUXER_DATA_DIR, relative", []string{"CHECKMUXER_DATA_DIR", "env"}, nil, "env"},
 		{"--data-dir, relative, over CHECKMUXER_DATA_DIR", []string{"CHECKMUXER_DATA_DIR", "env"}, []string{"--data-dir", "flag"}, "flag"},
+		// Without --data-dir, CHECKMUXER_DATA_DIR would take over.
+		{"--data-dir the default under HOME, over CHECKMUXER_DATA_DIR", []string{"CHECKMUXER_DATA_DIR", "env"},
+			[]string{"--data-dir", "home/.local/share/checkmuxer"}, "home/.local/share/checkmuxer"},
+		// The default under a relative HOME depends on the directory.
+		{"the default under a relative HOME", []string{"XDG_DATA_HOME", "", "HOME", "home"}, nil, "home/.local/share/checkmuxer"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
-			w.Env = w.Env.With(tt.env...)
+			w.Env = w.Env.With(append([]string{"HOME", filepath.Join(w.WorkDir(), "home")}, tt.env...)...)
 			res := w.App(t, append([]string{"install", "--repo", spec.OrgRepo}, tt.args...)...)
 
 			wantExit(t, res, 1)

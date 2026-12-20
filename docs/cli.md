@@ -154,7 +154,8 @@ through `gh`, and share these rules:
   as typed, or `go run .` for a binary that `go run` built. It ends with
   `--hostname HOST`, wherever the host came from, and with
   `--data-dir DIR`, the data directory as an absolute path, unless that is
-  the default, `~/.local/share/checkmuxer`.
+  the default, `~/.local/share/checkmuxer` under an absolute `HOME`, and
+  neither `CHECKMUXER_DATA_DIR` nor `XDG_DATA_HOME` is set.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says
   "Stopped before changing anything" only when no change went through.

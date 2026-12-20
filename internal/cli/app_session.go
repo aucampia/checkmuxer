@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -585,34 +586,21 @@ func (s *appSession) resolveHost(repoHint string) error {
 // resolveDataDir finds the directory of the App record and key files, as
 // an absolute path, so it doesn't depend on the working directory.
 func (s *appSession) resolveDataDir() error {
-	dir := s.flags.DataDir
-	if dir == "" {
-		dir = s.lookup("CHECKMUXER_DATA_DIR")
-	}
-
-	if dir == "" {
-		if xdg := s.lookup("XDG_DATA_HOME"); xdg != "" {
-			dir = filepath.Join(xdg, "checkmuxer")
-		}
+	fromEnv := s.lookup("CHECKMUXER_DATA_DIR")
+	if xdg := s.lookup("XDG_DATA_HOME"); fromEnv == "" && xdg != "" {
+		fromEnv = filepath.Join(xdg, "checkmuxer")
 	}
 
 	home := s.lookup("HOME")
-	if dir == "" && home == "" {
-		return errors.New("none of --data-dir, CHECKMUXER_DATA_DIR, XDG_DATA_HOME and HOME is set")
-	}
 
 	var def string
 	if home != "" {
-		abs, err := filepath.Abs(filepath.Join(home, ".local", "share", "checkmuxer"))
-		if err != nil {
-			return fmt.Errorf("the data directory: %w", err)
-		}
-
-		def = abs
+		def = filepath.Join(home, ".local", "share", "checkmuxer")
 	}
 
+	dir := cmp.Or(s.flags.DataDir, fromEnv, def)
 	if dir == "" {
-		dir = def
+		return errors.New("none of --data-dir, CHECKMUXER_DATA_DIR, XDG_DATA_HOME and HOME is set")
 	}
 
 	abs, err := filepath.Abs(dir)
@@ -621,7 +609,9 @@ func (s *appSession) resolveDataDir() error {
 	}
 
 	s.dataDir = abs
-	s.dataDirArg = abs != def
+	// Suggested commands leave --data-dir out only when they would find
+	// the same directory without it, from any directory.
+	s.dataDirArg = fromEnv != "" || !filepath.IsAbs(home) || abs != filepath.Clean(def)
 
 	return nil
 }
