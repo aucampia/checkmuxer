@@ -50,6 +50,8 @@ type sessionContext struct {
 	name     string
 	// warned holds the journal's unreadable lines read warned of already.
 	warned map[string]bool
+	// alive stands in for collectorAlive in tests.
+	alive func(*state.Session) bool
 }
 
 func newSessionContext(env *Env, name string) (*sessionContext, bool) {

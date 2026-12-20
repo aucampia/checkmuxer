@@ -99,3 +99,55 @@ func TestAwaitReadyTakesACollectorThatSaysNothingAsFailed(t *testing.T) {
 		t.Error("ready, from a collector that exited without a word")
 	}
 }
+
+// TestStopCollectorStoppedBeforeExit is the collector recording
+// collector_stopped and exiting between end's read of the journal and its
+// check that the collector is gone.
+func TestStopCollectorStoppedBeforeExit(t *testing.T) {
+	t.Parallel()
+
+	journal := state.Journal{Dir: t.TempDir()}
+	for _, r := range []state.Record{
+		{Event: state.EventOpened, Key: "a", Name: "lint", FIFO: true},
+		{Event: state.EventCollector, Key: "a", PID: 1, Host: "elsewhere"},
+	} {
+		if err := journal.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var stderr bytes.Buffer
+
+	stopped := false
+	sc := &sessionContext{
+		log:     logger{w: &stderr, actions: true},
+		journal: journal,
+		name:    "lint",
+		alive: func(*state.Session) bool {
+			if !stopped {
+				stopped = true
+
+				err := journal.Append(state.Record{
+					Event: state.EventCollectorStopped, Key: "a", Error: "write log: no space left on device",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			return false
+		},
+	}
+
+	s := state.FindByKey(sc.read(), "a")
+	sc.stopCollector(s)
+
+	got := stderr.String()
+	if strings.Contains(got, "without recording") {
+		t.Errorf("warned that nothing was recorded:\n%s", got)
+	}
+
+	if !strings.Contains(got, "write log: no space left on device") {
+		t.Errorf("dropped the collector's error:\n%s", got)
+	}
+}
