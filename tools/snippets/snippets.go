@@ -42,8 +42,23 @@ type embedder struct {
 }
 
 type pageResult struct {
-	stale   []string
-	written bool
+	// page is the page's path inside the root.
+	page     string
+	snippets []snippet
+	written  bool
+}
+
+// snippet is one pair of page markers: the block between them and the block
+// its region gives.
+type snippet struct {
+	line    int
+	ref     string
+	current []string
+	want    []string
+}
+
+func (s snippet) fresh() bool {
+	return slices.Equal(s.current, s.want)
 }
 
 // locError is an error at a line of a file, which prints as file:line.
@@ -94,6 +109,8 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 	if err != nil {
 		return result, err
 	}
+
+	result.page = rel
 
 	data, err := e.root.ReadFile(filepath.FromSlash(rel))
 	if err != nil {
@@ -153,10 +170,7 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 			return result, err
 		}
 
-		current := lines[i+1 : end]
-		if !slices.Equal(current, block) {
-			result.stale = append(result.stale, staleReport(rel, i+1, m[1], current, block))
-		}
+		result.snippets = append(result.snippets, snippet{line: i + 1, ref: m[1], current: lines[i+1 : end], want: block})
 
 		out = append(out, block...)
 		out = append(out, lines[end])
@@ -166,8 +180,6 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 	if check {
 		return result, nil
 	}
-
-	result.stale = nil
 
 	updated := strings.Join(out, "\n")
 	if updated == string(data) {
@@ -384,20 +396,4 @@ func fenced(lang string, lines []string) []string {
 	out = append(out, lines...)
 
 	return append(out, fence)
-}
-
-func staleReport(page string, line int, ref string, current, want []string) string {
-	var b strings.Builder
-
-	fmt.Fprintf(&b, "%s:%d: snippet %s is stale; run task snippets:fix\n", page, line, ref)
-
-	for _, l := range current {
-		fmt.Fprintf(&b, "  - %s\n", l)
-	}
-
-	for _, l := range want {
-		fmt.Fprintf(&b, "  + %s\n", l)
-	}
-
-	return b.String()
 }

@@ -53,32 +53,77 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	defer e.root.Close()
 
-	failed := false
+	var counts tally
 
 	for _, page := range flags.Args() {
 		result, err := e.page(page, *check)
 		if err != nil {
 			fmt.Fprintf(stderr, "%v\n", err)
 
-			failed = true
+			counts.errors++
 
 			continue
 		}
 
-		for _, stale := range result.stale {
-			fmt.Fprint(stderr, stale)
-
-			failed = true
-		}
-
-		if result.written {
-			fmt.Fprintf(stdout, "snippets: updated %s\n", page)
-		}
+		counts.report(stdout, result, *check)
 	}
 
-	if failed {
+	counts.summary(stdout, *check)
+
+	if counts.errors > 0 || counts.stale > 0 {
 		return 1
 	}
 
 	return 0
+}
+
+// tally counts the snippets of every page, by what was found.
+type tally struct {
+	pages, fresh, stale, updated, errors int
+}
+
+// report prints a line for each snippet of a page, with what it was found
+// to be, and for a stale one under -check what its block has and what its
+// region gives.
+func (t *tally) report(w io.Writer, result pageResult, check bool) {
+	if len(result.snippets) > 0 {
+		t.pages++
+	}
+
+	for _, s := range result.snippets {
+		state := "ok"
+
+		switch {
+		case s.fresh():
+			t.fresh++
+		case check:
+			state = "stale, run task snippets:fix"
+			t.stale++
+		default:
+			state = "updated"
+			t.updated++
+		}
+
+		fmt.Fprintf(w, "%s:%d: %s: %s\n", result.page, s.line, s.ref, state)
+
+		if check && !s.fresh() {
+			for _, l := range s.current {
+				fmt.Fprintf(w, "  - %s\n", l)
+			}
+
+			for _, l := range s.want {
+				fmt.Fprintf(w, "  + %s\n", l)
+			}
+		}
+	}
+}
+
+func (t *tally) summary(w io.Writer, check bool) {
+	changed := fmt.Sprintf("%d updated", t.updated)
+	if check {
+		changed = fmt.Sprintf("%d stale", t.stale)
+	}
+
+	fmt.Fprintf(w, "snippets: %d in %d pages: %d ok, %s, %d pages with errors\n",
+		t.fresh+t.stale+t.updated, t.pages, t.fresh, changed, t.errors)
 }

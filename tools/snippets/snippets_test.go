@@ -80,13 +80,18 @@ func TestFillsARegionDedentedWithoutItsMarkers(t *testing.T) {
 		t.Errorf("page is\n%s\nwant\n%s", got, want)
 	}
 
-	if !strings.Contains(stdout, "updated") {
-		t.Errorf("stdout %q doesn't say the page was updated", stdout)
+	wantOut := "docs/tools/go-task.md:3: go-task/code/Taskfile.yml#docs: updated\n" +
+		"snippets: 1 in 1 pages: 0 ok, 1 updated, 0 pages with errors\n"
+	if stdout != wantOut {
+		t.Errorf("stdout is\n%s\nwant\n%s", stdout, wantOut)
 	}
 
 	code, stdout, _ = runIn(t, root, filepath.Join(root, "docs/tools/go-task.md"))
-	if code != 0 || stdout != "" {
-		t.Errorf("a second run gave exit %d and stdout %q, want 0 and nothing", code, stdout)
+
+	wantOut = "docs/tools/go-task.md:3: go-task/code/Taskfile.yml#docs: ok\n" +
+		"snippets: 1 in 1 pages: 1 ok, 0 updated, 0 pages with errors\n"
+	if code != 0 || stdout != wantOut {
+		t.Errorf("a second run gave exit %d and stdout\n%s\nwant 0 and\n%s", code, stdout, wantOut)
 	}
 }
 
@@ -99,14 +104,19 @@ func TestCheckReportsAStalePageAndWritesNothing(t *testing.T) {
 		"docs/page.md":           page,
 	})
 
-	code, _, stderr := runIn(t, root, "-check", filepath.Join(root, "docs/page.md"))
+	code, stdout, _ := runIn(t, root, "-check", filepath.Join(root, "docs/page.md"))
 	if code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
 
-	for _, want := range []string{"docs/page.md:1: snippet code/Taskfile.yml#docs is stale", "  - docs: old", "  + docs:"} {
-		if !strings.Contains(stderr, want) {
-			t.Errorf("stderr doesn't contain %q:\n%s", want, stderr)
+	for _, want := range []string{
+		"docs/page.md:1: code/Taskfile.yml#docs: stale, run task snippets:fix\n",
+		"  - docs: old\n",
+		"  + docs:\n",
+		"snippets: 1 in 1 pages: 0 ok, 1 stale, 0 pages with errors\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout doesn't contain %q:\n%s", want, stdout)
 		}
 	}
 
@@ -118,8 +128,9 @@ func TestCheckReportsAStalePageAndWritesNothing(t *testing.T) {
 		t.Fatalf("filling exited %d", code)
 	}
 
-	if code, _, stderr := runIn(t, root, "-check", filepath.Join(root, "docs/page.md")); code != 0 {
-		t.Errorf("-check after filling exited %d:\n%s", code, stderr)
+	code, stdout, stderr := runIn(t, root, "-check", filepath.Join(root, "docs/page.md"))
+	if code != 0 || !strings.Contains(stdout, "docs/page.md:1: code/Taskfile.yml#docs: ok\n") {
+		t.Errorf("-check after filling exited %d, stdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 }
 
@@ -221,9 +232,13 @@ func TestErrors(t *testing.T) {
 			root := tree(t, files)
 
 			for _, args := range [][]string{{"-check"}, {}} {
-				code, _, stderr := runIn(t, root, append(args, filepath.Join(root, "page.md"))...)
+				code, stdout, stderr := runIn(t, root, append(args, filepath.Join(root, "page.md"))...)
 				if code != 1 || !strings.Contains(stderr, tc.want) {
 					t.Errorf("args %v: exit %d, stderr %q, want 1 and %q", args, code, stderr, tc.want)
+				}
+
+				if !strings.HasSuffix(stdout, ", 1 pages with errors\n") {
+					t.Errorf("args %v: stdout %q doesn't count the page with errors", args, stdout)
 				}
 			}
 
