@@ -220,9 +220,10 @@ func TestKeyFiles(t *testing.T) {
 // would lose.
 func moreThanAKey(key, other []byte) map[string][]byte {
 	return map[string][]byte{
-		"a key and another":         append(append([]byte{}, key...), other...),
-		"a key with text after it":  append(append([]byte{}, key...), "notes\n"...),
-		"a key with text before it": append([]byte("notes\n"), key...),
+		"a key and another":          append(append([]byte{}, key...), other...),
+		"a key with text after it":   append(append([]byte{}, key...), "notes\n"...),
+		"a key with text before it":  append([]byte("notes\n"), key...),
+		"a key after a broken block": append([]byte("-----BEGIN NOTES-----\n!\n-----END NOTES-----\nnotes\n"), key...),
 	}
 }
 

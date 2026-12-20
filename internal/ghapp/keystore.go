@@ -142,9 +142,13 @@ func (e *SlotTakenError) Error() string {
 // checkSlot says whether a slot holding data may take a key: when data is
 // one key, and nothing else, whose fingerprint is one of may.
 func checkSlot(where string, data []byte, may []string) error {
-	// ParseKey reads the first PEM block alone, yet a write loses the rest.
+	// ParseKey reads the first PEM block alone, and pem.Decode skips what it
+	// can't decode, yet a write loses it all: one block, and only that.
 	data = bytes.TrimSpace(data)
-	if block, rest := pem.Decode(data); block == nil || len(rest) > 0 || !bytes.HasPrefix(data, []byte("-----BEGIN ")) {
+	begin := []byte("-----BEGIN ")
+
+	if block, rest := pem.Decode(data); block == nil || len(rest) > 0 ||
+		!bytes.HasPrefix(data, begin) || bytes.Count(data, begin) != 1 {
 		return &SlotTakenError{Where: where}
 	}
 
