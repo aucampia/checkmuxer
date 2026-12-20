@@ -12,9 +12,10 @@ import (
 )
 
 var (
-	pageBegin = regexp.MustCompile(`^<!-- snippet: (\S+) -->$`)
-	pageEnd   = regexp.MustCompile(`^<!-- endSnippet -->$`)
-	fenceOpen = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
+	pageBegin  = regexp.MustCompile(`^<!-- snippet: (\S+) -->$`)
+	pageEnd    = regexp.MustCompile(`^<!-- endSnippet -->$`)
+	fenceOpen  = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
+	fenceClose = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})[ \t]*$")
 
 	sourceBegin = regexp.MustCompile(`^\s*(?:#|//)\s*begin-snippet:\s*(\S*)\s*$`)
 	sourceEnd   = regexp.MustCompile(`^\s*(?:#|//)\s*end-snippet\s*$`)
@@ -120,25 +121,15 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 	lines := strings.Split(string(data), "\n")
 
 	var (
-		out   []string
-		fence string
+		out    []string
+		fenced fence
 	)
 
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		out = append(out, line)
 
-		if fence != "" {
-			if strings.HasPrefix(strings.TrimLeft(line, " "), fence) {
-				fence = ""
-			}
-
-			continue
-		}
-
-		if m := fenceOpen.FindStringSubmatch(line); m != nil {
-			fence = m[1]
-
+		if fenced.step(line) {
 			continue
 		}
 
@@ -198,6 +189,33 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 	result.written = true
 
 	return result, nil
+}
+
+// fence follows the fenced code blocks of Markdown, line by line, as
+// CommonMark has them.
+type fence struct {
+	// open is the opening fence of the block the last line was in, or "".
+	open string
+}
+
+// step reads the next line, and says whether it opens, closes or is in a
+// fenced block.
+func (f *fence) step(line string) bool {
+	if f.open == "" {
+		if m := fenceOpen.FindStringSubmatch(line); m != nil {
+			f.open = m[1]
+
+			return true
+		}
+
+		return false
+	}
+
+	if m := fenceClose.FindStringSubmatch(line); m != nil && m[1][0] == f.open[0] && len(m[1]) >= len(f.open) {
+		f.open = ""
+	}
+
+	return true
 }
 
 // block gives the fenced block for a page marker's reference, PATH or
