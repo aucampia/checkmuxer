@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -215,4 +216,49 @@ func TestFinalizeExitsZeroWhenGitHubFails(t *testing.T) {
 	if !strings.Contains(res.Stderr, "::warning::") {
 		t.Errorf("stderr = %q, want a warning", res.Stderr)
 	}
+}
+
+func TestFinalizeSaysWhatAStoppedCollectorCouldntEcho(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The collector echoes to begin's stdout, a pipe whose reader has
+	// exited, and stops on its own once the shell, its scope, is gone,
+	// with no end.
+	res := spec.Run(t, spec.Options{Env: env}, "bash", "-c", `
+		checkmuxer begin --fifo --job-log live docs | true
+		echo kept >"$(checkmuxer fifo docs stdout)"
+	`)
+	if res.ExitCode != 0 || res.TimedOut {
+		t.Fatalf("result = %+v", res)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+
+	for !collectorStopped(t, env) {
+		if time.Now().After(deadline) {
+			t.Fatal("the collector never recorded that it stopped")
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	fin := spec.Checkmuxer(t, spec.Options{Env: env}, "finalize")
+	if fin.ExitCode != 0 || !strings.Contains(fin.Stderr, "the collector couldn't keep or echo all the output") {
+		t.Errorf("finalize = %+v, want it to say the collector couldn't echo", fin)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "cancelled" || !strings.Contains(run.Output.Text, "kept") {
+		t.Errorf("check run = %+v, want cancelled with the output kept", run)
+	}
+}
+
+func collectorStopped(t *testing.T, env spec.Env) bool {
+	t.Helper()
+
+	records, _ := spec.Journal(t, env)
+
+	return slices.ContainsFunc(records, func(r state.Record) bool { return r.Event == state.EventCollectorStopped })
 }
