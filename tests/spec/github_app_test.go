@@ -153,8 +153,8 @@ func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
 }
 
 // B14: a data directory is taken as the system resolves it, so ".." under
-// a symlinked directory names the same directory the command and the one
-// it suggests open.
+// a symlinked directory names the directory the system would, which the
+// commands it suggests name too.
 func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -168,6 +168,8 @@ func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
 	}{
 		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "../xdg"}, nil, "real/xdg/checkmuxer"},
 		{"--data-dir, absolute", nil, []string{"--data-dir", "WORK/link/../data"}, "real/data"},
+		{"XDG_DATA_HOME, absolute", []string{"XDG_DATA_HOME", "WORK/link/../xdg"}, nil, "real/xdg/checkmuxer"},
+		{"the default under HOME", []string{"XDG_DATA_HOME", "", "HOME", "WORK/link/../home"}, nil, "real/home/.local/share/checkmuxer"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -185,17 +187,21 @@ func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
 			}
 
 			in := w.In(link)
-			in.Env = in.Env.With(append([]string{"PWD", link}, tt.env...)...)
+			in.Env = in.Env.With("PWD", link)
 
-			args := []string{"install", "--repo", spec.OrgRepo}
+			for i := 0; i+1 < len(tt.env); i += 2 {
+				in.Env[tt.env[i]] = strings.ReplaceAll(tt.env[i+1], "WORK", w.WorkDir())
+			}
+
+			args := []string{"create", "--key-store", "file"}
 			for _, a := range tt.args {
 				args = append(args, strings.ReplaceAll(a, "WORK", w.WorkDir()))
 			}
 
 			res := in.App(t, args...)
 
-			wantExit(t, res, 1)
-			wantContains(t, "stderr", res.Stderr, " --data-dir "+filepath.Join(w.WorkDir(), tt.want)+"`")
+			wantExit(t, res, 0)
+			wantContains(t, "stdout", res.Stdout, "record the app in "+filepath.Join(w.WorkDir(), tt.want, "apps.yaml"))
 		})
 	}
 }

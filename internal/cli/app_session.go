@@ -586,16 +586,20 @@ func (s *appSession) resolveHost(repoHint string) error {
 // resolveDataDir finds the directory of the App record and key files, as
 // an absolute path, so it doesn't depend on the working directory.
 func (s *appSession) resolveDataDir() error {
+	// The paths are joined as text, not with filepath.Join, which would
+	// drop a ".." before physicalPath resolves the symlink before it.
+	sep := string(filepath.Separator)
+
 	fromEnv := s.lookup("CHECKMUXER_DATA_DIR")
 	if xdg := s.lookup("XDG_DATA_HOME"); fromEnv == "" && xdg != "" {
-		fromEnv = filepath.Join(xdg, "checkmuxer")
+		fromEnv = xdg + sep + "checkmuxer"
 	}
 
 	home := s.lookup("HOME")
 
 	var def string
 	if home != "" {
-		def = filepath.Join(home, ".local", "share", "checkmuxer")
+		def = home + sep + ".local" + sep + "share" + sep + "checkmuxer"
 	}
 
 	dir := cmp.Or(s.flags.DataDir, fromEnv, def)
