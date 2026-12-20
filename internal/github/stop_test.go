@@ -30,6 +30,14 @@ func server(t *testing.T, answer func(w http.ResponseWriter, r *http.Request, ca
 	return srv, &calls
 }
 
+// attemptTimeout cuts short an attempt that hangs, and leaves one that GitHub
+// answers time to finish, even under -race on a busy machine. slowly is
+// longer, for a token or a renewal slower than an attempt.
+const (
+	attemptTimeout = time.Second
+	slowly         = attemptTimeout + 200*time.Millisecond
+)
+
 func TestRateLimitsKeepsTheFirst(t *testing.T) {
 	t.Parallel()
 
@@ -295,7 +303,7 @@ func TestEachAttemptIsCutShort(t *testing.T) {
 
 	client, err := github.NewClient(github.Options{
 		APIURL: srv.URL,
-		Retry:  github.RetryTransport{AttemptTimeout: 100 * time.Millisecond, InitialInterval: time.Millisecond},
+		Retry:  github.RetryTransport{AttemptTimeout: attemptTimeout, InitialInterval: time.Millisecond},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -347,8 +355,8 @@ func TestStopCutsTheCallShortButNotTheToken(t *testing.T) {
 			_, limits := github.NewRateLimits(t.Context())
 
 			client, err := github.NewClient(github.Options{
-				APIURL: srv.URL, Auth: slowToken(300 * time.Millisecond), Stop: limits,
-				Retry: github.RetryTransport{AttemptTimeout: 100 * time.Millisecond},
+				APIURL: srv.URL, Auth: slowToken(slowly), Stop: limits,
+				Retry: github.RetryTransport{AttemptTimeout: attemptTimeout},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -456,7 +464,7 @@ type slowRenewal struct{ tokens }
 
 func (s *slowRenewal) Renew(ctx context.Context, refused string) (string, error) {
 	select {
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(slowly):
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
@@ -490,7 +498,7 @@ func TestARenewalSlowerThanTheCallsTimeoutStillMakesItAgain(t *testing.T) {
 
 	client, err := github.NewClient(github.Options{
 		APIURL: srv.URL, Auth: source, Stop: limits,
-		Retry: github.RetryTransport{AttemptTimeout: 100 * time.Millisecond},
+		Retry: github.RetryTransport{AttemptTimeout: attemptTimeout},
 	})
 	if err != nil {
 		t.Fatal(err)
