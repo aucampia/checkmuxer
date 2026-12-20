@@ -450,3 +450,53 @@ func TestTheTokenGoesToTheAPIAlone(t *testing.T) {
 		t.Errorf("another origin got Authorization %q", got)
 	}
 }
+
+// slowRenewal is gh's token, refreshed slowly once GitHub refuses it.
+type slowRenewal struct{ tokens }
+
+func (s *slowRenewal) Renew(ctx context.Context, refused string) (string, error) {
+	select {
+	case <-time.After(300 * time.Millisecond):
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+
+	return s.tokens.Renew(ctx, refused)
+}
+
+func TestARenewalSlowerThanTheCallsTimeoutStillMakesItAgain(t *testing.T) {
+	t.Parallel()
+
+	refusal := []byte(`{"message":"Bad credentials","padding":"` + strings.Repeat("x", 1<<20) + `"}`)
+
+	srv, calls := server(t, func(w http.ResponseWriter, r *http.Request, _ int32) {
+		if r.Header.Get("Authorization") != "Bearer gho_new" {
+			w.WriteHeader(http.StatusUnauthorized)
+
+			if _, err := w.Write(refusal); err != nil {
+				t.Log(err)
+			}
+
+			return
+		}
+
+		if _, err := w.Write([]byte(`{"login":"octo"}`)); err != nil {
+			t.Error(err)
+		}
+	})
+
+	_, limits := github.NewRateLimits(t.Context())
+	source := &slowRenewal{current: "gho_old", next: "gho_new"}
+
+	client, err := github.NewClient(github.Options{
+		APIURL: srv.URL, Auth: source, Stop: limits,
+		Retry: github.RetryTransport{AttemptTimeout: 100 * time.Millisecond},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if u, _, err := client.Users.Get(t.Context(), "octo"); err != nil || u.GetLogin() != "octo" || calls.Load() != 2 {
+		t.Errorf("Get = %v, %v after %d calls; want octo after 2", u, err, calls.Load())
+	}
+}

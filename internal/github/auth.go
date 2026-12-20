@@ -2,8 +2,6 @@ package github
 
 import (
 	"context"
-	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -47,6 +45,16 @@ func (t *tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return resp, err
 	}
 
+	if _, ok := t.source.(Renewer); !ok {
+		return resp, nil
+	}
+
+	// The 401's body is read before renewing, which may outlast the time the
+	// call has to read it, and kept for when the call isn't made again.
+	if err := bufferBody(resp); err != nil {
+		return nil, err
+	}
+
 	renewed, ok := t.renewed(req.Context(), token)
 	if !ok {
 		return resp, nil
@@ -55,10 +63,6 @@ func (t *tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	again, ok := replay(req)
 	if !ok {
 		return resp, nil
-	}
-
-	if err := drain(resp); err != nil {
-		return nil, err
 	}
 
 	return t.base.RoundTrip(withToken(again, renewed))
@@ -107,10 +111,4 @@ func replay(req *http.Request) (*http.Request, bool) {
 	r.Body = body
 
 	return r, true
-}
-
-func drain(resp *http.Response) error {
-	_, err := io.Copy(io.Discard, resp.Body)
-
-	return errors.Join(err, resp.Body.Close())
 }
