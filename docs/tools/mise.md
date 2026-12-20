@@ -3,20 +3,19 @@
 ## Summary
 
 [mise](https://mise.jdx.dev/) runs the tasks of a `mise.toml`, each a
-command or a list of them, with dependencies run in parallel. Its tasks are
-commands, and it names the running task in `MISE_TASK_NAME`, so all three
-[methods](../integration.md) work with it, the last two in a multi-line
-`run`. [`examples/mise/`](../../examples/mise/) is its
-example.
+command or a list of them, with dependencies run in parallel, and names the
+running task in `MISE_TASK_NAME`. All three [methods](../integration.md)
+work with it, the last two in a task whose `run` is one multi-line script.
 
 ## Wrapping a command
 
-mise sets `MISE_TASK_NAME` in each task's environment, so `run` takes the
-check name from it when `--name` isn't given:
-
-<!-- example: examples/mise/mise.toml -->
+`run` takes the check's name from `MISE_TASK_NAME` when `--name` isn't
+given, so a one-command task needs only the bare prefix:
 
 ```toml
+[tasks.validate]
+depends = ["lint", "test"]
+
 [tasks.lint]
 run = "checkmuxer run -- ruff check ."
 
@@ -28,22 +27,18 @@ run = [
 ```
 
 A task with more than one command needs `--name` on each, or they report as
-one check name twice. `mise run --continue-on-error` keeps going after a
-failure, so every check reports, as `make -k` does. Without it, mise stops
-the other tasks running in parallel, whose checks then report as
-`cancelled`.
+one check twice. `mise run --continue-on-error validate` keeps going after a
+failure, so every check reports. Without it, mise stops the other tasks
+running in parallel, whose checks then report as `cancelled`.
 
 ## Bracketing commands
 
-mise has nothing like go-task's `defer:` to run an `end` after a failing
-command in a list. A multi-line `run` string runs as one script, so it can
-bracket its commands and do the end with an `EXIT` trap instead, as in a
-shell script, as tried with mise 2026.12.3. Such a task runs under bash, with
-`shell = "bash -c"`, in strict mode. The traps for `HUP`, `INT` and `TERM`
-matter here, since mise sends `SIGTERM` to the other tasks when one fails, as
-[Cancelled runs](../integration.md#cancelled-runs) says:
-
-<!-- example: examples/mise/mise.toml -->
+mise has nothing like go-task's `defer:` to run the `end` after a failing
+command in a list, but a multi-line `run` string runs as one script, so an
+`EXIT` trap can do the end, as tried with mise 2026.12.3. `shell = "bash -c"`
+runs it under bash, which the traps and `pipefail` need. The traps for `HUP`,
+`INT` and `TERM` matter here, since mise sends `SIGTERM` to the other tasks
+when one fails, as [Cancelled runs](../integration.md#cancelled-runs) says:
 
 ```toml
 [tasks.docs]
@@ -57,59 +52,33 @@ trap 'exit 143' TERM
 trap 'checkmuxer end docs "$?"' EXIT
 uv sync --group docs 2>&1 | checkmuxer tee docs
 sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs
-sphinx-build -b doctest docs build/doctest 2>&1 | checkmuxer tee docs
 """
 ```
 
 ## Redirecting a script
 
-A multi-line `run` is a real shell with fds above 2, so the whole script can
-be redirected into the FIFOs once, with `exec`. Since this runs under mise,
-the FIFOs' output reaches the job log when `end` prints it, rather than as
-it comes:
-
-<!-- example: examples/mise/mise.toml -->
+The same kind of task can redirect the rest of its script into the FIFOs at
+once:
 
 ```toml
-[tasks.docs-fifo]
+[tasks.docs]
 shell = "bash -c"
 run = """
 set -Eeuo pipefail
-checkmuxer begin --fifo docs-fifo
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"' EXIT
-exec 3>&1 4>&2 \
-  >>"$(checkmuxer fifo docs-fifo stdout)" \
-  2>>"$(checkmuxer fifo docs-fifo stderr)"
+eval "$(checkmuxer begin --fifo --eval docs)"
 uv sync --group docs
 sphinx-build -W -b html docs build/html
-sphinx-build -b doctest docs build/doctest
 """
 ```
 
-The `begin`, `trap` and `exec` lines can also be one `eval`:
+Under mise, the FIFOs' output reaches the job log when `end` prints it,
+rather than as it comes: mise waits for a command's output to close before
+going on, which a collector echoing to it would hold open.
 
-<!-- example: examples/mise/mise.toml -->
+## Example
 
-```toml
-[tasks.docs-eval]
-shell = "bash -c"
-run = """
-set -Eeuo pipefail
-eval "$(checkmuxer begin --fifo --eval docs-eval)"
-uv sync --group docs
-sphinx-build -W -b html docs build/html
-sphinx-build -b doctest docs build/doctest
-"""
-```
-
-## The example
-
-[`examples/mise/`](../../examples/mise/) runs its checks with
-`mise run --continue-on-error validate`, so a failure doesn't cancel the
-other checks:
+[`examples/mise/`](../../examples/mise/) has a `mise.toml` that uses each of
+these, and runs against a fake GitHub API with:
 
 ```sh
 task example:mise:gha:exec -- mise run --continue-on-error validate

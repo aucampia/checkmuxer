@@ -3,30 +3,25 @@
 ## Summary
 
 [npm](https://docs.npmjs.com/) runs the `scripts` of a `package.json`, each
-a shell command line, with `npm run`. Its scripts are commands, and it names
-the running script in `npm_lifecycle_event`, so wrapping a
-command and redirecting a script work with it; bracketing commands doesn't
-fit in one line. [`examples/npm/`](../../examples/npm/) is its example.
+a shell command line, with `npm run`, and names the running script in
+`npm_lifecycle_event`. Wrapping a command and redirecting a script work
+with it. Bracketing commands needs traps that don't fit in one line, and
+wrapping a script of its own does the same.
 
 ## Wrapping a command
 
-npm sets `npm_lifecycle_event` to the script's name, which `run` also takes
-as the check name. A script that makes two checks names them:
-
-<!-- example: examples/npm/package.json -->
+`run` takes the check's name from `npm_lifecycle_event` when `--name` isn't
+given. A script that makes two checks names them, and several commands that
+make one check go in a script of their own, which the check's script wraps:
 
 ```json
 {
   "scripts": {
-    "validate": "run-p --continue-on-error lint typecheck test shellcheck docs docs-fifo docs-eval",
+    "validate": "run-p --continue-on-error lint test docs",
     "lint": "checkmuxer run -- ruff check .",
-    "typecheck": "checkmuxer run -- mypy src",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
-    "shellcheck": "checkmuxer run -- sh -c 'git ls-files \"*.sh\" | xargs shellcheck --severity=error'",
     "docs": "checkmuxer run -- npm run -s docs:build",
-    "docs-fifo": "checkmuxer run -- npm run -s docs:build",
-    "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
-    "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html && sphinx-build -b doctest docs build/doctest"
+    "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html"
   },
   "devDependencies": {
     "npm-run-all2": "^9.1.0"
@@ -34,45 +29,27 @@ as the check name. A script that makes two checks names them:
 }
 ```
 
-Several commands make one check by going in a script of their own,
-`docs:build` here, which the check's script runs under `checkmuxer run`.
-`run` takes the check name from the outer script, and keeps stdout and
-stderr apart, so `docs` and `docs-fifo` need nothing more.
-
-`validate` runs every script in parallel with `run-p` from
-[npm-run-all2](https://github.com/bcomnes/npm-run-all2), a dev dependency;
-`--continue-on-error` carries on after a failure so every check reports,
-which chaining them with `&&` wouldn't. `run-s --continue-on-error` runs them
-one at a time.
-
-## Bracketing commands
-
-`begin`, `tee` and `end` inline in a script need traps and `pipefail`, which
-a one-line script can't hold readably, so the example doesn't bracket
-commands: wrapping a sub-script does the same. [The bash page](bash.md)
-shows bracketing in a script.
+`run-p` from [npm-run-all2](https://github.com/bcomnes/npm-run-all2) runs the
+checks in parallel, and `--continue-on-error` carries on after a failure so
+every check reports, which chaining them with `&&` wouldn't;
+`run-s --continue-on-error` runs them one at a time.
 
 ## Redirecting a script
 
-`docs-eval` sets up the check with `begin --fifo --eval`, whose `EXIT` trap
-ends it when the script's shell exits, after a failure too, and then runs
-the sub-script. Wrapping the sub-script gives the same with less;
-`docs-eval` is there to show the form in npm:
-
-<!-- example: examples/npm/package.json -->
+`begin --fifo --eval` sets the check up for the rest of the script's line,
+and its `EXIT` trap ends it when the script's shell exits, after a failure
+too:
 
 ```json
-    "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
+"docs": "eval \"$(checkmuxer begin --fifo --eval docs)\" && npm run -s docs:build"
 ```
 
-## The example
+## Example
 
-[`examples/npm/`](../../examples/npm/) runs its checks with
-`npm run -s validate`; its tasks run `npm ci` first to install
-`npm-run-all2`:
+[`examples/npm/`](../../examples/npm/) has a `package.json` that uses each of
+these, and runs against a fake GitHub API with:
 
 ```sh
 task example:npm:gha:exec -- npm run -s validate
-task example:npm:gha:exec -- npm test -s
 task example:npm:gha:exec -- npm run -s docs-eval
 ```

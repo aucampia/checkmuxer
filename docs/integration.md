@@ -177,7 +177,21 @@ uv sync --group docs
 sphinx-build -W -b html docs build/html
 ```
 
-[`tools/bash.md`](tools/bash.md) shows what it prints.
+It prints, with the FIFOs' paths:
+
+<!-- output: begin-fifo-eval -->
+
+```sh
+exec 3>&1 4>&2 >'/path/to/stdout' 2>'/path/to/stderr'
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'rc=$?; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc"' EXIT
+```
+
+Since `$(...)` captures `begin`'s stdout, the collector writes both streams
+to the job log through `begin`'s stderr, or `$(...)` would wait for it to
+exit.
 
 - **Benefits**: the commands are written as they are, after one line of
   setup; there is no pipe and no subshell, so variables survive and no

@@ -4,19 +4,21 @@
 
 [GNU make](https://www.gnu.org/software/make/) runs the recipes of a
 `Makefile`'s targets, each line in a shell of its own, with `-j` running
-targets in parallel. Its recipes are commands, so all three
-[methods](../integration.md) work with it, the last two under
-`.ONESHELL:`. [`examples/make/`](../../examples/make/) is its example.
+targets in parallel. All three [methods](../integration.md) work with it,
+the last two under `.ONESHELL:`.
 
 ## Wrapping a command
 
-`$@` names the target, and a recursively expanded variable (`=`, not `:=`)
-expands it inside each recipe. A pipeline goes through `bash -c`:
-
-<!-- example: examples/make/Makefile -->
+`$@` names the target, so a recursively expanded variable, set with `=`
+rather than `:=`, gives each recipe a prefix with the target's name. A
+pipeline goes to `bash -c` as one command:
 
 ```make
 CM = checkmuxer run --name $@ --
+
+.PHONY: validate lint test shellcheck
+validate:
+	$(MAKE) -k lint test shellcheck
 
 lint:
 	$(CM) ruff check .
@@ -29,32 +31,29 @@ shellcheck:
 	$(CM) bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
 
-`make -k lint typecheck ...` keeps going after a failure, so every check
-reports rather than only those before the first failure.
+`make -k` keeps going after a failure, so every check reports rather than
+only those before the first failure.
 
 ## Bracketing commands
 
-A recipe of several lines that make one check brackets them with `begin` and
-`end`, and needs the `end` after a failing line. Each line runs in a shell of
-its own, with nothing like go-task's `defer:`. GNU make's `.ONESHELL:` runs
-each recipe as one script, so an `EXIT` trap can do the end, as in a shell
-script. It applies to every recipe in the makefile, which changes how the
-others run. `SHELL := bash` with
-`-Eeuo pipefail` in `.SHELLFLAGS` runs each recipe in bash's strict mode:
-`pipefail` keeps a command's exit code when it pipes into `tee`, and `-e`
-stops the recipe at its first failing line. The traps for `HUP`, `INT`
-and `TERM` are there for [cancelled runs](../integration.md#cancelled-runs):
-
-<!-- example: examples/make/Makefile -->
+Each line of a recipe runs in a shell of its own, and make has nothing like
+go-task's `defer:` to run the `end` after a failing line. `.ONESHELL:` runs
+each recipe as one script instead, so an `EXIT` trap can do the end. It
+applies to every recipe in the makefile, which changes how the others run.
+`SHELL := bash` with `-Eeuo pipefail` in `.SHELLFLAGS` runs each recipe in
+bash's strict mode: `-e` stops the recipe at its first failing line, and
+`pipefail` keeps its exit code through the pipe into `tee`. The traps for
+`HUP`, `INT` and `TERM` are for
+[cancelled runs](../integration.md#cancelled-runs), and `$$` passes a `$` to
+the shell:
 
 ```make
 SHELL := bash
 .SHELLFLAGS := -Eeuo pipefail -c
+.ONESHELL:
 
 TEE = 2>&1 | checkmuxer tee $@
-IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
 
-.ONESHELL:
 docs:
 	checkmuxer begin $@
 	trap 'exit 129' HUP
@@ -63,32 +62,31 @@ docs:
 	trap 'checkmuxer end $@ "$$?"' EXIT
 	uv sync --group docs $(TEE)
 	sphinx-build -W -b html docs build/html $(TEE)
-	sphinx-build -b doctest docs build/doctest $(TEE)
 ```
 
-`docs-fifo` is the same with `$(IO)` in place of `$(TEE)` and
-`begin --fifo`, redirecting each line into the FIFOs, and needs no
-`pipefail`.
+With `checkmuxer begin --fifo $@`, each line redirects into the FIFOs
+instead, with `$(IO)` in place of `$(TEE)`, which keeps stdout and stderr
+apart and needs no `pipefail`:
+
+```make
+IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
+```
 
 ## Redirecting a script
 
-Under `.ONESHELL:`, `eval` can also redirect the rest of the recipe at once:
-
-<!-- example: examples/make/Makefile -->
+Under `.ONESHELL:`, `eval` redirects the rest of the recipe at once:
 
 ```make
-docs-eval:
+docs:
 	eval "$$(checkmuxer begin --fifo --eval $@)"
 	uv sync --group docs
 	sphinx-build -W -b html docs build/html
-	sphinx-build -b doctest docs build/doctest
 ```
 
-## The example
+## Example
 
-[`examples/make/`](../../examples/make/) runs its checks with
-`make -s validate`, whose recipe runs `make -k` on the checks so every check
-runs after a failure:
+[`examples/make/`](../../examples/make/) has a `Makefile` that uses each of
+these, and runs against a fake GitHub API with:
 
 ```sh
 task example:make:gha:exec -- make -s validate

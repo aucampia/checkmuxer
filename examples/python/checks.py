@@ -7,6 +7,7 @@
 
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 type Command = list[str]
@@ -66,11 +67,17 @@ def docs_check_fifo() -> int:
     return exit_code
 
 
+DOCS_EVAL_SCRIPT = textwrap.dedent("""\
+    set -Eeuo pipefail
+    eval "$(checkmuxer begin --fifo --eval docs-eval)"
+    uv sync --group docs
+    sphinx-build -W -b html docs build/html
+    sphinx-build -b doctest docs build/doctest
+""")
+
+
 def docs_check_eval() -> int:
-    script = "set -Eeuo pipefail\n"
-    script += 'eval "$(checkmuxer begin --fifo --eval docs-eval)"\n'
-    script += "".join(" ".join(command) + "\n" for command in DOCS)
-    return subprocess.run(["bash", "-c", script], check=False).returncode
+    return subprocess.run(["bash", "-c", DOCS_EVAL_SCRIPT], check=False).returncode
 
 
 def main() -> int:
