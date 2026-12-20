@@ -228,7 +228,10 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 		}
 	}
 
-	appendRecord(state.Record{Event: state.EventStart, Name: name})
+	if err := journal.Append(state.Record{Key: key, Event: state.EventStart, Name: name}); err != nil {
+		log.warning(fmt.Sprintf("%s: could not write to the journal, so it isn't reported: %v", name, err))
+		return c.runUnreported(ctx, env, name, argv, opts)
+	}
 
 	id, err := reporter.Create(ctx, checks.Start{Name: name, StartedAt: started, DetailsURL: cfg.DetailsURL()})
 	if err != nil {

@@ -86,13 +86,6 @@ func fifoSteps(jobLog string) []spec.ReportingStep {
 // a fix takes its runs off.
 var knownReportingFailures = knownFailures(
 	knownFailure{
-		bug: "run: when it can't write the journal, it still reports the check run, which finalize's step summary then leaves out",
-		runs: []string{
-			"run, failing | read-only state during step 1, checkmuxer run --name test -- sh -c 'echo test-out; exit 3' | B16 state",
-			"run, passing | read-only state during step 1, checkmuxer run --name lint -- sh -c 'echo lint-out; echo lint-err >&2' | B16 state",
-		},
-	},
-	knownFailure{
 		bug: "end: with --job-log at-end, when it can't take the lock, it doesn't print the output, and nothing later does",
 		runs: []string{
 			"begin --fifo at-end, fifo and end | read-only state during step 5, checkmuxer end build 0 | B16 output",
