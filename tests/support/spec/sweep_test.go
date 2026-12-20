@@ -526,3 +526,25 @@ func TestReportingSweepTakesAnUnreapedCollectorForStopped(t *testing.T) {
 		t.Errorf("stillRuns(%d) = true for a zombie, want false", pid)
 	}
 }
+
+func TestReportingSweepChecksCountOnlyWholeLinesOfOutput(t *testing.T) {
+	t.Parallel()
+
+	for name, out := range map[string]string{
+		"run together with another": "junk out\n",
+		"split":                     "ou\nt\n",
+		"run on into the next line": "out",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, r := reportingJob()
+			r.Stdout = out
+
+			got := c.check(r)
+			if !slices.ContainsFunc(got, func(p string) bool { return strings.HasPrefix(p, `B16 output: "out" reaches the job log 0 times`) }) {
+				t.Errorf("check = %v, want the output lost", got)
+			}
+		})
+	}
+}

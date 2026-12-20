@@ -241,7 +241,7 @@ func (c ReportingCase) check(r reportingRun) []string {
 	}
 
 	for _, line := range c.Output {
-		if n := strings.Count(r.Stdout+r.Stderr, line+"\n"); n != 1 {
+		if n := wholeLines(r.Stdout, line) + wholeLines(r.Stderr, line); n != 1 {
 			problems = append(problems, fmt.Sprintf("B16 output: %q reaches the job log %d times, want once", line, n))
 		}
 	}
@@ -330,6 +330,20 @@ func zombie(pid int) bool {
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 
 	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
+}
+
+// wholeLines counts the lines of out that are line, whole, so a line
+// split, or run together with another, doesn't count.
+func wholeLines(out, line string) int {
+	n := 0
+
+	for l := range strings.Lines(out) {
+		if l == line+"\n" {
+			n++
+		}
+	}
+
+	return n
 }
 
 func firstLine(s string) string {
