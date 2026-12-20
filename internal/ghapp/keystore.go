@@ -55,8 +55,21 @@ func WriteNewKeyFile(path string, pem []byte) error {
 // replaces, or of nothing. Anything else there, another key or what isn't a
 // key, it refuses with a *SlotTakenError.
 func ReplaceKeyFile(path string, key *Key, replaces string) error {
-	if err := CheckKeyFile(path, replaces, key.Fingerprint); err != nil {
+	empty, err := checkKeyFile(path, replaces, key.Fingerprint)
+	if err != nil {
 		return err
+	}
+
+	if empty {
+		err := WriteNewKeyFile(path, key.PEM)
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+
+		// Something got there after the check: check it as well.
+		if _, err := checkKeyFile(path, replaces, key.Fingerprint); err != nil {
+			return err
+		}
 	}
 
 	if err := atomicfile.WriteFile(path, key.PEM); err != nil {
@@ -70,16 +83,25 @@ func ReplaceKeyFile(path string, key *Key, replaces string) error {
 // key whose fingerprint is one of may. Anything else there is a
 // *SlotTakenError.
 func CheckKeyFile(path string, may ...string) error {
+	_, err := checkKeyFile(path, may...)
+
+	return err
+}
+
+// checkKeyFile is CheckKeyFile, saying too whether nothing is there.
+func checkKeyFile(path string, may ...string) (bool, error) {
+	where := "the key file " + path
+
 	pem, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return true, nil
 	}
 
 	if err != nil {
-		return fmt.Errorf("reading %s, which a key would be written over: %w", path, err)
+		return false, fmt.Errorf("reading %s, which a key would be written over: %w", path, err)
 	}
 
-	return checkSlot("the key file "+path, pem, may)
+	return false, checkSlot(where, pem, may)
 }
 
 // SlotTakenError is a key store's slot holding what a write would lose: a
