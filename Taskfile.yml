@@ -75,7 +75,7 @@ tasks:
     desc: Run every static check without changing files, in parallel with VALIDATE_PARALLEL=true
     vars:
       CHECKS: >-
-        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check lychee:check yamlfmt:check zizmor actionlint terraform:check
+        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check
       # Exactly one is non-empty, and an empty for var runs nothing.
       CHECK_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.CHECKS}}{{end}}'
       CHECK_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.CHECKS}}{{end}}'
@@ -93,6 +93,7 @@ tasks:
       - task: golangci-lint:fix
       - task: terraform:fix
       - task: shfmt:fix
+      - task: snippets:fix
       - task: rumdl:fix
       - task: yamlfmt:fix
 
@@ -327,6 +328,20 @@ tasks:
     cmds:
       - '{{.MISE_EXEC}} rumdl fmt {{.FILES}}'
       - '{{.MISE_EXEC}} rumdl check --fix {{.FILES}}'
+
+  snippets:check:
+    desc: Check that the code blocks between snippet markers in Markdown, given after -- or all of it, match the regions they name; see tools/snippets
+    vars:
+      FILES: '{{.CLI_ARGS | default (.MD_FILES | catLines)}}'
+    cmds:
+      - '{{.CM}} {{.GO}} run ./tools/snippets -check -root {{.ROOT_DIR | q}} {{.FILES}}'
+
+  snippets:fix:
+    desc: Fill the code blocks between snippet markers in Markdown, given after -- or all of it, from the regions they name
+    vars:
+      FILES: '{{.CLI_ARGS | default (.MD_FILES | catLines)}}'
+    cmds:
+      - '{{.GO}} run ./tools/snippets -root {{.ROOT_DIR | q}} {{.FILES}}'
 
   lychee:check:
     desc: Check the links within the repository in Markdown, given after -- or all of it

@@ -58,6 +58,14 @@ repos:
         language: system
         types: [text]
         exclude: (^|/)(go\.sum|mise\.lock)$
+      # Every page, not only those staged: a staged file under
+      # docs/tools/*/code/ changes the pages that show it.
+      - id: snippets
+        name: snippets
+        entry: task snippets:fix
+        language: system
+        files: (\.md$|^docs/tools/[^/]+/code/)
+        pass_filenames: false
       - id: rumdl
         name: rumdl
         entry: task rumdl:fix --
