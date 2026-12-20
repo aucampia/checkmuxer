@@ -400,14 +400,6 @@ var knownSweepFailures = knownFailures(
 		},
 	},
 	knownFailure{
-		bug: "setup: when saving the App record fails after the registration, the install command it names can't find the app",
-		runs: []string{
-			"setup --repo, key store none, clean | read-only data/checkmuxer | B5",
-			"setup --repo, key store none, octo-user/site holds another app's credentials | read-only data/checkmuxer | B5",
-			"setup --repo, key store none, the keys directory has octo-user's key file | read-only data/checkmuxer | B5",
-		},
-	},
-	knownFailure{
 		bug: "install --repo and setup: after setting the fingerprint variable fails, install run again refuses the secret it set as the repository's own, without --force",
 		runs: []string{
 			"install --repo on a personal repository, key store file, clean | 500 at POST /repos/octo-user/tools/actions/variables #4 | B5",

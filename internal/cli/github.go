@@ -115,7 +115,7 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			// With store none the key is only in memory, for the install
 			// to put in the secret; the fallback writes it to a file.
 			if reg.store == ghapp.StoreNone && repo != "" {
-				return s.setupInstallFailed(err, reg, app, key, repo)
+				return s.setupInstallFailed(err, reg, app, key, repo, false)
 			}
 
 			return err
@@ -135,7 +135,7 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 		}
 
 		if err := s.installRepo(repo, in); err != nil {
-			return s.setupInstallFailed(err, reg, app, key, repo)
+			return s.setupInstallFailed(err, reg, app, key, repo, true)
 		}
 
 		return nil
@@ -188,9 +188,15 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 }
 
 // setupInstallFailed keeps the key when the install fails after the app is
-// registered, and says how to finish.
-func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string) error {
-	finish := s.cmd("install --repo " + repo + " --apply")
+// registered, and says how to finish: naming the app when the App record
+// doesn't hold it, for install to find it.
+func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string, recorded bool) error {
+	target := "--repo " + repo
+	if !recorded {
+		target += " --app-client-id " + shellWord(app.ClientID)
+	}
+
+	finish := s.cmd("install " + target + " --apply")
 
 	if reg.store == ghapp.StoreNone {
 		path, ferr := s.writeFallbackKey(app.Owner, key)
@@ -199,7 +205,7 @@ func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp
 				s.appSettingsURL(app, "key_pairs"), ferr))
 		}
 
-		finish = s.cmd("install --repo " + repo + " --key-file " + shellWord(path) + " --apply")
+		finish = s.cmd("install " + target + " --key-file " + shellWord(path) + " --apply")
 	}
 
 	fmt.Fprintf(s.env.Stderr, "Finish the install with:\n\n  %s\n\n", finish)
