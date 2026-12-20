@@ -297,12 +297,18 @@ func (sc *sessionContext) signalCollector(s *state.Session) *state.Session {
 
 	s = sc.waitFor(s.Key, func(s *state.Session) bool { return s.CollectorStopped || !collectorAlive(s) })
 
-	switch {
-	case s != nil && s.CollectorStopped:
-		return s
-	case s != nil && !collectorAlive(s):
-		// As when it couldn't write to the journal.
-		sc.warnf("the collector exited without recording that it stopped, so some output may be missing")
+	if s != nil && !s.CollectorStopped && !collectorAlive(s) {
+		// It may have recorded collector_stopped between the read and its
+		// exit, so read again now that it can't append any more.
+		s = state.FindByKey(sc.read(), s.Key)
+		if s != nil && !s.CollectorStopped {
+			// As when it couldn't write to the journal.
+			sc.warnf("the collector exited without recording that it stopped, so some output may be missing")
+			return s
+		}
+	}
+
+	if s != nil && s.CollectorStopped {
 		return s
 	}
 
