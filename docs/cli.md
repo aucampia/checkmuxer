@@ -157,6 +157,7 @@ through `gh`, and share these rules:
   `--data-dir DIR`, the data directory as an absolute path, unless that is
   the default, `~/.local/share/checkmuxer` under an absolute `HOME`, and
   neither `CHECKMUXER_DATA_DIR` nor `XDG_DATA_HOME` is set.
+  A `gh` command it suggests names the host with `--hostname HOST` too.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says
   "Stopped before changing anything" only when no change went through.
@@ -248,7 +249,7 @@ A repository it can't set up stops it before anything changes: one that
 doesn't exist or gh's user can't see, an archived one, or one gh's user isn't
 an admin of. Calls to an organization's secrets and variables need
 `admin:org` on gh's token; without it, a command stops, printing
-`gh auth refresh -s admin:org`.
+`gh auth refresh --hostname HOST -s admin:org`.
 
 ### Key stores
 

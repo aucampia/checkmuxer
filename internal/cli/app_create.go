@@ -235,12 +235,12 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 func (s *appSession) orgStoreFree(owner string) (map[string]string, error) {
 	vars, err := s.variables(owner)
 	if err != nil {
-		return nil, orgCallError(err, "--key-store org")
+		return nil, s.orgCallError(err, "--key-store org")
 	}
 
 	sec, err := s.orgSecret(owner)
 	if err != nil {
-		return nil, orgCallError(err, "--key-store org")
+		return nil, s.orgCallError(err, "--key-store org")
 	}
 
 	if own := appOnly(vars); len(own) > 0 || sec != nil {

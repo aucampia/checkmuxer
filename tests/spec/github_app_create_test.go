@@ -194,7 +194,7 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 			[]string{"GH_HOST", ""}, "checkmuxer github app delete --owner octo-user --hostname " + spec.AppHost},
 		{"store org for a personal account", false, false, []string{"create", "--key-store", "org"}, nil, "--key-store org is for an organization"},
 		{"store org without admin:org", false, false, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
-			[]string{"CHECKMUXER_SPEC_GH_SCOPES", "repo"}, "gh auth refresh -s admin:org"},
+			[]string{"CHECKMUXER_SPEC_GH_SCOPES", "repo"}, "gh auth refresh --hostname " + spec.AppHost + " -s admin:org"},
 		// The organization's credentials, with no record of them here,
 		// aren't written over.
 		{"store org where the organization holds an app's credentials", false, true, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},

@@ -681,18 +681,18 @@ func (s *appSession) requireAdminOrg(why string) error {
 		return nil
 	}
 
-	return adminOrgError(why)
+	return s.adminOrgError(why)
 }
 
-func adminOrgError(why string) error {
-	return fmt.Errorf("%s needs the admin:org scope on gh's token; run: gh auth refresh -s admin:org", why)
+func (s *appSession) adminOrgError(why string) error {
+	return fmt.Errorf("%s needs the admin:org scope on gh's token; run: gh auth refresh --hostname %s -s admin:org", why, s.host)
 }
 
 // orgCallError turns a refusal for want of admin:org into the command that
 // fixes it.
-func orgCallError(err error, why string) error {
+func (s *appSession) orgCallError(err error, why string) error {
 	if needsAdminOrg(err) {
-		return adminOrgError(why)
+		return s.adminOrgError(why)
 	}
 
 	return err

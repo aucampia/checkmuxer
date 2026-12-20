@@ -823,7 +823,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	orgVars, err := s.variables(org)
 	if err != nil {
-		return orgCallError(err, "reading "+org+"'s variables")
+		return s.orgCallError(err, "reading "+org+"'s variables")
 	}
 
 	sec, err := s.orgSecret(org)
