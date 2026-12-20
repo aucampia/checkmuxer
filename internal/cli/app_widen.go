@@ -57,7 +57,7 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 	}
 
 	if err := s.apiChange(selectOrgSecretRepos(org, ids)); err != nil {
-		return orgCallError(err, "changing which repositories see "+org+"'s secret")
+		return s.orgCallError(err, "changing which repositories see "+org+"'s secret")
 	}
 
 	s.warnf("%s's secret is now visible to each of its %d repositories, but not to ones made later, since it can't be made visible to all without its value; "+

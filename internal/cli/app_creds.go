@@ -115,7 +115,7 @@ func (s *appSession) deleteRepoCreds(repo string, vars map[string]string, secret
 // visibility, all or selected; selected with no repositories yet.
 func (s *appSession) setOrgCreds(org string, app *ghapp.App, key *ghapp.Key, visibility string, existing map[string]string) error {
 	if err := s.apiChange(setOrgSecret(org, key, visibility, nil)); err != nil {
-		return orgCallError(err, "setting "+org+"'s secret")
+		return s.orgCallError(err, "setting "+org+"'s secret")
 	}
 
 	for _, kv := range s.shownVarValues(app, key) {
@@ -131,7 +131,7 @@ func (s *appSession) setOrgCreds(org string, app *ghapp.App, key *ghapp.Key, vis
 // setOrgVariable sets an organization variable with visibility; a
 // selected one is visible to no repository yet.
 func (s *appSession) setOrgVariable(org, name, value, visibility string, exists bool) error {
-	return orgCallError(s.apiChange(writeOrgVariable(org, name, value, visibility, exists)), "setting "+org+"'s variables")
+	return s.orgCallError(s.apiChange(writeOrgVariable(org, name, value, visibility, exists)), "setting "+org+"'s variables")
 }
 
 // deleteOrgCreds deletes the organization's variables in vars, and its
@@ -139,14 +139,14 @@ func (s *appSession) setOrgVariable(org, name, value, visibility string, exists 
 func (s *appSession) deleteOrgCreds(org string, vars map[string]string, secret bool) error {
 	if secret {
 		if err := s.apiChange(deleteSecret(org)); err != nil {
-			return orgCallError(err, "deleting "+org+"'s secret")
+			return s.orgCallError(err, "deleting "+org+"'s secret")
 		}
 	}
 
 	for _, name := range appVars {
 		if _, ok := vars[name]; ok {
 			if err := s.apiChange(deleteVariable(org, name)); err != nil {
-				return orgCallError(err, "deleting "+org+"'s variables")
+				return s.orgCallError(err, "deleting "+org+"'s variables")
 			}
 		}
 	}
@@ -160,14 +160,14 @@ func (s *appSession) deleteOrgCreds(org string, vars map[string]string, secret b
 func (s *appSession) orgSelection(org string, add bool, repoID int64, vars map[string]string, secret bool) error {
 	if secret {
 		if err := s.apiChange(selectRepo(org, kindSecrets, secretKey, repoID, add)); err != nil {
-			return orgCallError(err, "changing which repositories see "+org+"'s secret")
+			return s.orgCallError(err, "changing which repositories see "+org+"'s secret")
 		}
 	}
 
 	for _, name := range appVars {
 		if _, ok := vars[name]; ok {
 			if err := s.apiChange(selectRepo(org, kindVariables, name, repoID, add)); err != nil {
-				return orgCallError(err, "changing which repositories see "+org+"'s variables")
+				return s.orgCallError(err, "changing which repositories see "+org+"'s variables")
 			}
 		}
 	}
@@ -192,7 +192,7 @@ func (s *appSession) orgVarVisibility(org string) (map[string]string, error) {
 		}
 
 		if err != nil {
-			return nil, orgCallError(s.callError(err), "reading "+org+"'s variables")
+			return nil, s.orgCallError(s.callError(err), "reading "+org+"'s variables")
 		}
 
 		out[name] = v.GetVisibility()

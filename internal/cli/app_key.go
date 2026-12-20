@@ -244,7 +244,7 @@ func (s *appSession) oldKey(app *ghapp.App, flag string) (string, error) {
 	case ghapp.StoreOrg:
 		vars, err := s.variables(app.Owner)
 		if err != nil {
-			return "", orgCallError(err, "reading "+app.Owner+"'s variables")
+			return "", s.orgCallError(err, "reading "+app.Owner+"'s variables")
 		}
 
 		if fp := vars[varFingerprint]; fp != "" {
@@ -455,7 +455,7 @@ func (s *appSession) giveHolderKey(holder string, key *ghapp.Key) error {
 	}
 
 	if err := s.apiChange(setOrgSecret(holder, key, sec.Visibility, ids)); err != nil {
-		return orgCallError(err, "setting "+holder+"'s secret")
+		return s.orgCallError(err, "setting "+holder+"'s secret")
 	}
 
 	if err := s.apiChange(setOrgVariableValue(holder, varFingerprint, s.fingerprintArg(key))); err != nil {

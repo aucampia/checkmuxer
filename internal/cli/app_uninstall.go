@@ -412,7 +412,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 
 	vars, err := s.variables(org)
 	if err != nil {
-		return orgCallError(err, "reading "+org+"'s variables")
+		return s.orgCallError(err, "reading "+org+"'s variables")
 	}
 
 	orgVars := appOnly(vars)

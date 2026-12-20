@@ -238,7 +238,7 @@ func (s *appSession) orgSecret(org string) (*orgSecretInfo, error) {
 	}
 
 	if err != nil {
-		return nil, orgCallError(s.callError(err), "reading "+org+"'s secrets")
+		return nil, s.orgCallError(s.callError(err), "reading "+org+"'s secrets")
 	}
 
 	return &orgSecretInfo{Visibility: sec.Visibility}, nil
@@ -292,7 +292,7 @@ func (s *appSession) orgInstallations(org string) ([]orgInstallation, error) {
 
 	for in, err := range client.Organizations.ListInstallationsIter(s.ctx, org, &gogh.ListOptions{PerPage: 100}) {
 		if err != nil {
-			return nil, orgCallError(s.callError(err), "listing "+org+"'s installations")
+			return nil, s.orgCallError(s.callError(err), "listing "+org+"'s installations")
 		}
 
 		all = append(all, orgInstallation{
@@ -359,7 +359,7 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 		vars, err := s.variables(owner)
 		if err != nil {
 			if needsAdminOrg(err) {
-				return nil, adminOrgError("reading " + owner + "'s variables")
+				return nil, s.adminOrgError("reading " + owner + "'s variables")
 			}
 
 			scan.unreadable = append(scan.unreadable, owner)

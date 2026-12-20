@@ -116,7 +116,7 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	if o.isOrg {
 		vars, err := s.variables(o.owner)
 		if err != nil {
-			return nil, orgCallError(err, "reading "+o.owner+"'s variables")
+			return nil, s.orgCallError(err, "reading "+o.owner+"'s variables")
 		}
 
 		src, err := varSource(o.owner+"'s variables", vars)
