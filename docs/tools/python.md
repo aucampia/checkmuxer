@@ -12,6 +12,7 @@ Each command that should be a check runs under `checkmuxer run`. Collecting
 the exit codes rather than stopping at the first failure lets every check
 report:
 
+<!-- snippet: python/code/checks.py#wrap -->
 ```python
 import subprocess
 import sys
@@ -29,16 +30,13 @@ def run_check(name: str, command: Command) -> int:
     return subprocess.run(["checkmuxer", "run", "--name", name, "--", *command], check=False).returncode
 
 
-def main() -> int:
+def run_checks() -> bool:
     failed = False
     for name, command in CHECKS.items():
         failed |= run_check(name, command) != 0
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return failed
 ```
+<!-- endSnippet -->
 
 A pipeline goes to bash as one command, as in
 `["bash", "-Eeuo", "pipefail", "-c", "git ls-files '*.sh' | xargs shellcheck"]`.
@@ -51,6 +49,7 @@ failed, or 0. Their output goes to `checkmuxer tee` through one pipe, with
 stderr merged into stdout. A Ctrl-C passes 130, so the check reports as
 `cancelled` rather than `success`:
 
+<!-- snippet: python/code/checks.py#bracket-tee -->
 ```python
 def bracketed_check(name: str, commands: list[Command]) -> int:
     subprocess.run(["checkmuxer", "begin", name], check=True)
@@ -74,12 +73,14 @@ def bracketed_check(name: str, commands: list[Command]) -> int:
             subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
     return exit_code
 ```
+<!-- endSnippet -->
 
 With `begin --fifo`, the commands write to the files `checkmuxer fifo` names
 instead, which keeps stdout and stderr apart. The files are opened to
 append, since outside GitHub Actions they are `/dev/stdout` and
 `/dev/stderr`:
 
+<!-- snippet: python/code/checks.py#bracket-fifo -->
 ```python
 from pathlib import Path
 
@@ -105,6 +106,7 @@ def bracketed_fifo_check(name: str, commands: list[Command]) -> int:
         subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
     return exit_code
 ```
+<!-- endSnippet -->
 
 ## Redirecting a script
 
@@ -112,12 +114,13 @@ def bracketed_fifo_check(name: str, commands: list[Command]) -> int:
 becomes a bash script, written as a multi-line string, which Python hands to
 `bash -c`:
 
+<!-- snippet: python/code/checks.py#redirect -->
 ```python
 import textwrap
 
 DOCS_SCRIPT = textwrap.dedent("""\
     set -Eeuo pipefail
-    eval "$(checkmuxer begin --fifo --eval docs)"
+    eval "$(checkmuxer begin --fifo --eval docs-eval)"
     uv sync --group docs
     sphinx-build -W -b html docs build/html
 """)
@@ -126,6 +129,7 @@ DOCS_SCRIPT = textwrap.dedent("""\
 def docs_check() -> int:
     return subprocess.run(["bash", "-c", DOCS_SCRIPT], check=False).returncode
 ```
+<!-- endSnippet -->
 
 ## Example
 
@@ -135,3 +139,8 @@ of these, and runs against a fake GitHub API with:
 ```sh
 task example:python:gha:exec -- ./checks.py
 ```
+
+The code above is copied from
+[`python/code/checks.py`](python/code/checks.py), which runs the same way, with
+`task doc-example:python:gha:exec`, and with `task doc-examples` along with the
+other pages' code.

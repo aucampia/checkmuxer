@@ -12,6 +12,7 @@ work with it, the last two in a task whose `run` is one multi-line script.
 `run` takes the check's name from `MISE_TASK_NAME` when `--name` isn't
 given, so a one-command task needs only the bare prefix:
 
+<!-- snippet: mise/code/mise.toml#wrap -->
 ```toml
 [tasks.validate]
 depends = ["lint", "test"]
@@ -25,6 +26,7 @@ run = [
   "checkmuxer run --name test-integration -- pytest tests/integration",
 ]
 ```
+<!-- endSnippet -->
 
 A task with more than one command needs `--name` on each, or they report as
 one check twice. `mise run --continue-on-error validate` keeps going after a
@@ -40,36 +42,40 @@ runs it under bash, which the traps and `pipefail` need. The traps for `HUP`,
 `INT` and `TERM` matter here, since mise sends `SIGTERM` to the other tasks
 when one fails, as [Cancelled runs](../integration.md#cancelled-runs) says:
 
+<!-- snippet: mise/code/mise.toml#bracket-tee -->
 ```toml
-[tasks.docs]
+[tasks.docs-tee]
 shell = "bash -c"
 run = """
 set -Eeuo pipefail
-checkmuxer begin docs
+checkmuxer begin docs-tee
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'checkmuxer end docs "$?"' EXIT
-uv sync --group docs 2>&1 | checkmuxer tee docs
-sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs
+trap 'checkmuxer end docs-tee "$?"' EXIT
+uv sync --group docs 2>&1 | checkmuxer tee docs-tee
+sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee
 """
 ```
+<!-- endSnippet -->
 
 ## Redirecting a script
 
 The same kind of task can redirect the rest of its script into the FIFOs at
 once:
 
+<!-- snippet: mise/code/mise.toml#redirect -->
 ```toml
-[tasks.docs]
+[tasks.docs-eval]
 shell = "bash -c"
 run = """
 set -Eeuo pipefail
-eval "$(checkmuxer begin --fifo --eval docs)"
+eval "$(checkmuxer begin --fifo --eval docs-eval)"
 uv sync --group docs
 sphinx-build -W -b html docs build/html
 """
 ```
+<!-- endSnippet -->
 
 Under mise, the FIFOs' output reaches the job log when `end` prints it,
 rather than as it comes: mise waits for a command's output to close before
@@ -84,3 +90,8 @@ these, and runs against a fake GitHub API with:
 task example:mise:gha:exec -- mise run --continue-on-error validate
 task example:mise:gha:exec -- mise run docs-fifo
 ```
+
+The code above is copied from
+[`mise/code/mise.toml`](mise/code/mise.toml), which runs the same way, with
+`task doc-example:mise:gha:exec`, and with `task doc-examples` along with the
+other pages' code.

@@ -13,6 +13,7 @@ the last two under `.ONESHELL:`.
 rather than `:=`, gives each recipe a prefix with the target's name. A
 pipeline goes to `bash -c` as one command:
 
+<!-- snippet: make/code/Makefile#wrap -->
 ```make
 CM = checkmuxer run --name $@ --
 
@@ -30,6 +31,7 @@ test:
 shellcheck:
 	$(CM) bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
+<!-- endSnippet -->
 
 `make -k` keeps going after a failure, so every check reports rather than
 only those before the first failure.
@@ -47,6 +49,7 @@ bash's strict mode: `-e` stops the recipe at its first failing line, and
 [cancelled runs](../integration.md#cancelled-runs), and `$$` passes a `$` to
 the shell:
 
+<!-- snippet: make/code/Makefile#bracket-tee -->
 ```make
 SHELL := bash
 .SHELLFLAGS := -Eeuo pipefail -c
@@ -54,7 +57,7 @@ SHELL := bash
 
 TEE = 2>&1 | checkmuxer tee $@
 
-docs:
+docs-tee:
 	checkmuxer begin $@
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
@@ -63,25 +66,39 @@ docs:
 	uv sync --group docs $(TEE)
 	sphinx-build -W -b html docs build/html $(TEE)
 ```
+<!-- endSnippet -->
 
 With `checkmuxer begin --fifo $@`, each line redirects into the FIFOs
 instead, with `$(IO)` in place of `$(TEE)`, which keeps stdout and stderr
 apart and needs no `pipefail`:
 
+<!-- snippet: make/code/Makefile#bracket-fifo -->
 ```make
 IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
+
+docs-fifo:
+	checkmuxer begin --fifo $@
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end $@ "$$?"' EXIT
+	uv sync --group docs $(IO)
+	sphinx-build -W -b html docs build/html $(IO)
 ```
+<!-- endSnippet -->
 
 ## Redirecting a script
 
 Under `.ONESHELL:`, `eval` redirects the rest of the recipe at once:
 
+<!-- snippet: make/code/Makefile#redirect -->
 ```make
-docs:
+docs-eval:
 	eval "$$(checkmuxer begin --fifo --eval $@)"
 	uv sync --group docs
 	sphinx-build -W -b html docs build/html
 ```
+<!-- endSnippet -->
 
 ## Example
 
@@ -92,3 +109,8 @@ these, and runs against a fake GitHub API with:
 task example:make:gha:exec -- make -s validate
 task example:make:gha:exec -- make -s docs
 ```
+
+The code above is copied from
+[`make/code/Makefile`](make/code/Makefile), which runs the same way, with
+`task doc-example:make:gha:exec`, and with `task doc-examples` along with the
+other pages' code.
