@@ -50,13 +50,6 @@ stdin, under one `run`:
 checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
 
-- **Benefits**: the simplest method, one prefix per command, which can be
-  made conditional on `GITHUB_ACTIONS`; the check's name can come from the
-  tool; and only `run` reads findings.
-- **Drawbacks**: one command per check, so a pipeline or a script needs a
-  shell of its own, and several commands as one check need one of the other
-  methods.
-
 ### Findings
 
 A tool that writes SARIF to stdout, as zizmor does, is run with
@@ -84,6 +77,15 @@ pull request.
 calls wrapped subtasks, reports both: the outer check covers the whole run,
 and each inner one its own step. Only the leaves are usually wanted, so only
 the leaves should be wrapped.
+
+### Benefits and drawbacks
+
+- **Benefits**: the simplest method, one prefix per command, which can be
+  made conditional on `GITHUB_ACTIONS`; the check's name can come from the
+  tool; and only `run` reads findings, as annotations on the lines they name.
+- **Drawbacks**: one command per check, so a pipeline or a script needs a
+  shell of its own, and several commands as one check need one of the other
+  methods; a wrapped command that calls wrapped commands reports both.
 
 ## Bracketing commands
 

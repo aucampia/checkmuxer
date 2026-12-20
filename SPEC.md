@@ -64,8 +64,8 @@ The details are in these docs:
   rely on GitHub for, and why they behave as they do.
 - [`docs/integration.md`](docs/integration.md): how a tool's steps reach
   checkmuxer.
-- [`docs/tools/`](docs/tools/): how to use it with each tool, and its
-  example.
+- [`docs/tools/README.md`](docs/tools/README.md): how to use it with each
+  tool, and its example.
 - [`docs/decisions.md`](docs/decisions.md): settled design decisions.
 
 ## State
