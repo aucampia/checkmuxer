@@ -205,3 +205,28 @@ func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
 		})
 	}
 }
+
+// A default data directory that can't be resolved doesn't stop a command
+// given another one, whose suggestions name it.
+func TestGitHubAppDataDirGivenBesideABrokenDefault(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	home := filepath.Join(w.WorkDir(), "home")
+	share := filepath.Join(home, ".local", "share")
+
+	if err := os.MkdirAll(share, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(filepath.Join(w.WorkDir(), "gone"), filepath.Join(share, "checkmuxer")); err != nil {
+		t.Fatal(err)
+	}
+
+	data := filepath.Join(w.WorkDir(), "data")
+	w.Env = w.Env.With("HOME", home, "XDG_DATA_HOME", "")
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", data)
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "create --owner acme --hostname "+spec.AppHost+" --data-dir "+data+"`")
+}

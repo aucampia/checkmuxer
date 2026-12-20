@@ -617,12 +617,9 @@ func (s *appSession) resolveDataDir() error {
 	// the same directory without it, from any directory.
 	s.dataDirArg = fromEnv != "" || !filepath.IsAbs(home)
 	if !s.dataDirArg {
+		// A default that can't be resolved isn't the directory in use.
 		physDef, err := physicalPath(def)
-		if err != nil {
-			return fmt.Errorf("the data directory %s: %w", def, err)
-		}
-
-		s.dataDirArg = abs != physDef
+		s.dataDirArg = err != nil || abs != physDef
 	}
 
 	return nil
