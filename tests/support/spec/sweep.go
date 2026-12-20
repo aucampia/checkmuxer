@@ -581,16 +581,29 @@ func shellFields(line string) []string {
 }
 
 // onTheHost checks "Suggested commands act on the same server" (B14):
-// every gh command the world's runs made but `gh auth status`, which
-// looks for the host, went to the world's host.
+// every gh command the world's runs made went to the world's host, the one
+// --hostname names or else GH_HOST, but `gh auth status` without
+// --hostname, which looks for the host.
 func onTheHost(t *testing.T, w *AppWorld) []string {
 	t.Helper()
 
 	var problems []string
 
 	for _, r := range w.GHRuns(t) {
-		if r.GHHost != AppHost && !strings.HasPrefix(r.Line(), "gh auth status") {
-			problems = append(problems, fmt.Sprintf("%s ran against %q, not %s", r.Line(), r.GHHost, AppHost))
+		host, named := r.GHHost, false
+
+		for i, a := range r.Args[:max(len(r.Args)-1, 0)] {
+			if a == "--hostname" || a == "-h" {
+				host, named = r.Args[i+1], true
+			}
+		}
+
+		if !named && strings.HasPrefix(r.Line(), "gh auth status") {
+			continue
+		}
+
+		if host != AppHost {
+			problems = append(problems, fmt.Sprintf("%s ran against %q, not %s", r.Line(), host, AppHost))
 		}
 	}
 
