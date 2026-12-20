@@ -92,7 +92,13 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 	t.Helper()
 
 	keys := Keys(t)
-	w := &AppWorld{Keys: keys, dir: t.TempDir()}
+	// The directory as the system resolves it, which checkmuxer prints.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := &AppWorld{Keys: keys, dir: dir}
 
 	cfg := githubfake.Config{
 		User: AppUser,
