@@ -1,0 +1,19 @@
+// The code docs/tools/npm.md shows, between its snippet markers, as JSON
+// with comments: tasks/doc-examples.yml writes package.json from it, without
+// the comment lines, to run it.
+{
+  "private": true,
+  "scripts": {
+    "validate": "run-p --continue-on-error lint test docs docs-eval",
+    "lint": "checkmuxer run -- ruff check .",
+    "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
+    "docs": "checkmuxer run -- npm run -s docs:build",
+    // begin-snippet: redirect
+    "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
+    // end-snippet
+    "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^9.1.0"
+  }
+}

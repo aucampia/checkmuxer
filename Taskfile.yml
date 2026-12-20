@@ -11,6 +11,10 @@ includes:
   # Runs the examples in examples/, as task example:go-task:gha:exec.
   example:
     taskfile: tasks/examples.yml
+  # Runs the code docs/tools/ shows, in docs/tools/TOOL/code/, as
+  # task doc-example:go-task:gha:exec -- task docs-tee.
+  doc-example:
+    taskfile: tasks/doc-examples.yml
 
 vars:
   # CI sets it to true, to run validate's checks in parallel, so every
@@ -162,6 +166,11 @@ tasks:
     desc: Run every example whose tools are installed, writing its reports, and fail if any report changed; validate, and so CI, runs none
     cmds:
       - task: example:run
+
+  doc-examples:
+    desc: Run the code each page in docs/tools/ shows, from docs/tools/TOOL/code/, whose tools are installed, writing its reports, and fail if any report changed; validate, and so CI, runs none
+    cmds:
+      - task: doc-example:run
 
   check:slow:
     desc: Run the slow checks, which validate leaves out, such as checking external links
