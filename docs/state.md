@@ -106,8 +106,9 @@ FIFOs, starts the collector in a session of its own, so a terminal's Ctrl-C
 doesn't stop it, and waits a few seconds for it to have opened `log` and
 both FIFOs, so a writer never opens a FIFO before its reader is there. Once
 it has, `begin` appends `collector` (`key`, `pid`, `host`); when it can't,
-`begin` says why in the job log, stops it, and appends nothing, so `fifo`
-names `/dev/stdout` and `/dev/stderr`. Members
+`begin` says why in the job log, stops it, and appends `collector_stopped`
+with that `error` rather than `collector`, so `fifo` names `/dev/stdout` and
+`/dev/stderr` and no one waits for it. Members
 that join reuse them, waiting a few seconds for `collector` when the
 opening `begin` runs in parallel. The collector opens both FIFOs for
 reading and writing, so it never sees end of file between writers, and

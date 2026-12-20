@@ -93,7 +93,10 @@ func (c *CollectCmd) Run(env *Env) error {
 
 	// tell sends begin msg, once; begin takes a message it doesn't get as
 	// a failure to start.
-	var tellErr error
+	var (
+		tellErr error
+		started bool
+	)
 
 	tell := func(msg string) {
 		if ready == nil {
@@ -114,7 +117,7 @@ func (c *CollectCmd) Run(env *Env) error {
 		Log:   journal.SessionLog(c.Key),
 		Stop:  stop,
 		Gone:  func() bool { return scopeStale(c.Scope) },
-		Ready: func() { tell(collectorReady) },
+		Ready: func() { started = true; tell(collectorReady) },
 	}.Run()
 
 	if err != nil {
@@ -122,6 +125,11 @@ func (c *CollectCmd) Run(env *Env) error {
 	}
 
 	err = errors.Join(err, tellErr)
+
+	// begin records a collector that never started, once it has stopped it.
+	if c.ReadyFD > 0 && !started {
+		return err
+	}
 
 	// Its stderr is /dev/null unless the output goes live to the job log,
 	// so the journal tells end and finalize what failed.
@@ -189,7 +197,10 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 
 		_ = cmd.Wait() //nolint:errcheck // It was killed, or has failed and said why.
 
-		return err
+		// Recorded as stopped, joining begins and end don't wait for it.
+		stopped := state.Record{Event: state.EventCollectorStopped, Key: opened.Key, Error: err.Error()}
+
+		return errors.Join(err, sc.journal.Append(stopped))
 	}
 
 	pid := cmd.Process.Pid

@@ -55,8 +55,26 @@ func TestACollectorThatCantOpenItsLogIsNeverHandedOut(t *testing.T) {
 		}
 	}
 
-	if s := state.FindByKey(records, opened.Key); s == nil || collectorRunning(s) {
-		t.Errorf("session %+v has a running collector, so fifo would name a FIFO no one reads", s)
+	s := state.FindByKey(records, opened.Key)
+	if s == nil || collectorRunning(s) {
+		t.Fatalf("session %+v has a running collector, so fifo would name a FIFO no one reads", s)
+	}
+
+	// Else a joining begin and end wait for a collector that never comes.
+	if !s.CollectorStopped || !strings.Contains(s.CollectorError, "is a directory") {
+		t.Errorf("collector stopped %v, with %q; want stopped, with why", s.CollectorStopped, s.CollectorError)
+	}
+
+	stopped := 0
+
+	for _, r := range records {
+		if r.Event == state.EventCollectorStopped {
+			stopped++
+		}
+	}
+
+	if stopped != 1 {
+		t.Errorf("%d collector_stopped records, want 1", stopped)
 	}
 
 	if warnings.Len() > 0 {
