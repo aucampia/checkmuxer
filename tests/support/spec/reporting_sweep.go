@@ -263,10 +263,6 @@ func (c ReportingCase) left(r reportingRun) []string {
 		problems = append(problems, "B16 state: the journal has a line it can't read: "+err.Error())
 	}
 
-	if len(r.checkRuns) > 0 && !strings.HasPrefix(r.summary, "## Checks\n") {
-		problems = append(problems, fmt.Sprintf("B16 state: the step summary is %q, want a ## Checks heading", r.summary))
-	}
-
 	listed := map[string][]string{}
 	for _, m := range summaryLine.FindAllStringSubmatch(r.summary, -1) {
 		listed[m[2]] = append(listed[m[2]], m[1])
@@ -299,12 +295,17 @@ func (c ReportingCase) left(r reportingRun) []string {
 		}
 	}
 
+	// A check whose creation failed has no check run, but still a line.
+	if len(started) > 0 && !strings.HasPrefix(r.summary, "## Checks\n") {
+		problems = append(problems, fmt.Sprintf("B16 state: the step summary is %q, want a ## Checks heading", r.summary))
+	}
+
 	for _, name := range slices.Sorted(maps.Keys(started)) {
 		if made[name] > 1 {
 			problems = append(problems, fmt.Sprintf("B16 state: made %d check runs %s, want one", made[name], name))
 		}
 
-		if r.summary != "" && len(listed[name]) != 1 {
+		if len(listed[name]) != 1 {
 			problems = append(problems, fmt.Sprintf("B16 state: the step summary lists check run %s %d times, want once", name, len(listed[name])))
 		}
 	}

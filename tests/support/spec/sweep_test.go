@@ -474,6 +474,13 @@ func TestReportingSweepChecksCatchWhatFailsTheJob(t *testing.T) {
 			},
 			"B16 state: the step summary lists check run test 0 times",
 		},
+		"no step summary for a check never created": {
+			func(r *reportingRun) {
+				r.checkRuns, r.summary = nil, ""
+				r.journal = []state.Record{{Event: state.EventStart, Name: "lint"}}
+			},
+			"B16 state: the step summary is",
+		},
 		"an unreadable journal line": {
 			func(r *reportingRun) { r.errs = []error{os.ErrInvalid} },
 			"B16 state: the journal has a line it can't read",
