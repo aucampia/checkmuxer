@@ -1,11 +1,15 @@
 package githubfake_test
 
 import (
+	"encoding/base64"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	gh "github.com/google/go-github/v93/github"
+
+	"github.com/aucampia/checkmuxer/internal/github"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/internal/githubfake/githubfaketest"
 )
@@ -111,5 +115,47 @@ func TestSeenByHidesAFreeOrganizationsCredentialsFromItsPrivateRepositories(t *t
 		if _, vars := fake.SeenBy(repo); (vars["V"] == "v") != want {
 			t.Errorf("%s sees V = %v, want %v", repo, !want, want)
 		}
+	}
+}
+
+func TestOrgSecretsAreSealedAndSetWhole(t *testing.T) {
+	t.Parallel()
+
+	fake := githubfaketest.New(t, githubfake.Config{User: "u", Accounts: []githubfake.Account{
+		{Login: "acme", ID: 1, Type: "Organization", Repos: []githubfake.Repo{{Name: "r", ID: 2, Visibility: "private"}}},
+	}})
+	fake.SetOrgSecret("acme", "S", githubfake.OrgItem{Value: "old", Visibility: "selected", Repos: []int64{2}})
+
+	client, err := github.NewClient(github.Options{APIURL: fake.URL(), Token: "gho_test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pk, _, err := client.Actions.GetOrgPublicKey(t.Context(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sealed, err := github.EncryptSecret(pk, []byte("new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// GitHub takes a selected secret set without its repositories as
+	// visible to none.
+	if _, err := client.Actions.CreateOrUpdateOrgSecret(t.Context(), "acme", "S",
+		gh.SecretOrgRequest{KeyID: pk.GetKeyID(), EncryptedValue: sealed, Visibility: "selected"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if sec, _ := fake.OrgSecret("acme", "S"); sec.Value != "new" || len(sec.Repos) != 0 {
+		t.Errorf("secret = %+v, want new, visible to none", sec)
+	}
+
+	// A value that isn't sealed to the fake's key is refused.
+	_, err = client.Actions.CreateOrUpdateOrgSecret(t.Context(), "acme", "S",
+		gh.SecretOrgRequest{KeyID: pk.GetKeyID(), EncryptedValue: base64.StdEncoding.EncodeToString([]byte("plain")), Visibility: "all"})
+	if github.Status(err) != http.StatusUnprocessableEntity {
+		t.Errorf("an unsealed value = %v, want 422", err)
 	}
 }

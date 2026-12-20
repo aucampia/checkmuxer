@@ -2,6 +2,7 @@ package githubfake
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/nacl/box"
 )
 
 // The parts of GitHub's API the `github app` commands use: accounts and
@@ -114,6 +116,8 @@ func (s *Server) routeApps(mux *http.ServeMux) {
 	mux.HandleFunc("GET /user/repos", s.userAuth(s.userRepos))
 	mux.HandleFunc("GET /orgs/{org}/installations", s.userAuth(s.orgInstallations))
 
+	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/secrets/public-key", s.userAuth(s.repoPublicKey))
+	mux.HandleFunc("GET /orgs/{org}/actions/secrets/public-key", s.userAuth(s.orgPublicKey))
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/secrets/{name}", s.userAuth(s.getRepoSecret))
 	mux.HandleFunc("PUT /repos/{owner}/{repo}/actions/secrets/{name}", s.userAuth(s.putRepoSecret))
 	mux.HandleFunc("DELETE /repos/{owner}/{repo}/actions/secrets/{name}", s.userAuth(s.deleteRepoSecret))
@@ -150,6 +154,33 @@ func (s *Server) initApps() {
 	s.orgSecrets = map[string]map[string]*OrgItem{}
 	s.orgVars = map[string]map[string]*OrgItem{}
 	s.nextInstallation = 5000
+
+	pub, priv, err := box.GenerateKey(rand.Reader)
+	if err != nil {
+		panic(fmt.Sprintf("githubfake: making the secrets' key pair: %v", err))
+	}
+
+	s.secretsPub, s.secretsPriv = pub, priv
+}
+
+// secretsKeyID is the id of the one public key every holder's secrets are
+// encrypted with.
+const secretsKeyID = "568250167242549743"
+
+func (s *Server) writePublicKey(w http.ResponseWriter) {
+	writeJSON(w, http.StatusOK, map[string]any{"key_id": secretsKeyID, "key": base64.StdEncoding.EncodeToString(s.secretsPub[:])})
+}
+
+func (s *Server) repoPublicKey(w http.ResponseWriter, r *http.Request) {
+	if s.knownRepo(w, r) {
+		s.writePublicKey(w)
+	}
+}
+
+func (s *Server) orgPublicKey(w http.ResponseWriter, r *http.Request) {
+	if s.knownOrg(w, r) {
+		s.writePublicKey(w)
+	}
 }
 
 // userAuth accepts any token that isn't a JWT, as gh's.
@@ -567,17 +598,28 @@ type secretBody struct {
 	SelectedRepositoryIDs []int64 `json:"selected_repository_ids"`
 }
 
-// decodeSecret reads a secret's value, which the gh stub sends base64
-// encoded in place of encrypted.
-func decodeSecret(w http.ResponseWriter, r *http.Request) (secretBody, string, bool) {
+// decodeSecret reads a secret's value, sealed to the public key the fake
+// gives, as GitHub's encrypted_value is.
+func (s *Server) decodeSecret(w http.ResponseWriter, r *http.Request) (secretBody, string, bool) {
 	var body secretBody
 	if !decode(w, r, &body) {
 		return body, "", false
 	}
 
-	value, err := base64.StdEncoding.DecodeString(body.EncryptedValue)
-	if err != nil || body.KeyID == "" {
-		writeError(w, http.StatusUnprocessableEntity, "encrypted_value and key_id are required")
+	if body.KeyID != secretsKeyID {
+		writeError(w, http.StatusUnprocessableEntity, "key_id isn't the public key's")
+		return body, "", false
+	}
+
+	sealed, err := base64.StdEncoding.DecodeString(body.EncryptedValue)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "encrypted_value isn't base64")
+		return body, "", false
+	}
+
+	value, ok := box.OpenAnonymous(nil, sealed, s.secretsPub, s.secretsPriv)
+	if !ok {
+		writeError(w, http.StatusUnprocessableEntity, "encrypted_value isn't sealed to the public key")
 		return body, "", false
 	}
 
@@ -589,7 +631,7 @@ func (s *Server) putRepoSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, value, ok := decodeSecret(w, r)
+	_, value, ok := s.decodeSecret(w, r)
 	if !ok {
 		return
 	}
@@ -873,7 +915,7 @@ func (s *Server) putOrgSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, value, ok := decodeSecret(w, r)
+	body, value, ok := s.decodeSecret(w, r)
 	if !ok {
 		return
 	}
@@ -887,13 +929,9 @@ func (s *Server) putOrgSecret(w http.ResponseWriter, r *http.Request) {
 	items := s.orgItems("secrets", r.PathValue("org"))
 	item := &OrgItem{Value: value, Visibility: body.Visibility}
 
-	if old := items[r.PathValue(keyName)]; old != nil && body.SelectedRepositoryIDs == nil {
-		item.Repos = old.Repos
-	}
-
-	if body.SelectedRepositoryIDs != nil {
-		item.Repos = slices.Clone(body.SelectedRepositoryIDs)
-	}
+	// GitHub takes a selected secret set without selected_repository_ids
+	// as visible to none, whatever it was visible to before.
+	item.Repos = slices.Clone(body.SelectedRepositoryIDs)
 
 	if item.Visibility != visSelected {
 		item.Repos = nil

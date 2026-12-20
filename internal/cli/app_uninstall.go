@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
@@ -252,7 +251,7 @@ func (s *appSession) takeRepoCreds(r repoInfo, repoVars map[string]string, repoS
 		return nil
 	}
 
-	return s.orgSelection(owner, "DELETE", r.ID, vars, secret)
+	return s.orgSelection(owner, false, r.ID, vars, secret)
 }
 
 // uninstallFromRepo uninstalls the app from the repository: by API when the
@@ -263,9 +262,12 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 
 	key := s.keyAtHandIfStored(app)
 	if key != nil {
-		client := s.appClient(issuer(app), key)
+		client, err := s.appClient(issuer(app), key)
+		if err != nil {
+			return err
+		}
 
-		inst, _, err := client.Installation(s.ctx, owner, name)
+		inst, _, err := ghapp.GetInstallation(s.ctx, client, owner, name)
 		if err != nil {
 			return err
 		}
@@ -283,17 +285,13 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 			return nil
 		}
 
-		repos, err := client.InstallationRepositories(s.ctx, inst.ID)
+		repos, err := s.installationRepos(client, inst.ID)
 		if err != nil {
 			return err
 		}
 
 		if len(repos) == 1 && strings.EqualFold(repos[0], full) {
-			id := inst.ID
-
-			return s.change("DELETE /app/installations/"+strconv.FormatInt(id, 10)+" (signed as the app with "+key.Fingerprint+")", func() error {
-				return client.DeleteInstallation(s.ctx, id)
-			})
+			return s.deleteInstallation(client, key, inst.ID)
 		}
 
 		s.openPage("the installation's settings", "remove "+full+" from it there", s.installationURL(app, inst.ID))
@@ -490,9 +488,12 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 // the key at hand, otherwise on the installation's settings page.
 func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 	if key := s.keyAtHandIfStored(app); key != nil {
-		client := s.appClient(issuer(app), key)
+		client, err := s.appClient(issuer(app), key)
+		if err != nil {
+			return err
+		}
 
-		inst, _, err := client.Installation(s.ctx, org, "")
+		inst, _, err := ghapp.GetInstallation(s.ctx, client, org, "")
 		if err != nil {
 			return err
 		}
@@ -503,9 +504,7 @@ func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 			return nil
 		}
 
-		return s.change("DELETE /app/installations/"+strconv.FormatInt(inst.ID, 10)+" (signed as the app with "+key.Fingerprint+")", func() error {
-			return client.DeleteInstallation(s.ctx, inst.ID)
-		})
+		return s.deleteInstallation(client, key, inst.ID)
 	}
 
 	oi, err := s.orgAppInstallation(org, app)

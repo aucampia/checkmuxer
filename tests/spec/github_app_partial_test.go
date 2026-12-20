@@ -757,7 +757,7 @@ func TestGitHubAppDryRunsShowPlaceholdersForValuesNotKnownYet(t *testing.T) {
 		{
 			world: func(t *testing.T, w *spec.AppWorld) { t.Helper(); w.UserAppFileStore(t) },
 			args:  []string{"install", "--repo", spec.UserRepo, "--key-source", "new"},
-			want:  []string{spec.VarFingerprint + " --repo octo-user/tools --body '<new-key-fingerprint>'", "delete the new key's file"},
+			want:  []string{"repos/octo-user/tools/actions/variables -f name=" + spec.VarFingerprint + " -f 'value=<new-key-fingerprint>'", "delete the new key's file"},
 		},
 		{
 			world: func(t *testing.T, w *spec.AppWorld) {
@@ -766,7 +766,7 @@ func TestGitHubAppDryRunsShowPlaceholdersForValuesNotKnownYet(t *testing.T) {
 				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 			},
 			args: []string{"key", "rotate"},
-			want: []string{"--body '<new-key-fingerprint>'", "with the new key, mode 0600"},
+			want: []string{"-f 'value=<new-key-fingerprint>'", "with the new key, mode 0600"},
 		},
 	} {
 		w := spec.NewAppWorld(t, spec.WorldOptions{})
@@ -775,7 +775,7 @@ func TestGitHubAppDryRunsShowPlaceholdersForValuesNotKnownYet(t *testing.T) {
 		res := w.App(t, tt.args...)
 		wantExit(t, res, 0)
 		wantContains(t, "stdout", res.Stdout, tt.want...)
-		wantLacks(t, "stdout", res.Stdout, `\u003c`, "PORT", "value=0 ", "value= ", "--body ''", "with ,")
+		wantLacks(t, "stdout", res.Stdout, `\u003c`, "PORT", "value=0 ", "value= ", "value='' ", "with ,")
 	}
 }
 

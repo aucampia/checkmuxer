@@ -139,16 +139,31 @@ func uncancellableWait(m dsl.Matcher) {
 // appIdentity refuses taking GET /app's answer as the app's anywhere but in
 // acceptIdentity, which checks it against what is known and the owner, as
 // B10 says. Calling it only to see whether a key still works is let be.
+// ghapp.GetApp is called only by the session's getAppAs, in app_api.go,
+// whose answer goes on to acceptIdentity, in app_identity.go.
 func appIdentity(m dsl.Matcher) {
-	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
-
-	m.Match(`$info, $_ := $c.GetApp($_)`, `$info, $_ = $c.GetApp($_)`, `var $info, $_ = $c.GetApp($_)`).
-		Where(m["c"].Type.Is("*ghapp.AppClient") && m["info"].Text != "_" && !m.File().Name.Matches(`^app_identity\.go$`)).
+	m.Match(`$info, $_ := $s.getAppAs($*_)`, `$info, $_ = $s.getAppAs($*_)`, `var $info, $_ = $s.getAppAs($*_)`).
+		Where(m["info"].Text != "_" && !m.File().Name.Matches(`^app_identity\.go$`)).
 		Report(`take GET /app's answer as the app's only through acceptIdentity, in app_identity.go`)
 
-	m.Match(`$c.GetApp($_)`).
-		Where(m["c"].Type.Is("*ghapp.AppClient") && !m["$$"].Node.Parent().Is(`AssignStmt`) && !m["$$"].Node.Parent().Is(`ValueSpec`) && !m.File().Name.Matches(`^app_identity\.go$`)).
+	m.Match(`$s.getAppAs($*_)`).
+		Where(!m["$$"].Node.Parent().Is(`AssignStmt`) && !m["$$"].Node.Parent().Is(`ValueSpec`) && !m.File().Name.Matches(`^app_identity\.go$`)).
 		Report(`take GET /app's answer as the app's only through acceptIdentity, in app_identity.go`)
+
+	m.Match(`ghapp.GetApp($*_)`).
+		Where(!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_api\.go$`))).
+		Report(`call GET /app through the session's getAppAs, whose answer goes to acceptIdentity`)
+}
+
+// getAppReadsItsAnswer refuses GET /app other than through ghapp.GetApp,
+// which reads GitHub's 401 as a key it refuses and its 404 as an app that
+// is gone, so no caller takes either for another failure.
+func getAppReadsItsAnswer(m dsl.Matcher) {
+	m.Import("github.com/google/go-github/v93/github")
+
+	m.Match(`$c.Apps.Get($*_)`).
+		Where(m["c"].Type.Is("*github.Client") && !m.File().PkgPath.Matches(`/internal/ghapp$`)).
+		Report(`call GET /app with ghapp.GetApp, which reads its 401 and 404`)
 }
 
 // rateLimitIsTheSessions refuses reading a rate limit out of an error

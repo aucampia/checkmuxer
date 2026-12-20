@@ -255,8 +255,8 @@ func TestGitHubAppStopsOnARateLimit(t *testing.T) {
 		wantExit(t, res, 1)
 		wantContains(t, "stderr", res.Stderr, "hit GitHub's rate limit; stopped without retrying", "Not done:", "give octo-user/tools the app's credentials")
 
-		if changes := w.GHChanges(t); len(changes) != 1 {
-			t.Errorf("gh ran on after the rate limit: %v", changes)
+		if changes := w.Changes(); len(changes) != 1 {
+			t.Errorf("changed on after the rate limit: %v", changes)
 		}
 	})
 

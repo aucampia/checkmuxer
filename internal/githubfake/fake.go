@@ -189,6 +189,8 @@ type Server struct {
 	repoVars         map[string]map[string]string
 	orgSecrets       map[string]map[string]*OrgItem
 	orgVars          map[string]map[string]*OrgItem
+	// secretsPub and secretsPriv are the key pair secrets are sealed to.
+	secretsPub, secretsPriv *[32]byte
 }
 
 // NewUnstarted returns a fake that Start starts.

@@ -30,8 +30,9 @@ func TestGitHubAppInstallWithoutApplyChangesNothing(t *testing.T) {
 	// B1: it says what it would do, naming the key by fingerprint only.
 	wantContains(t, "stdout", res.Stdout,
 		"would open the app's install page",
-		"would run: GH_HOST=github.example gh variable set CHECKMUXER_APP_KEY_FINGERPRINT --repo octo-user/tools --body "+fp,
-		"would run: GH_HOST=github.example gh secret set CHECKMUXER_APP_PRIVATE_KEY --repo octo-user/tools (private key "+fp+" on stdin)",
+		"would run: GH_HOST=github.example gh api --method POST repos/octo-user/tools/actions/variables -f name=CHECKMUXER_APP_KEY_FINGERPRINT -f value="+fp,
+		"would run: GH_HOST=github.example gh api --method PUT repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY "+
+			"-f encrypted_value=<private key "+fp+", encrypted> -f key_id=<public-key-id>",
 		"Nothing was changed")
 	wantLacks(t, "stdout", res.Stdout, "PRIVATE KEY-----")
 	wantNoChanges(t, w)
@@ -111,11 +112,12 @@ func TestGitHubAppInstallWaitsForTheInstallationThenGivesTheRepositoryItsCredent
 	}
 
 	wantEchoed := []string{
-		"GH_HOST=github.example gh variable set CHECKMUXER_APP_ID --repo octo-user/tools --body 11",
-		"GH_HOST=github.example gh variable set CHECKMUXER_APP_CLIENT_ID --repo octo-user/tools --body Iv23octo",
-		"GH_HOST=github.example gh variable set CHECKMUXER_APP_SLUG --repo octo-user/tools --body checkmuxer-octo",
-		"GH_HOST=github.example gh secret set CHECKMUXER_APP_PRIVATE_KEY --repo octo-user/tools (private key " + fp + " on stdin)",
-		"GH_HOST=github.example gh variable set CHECKMUXER_APP_KEY_FINGERPRINT --repo octo-user/tools --body " + fp,
+		"GH_HOST=github.example gh api --method POST repos/octo-user/tools/actions/variables -f name=CHECKMUXER_APP_ID -f value=11",
+		"GH_HOST=github.example gh api --method POST repos/octo-user/tools/actions/variables -f name=CHECKMUXER_APP_CLIENT_ID -f value=Iv23octo",
+		"GH_HOST=github.example gh api --method POST repos/octo-user/tools/actions/variables -f name=CHECKMUXER_APP_SLUG -f value=checkmuxer-octo",
+		"GH_HOST=github.example gh api --method PUT repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY " +
+			"-f encrypted_value=<private key " + fp + ", encrypted> -f key_id=<public-key-id>",
+		"GH_HOST=github.example gh api --method POST repos/octo-user/tools/actions/variables -f name=CHECKMUXER_APP_KEY_FINGERPRINT -f value=" + fp,
 	}
 	if !slices.Equal(echoed, wantEchoed) {
 		t.Errorf("echoed:\n%s\nwant:\n%s", strings.Join(echoed, "\n"), strings.Join(wantEchoed, "\n"))
@@ -282,7 +284,7 @@ func TestGitHubAppInstallMakesTheOrganizationsSecretVisible(t *testing.T) {
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply")
 	wantExit(t, res, 0)
 	wantContains(t, "stdout", res.Stdout, "source org",
-		"gh api --method PUT orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories/201 --silent")
+		"gh api --method PUT orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories/201\n")
 
 	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !slices.Equal(sec.Repos, []int64{201}) {
 		t.Errorf("the secret is visible to %v", sec.Repos)

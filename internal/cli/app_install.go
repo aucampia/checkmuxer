@@ -429,7 +429,7 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	_, name := splitRepo(full)
 
 	if p.pollKey != nil && p.pollKey.Fingerprint != "" && p.app.ClientID != "" {
-		inst, _, err := s.appClient(issuer(p.app), p.pollKey).Installation(s.ctx, owner, name)
+		inst, _, err := s.installationAsApp(s.ctx, issuer(p.app), p.pollKey, owner, name)
 		if err != nil {
 			// A key the secret is to hold must be one GitHub accepts; only
 			// a key held just to check the installation, or a call that
@@ -514,7 +514,7 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 	if p.installed == nil {
 		_, name := splitRepo(p.repo.FullName)
 
-		if inst, _, err := s.appClient(issuer(p.app), key).Installation(s.ctx, p.repo.ownerName(), name); err == nil {
+		if inst, _, err := s.installationAsApp(s.ctx, issuer(p.app), key, p.repo.ownerName(), name); err == nil {
 			p.installed = inst
 		}
 	}
@@ -669,10 +669,8 @@ func (s *appSession) pollInstallation(app *ghapp.App, key *ghapp.Key, owner, rep
 		_, name = splitRepo(repo)
 	}
 
-	client := s.appClient(issuer(app), key)
-
 	for {
-		inst, resp, err := client.Installation(ctx, owner, name)
+		inst, resp, err := s.installationAsApp(ctx, issuer(app), key, owner, name)
 		if err != nil {
 			return nil, fmt.Errorf("waiting for the installation: %w", err)
 		}
@@ -682,6 +680,10 @@ func (s *appSession) pollInstallation(app *ghapp.App, key *ghapp.Key, owner, rep
 		}
 
 		wait := pollInterval
+		if resp == nil {
+			return nil, errors.New("waiting for the installation: GitHub gave no answer")
+		}
+
 		if secs, err := strconv.Atoi(resp.Header.Get("X-Poll-Interval")); err == nil && time.Duration(secs)*time.Second > wait {
 			wait = time.Duration(secs) * time.Second
 		}
@@ -703,7 +705,7 @@ func (s *appSession) giveRepoCreds(p *repoPlan, in installOpts) error {
 	switch p.source {
 	case sourceRepo:
 		for _, kv := range missingIdentity(p.app, p.repoVars) {
-			if err := s.ghChange(gh("variable", "set", kv[0], "--repo", full, "--body", kv[1])); err != nil {
+			if err := s.apiChange(setRepoVariable(full, kv[0], kv[1])); err != nil {
 				return err
 			}
 		}
@@ -780,7 +782,7 @@ func (s *appSession) selectRepoInOrg(org string, p *repoPlan) error {
 		return nil
 	}
 
-	return s.orgSelection(org, "PUT", p.repo.ID, vars, secret)
+	return s.orgSelection(org, true, p.repo.ID, vars, secret)
 }
 
 // installOrg installs the app on the organization as a whole, as B20 says.
@@ -905,7 +907,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	)
 
 	if pollKey != nil && pollKey.Fingerprint != "" {
-		if inst, _, err := s.appClient(issuer(app), pollKey).Installation(s.ctx, org, ""); err == nil && inst != nil {
+		if inst, _, err := s.installationAsApp(s.ctx, issuer(app), pollKey, org, ""); err == nil && inst != nil {
 			installed, instID, selection = true, inst.ID, inst.RepositorySelection
 		}
 	} else {
@@ -984,58 +986,6 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	s.sayf("Installed the app %s on %s as a whole. Repositories with their own %s keep it, since it wins over the organization's.",
 		s.bold(app.Slug), s.bold(org), secretKey)
-
-	return nil
-}
-
-// widenOrgCreds makes the organization's variables visible to all its
-// repositories, and its secret, whose value isn't at hand, to each of its
-// repositories now.
-func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[string]string) error {
-	for _, name := range appVars {
-		if v, ok := orgVars[name]; ok {
-			if err := s.setOrgVariable(org, name, v, visibilityAll, true); err != nil {
-				return err
-			}
-		}
-	}
-
-	// Workflows need every variable that names the app.
-	for _, kv := range missingIdentity(app, orgVars) {
-		if err := s.setOrgVariable(org, kv[0], kv[1], visibilityAll, false); err != nil {
-			return err
-		}
-	}
-
-	sec, err := s.orgSecret(org)
-	if err != nil || sec == nil || sec.Visibility == visibilityAll {
-		return err
-	}
-
-	repos, err := s.ownerRepos(org, true)
-	if err != nil {
-		return err
-	}
-
-	// A repository the secret is visible to already keeps it, even when the
-	// listing leaves it out.
-	ids, err := s.orgSelectedRepos(org, kindSecrets, secretKey)
-	if err != nil {
-		return err
-	}
-
-	for _, r := range repos {
-		if !slices.Contains(ids, r.ID) {
-			ids = append(ids, r.ID)
-		}
-	}
-
-	if err := s.orgSetSelection(org, ids); err != nil {
-		return err
-	}
-
-	s.warnf("%s's secret is now visible to each of its %d repositories, but not to ones made later, since it can't be made visible to all without its value; "+
-		"run this again, or `install --repo`, for those", org, len(ids))
 
 	return nil
 }

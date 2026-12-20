@@ -133,12 +133,14 @@ all of them to `GITHUB_STEP_SUMMARY`.
 The `github app` commands register a GitHub App for checkmuxer, install it on
 repositories, and look after its keys, as
 [`github-app.md`](github-app.md) explains. They run outside CI, call GitHub
-through `gh`, and share these rules:
+with `gh`'s login, and share these rules:
 
 - They change nothing unless given `--apply`: without it they say what they
-  would do, and with it they echo each command that changes something as it
-  runs, prefixed `$`. A key passed to `gh` goes on its stdin, shown as
-  `(private key SHA256:... on stdin)`, never by value or path. A value not
+  would do, and with it they echo each change to GitHub as it is made,
+  prefixed `$`, as the `gh api` command that makes it. A key goes to GitHub
+  encrypted with the holder's public key, shown as
+  `encrypted_value=<private key SHA256:..., encrypted>`, never by value or
+  path. A value not
   known until the real run, such as the app's id, its name's random suffix or
   a new key's fingerprint, shows as a placeholder, as in `<app-id>`,
   `checkmuxer-<random>` and `<new-key-fingerprint>`.
@@ -182,7 +184,7 @@ through `gh`, and share these rules:
   names the fingerprint it replaces. A downloaded key always ends up in the
   keys directory, mode `0600`, under a name no other file there has.
 - A rate limit stops it at once, without retrying. The call that hits one,
-  with `gh`'s token, through `gh` or signed as the app, is the last made to
+  with `gh`'s token or signed as the app, is the last made to
   GitHub, and no change
   goes through after it, on GitHub or on this computer, but for writing a key
   that would otherwise be lost to a file, which it names, and saving the
@@ -210,8 +212,9 @@ Every `github app` command takes these, beside `--color`:
   `*.ghe.com`, and `https://HOST/api/v3` otherwise. Calls that aren't
   signed as the app are made with `gh`'s token for the host, as
   `gh auth token --hostname HOST` gives it, `GH_TOKEN` and
-  `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST` set to it, echoed
-  as `GH_HOST=HOST gh ...` when it isn't `github.com`.
+  `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST` set to it, and
+  the changes are echoed as `GH_HOST=HOST gh api ...` when it isn't
+  `github.com`.
 - **`-v`, `--verbose`**: also shows, on stderr, the `gh` commands and calls
   that only read, with their output, a call as `GET /PATH: STATUS`; never a
   token.

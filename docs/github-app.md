@@ -12,7 +12,8 @@ what each command does.
   owner and server.
 - **Keys named by fingerprint.** A key is never shown, logged or passed on a
   command line. It is named by the `SHA256:` fingerprint of its DER public
-  key, the name the app's settings page gives it, and goes to `gh` on stdin.
+  key, the name the app's settings page gives it, and goes to GitHub
+  encrypted with the holder's public key.
 - **Key stores.** The key GitHub makes when the app is registered goes to one
   place: nowhere (`none`), the organization's secret (`org`), a file
   (`file`), or the system keyring (`keyring`). With `file` and `keyring` the
@@ -86,13 +87,24 @@ Installations:
 
 Secrets and variables:
 
-- An organization secret or variable can be visible to no repository yet.
-  `gh secret set NAME --org ORG --visibility selected --no-repos-selected` does
-  it for a secret. `gh variable set` has no `--no-repos-selected`, but
-  `POST /orgs/ORG/actions/variables` with `"selected_repository_ids": []` is
-  accepted. `PUT` and
+- A secret's value goes to GitHub as `encrypted_value`, a libsodium sealed
+  box to the holder's public key, from
+  `GET /repos/OWNER/NAME/actions/secrets/public-key` or
+  `GET /orgs/ORG/actions/secrets/public-key`, with that key's `key_id`.
+- An organization secret or variable can be visible to no repository yet:
+  `PUT /orgs/ORG/actions/secrets/NAME` and
+  `POST /orgs/ORG/actions/variables` take `"selected_repository_ids": []`.
+  `PUT` and
   `DELETE /orgs/ORG/actions/{secrets,variables}/NAME/repositories/ID` then add
   and remove a repository, without the secret's value.
+- `PUT /orgs/ORG/actions/secrets/NAME` with `visibility` `selected` and no
+  `selected_repository_ids` leaves the secret visible to no repository,
+  whatever it was visible to before, so setting it again names them again.
+  `PATCH /orgs/ORG/actions/variables/NAME` with only `name` and `value` keeps
+  the variable's repositories. Both tried with gh 2.108.0.
+- `POST /repos/OWNER/NAME/actions/variables` is 409 for a variable that is
+  there; `PATCH /repos/OWNER/NAME/actions/variables/NAME` then updates it, as
+  `gh variable set` does.
 - Personal accounts have no account-wide Actions secrets, so `--org` refuses
   a user.
 - On GitHub Free, a private repository gets neither the organization's
@@ -149,8 +161,8 @@ prints:
 ## Rate limits
 
 checkmuxer calls GitHub one call at a time, through one client,
-`internal/github`'s, with `gh`'s token or signed as the app, and makes the
-changes not yet moved to it through `gh`. On a rate limit it stops at once,
+`internal/github`'s, with `gh`'s token or signed as the app, changes
+included. On a rate limit it stops at once,
 without retrying, saying which call hit it and, when GitHub says, when it
 resets. No call to GitHub, and no change, follows the one that hit it, but
 for keeping a new key and recording an app GitHub registered, as

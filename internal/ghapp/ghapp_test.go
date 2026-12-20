@@ -9,14 +9,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +21,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
-	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 func newPEM(t *testing.T) []byte {
@@ -86,19 +82,19 @@ func TestKeyDescribe(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		key           ghapp.Key
-		desc, onStdin string
+		key             ghapp.Key
+		desc, encrypted string
 	}{
-		{ghapp.Key{}, "the new key", "(the new private key on stdin)"},
-		{ghapp.Key{Fingerprint: "SHA256:a"}, "SHA256:a (in memory)", "(private key SHA256:a on stdin)"},
-		{ghapp.Key{Fingerprint: "SHA256:a", Path: "/k"}, "SHA256:a (/k)", "(private key SHA256:a on stdin)"},
+		{ghapp.Key{}, "the new key", "<the new private key, encrypted>"},
+		{ghapp.Key{Fingerprint: "SHA256:a"}, "SHA256:a (in memory)", "<private key SHA256:a, encrypted>"},
+		{ghapp.Key{Fingerprint: "SHA256:a", Path: "/k"}, "SHA256:a (/k)", "<private key SHA256:a, encrypted>"},
 	} {
 		if got := tt.key.Describe(); got != tt.desc {
 			t.Errorf("Describe() = %q, want %q", got, tt.desc)
 		}
 
-		if got := tt.key.OnStdin(); got != tt.onStdin {
-			t.Errorf("OnStdin() = %q, want %q", got, tt.onStdin)
+		if got := tt.key.Encrypted(); got != tt.encrypted {
+			t.Errorf("Encrypted() = %q, want %q", got, tt.encrypted)
 		}
 	}
 }
@@ -671,28 +667,6 @@ func TestOpenBrowserFromSeveralGoroutinesAtOnce(t *testing.T) {
 	wg.Wait()
 }
 
-func TestAppClientFailsOnAnAnswerCutShort(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// The connection closes before any of the body arrives.
-		w.Header().Set("Content-Length", "100")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-
-	key, err := ghapp.ParseKey(newPEM(t), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key}
-
-	if inst, _, err := c.Installation(t.Context(), "octo", "tools"); err == nil {
-		t.Errorf("Installation = %+v, with no error", inst)
-	}
-}
-
 func perm(t *testing.T, path string) os.FileMode {
 	t.Helper()
 
@@ -702,92 +676,4 @@ func perm(t *testing.T, path string) os.FileMode {
 	}
 
 	return info.Mode().Perm()
-}
-
-func TestAppClientRefusesEveryCallAfterARateLimit(t *testing.T) {
-	t.Parallel()
-
-	var calls atomic.Int32
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls.Add(1)
-
-		w.Header().Set("X-Ratelimit-Remaining", "0")
-		w.WriteHeader(http.StatusForbidden)
-	}))
-	t.Cleanup(srv.Close)
-
-	key, err := ghapp.ParseKey(newPEM(t), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, limits := github.NewRateLimits(t.Context())
-	c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
-
-	_, first := c.GetApp(ctx)
-	if _, ok := errors.AsType[*github.RateLimitError](first); !ok {
-		t.Fatalf("GetApp = %v, want a rate limit", first)
-	}
-
-	if !errors.Is(limits.Err(), first) || !errors.Is(context.Cause(ctx), first) {
-		t.Errorf("kept %v, cancelled with %v; want %v", limits.Err(), context.Cause(ctx), first)
-	}
-
-	// The next call is refused with the first rate limit, without being made.
-	if _, _, err := c.Installation(ctx, "octo", "tools"); !errors.Is(err, first) {
-		t.Errorf("Installation = %v, want %v", err, first)
-	}
-
-	if n := calls.Load(); n != 1 {
-		t.Errorf("GitHub got %d calls, want 1", n)
-	}
-}
-
-func TestAppClientKeepsARateLimitWhoseAnswerBreaksOff(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name   string
-		header map[string]string
-		body   string
-	}{
-		{name: "said by the headers", header: map[string]string{"X-Ratelimit-Remaining": "0"}},
-		{name: "said by the part of the body that came", body: `{"message": "You have exceeded a secondary rate limit`},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				// The connection closes before the whole body arrives.
-				for k, v := range tt.header {
-					w.Header().Set(k, v)
-				}
-
-				w.Header().Set("Content-Length", "1000")
-				w.WriteHeader(http.StatusForbidden)
-				if _, err := io.WriteString(w, tt.body); err != nil {
-					t.Error(err)
-				}
-			}))
-			t.Cleanup(srv.Close)
-
-			key, err := ghapp.ParseKey(newPEM(t), "")
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			_, limits := github.NewRateLimits(t.Context())
-			c := &ghapp.AppClient{APIURL: srv.URL, Issuer: "Iv23test", Key: key, Limits: limits}
-
-			_, err = c.GetApp(t.Context())
-			if _, ok := errors.AsType[*github.RateLimitError](err); !ok {
-				t.Errorf("GetApp = %v, want a rate limit", err)
-			}
-
-			if limits.Err() == nil {
-				t.Error("the rate limit isn't kept")
-			}
-		})
-	}
 }

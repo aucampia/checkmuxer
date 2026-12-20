@@ -147,12 +147,12 @@ func TestGitHubAppKeyRotateKeepsTheOrganizationsSecretVisibleToARepositoryTheLis
 	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected", Repos: []int64{201, 203}})
 
 	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
-	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "acme keeps the old key", "the listing of acme's repositories names only 1")
+	wantExit(t, res, 0)
 
-	// The secret, and the repositories it is visible to, are as they were.
+	// The secret gets the new key, visible to the repositories GitHub lists
+	// for it, the one the listing of the organization's leaves out included.
 	sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
-	if sec.Value != w.Keys[1].KeyPEM || !slices.Equal(sec.Repos, []int64{201, 203}) {
+	if sec.Value != w.Keys[3].KeyPEM || !slices.Equal(sec.Repos, []int64{201, 203}) {
 		t.Errorf("secret = %+v", sec)
 	}
 }
@@ -204,7 +204,7 @@ func TestGitHubAppUninstallWithoutApplyChangesNothing(t *testing.T) {
 
 	res := w.App(t, "uninstall", "--org", spec.AppOrg)
 	wantExit(t, res, 0)
-	wantContains(t, "stdout", res.Stdout, "would run: GH_HOST=github.example gh secret delete CHECKMUXER_APP_PRIVATE_KEY --org acme", "Nothing was changed")
+	wantContains(t, "stdout", res.Stdout, "would run: GH_HOST=github.example gh api --method DELETE orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY", "Nothing was changed")
 	wantNoChanges(t, w)
 
 	res = w.App(t, "install", "--org", spec.AppOrg)

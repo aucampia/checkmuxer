@@ -101,7 +101,7 @@ func acceptIdentity(info ghapp.AppInfo, known appIdentity, owner, keyDesc string
 // appAsKey looks the app up by signing GET /app with key as issuer, and
 // accepts it as the app known, owned by owner.
 func (s *appSession) appAsKey(issuer string, key *ghapp.Key, known appIdentity, owner, name string) (ghapp.AppInfo, error) {
-	info, err := s.appClient(issuer, key).GetApp(s.ctx)
+	info, err := s.getAppAs(s.ctx, issuer, key)
 	if err != nil {
 		return info, fmt.Errorf("the key %s isn't the app %s's: %w", key.Fingerprint, name, err)
 	}
