@@ -95,7 +95,8 @@ nothing and says so.
 
 When the lock can't be taken, as on a filesystem without `flock`, `begin`
 and `end` say so in the job log and report nothing, like any other state
-problem.
+problem. `finalize` says so and carries on without it, since the job has
+ended.
 
 **`begin --fifo`**: the member that opens the session records `fifo` and
 `job_log` (`live` or `at-end`) in `opened`, makes the `stdout` and `stderr`

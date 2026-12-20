@@ -86,18 +86,6 @@ func fifoSteps(jobLog string) []spec.ReportingStep {
 // a fix takes its runs off.
 var knownReportingFailures = knownFailures(
 	knownFailure{
-		bug: "finalize: when it can't take the lock, it neither cancels the check runs left open nor writes the step summary",
-		runs: []string{
-			"begin --fifo --eval | read-only state during step 2, checkmuxer finalize | B16 state",
-			"begin --fifo at-end, fifo and end | read-only state during step 6, checkmuxer finalize | B16 state",
-			"begin --fifo live, fifo and end | read-only state during step 6, checkmuxer finalize | B16 state",
-			"begin --fifo with no end, left to finalize | read-only state during step 4, checkmuxer finalize | B16 state",
-			"begin, tee and end | read-only state during step 4, checkmuxer finalize | B16 state",
-			"run, failing | read-only state during step 2, checkmuxer finalize | B16 state",
-			"run, passing | read-only state during step 2, checkmuxer finalize | B16 state",
-		},
-	},
-	knownFailure{
 		bug: "run: when it can't write the journal, it still reports the check run, which finalize's step summary then leaves out",
 		runs: []string{
 			"run, failing | read-only state during step 1, checkmuxer run --name test -- sh -c 'echo test-out; exit 3' | B16 state",

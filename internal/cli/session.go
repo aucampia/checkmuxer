@@ -82,7 +82,7 @@ func (sc *sessionContext) warnf(format string, args ...any) {
 func (sc *sessionContext) locked(f func(records []state.Record) error) error {
 	unlock, err := sc.journal.Lock()
 	if err != nil {
-		return fmt.Errorf("could not take the lock: %w", err)
+		return fmt.Errorf("%w: %w", errNoLock, err)
 	}
 	defer func() {
 		if err := unlock(); err != nil {
@@ -92,6 +92,9 @@ func (sc *sessionContext) locked(f func(records []state.Record) error) error {
 
 	return f(sc.read())
 }
+
+// errNoLock is the error locked returns when it can't take the lock.
+var errNoLock = errors.New("could not take the lock")
 
 // read reads the journal, warning of each line it can't read once, however
 // often the command reads it.
