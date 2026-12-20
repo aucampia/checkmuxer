@@ -92,7 +92,7 @@ func CheckKeyFile(path string, may ...string) error {
 func checkKeyFile(path string, may ...string) (bool, error) {
 	where := "the key file " + path
 
-	pem, err := os.ReadFile(path)
+	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// A link to nothing reads as nothing, yet is there to be lost.
 		if _, lerr := os.Lstat(path); lerr == nil {
@@ -102,6 +102,16 @@ func checkKeyFile(path string, may ...string) (bool, error) {
 		return true, nil
 	}
 
+	if err != nil {
+		return false, fmt.Errorf("reading %s, which a key would be written over: %w", path, err)
+	}
+
+	// Reading a FIFO, say, could wait for ever.
+	if !info.Mode().IsRegular() {
+		return false, &SlotTakenError{Where: where}
+	}
+
+	pem, err := os.ReadFile(path)
 	if err != nil {
 		return false, fmt.Errorf("reading %s, which a key would be written over: %w", path, err)
 	}

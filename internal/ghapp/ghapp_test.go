@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/zalando/go-keyring"
+	"golang.org/x/sys/unix"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
@@ -170,6 +171,20 @@ func TestKeyFiles(t *testing.T) {
 
 	if got, err := os.Readlink(link); err != nil || got != path+".nowhere" {
 		t.Errorf("wrote over a link to nothing: %q, %v", got, err)
+	}
+
+	// Nor is a FIFO, which isn't read: with no writer, that would hang.
+	fifo := path + ".fifo"
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ghapp.ReplaceKeyFile(fifo, third, ""); !isSlotTaken(err, "") {
+		t.Errorf("ReplaceKeyFile over a FIFO = %v", err)
+	}
+
+	if info, err := os.Lstat(fifo); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		t.Errorf("wrote over a FIFO: %v, %v", info, err)
 	}
 
 	if _, err := ghapp.ReadKeyFile(path + ".missing"); err == nil {
