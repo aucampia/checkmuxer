@@ -230,3 +230,21 @@ func TestGitHubAppDataDirGivenBesideABrokenDefault(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "create --owner acme --hostname "+spec.AppHost+" --data-dir "+data+"`")
 }
+
+// A data directory whose path goes through a file is refused, as the
+// system refuses it, rather than taken to name another directory.
+func TestGitHubAppDataDirThroughAFileIsRefused(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	file := filepath.Join(w.WorkDir(), "file")
+
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", file+"/../data")
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, file+" isn't a directory")
+}

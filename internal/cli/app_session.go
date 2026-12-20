@@ -670,6 +670,14 @@ func physicalPath(dir string) (string, error) {
 			return "", err
 		}
 
+		// The system goes through nothing but a directory, so a ".." after
+		// a file names no directory at all.
+		if info, err := os.Stat(r); err != nil {
+			return "", err
+		} else if !info.IsDir() {
+			return "", fmt.Errorf("%s isn't a directory", r)
+		}
+
 		resolved = r
 	}
 
