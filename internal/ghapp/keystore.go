@@ -94,6 +94,11 @@ func checkKeyFile(path string, may ...string) (bool, error) {
 
 	pem, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		// A link to nothing reads as nothing, yet is there to be lost.
+		if _, lerr := os.Lstat(path); lerr == nil {
+			return false, &SlotTakenError{Where: where}
+		}
+
 		return true, nil
 	}
 

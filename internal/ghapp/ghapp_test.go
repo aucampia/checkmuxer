@@ -158,6 +158,20 @@ func TestKeyFiles(t *testing.T) {
 		t.Errorf("wrote over what isn't a key: %q, %v", got, err)
 	}
 
+	// A link to nothing isn't a key either.
+	link := path + ".link"
+	if err := os.Symlink(path+".nowhere", link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ghapp.ReplaceKeyFile(link, third, ""); !isSlotTaken(err, "") {
+		t.Errorf("ReplaceKeyFile over a link to nothing = %v", err)
+	}
+
+	if got, err := os.Readlink(link); err != nil || got != path+".nowhere" {
+		t.Errorf("wrote over a link to nothing: %q, %v", got, err)
+	}
+
 	if _, err := ghapp.ReadKeyFile(path + ".missing"); err == nil {
 		t.Error("read a missing key file")
 	}
