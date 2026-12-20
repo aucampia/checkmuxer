@@ -1003,5 +1003,7 @@ func TestGitHubAppCreateSaysTheAppMayBeRegisteredOnALongRateLimit(t *testing.T) 
 	res := reg.Finish(t)
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "POST /app-manifests/CODE/conversions hit GitHub's rate limit", "GitHub may have registered the app", "/settings/apps")
-	wantLacks(t, "stderr", res.Stderr, "nothing was registered")
+	wantLacks(t, "stderr", res.Stderr, "nothing was registered", "Stopped before changing anything")
+	// B4: the registration GitHub may have made is listed.
+	wantContains(t, "stderr", res.Stderr, "Stopped part way.\nPartly done:\n  - register the app\nNot done:\n  - store its key\n  - record the app\n")
 }

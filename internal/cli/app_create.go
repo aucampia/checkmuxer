@@ -361,6 +361,9 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 	got, err := flow.Wait(ctx)
 	if errors.Is(err, setup.ErrNoCredentials) {
 		s.keepRateLimit(err)
+		// GitHub may have registered it, so the report lists the
+		// registration as partly done.
+		s.changes++
 
 		return nil, nil, fmt.Errorf("%w; delete it on %s if it is there, then run this again", err, s.appsURL(reg))
 	}
