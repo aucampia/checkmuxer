@@ -111,7 +111,7 @@ func CallError(ctx context.Context, err error) error {
 
 // rateLimit says whether resp is a rate limit, as GitHub documents it: a
 // 429, or a 403 with Retry-After, with X-RateLimit-Remaining 0, or whose
-// message names one. until is when it lifts, when GitHub says.
+// message names one, or the abuse detection older secondary limits name. until is when it lifts, when GitHub says.
 func rateLimit(resp *http.Response, message string, now time.Time) (time.Time, bool) {
 	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return time.Time{}, false
@@ -129,7 +129,9 @@ func rateLimit(resp *http.Response, message string, now time.Time) (time.Time, b
 		return time.Time{}, true
 	}
 
-	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || strings.Contains(strings.ToLower(message), "rate limit")
+	msg := strings.ToLower(message)
+
+	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || strings.Contains(msg, "rate limit") || strings.Contains(msg, "abuse detection")
 }
 
 // message is GitHub's message in an error answer's body, or the body as it
