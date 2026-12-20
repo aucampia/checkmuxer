@@ -654,8 +654,8 @@ func TestGitHubAppCreateRunAgainKeepsWhatTheOrganizationsCredentialsReach(t *tes
 }
 
 // B5: create run again that sets the organization's secret and then fails
-// records that the secret is the app's, so running it once more finishes
-// rather than refusing the secret as another app's.
+// lists what it did, and records that the secret is the app's, so running it
+// once more finishes rather than refusing the secret as another app's.
 func TestGitHubAppCreateRunAgainTwiceFinishes(t *testing.T) {
 	t.Parallel()
 
@@ -677,7 +677,13 @@ func TestGitHubAppCreateRunAgainTwiceFinishes(t *testing.T) {
 	w.Fake.Fail(githubfake.Failure{Method: http.MethodPost, Path: "/orgs/acme/actions/variables", Times: 1, Status: http.StatusInternalServerError})
 
 	args := []string{"create", "--owner", spec.AppOrg, "--key-store", "org", "--apply"}
-	wantExit(t, w.App(t, args...), 1)
+	first := w.App(t, args...)
+	wantExit(t, first, 1)
+
+	// B4: it lists what it did and what it didn't.
+	wantContains(t, "stderr", first.Stderr, "Stopped part way.\n",
+		"Partly done:\n  - store its key in key store org\n",
+		"Not done:\n  - record the app with key store org\n  - delete the key file "+fallback+"\n")
 
 	res := w.App(t, args...)
 	wantExit(t, res, 0)

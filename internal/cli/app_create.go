@@ -676,6 +676,16 @@ func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
 	s.sayf("%s creating the GitHub App %s for %s on %s: it is registered, and its key %s is in %s, for key store %s.",
 		verb, s.bold(app.Slug), reg.ownerDesc(), s.host, s.bold(key.Fingerprint), path, s.bold(reg.store))
 
+	// The file stays only when it is the key file store file is to use.
+	removes := reg.store != ghapp.StoreFile || !ghapp.KeyPath(path).SameFile(ghapp.KeyPath(reg.keyFile))
+
+	steps := []string{"store its key in key store " + reg.store, "record the app with key store " + reg.store}
+	if removes {
+		steps = append(steps, "delete the key file "+path)
+	}
+
+	s.plan(steps...)
+
 	// The app's keys are kept, copied, since install and uninstall may have
 	// added to them meanwhile; the moved key is in the store once it is put
 	// there.
@@ -704,16 +714,21 @@ func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
 		}
 	}
 
+	s.stepDone()
 	s.changeRecord("record the app with key store "+reg.store, func() { *app = finished })
 
 	if err := s.saveRecord(rec); err != nil {
 		return err
 	}
 
-	if !ghapp.KeyPath(path).SameFile(finished.KeyFile) {
+	s.stepDone()
+
+	if removes {
 		if err := s.removeFile("delete the key file "+path+", now that key store "+reg.store+" holds the key", path); err != nil {
 			return fmt.Errorf("the app is recorded with key store %s, but deleting %s failed; delete it yourself: %w", reg.store, path, err)
 		}
+
+		s.stepDone()
 	}
 
 	if !s.apply {
