@@ -22,6 +22,9 @@ const (
 	defaultMaxElapsed      = 2 * time.Minute
 	defaultMaxWait         = time.Minute
 	defaultInitialInterval = 500 * time.Millisecond
+	// secondaryWait is how long a rate limit that doesn't say when it lifts
+	// is waited out.
+	secondaryWait = time.Minute
 	// callTimeout caps one attempt at a call.
 	callTimeout = 30 * time.Second
 )
@@ -252,8 +255,9 @@ func (t *RetryTransport) attemptRequest(req *http.Request, attempt int) (*http.R
 // wait first, if it did: a rate limit, as rateLimit reads it, or a 5xx.
 func (t *RetryTransport) classify(resp *http.Response, msg string) (time.Duration, bool) {
 	if until, ok := rateLimit(resp, msg, t.now()); ok {
+		// GitHub asks to wait at least a minute when it doesn't say how long.
 		if until.IsZero() {
-			return 0, true
+			return secondaryWait, true
 		}
 
 		return max(until.Sub(t.now()), time.Second), true

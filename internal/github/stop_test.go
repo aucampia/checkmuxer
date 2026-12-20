@@ -304,32 +304,26 @@ func TestEachAttemptIsCutShort(t *testing.T) {
 	}
 }
 
-func TestASecondaryRateLimitIsWaitedOut(t *testing.T) {
+func TestASecondaryRateLimitWaitsAMinute(t *testing.T) {
 	t.Parallel()
 
-	srv, calls := server(t, func(w http.ResponseWriter, _ *http.Request, call int32) {
-		if call == 1 {
-			w.WriteHeader(http.StatusForbidden)
+	srv, calls := server(t, func(w http.ResponseWriter, _ *http.Request, _ int32) {
+		w.WriteHeader(http.StatusForbidden)
 
-			if _, err := w.Write([]byte(`{"message":"You have exceeded a secondary rate limit"}`)); err != nil {
-				t.Error(err)
-			}
-
-			return
-		}
-
-		if _, err := w.Write([]byte(`{"login":"octo"}`)); err != nil {
+		if _, err := w.Write([]byte(`{"message":"You have exceeded a secondary rate limit"}`)); err != nil {
 			t.Error(err)
 		}
 	})
 
-	client, err := github.NewClient(github.Options{APIURL: srv.URL, Retry: github.RetryTransport{InitialInterval: time.Millisecond}})
+	// A minute is longer than MaxWait, so the client gives up at once
+	// rather than retrying sooner.
+	client, err := github.NewClient(github.Options{APIURL: srv.URL, Retry: github.RetryTransport{InitialInterval: time.Millisecond, MaxWait: 59 * time.Second}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, err := client.Users.Get(t.Context(), "octo"); err != nil || calls.Load() != 2 {
-		t.Errorf("Get = %v after %d calls, want a success after 2", err, calls.Load())
+	if _, _, err := client.Users.Get(t.Context(), "octo"); github.Status(err) != http.StatusForbidden || calls.Load() != 1 {
+		t.Errorf("Get = %v after %d calls, want the 403 after 1", err, calls.Load())
 	}
 }
 
