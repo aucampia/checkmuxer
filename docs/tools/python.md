@@ -47,7 +47,8 @@ Several commands as one check run `checkmuxer begin` before them and
 `checkmuxer end` in a `finally:`, passing the exit code of the command that
 failed, or 0. Their output goes to `checkmuxer tee` through one pipe, with
 stderr merged into stdout. A Ctrl-C passes 130, so the check reports as
-`cancelled` rather than `success`:
+`cancelled` rather than `success`, and any other exception, such as a
+command that can't start, passes 1:
 
 <!-- snippet: python/code/checks.py#bracket-tee -->
 ```python
@@ -67,6 +68,9 @@ def bracketed_check(name: str, commands: list[Command]) -> int:
                         break
         except KeyboardInterrupt:
             exit_code = 130
+            raise
+        except Exception:
+            exit_code = 1
             raise
         finally:
             tee.wait()
@@ -101,6 +105,9 @@ def bracketed_fifo_check(name: str, commands: list[Command]) -> int:
                     break
     except KeyboardInterrupt:
         exit_code = 130
+        raise
+    except Exception:
+        exit_code = 1
         raise
     finally:
         subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
