@@ -39,15 +39,19 @@ type Record struct {
 
 // App is one app in the record.
 type App struct {
-	ServerURL string      `yaml:"server_url"`
-	Owner     string      `yaml:"owner"`
-	OwnerType string      `yaml:"owner_type"`
-	ID        int64       `yaml:"id"`
-	Slug      string      `yaml:"slug"`
-	ClientID  string      `yaml:"client_id"`
-	KeyStore  string      `yaml:"key_store"`
-	KeyFile   KeyPath     `yaml:"key_file,omitempty"`
-	Keys      []*KeyEntry `yaml:"keys"`
+	ServerURL string  `yaml:"server_url"`
+	Owner     string  `yaml:"owner"`
+	OwnerType string  `yaml:"owner_type"`
+	ID        int64   `yaml:"id"`
+	Slug      string  `yaml:"slug"`
+	ClientID  string  `yaml:"client_id"`
+	KeyStore  string  `yaml:"key_store"`
+	KeyFile   KeyPath `yaml:"key_file,omitempty"`
+	// Unfinished is the key store create was putting the key in when it
+	// stopped, with the key left in KeyFile, until create run again puts it
+	// there.
+	Unfinished string      `yaml:"unfinished,omitempty"`
+	Keys       []*KeyEntry `yaml:"keys"`
 }
 
 // KeyEntry is one of an app's keys.
@@ -214,6 +218,17 @@ func LockRecord(ctx context.Context, path string, waiting func()) (*LockedRecord
 	}
 
 	return f, nil
+}
+
+// CheckWritable checks that Save can write the record, by making and
+// removing a temporary file beside it, as Save does.
+func (f *LockedRecord) CheckWritable() error {
+	tmp, err := os.CreateTemp(filepath.Dir(f.Path), "."+filepath.Base(f.Path)+".*")
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(tmp.Close(), os.Remove(tmp.Name()))
 }
 
 // Close releases the lock.

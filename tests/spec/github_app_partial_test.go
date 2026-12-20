@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -715,12 +716,12 @@ func TestGitHubAppSetupWritesTheKeyWhenRecordingTheAppFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.Chmod(reg.World.DataDir(), 0o500); err != nil { //nolint:gosec // A directory, read only.
+	if err := os.Chmod(reg.World.DataDir(), 0o500); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		if err := os.Chmod(reg.World.DataDir(), 0o700); err != nil { //nolint:gosec // A directory.
+		if err := os.Chmod(reg.World.DataDir(), 0o700); err != nil {
 			t.Error(err)
 		}
 	})
@@ -865,12 +866,16 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 		recordedAs string
 		// report is the list of what was done and what wasn't.
 		report string
+		// finishes says running it again finishes the job, rather than
+		// refusing the app it recorded.
+		finishes bool
 	}{
 		{
 			name: "create, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
 			args:       []string{"create", "--owner", spec.AppOrg, "--apply"},
 			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
 			recordedAs: "the app is recorded with key store file",
+			finishes:   true,
 			report: "Stopped part way.\nDone:\n  - register the app\n  - write its key to a file instead\n  - record the app with key store file\n" +
 				"Partly done:\n  - store its key\n",
 		},
@@ -931,8 +936,30 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 			// Running it again finds the app recorded, rather than
 			// registering a second one.
 			again := reg.World.App(t, tt.args...)
-			wantExit(t, again, 1)
-			wantContains(t, "stderr", again.Stderr, "checkmuxer-new")
+			if !tt.finishes {
+				wantExit(t, again, 1)
+				wantContains(t, "stderr", again.Stderr, "checkmuxer-new")
+
+				return
+			}
+
+			// B5: it puts the key it left in the file in the organization's
+			// secret, and records the app with store org.
+			wantExit(t, again, 0)
+			wantLacks(t, "stderr", again.Stderr, "registration page")
+
+			apps := reg.World.Record(t)
+			if len(apps) != 1 || apps[0].ID != 33 || apps[0].KeyStore != "org" || apps[0].KeyFile != "" {
+				t.Fatalf("record = %+v", apps)
+			}
+
+			if sec, ok := reg.World.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !ok || sec.Value != spec.Keys(t)[3].KeyPEM {
+				t.Errorf("%s's secret doesn't hold the app's key", spec.AppOrg)
+			}
+
+			if _, err := os.Stat(m[1]); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the key file %s is still there: %v", m[1], err)
+			}
 		})
 	}
 }
