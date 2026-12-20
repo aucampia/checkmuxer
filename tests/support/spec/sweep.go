@@ -112,21 +112,40 @@ func newKnownRuns(t *testing.T, known map[string]string) *knownRuns {
 	k := &knownRuns{known: known, made: map[string]bool{}, swept: map[string]bool{}}
 
 	t.Cleanup(func() {
-		k.mu.Lock()
-		defer k.mu.Unlock()
-
-		for _, key := range slices.Sorted(maps.Keys(known)) {
-			run, _ := splitKnown(key)
-			c, _, _ := strings.Cut(run, " | ")
-
-			// Root makes no read-only fault, as the sweeps' faults say.
-			if k.swept[c] && !k.made[run] && (os.Geteuid() != 0 || !strings.Contains(run, " | "+faultReadOnly+" ")) {
-				t.Errorf("%q is listed as a known failure, but no run has that name", key)
-			}
+		for _, problem := range k.unmade() {
+			t.Error(problem)
 		}
 	})
 
 	return k
+}
+
+// unmade lists the known failures a case that was swept, on either host,
+// made no run for.
+func (k *knownRuns) unmade() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	var problems []string
+
+	for _, key := range slices.Sorted(maps.Keys(k.known)) {
+		run, _ := splitKnown(key)
+		c, fault, _ := strings.Cut(run, " | ")
+
+		// Root makes no read-only fault, as the sweeps' faults say.
+		if os.Geteuid() == 0 && strings.HasPrefix(fault, faultReadOnly+" ") {
+			continue
+		}
+
+		// A known failure is shared by its case's run on each host.
+		for _, on := range []string{c, c + onSecondHost} {
+			if k.swept[on] && !k.made[on+" | "+fault] {
+				problems = append(problems, fmt.Sprintf("%q is listed as a known failure, but no run on %q has that name", key, on))
+			}
+		}
+	}
+
+	return problems
 }
 
 // makes says case c makes the runs named.

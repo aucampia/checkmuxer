@@ -585,3 +585,24 @@ func TestReportingSweepJobScriptWritesExitCodesUnderAPathWithASpace(t *testing.T
 		}
 	}
 }
+
+func TestKnownRunsUnmadeOnEitherHost(t *testing.T) {
+	t.Parallel()
+
+	known := map[string]string{"c | 500 at PUT /x | B5": "bug"}
+	k := &knownRuns{known: known, made: map[string]bool{}, swept: map[string]bool{}}
+
+	k.makes("c", []string{"c | base", "c | 500 at PUT /x"})
+	k.makes("c"+onSecondHost, []string{"c" + onSecondHost + " | base"})
+
+	got := k.unmade()
+	if len(got) != 1 || !strings.Contains(got[0], onSecondHost) {
+		t.Errorf("unmade = %q, want the second host's run alone", got)
+	}
+
+	k.makes("c"+onSecondHost, []string{"c" + onSecondHost + " | 500 at PUT /x"})
+
+	if got := k.unmade(); len(got) != 0 {
+		t.Errorf("unmade = %q, want none", got)
+	}
+}
