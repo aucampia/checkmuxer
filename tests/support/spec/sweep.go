@@ -395,7 +395,12 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 
 	// Running it again, the command the output names or the same one,
 	// from outside any repository, finishes the job, on the same host.
-	again := c.run(t, w.Elsewhere(t), c.nextArgs(res, args))
+	next := c.nextArgs(res, args)
+	if !slices.Equal(next, args) {
+		problems = append(problems, tagged("B14", sameServer(w, next))...)
+	}
+
+	again := c.run(t, w.Elsewhere(t), next)
 	end := w.snapshot(t)
 
 	problems = append(problems, tagged("B14", onTheHost(t, w))...)
@@ -588,6 +593,30 @@ func onTheHost(t *testing.T, w *AppWorld) []string {
 			problems = append(problems, fmt.Sprintf("%s ran against %q, not %s", r.Line(), r.GHHost, AppHost))
 		}
 	}
+
+	return problems
+}
+
+// sameServer checks that a suggested command's arguments name the world's
+// host and data directory, which the run's own environment may not give.
+func sameServer(w *AppWorld, args []string) []string {
+	var problems []string
+
+	for flag, want := range map[string]string{"--hostname": AppHost, "--data-dir": w.DataDir()} {
+		got := ""
+
+		for i, a := range args[:max(len(args)-1, 0)] {
+			if a == flag {
+				got = args[i+1]
+			}
+		}
+
+		if got != want {
+			problems = append(problems, fmt.Sprintf("the suggested command %q has %s %q, not %q", strings.Join(args, " "), flag, got, want))
+		}
+	}
+
+	slices.Sort(problems)
 
 	return problems
 }
