@@ -16,6 +16,8 @@ resource "github_repository" "checkmuxer" {
   allow_rebase_merge          = false
   allow_auto_merge            = true
   delete_branch_on_merge      = true
+  # "Always suggest updating pull request branches" in the settings UI.
+  allow_update_branch = true
 
   # Free on public repositories. Non-provider patterns and AI detection need
   # GitHub Secret Protection, so they stay off (see README.md).
