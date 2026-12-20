@@ -1,0 +1,148 @@
+# go-task
+
+## Summary
+
+[go-task](https://taskfile.dev/) runs the tasks of a `Taskfile.yml`, each a
+list of shell commands, with dependencies run in parallel. All three
+[methods](../integration.md) work with it, and `defer:` makes bracketing
+commands simplest.
+
+## Wrapping a command
+
+go-task doesn't export the task's name to the environment, so a var takes it
+from `{{.TASK}}` and gives the prefix:
+
+<!-- snippet: go-task/code/Taskfile.yml#wrap -->
+```yaml
+version: '3'
+
+set: [errexit, nounset, pipefail]
+
+vars:
+  CM: checkmuxer run --name {{shellQuote .TASK}} --
+
+tasks:
+  validate:
+    desc: Run the checks in parallel
+    deps: [lint, test]
+  lint:
+    desc: Lint
+    cmds:
+      - '{{.CM}} ruff check .'
+  test:
+    desc: Run the unit and integration tests, as a check each
+    cmds:
+      - checkmuxer run --name test-unit -- pytest tests/unit
+      - checkmuxer run --name test-integration -- pytest tests/integration
+```
+<!-- endSnippet -->
+
+The checks appear as `lint`, `test-unit` and `test-integration`; a task with
+more than one command names each. `validate` runs the checks in parallel,
+and `task --concurrency 1 validate` one at a time. With `task --output group`,
+go-task's own `::group::` lines also fold each task's output in the job log.
+A tool that writes SARIF to stdout gets a second var, with
+`--findings-format sarif`, as [Findings](../integration.md#findings) says.
+
+A pipeline or a script goes to `bash` on stdin through a heredoc, as one
+command. It starts with `set -Eeuo pipefail`, since the Taskfile's `set:`
+doesn't reach a script handed to another shell, and the quoted `'SCRIPT'`
+keeps the shell from expanding anything in it; go-task still expands
+`{{...}}` in it first:
+
+<!-- snippet: go-task/code/Taskfile.yml#pipeline -->
+```yaml
+shellcheck:
+  desc: Check the shell scripts, a pipeline as one check
+  cmds:
+    - |
+      {{.CM}} bash <<'SCRIPT'
+      set -Eeuo pipefail
+      git ls-files '*.sh' | xargs shellcheck --severity=error
+      SCRIPT
+```
+<!-- endSnippet -->
+
+A command in an `sh:` var runs while the task's vars are resolved, before any
+of its `cmds:`, so a failure there can't be reported as a check: it has to
+move into `cmds:` to be one.
+
+## Bracketing commands
+
+`defer:` runs the `end` even when a command fails, and `{{.EXIT_CODE}}` holds
+the failing command's code, so a task's `cmds:` bracket as one check with no
+traps. Each `cmds:` entry runs in a shell of its own, so each pipes into
+`tee` itself, and the Taskfile's `set: [pipefail]` keeps each command's exit
+code through the pipe:
+
+<!-- snippet: go-task/code/Taskfile.yml#bracket-tee -->
+```yaml
+docs-tee:
+  desc: Build the docs, the commands piped into checkmuxer tee
+  vars:
+    TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
+  cmds:
+    - checkmuxer begin {{shellQuote .TASK}}
+    - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+    - uv sync --group docs {{.TEE}}
+    - sphinx-build -W -b html docs build/html {{.TEE}}
+```
+<!-- endSnippet -->
+
+A command that doesn't pipe into `tee` still counts towards the check's
+conclusion, but its output shows only in the job log.
+
+With `begin --fifo`, each command redirects into the FIFOs instead, which
+keeps stdout and stderr apart:
+
+<!-- snippet: go-task/code/Taskfile.yml#bracket-fifo -->
+```yaml
+docs-fifo:
+  desc: Build the docs, each command redirected into the FIFOs
+  vars:
+    IO: >-
+      >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
+  cmds:
+    - checkmuxer begin --fifo {{shellQuote .TASK}}
+    - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+    - uv sync --group docs {{.IO}}
+    - sphinx-build -W -b html docs build/html {{.IO}}
+```
+<!-- endSnippet -->
+
+## Redirecting a script
+
+go-task's own shell rejects file descriptors above 2, which the redirect
+needs, so the check goes to `bash` through a heredoc as one `cmds:` entry:
+
+<!-- snippet: go-task/code/Taskfile.yml#redirect -->
+```yaml
+docs-eval:
+  desc: Build the docs, the whole script redirected into the FIFOs
+  cmds:
+    - |
+      bash <<'SCRIPT'
+      set -Eeuo pipefail
+      eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
+      uv sync --group docs
+      sphinx-build -W -b html docs build/html
+      SCRIPT
+```
+<!-- endSnippet -->
+
+## Example
+
+[`examples/go-task/`](../../examples/go-task/) has a `Taskfile.yml` that uses
+each of these, and runs against a fake GitHub API with, for all checks in
+parallel, one at a time, or one task:
+
+```sh
+task example:go-task:gha:exec -- task validate
+task example:go-task:gha:exec -- task --concurrency 1 validate
+task example:go-task:gha:exec -- task docs-fifo
+```
+
+The code above is copied from
+[`go-task/code/Taskfile.yml`](go-task/code/Taskfile.yml), which runs the same
+way, with `task doc-example:go-task:gha:exec`, and with `task doc-examples`
+along with the other pages' code.

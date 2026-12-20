@@ -1,8 +1,9 @@
 # AGENTS.md — checkmuxer
 
-Splits one monolithic CI job into fine-grained GitHub checks: it runs each step
-of a Taskfile, script or other runner as its own check run, uploads SARIF to
-code scanning, and closes out the checks a cancelled job leaves behind.
+Splits one monolithic CI job into fine-grained GitHub checks: it reports each
+step of a Taskfile, a script, a build tool or any other tool that runs steps
+as its own check run, uploads SARIF to code scanning, and closes out the checks
+a cancelled job leaves behind.
 
 ## Documentation
 
@@ -13,7 +14,7 @@ code scanning, and closes out the checks a cancelled job leaves behind.
   commands, code style, testing.
 - [README.md](./README.md) — User-facing guide.
 - [examples/README.md](./examples/README.md) — The runnable examples, one
-  per supported runner, and their committed reports.
+  per supported tool, and their committed reports.
 - [infra/tf/README.md](./infra/tf/README.md) — The Terraform that manages
   the GitHub repository.
 - [SECURITY.md](./SECURITY.md) — How to report a vulnerability.
@@ -54,8 +55,9 @@ code scanning, and closes out the checks a cancelled job leaves behind.
 - This repository uses spec control: read the `ia-spec-control` skill before
   planning or making a change to behaviour, and before changing a spec doc or
   spec test. The spec docs are `SPEC.md`, `docs/cli.md`, `docs/output.md`,
-  `docs/reporting.md`, `docs/usage.md`, `docs/state.md`, `docs/github-app.md`
-  and `docs/decisions.md`. The spec tests are in `tests/spec/`, and their
+  `docs/reporting.md`, `docs/integration.md`, the pages in
+  `docs/tools/`, `docs/state.md`, `docs/github-app.md` and
+  `docs/decisions.md`. The spec tests are in `tests/spec/`, and their
   helpers in `tests/support/spec/`.
 
 ## Commits

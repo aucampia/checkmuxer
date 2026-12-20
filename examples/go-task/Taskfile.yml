@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
 # Every way of using checkmuxer with go-task. See ../README.md to run it.
 # task --concurrency 1 validate runs validate's checks one at a time.
 version: '3'
@@ -10,8 +11,13 @@ vars:
   CM_SARIF: checkmuxer run --findings-format sarif --code-scanning --name {{shellQuote .TASK}} --
 
 tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
   validate:
-    desc: Run every check below, in parallel.
+    desc: Run every check below, in parallel
     deps:
       - lint
       - typecheck
@@ -22,31 +28,37 @@ tasks:
       - docs-eval
 
   lint:
+    desc: Lint, one command as one check
     cmds:
       - "{{.CM}} ruff check ."
 
   typecheck:
+    desc: Type check, one command as one check
     cmds:
       - "{{.CM}} mypy src"
 
   test:
+    desc: Run the tests, two commands as two checks
     cmds:
       - checkmuxer run --name test-unit -- pytest tests/unit
       - checkmuxer run --name test-integration -- pytest tests/integration
 
   zizmor:
-    desc: Left out of validate, since the fake tools don't write SARIF.
+    desc: Audit the workflows, with SARIF findings; left out of validate, since the fake tools don't write SARIF
     cmds:
       - "{{.CM_SARIF}} zizmor --format sarif .github/workflows"
 
   shellcheck:
+    desc: Check the shell scripts, a pipeline as one check
     cmds:
       - |
-        {{.CM}} sh -eu <<'SCRIPT'
+        {{.CM}} bash <<'SCRIPT'
+        set -Eeuo pipefail
         git ls-files '*.sh' | xargs shellcheck --severity=error
         SCRIPT
 
   docs:
+    desc: Build the docs, three commands as one check through tee
     vars:
       TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
     cmds:
@@ -57,6 +69,7 @@ tasks:
       - sphinx-build -b doctest docs build/doctest {{.TEE}}
 
   docs-fifo:
+    desc: Build the docs, three commands as one check through FIFOs
     vars:
       IO: >-
         >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
@@ -68,9 +81,11 @@ tasks:
       - sphinx-build -b doctest docs build/doctest {{.IO}}
 
   docs-eval:
+    desc: Build the docs, three commands as one check set up by eval
     cmds:
       - |
-        sh -eu <<'SCRIPT'
+        bash <<'SCRIPT'
+        set -Eeuo pipefail
         eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
         uv sync --group docs
         sphinx-build -W -b html docs build/html

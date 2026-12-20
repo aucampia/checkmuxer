@@ -25,12 +25,12 @@ run = [
 ]
 
 [tasks.shellcheck]
-run = "checkmuxer run -- sh -c 'git ls-files \"*.sh\" | xargs shellcheck --severity=error'"
+run = "checkmuxer run -- bash -Eeuo pipefail -c 'git ls-files \"*.sh\" | xargs shellcheck --severity=error'"
 
 [tasks.docs]
 shell = "bash -c"
 run = """
-set -eu -o pipefail
+set -Eeuo pipefail
 checkmuxer begin docs
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -42,8 +42,9 @@ sphinx-build -b doctest docs build/doctest 2>&1 | checkmuxer tee docs
 """
 
 [tasks.docs-fifo]
+shell = "bash -c"
 run = """
-set -eu
+set -Eeuo pipefail
 checkmuxer begin --fifo docs-fifo
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -58,8 +59,9 @@ sphinx-build -b doctest docs build/doctest
 """
 
 [tasks.docs-eval]
+shell = "bash -c"
 run = """
-set -eu
+set -Eeuo pipefail
 eval "$(checkmuxer begin --fifo --eval docs-eval)"
 uv sync --group docs
 sphinx-build -W -b html docs build/html

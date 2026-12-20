@@ -2,6 +2,13 @@
 
 Settled design decisions, each with its reason and the options set aside.
 
+**Goals in order**: checkmuxer's goals, in `SPEC.md`, come in order. Each step
+passing or failing as its own check comes first; each check's details and
+output second, so a way of integrating a tool that gets each check's status
+right but its output only roughly is still worth having; the build staying
+standard, with checkmuxer opt-in from the command line, third; and generic
+methods, with tools as presets driven by flags, fourth.
+
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place
 steps are defined. A checkmuxer config file listing checks was set aside
@@ -150,15 +157,29 @@ which it now also does for 129. mise 2026.12.3 sends `SIGTERM` to a task's
 process group when another task fails, which is how this came to light.
 
 **Runnable examples**: each supported tool has an example under `examples/`,
-with fake tools and the fake GitHub API of `github fake`, which
-`docs/usage.md` quotes, with a spec test keeping the quotes in step.
+with fake tools and the fake GitHub API of `github fake`, which its page in
+`docs/tools/` links. Each page stands on its own, with code of its own that
+the example reflects but doesn't have to match, as **Doc snippets** says, so
+no spec test keeps the two in step.
+
+**Doc snippets**: the code blocks of the pages in `docs/tools/`, and the bash
+ones in `docs/integration.md`, are copied from regions of a doc example per
+page, in `docs/tools/TOOL/code/`, between `<!-- snippet: PATH#NAME -->` and
+`<!-- endSnippet -->`, with PATH relative to the page. `task doc-examples`
+runs the doc examples as `task examples` runs `examples/`, so every block a
+page shows has run, while the pages stay apart from `examples/`, which show
+everything at once. `tools/snippets`, our own small Go command, fills the
+blocks in `task fix` and the prek hook, and `task check` fails on a block
+that doesn't match its region. cog needs a Python generator per block,
+MarkdownSnippets brings .NET, and embedmd has had no release since 2018.
 
 **Spec tests test methods, examples run locally**: the spec tests test each
 way of using checkmuxer, `run`, `begin`, `tee` and `end`, FIFOs and `eval`,
 with small fixtures of their own in `tests/spec/testdata/`, in each shell
 and under each tool, run when it is installed, rather than by running the
 examples. `task examples` runs the examples and fails if a report changed;
-`task validate`, and so CI, runs none, so it needs no example's tools.
+`task validate`, and so CI, runs none, so it needs no example's tools;
+`task doc-examples` is the same for the doc examples.
 Running it is left to people and agents, before a PR that changes how
 checks are reported, run or named, and after any large change. A scheduled
 or manual workflow running it is the way back if examples break unnoticed.

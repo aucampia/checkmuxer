@@ -1,0 +1,116 @@
+# make
+
+## Summary
+
+[GNU make](https://www.gnu.org/software/make/) runs the recipes of a
+`Makefile`'s targets, each line in a shell of its own, with `-j` running
+targets in parallel. All three [methods](../integration.md) work with it,
+the last two under `.ONESHELL:`.
+
+## Wrapping a command
+
+`$@` names the target, so a recursively expanded variable, set with `=`
+rather than `:=`, gives each recipe a prefix with the target's name. A
+pipeline goes to `bash -c` as one command:
+
+<!-- snippet: make/code/Makefile#wrap -->
+```make
+CM = checkmuxer run --name $@ --
+
+.PHONY: validate lint test shellcheck
+validate:
+	$(MAKE) -k lint test shellcheck
+
+lint:
+	$(CM) ruff check .
+
+test:
+	checkmuxer run --name test-unit -- pytest tests/unit
+	checkmuxer run --name test-integration -- pytest tests/integration
+
+shellcheck:
+	$(CM) bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
+```
+<!-- endSnippet -->
+
+`make -k` keeps going after a failure, so every check reports rather than
+only those before the first failure.
+
+## Bracketing commands
+
+Each line of a recipe runs in a shell of its own, and make has nothing like
+go-task's `defer:` to run the `end` after a failing line. `.ONESHELL:` runs
+each recipe as one script instead, so an `EXIT` trap can do the end. It
+applies to every recipe in the makefile, which changes how the others run.
+`SHELL := bash` with `-Eeuo pipefail` in `.SHELLFLAGS` runs each recipe in
+bash's strict mode: `-e` stops the recipe at its first failing line, and
+`pipefail` keeps its exit code through the pipe into `tee`. The traps for
+`HUP`, `INT` and `TERM` are for
+[cancelled runs](../integration.md#cancelled-runs), and `$$` passes a `$` to
+the shell:
+
+<!-- snippet: make/code/Makefile#bracket-tee -->
+```make
+SHELL := bash
+.SHELLFLAGS := -Eeuo pipefail -c
+.ONESHELL:
+
+TEE = 2>&1 | checkmuxer tee $@
+
+docs-tee:
+	checkmuxer begin $@
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end $@ "$$?"' EXIT
+	uv sync --group docs $(TEE)
+	sphinx-build -W -b html docs build/html $(TEE)
+```
+<!-- endSnippet -->
+
+With `checkmuxer begin --fifo $@`, each line redirects into the FIFOs
+instead, with `$(IO)` in place of `$(TEE)`, which keeps stdout and stderr
+apart and needs no `pipefail`:
+
+<!-- snippet: make/code/Makefile#bracket-fifo -->
+```make
+IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
+
+docs-fifo:
+	checkmuxer begin --fifo $@
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end $@ "$$?"' EXIT
+	uv sync --group docs $(IO)
+	sphinx-build -W -b html docs build/html $(IO)
+```
+<!-- endSnippet -->
+
+## Redirecting a script
+
+Under `.ONESHELL:`, `eval` redirects the rest of the recipe at once:
+
+<!-- snippet: make/code/Makefile#redirect -->
+```make
+docs-eval:
+	eval "$$(checkmuxer begin --fifo --eval $@)"
+	uv sync --group docs
+	sphinx-build -W -b html docs build/html
+```
+<!-- endSnippet -->
+
+## Example
+
+[`examples/make/`](../../examples/make/) has a `Makefile` that uses each of
+these, and runs against a fake GitHub API with:
+
+```sh
+task example:make:gha:exec -- make -s validate
+task example:make:gha:exec -- make -s docs
+```
+
+The code above is copied from
+[`make/code/Makefile`](make/code/Makefile), which runs the same way, with
+`task doc-example:make:gha:exec`, and with `task doc-examples` along with the
+other pages' code.

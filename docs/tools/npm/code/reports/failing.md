@@ -1,10 +1,10 @@
-# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build ./checks.sh`
+# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build npm run -s validate`
 
-What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build ./checks.sh` ran in
-`examples/shell`, as GitHub would show it. Written by `checkmuxer github fake`;
+What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build npm run -s validate` ran in
+`docs/tools/npm/code`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 1, and made 8 check runs: ✅ 5 success, ❌ 3 failure.
+The command exited with code 1, and made 5 check runs: ✅ 3 success, ❌ 2 failure.
 
 ## ❌ docs
 
@@ -56,31 +56,6 @@ sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
 ```
 
 
-## ❌ docs-fifo
-
-- `id`: *set*
-- `name`: `docs-fifo`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: failure
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: docs-fifo: failure
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 1 after [duration].
-
-`output.text`:
-
-```
-uv sync --group docs: done
-sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
-```
-
-
 ## ✅ lint
 
 - `id`: *set*
@@ -102,30 +77,6 @@ Exit code 0 after [duration].
 
 ```
 ruff check .: all checks passed
-```
-
-
-## ✅ shellcheck
-
-- `id`: *set*
-- `name`: `shellcheck`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: success
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: shellcheck: success
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 0 after [duration].
-
-`output.text`:
-
-```
-shellcheck --severity=error scripts/build.sh scripts/release.sh: all checks passed
 ```
 
 
@@ -177,30 +128,6 @@ pytest tests/unit: all checks passed
 ```
 
 
-## ✅ typecheck
-
-- `id`: *set*
-- `name`: `typecheck`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: success
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: typecheck: success
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 0 after [duration].
-
-`output.text`:
-
-```
-mypy src: all checks passed
-```
-
-
 ## 📋 Step summary
 
 What `checkmuxer finalize` wrote to the job's step summary, its headings a
@@ -209,10 +136,7 @@ level down.
 ### Checks
 
 - ✅ [lint](https://github.com/octo/example/runs/[id]): success in [duration]
-- ✅ [shellcheck](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test-integration](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test-unit](https://github.com/octo/example/runs/[id]): success in [duration]
-- ✅ [typecheck](https://github.com/octo/example/runs/[id]): success in [duration]
 - ❌ [docs-eval](https://github.com/octo/example/runs/[id]): failure in [duration]
-- ❌ [docs-fifo](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs](https://github.com/octo/example/runs/[id]): failure in [duration]

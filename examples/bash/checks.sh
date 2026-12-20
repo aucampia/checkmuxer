@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# Every way of using checkmuxer from a shell script. See ../README.md.
-# POSIX shell, but for pipefail, which dash before 0.5.13, Debian's and
-# Ubuntu's sh, doesn't have, hence bash.
+# Every way of using checkmuxer from a bash script. See ../README.md.
 # ./checks.sh runs every check, carrying on after a failure so every check
 # reports; ./checks.sh NAME... runs only those, as in
 # ./checks.sh docs-fifo.
 # The loop at the end calls the functions by name.
 # shellcheck disable=SC2329
-set -eu
+set -Eeuo pipefail
 
 lint() { checkmuxer run --name lint -- ruff check .; }
 typecheck() { checkmuxer run --name typecheck -- mypy src; }
@@ -18,11 +16,10 @@ test_() {
 }
 
 shellcheck_() {
-    checkmuxer run --name shellcheck -- sh -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
+    checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 }
 
 docs() {
-    set -o pipefail
     checkmuxer begin docs
     trap 'exit 129' HUP
     trap 'exit 130' INT
@@ -59,15 +56,15 @@ docs_eval() {
 
 # Each check runs in a subshell, which scopes its traps and redirects and
 # runs its EXIT trap when it ends. set -e is switched back on inside it:
-# a shell ignores -e in a function called as f || status=1.
-[ "$#" -gt 0 ] || set -- lint typecheck test shellcheck \
+# bash ignores -e in a function called as f || status=1.
+[[ $# -gt 0 ]] || set -- lint typecheck test shellcheck \
     docs docs-fifo docs-eval
 status=0
 for check in "$@"; do
     case "${check}" in
     lint | typecheck) function="${check}" ;;
     test | shellcheck) function="${check}_" ;;
-    *) function="$(printf '%s' "${check}" | tr - _)" ;;
+    *) function="${check//-/_}" ;;
     esac
     set +e
     (
@@ -75,7 +72,7 @@ for check in "$@"; do
         "${function}"
     )
     # shellcheck disable=SC2181 # ( ... ) || status=1 would ignore -e in it.
-    [ "$?" -eq 0 ] || status=1
+    [[ $? -eq 0 ]] || status=1
     set -e
 done
 exit "${status}"

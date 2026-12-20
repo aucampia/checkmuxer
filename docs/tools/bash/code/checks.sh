@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The code docs/tools/bash.md and docs/integration.md show, between their
+# snippet markers. See tasks/doc-examples.yml to run it.
+# Kept up here, out of the snippets: rc is set in docs_fifo's EXIT trap
+# itself (SC2154), the loop calls the functions by name (SC2329), and
+# ( ... ) || status=1 would ignore -e in the subshell (SC2181).
+# shellcheck disable=SC2154,SC2329,SC2181
+# begin-snippet: wrap
+set -Eeuo pipefail
+
+lint() { checkmuxer run --name lint -- ruff check .; }
+test() { checkmuxer run --name test -- pytest tests; }
+shellcheck_() {
+    checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
+}
+
+run_checks() {
+    local check status=0
+    for check in "$@"; do
+        set +e
+        (
+            set -e
+            "${check}"
+        )
+        [[ $? -eq 0 ]] || status=1
+        set -e
+    done
+    return "${status}"
+}
+# end-snippet
+
+# begin-snippet: bracket-tee
+docs_tee() {
+    checkmuxer begin docs-tee
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'checkmuxer end docs-tee "$?"' EXIT
+    {
+        uv sync --group docs
+        sphinx-build -W -b html docs build/html
+    } 2>&1 | checkmuxer tee docs-tee
+}
+# end-snippet
+
+# begin-snippet: redirect-exec
+docs_fifo() {
+    checkmuxer begin --fifo docs-fifo
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"' EXIT
+    exec 3>&1 4>&2 \
+        >>"$(checkmuxer fifo docs-fifo stdout)" \
+        2>>"$(checkmuxer fifo docs-fifo stderr)"
+    uv sync --group docs
+    sphinx-build -W -b html docs build/html
+}
+# end-snippet
+
+# begin-snippet: redirect-eval
+docs_eval() {
+    eval "$(checkmuxer begin --fifo --eval docs-eval)"
+    uv sync --group docs
+    sphinx-build -W -b html docs build/html
+}
+# end-snippet
+
+run_checks lint test shellcheck_ docs_tee docs_fifo docs_eval

@@ -9,9 +9,10 @@ each holds:
 - [`make/`](make/): `Makefile`, for GNU make
 - [`mise/`](mise/): `mise.toml`
 - [`npm/`](npm/): `package.json`, with `npm-run-all2` to run every script
-- [`shell/`](shell/): `checks.sh`, a POSIX shell script with a function for
-  each check
-- [`python/`](python/): `checks.py`, a Python runner
+- [`bash/`](bash/): `checks.sh`, a bash script with a function for each
+  check
+- [`python/`](python/): `checks.py`, a Python runner that uv runs as a
+  script
 
 The last two build a real Java project, and differ from the others (see
 [Maven and Gradle](#maven-and-gradle)):
@@ -45,12 +46,13 @@ So `reports/passing.md` is the same in every example but for its first
 lines, which name the command run and its exit code, and so is
 `reports/failing.md`, where `sphinx-build` fails and so the three docs checks
 fail. Where a tool can't express something directly, the example does it the
-nearest way it can, such as handing a script to `sh`, and
-[`docs/usage.md`](../docs/usage.md) explains each.
+nearest way it can, such as handing a script to `sh`, and its page in
+[`docs/tools/`](../docs/tools/README.md) explains each.
 
 They do no real work. The tools they call, such as `ruff`, `uv` and
 `sphinx-build`, are the fake script [`bin/fake-tool`](bin/fake-tool), linked
-under each tool's name, which prints something like the real tool would.
+under each tool's name, which prints something like the real tool would;
+only `uv run`, which runs the Python example, goes to the real uv.
 Naming tools in `CHECKMUXER_EXAMPLE_FAIL`, separated by commas, makes them
 fail, to show failing checks, and naming them in `CHECKMUXER_EXAMPLE_SLOW`
 makes them take a minute, to show a cancelled run. `task examples` runs
@@ -138,7 +140,8 @@ runs then show on that commit.
 
 Each runs the same way with `local` in place of `gha`, and
 `CHECKMUXER_EXAMPLE_FAIL=sphinx-build` fails the three docs checks, apart
-from Maven and Gradle, which `failing.patch` breaks instead.
+from Maven and Gradle, which `failing.patch` breaks instead. Each tool's page
+in [`docs/tools/`](../docs/tools/README.md) says how its example works.
 
 go-task, all checks in parallel, then one at a time, then one task:
 
@@ -171,18 +174,18 @@ task example:npm:gha:exec -- npm test -s
 task example:npm:gha:exec -- npm run -s docs-eval
 ```
 
-shell, with every check a function in `checks.sh`, which runs them all or
+bash, with every check a function in `checks.sh`, which runs them all or
 those named:
 
 ```sh
-task example:shell:gha:exec -- ./checks.sh
-task example:shell:gha:exec -- ./checks.sh lint docs-fifo
+task example:bash:gha:exec -- ./checks.sh
+task example:bash:gha:exec -- ./checks.sh lint docs-fifo
 ```
 
-Python:
+Python, through uv, which the fake `uv` hands `uv run` to:
 
 ```sh
-task example:python:gha:exec -- python3 checks.py
+task example:python:gha:exec -- ./checks.py
 ```
 
 Maven and Gradle, all the steps or those named:

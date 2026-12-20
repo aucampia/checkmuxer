@@ -6,7 +6,7 @@
 # Generated files, marked linguist-generated in .gitattributes, are left out
 # of the Taskfile's file lists; leave them out here too with a top-level
 # exclude: that matches the same paths.
-exclude: ^examples/([^/]+/reports/|gradle/(gradlew|gradlew\.bat|gradle/wrapper/))
+exclude: ^(examples/([^/]+/reports/|gradle/(gradlew|gradlew\.bat|gradle/wrapper/))|docs/tools/[^/]+/code/reports/)
 # Hooks run at commit unless they name other stages.
 default_stages: [pre-commit]
 repos:
@@ -58,6 +58,14 @@ repos:
         language: system
         types: [text]
         exclude: (^|/)(go\.sum|mise\.lock)$
+      # Every page, not only those staged: a staged file under
+      # docs/tools/*/code/ changes the pages that show it.
+      - id: snippets
+        name: snippets
+        entry: task snippets:fix
+        language: system
+        files: (\.md$|^docs/tools/[^/]+/code/)
+        pass_filenames: false
       - id: rumdl
         name: rumdl
         entry: task rumdl:fix --
