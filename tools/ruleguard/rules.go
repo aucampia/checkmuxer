@@ -186,3 +186,13 @@ func rateLimitIsTheSessions(m dsl.Matcher) {
 		Where(!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_create\.go$`))).
 		Report(`only an app GitHub registered is saved after a rate limit: use saveRecord`)
 }
+
+// processAlive refuses telling whether a process runs from kill(pid, 0)
+// alone, which also finds one that has exited but isn't reaped yet, as a
+// collector is in a container whose init doesn't reap orphans: use
+// state.ProcessRuns, which tells a zombie apart.
+func processAlive(m dsl.Matcher) {
+	m.Match(`unix.Kill($_, 0)`, `syscall.Kill($_, 0)`).
+		Where(!(m.File().PkgPath.Matches(`/internal/state$`) && m.File().Name.Matches(`^process\.go$`))).
+		Report(`kill(pid, 0) also finds a zombie: use state.ProcessRuns`)
+}

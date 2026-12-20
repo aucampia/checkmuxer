@@ -84,14 +84,7 @@ func fifoSteps(jobLog string) []spec.ReportingStep {
 // knownReportingFailures are the reporting sweep's runs that break a
 // rule, each by name and rule, with the bug, for the PRs that fix them;
 // a fix takes its runs off.
-var knownReportingFailures = knownFailures(
-	knownFailure{
-		bug: "end: with --job-log at-end, when it can't take the lock, it doesn't print the output, and nothing later does",
-		runs: []string{
-			"begin --fifo at-end, fifo and end | read-only state during step 5, checkmuxer end build 0 | B16 output",
-		},
-	},
-)
+var knownReportingFailures = knownFailures()
 
 // B16: each request to GitHub and each step's writes to the state
 // directory fail in turn, and the job neither fails nor loses its output,

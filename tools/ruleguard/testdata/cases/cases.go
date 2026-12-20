@@ -188,3 +188,8 @@ func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
 	_ = s.saveRecordOfChanges(rec) // want `only an app GitHub registered is saved after a rate limit`
 	_ = s.saveRecord(rec)
 }
+
+func processAlive(pid int) {
+	_ = syscall.Kill(pid, 0) == nil // want `kill\(pid, 0\) also finds a zombie`
+	_ = syscall.Kill(pid, syscall.SIGTERM)
+}

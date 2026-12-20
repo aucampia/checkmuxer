@@ -159,7 +159,13 @@ func collectorRunning(s *state.Session) bool {
 		return false
 	}
 
-	return !state.OnThisHost(s.CollectorHost) || unix.Kill(s.CollectorPID, 0) == nil
+	return collectorAlive(s)
+}
+
+// collectorAlive says the session's collector process still runs, which
+// only this host can tell, so one on another host always counts as alive.
+func collectorAlive(s *state.Session) bool {
+	return !state.OnThisHost(s.CollectorHost) || state.ProcessRuns(s.CollectorPID)
 }
 
 // waitForCollector waits for the session's opening begin to start its
@@ -198,12 +204,20 @@ func (sc *sessionContext) signalCollector(s *state.Session) *state.Session {
 		}
 	}
 
-	if s = sc.waitFor(s.Key, func(s *state.Session) bool { return s.CollectorStopped }); s == nil || !s.CollectorStopped {
-		sc.warnf("the collector didn't stop, so some output may be missing")
-		return nil
+	s = sc.waitFor(s.Key, func(s *state.Session) bool { return s.CollectorStopped || !collectorAlive(s) })
+
+	switch {
+	case s != nil && s.CollectorStopped:
+		return s
+	case s != nil && !collectorAlive(s):
+		// As when it couldn't write to the journal.
+		sc.warnf("the collector exited without recording that it stopped, so some output may be missing")
+		return s
 	}
 
-	return s
+	sc.warnf("the collector didn't stop, so some output may be missing")
+
+	return nil
 }
 
 // waitFor waits a few seconds for the session to satisfy done, and returns
