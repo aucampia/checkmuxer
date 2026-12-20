@@ -297,6 +297,8 @@ func (c *EndCmd) Run(env *Env) error {
 	})
 	if err != nil {
 		sc.warnf("not reported: %v", err)
+		sc.flushUnreported(env, c.Name, session)
+
 		return nil
 	}
 
@@ -314,11 +316,7 @@ func (c *EndCmd) Run(env *Env) error {
 // recorded it.
 func (sc *sessionContext) finish(env *Env, key string) {
 	if s := state.FindByKey(sc.read(), key); s != nil {
-		sc.stopCollector(s)
-
-		if s.FIFO && s.JobLog == state.JobLogAtEnd {
-			sc.printLog(env, key)
-		}
+		sc.flush(env, s)
 	}
 
 	session := sc.waitFor(key, func(s *state.Session) bool { return s.CheckRunID != 0 })
@@ -364,6 +362,30 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		DurationS: duration.Round(time.Millisecond).Seconds(),
 	}); err != nil {
 		sc.warnf("could not write to the journal: %v", err)
+	}
+}
+
+// flushUnreported is what an end that couldn't record leaving does: when
+// the journal, read without the lock if it couldn't take it, has it as the
+// session's last member, it stops the collector and prints the output kept
+// for the end, so the output isn't lost with the report.
+func (sc *sessionContext) flushUnreported(env *Env, name string, s *state.Session) {
+	if s == nil {
+		s = state.FindOpen(sc.read(), name, sc.scope)
+	}
+
+	if s != nil && s.Members <= 1 {
+		sc.flush(env, s)
+	}
+}
+
+// flush stops the session's collector and prints its output when it was
+// kept for the end.
+func (sc *sessionContext) flush(env *Env, s *state.Session) {
+	sc.stopCollector(s)
+
+	if s.FIFO && s.JobLog == state.JobLogAtEnd {
+		sc.printLog(env, s.Key)
 	}
 }
 

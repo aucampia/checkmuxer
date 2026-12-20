@@ -96,7 +96,9 @@ nothing and says so.
 When the lock can't be taken, as on a filesystem without `flock`, `begin`
 and `end` say so in the job log and report nothing, like any other state
 problem. `finalize` says so and carries on without it, since the job has
-ended.
+ended. An `end` that can't record leaving, when the journal, read without
+the lock if need be, has it as the session's last member, still stops the
+collector and, with `at-end`, prints `log`, so the output isn't lost.
 
 **`begin --fifo`**: the member that opens the session records `fifo` and
 `job_log` (`live` or `at-end`) in `opened`, makes the `stdout` and `stderr`
@@ -113,11 +115,12 @@ last `end` signals it, it reads until the FIFOs are empty, which is
 everything, since each writer has closed its end by then, appends
 `collector_stopped` (`key`, and `error` when it couldn't write all of it to
 `log` or echo it), and exits. The last `end` waits a few seconds for
-`collector_stopped`, logs its `error` in the job log, and with `at-end` then
-prints `log` to its stdout. It also exits when its scope is gone (see
-below), so a job killed before `end` doesn't leave it running. The runner
-also kills leftover processes, but only at the end of the job, in its
-"Cleaning up orphan processes" step
+`collector_stopped`, or for the collector to exit without it, as when it
+couldn't write to the journal, logs its `error` in the job log, and with
+`at-end` then prints `log` to its stdout. It also exits when its scope is
+gone (see below), so a job killed before `end` doesn't leave it running.
+The runner also kills leftover processes, but only at the end of the job,
+in its "Cleaning up orphan processes" step
 ([`JobExtension.cs`](https://github.com/actions/runner/blob/main/src/Runner.Worker/JobExtension.cs)),
 and not inside a container.
 
