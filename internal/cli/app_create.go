@@ -56,13 +56,26 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 		}
 		defer rec.Close()
 
-		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile, finish: true})
+		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile})
 		if err != nil {
 			return err
 		}
 
 		if reg.unfinished != nil {
-			return s.finishCreate(reg, rec)
+			app, _, err := s.finishStore(reg, rec)
+			if err != nil {
+				return err
+			}
+
+			if !s.apply {
+				s.sayf("\nNothing was changed; run it again with --apply.")
+
+				return nil
+			}
+
+			s.installHint(app)
+
+			return nil
 		}
 
 		if !s.apply {
@@ -113,9 +126,6 @@ type regOpts struct {
 	owner, name, store, keyFile string
 	// repo is the repository setup installs on, so store none is allowed.
 	repo string
-	// finish takes an app an earlier create left unfinished, rather than
-	// refusing it.
-	finish bool
 }
 
 // registration is an app about to be registered.
@@ -133,6 +143,8 @@ type registration struct {
 	// unfinished is the recorded app an earlier create registered and
 	// didn't finish, for this one to finish rather than register another.
 	unfinished *ghapp.App
+	// repo is the repository setup installs on.
+	repo string
 	// held says the store holds the unfinished app's key already: the key
 	// file, or the organization's secret with all its variables, as when
 	// create stopped after putting it there, or install gave it them.
@@ -140,28 +152,30 @@ type registration struct {
 }
 
 // noAppYet stops when the record has an app of owner already, but for one
-// create left unfinished, which it returns when finish says to take it.
-func (s *appSession) noAppYet(rec *appRecord, owner string, finish bool) (*ghapp.App, error) {
+// create or setup left unfinished, which it returns, for this one to finish.
+func (s *appSession) noAppYet(rec *appRecord, owner string) (*ghapp.App, error) {
 	app := rec.Record.Find(s.server, owner)
 
 	switch {
 	case app == nil:
 		return nil, nil
-	case app.Unfinished != "" && finish:
-		return app, nil
 	case app.Unfinished != "":
-		return nil, fmt.Errorf("%s already has the app %s on %s, which create didn't finish putting in key store %s; finish it with `%s`",
-			owner, app.Slug, s.host, app.Unfinished, s.finishCmd(app, ""))
+		return app, nil
 	}
 
 	return nil, fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `%s`",
 		owner, app.Slug, s.host, s.cmd("delete --owner "+owner))
 }
 
-// finishCmd is the create command that finishes an app create left
-// unfinished, putting the key in keyFile, when given, for store file.
-func (s *appSession) finishCmd(app *ghapp.App, keyFile string) string {
+// finishCmd is the create command, or setup's with repo, that finishes an
+// app left unfinished, putting the key in keyFile, when given, for store
+// file.
+func (s *appSession) finishCmd(app *ghapp.App, keyFile, repo string) string {
 	args := "create"
+	if repo != "" {
+		args = "setup --repo " + repo
+	}
+
 	if app.OwnerType == ghapp.OwnerOrganization {
 		args += " --owner " + app.Owner
 	}
@@ -189,7 +203,7 @@ func (s *appSession) recordWritable(rec *appRecord) error {
 // prepareRegistration checks everything that can be checked before the app
 // is registered, so no key is made with nowhere to go.
 func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registration, error) {
-	reg := &registration{owner: o.owner, store: o.store, keyFile: o.keyFile}
+	reg := &registration{owner: o.owner, store: o.store, keyFile: o.keyFile, repo: o.repo}
 
 	if reg.owner == "" {
 		reg.owner = s.login
@@ -208,7 +222,7 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 
 	var err error
 
-	if reg.unfinished, err = s.noAppYet(rec, reg.owner, o.finish); err != nil {
+	if reg.unfinished, err = s.noAppYet(rec, reg.owner); err != nil {
 		return nil, err
 	}
 
@@ -220,6 +234,8 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 
 	if reg.store == "" {
 		switch {
+		case reg.unfinished != nil:
+			reg.store = reg.unfinished.Unfinished
 		case o.repo != "" && !reg.isOrg:
 			reg.store = ghapp.StoreNone
 		case reg.isOrg && !free:
@@ -250,6 +266,13 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 	case ghapp.StoreNone:
 		if repo == "" {
 			return errors.New("--key-store none needs a repository to put the key in; give --repo or --current-repo, or another key store")
+		}
+
+		// Finishing deletes the key file, which would leave the key in
+		// memory alone, and lost when the install fails.
+		if reg.unfinished != nil {
+			return fmt.Errorf("the app %s is unfinished, with its key in %s, which --key-store none would delete; leave --key-store out to put it in key store %s",
+				reg.unfinished.Slug, reg.unfinished.KeyFile, reg.unfinished.Unfinished)
 		}
 	case ghapp.StoreOrg:
 		if !reg.isOrg {
@@ -541,7 +564,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 
 		s.markDone()
 
-		fmt.Fprintf(s.env.Stderr, "Finish putting the key in key store %s with:\n\n  %s\n\n", reg.store, s.finishCmd(app, reg.keyFile))
+		fmt.Fprintf(s.env.Stderr, "Finish putting the key in key store %s with:\n\n  %s\n\n", reg.store, s.finishCmd(app, reg.keyFile, reg.repo))
 
 		return fmt.Errorf("storing the key in key store %s failed, so it is in %s and the app is recorded with key store file: %w", reg.store, path, err)
 	}
@@ -632,20 +655,21 @@ func (s *appSession) appsURL(reg *registration) string {
 	return s.server + "/settings/apps"
 }
 
-// finishCreate finishes what an earlier create left unfinished: it puts
-// the key that create left in a file in the key store, records the app with
-// that store, and deletes the file.
-func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
+// finishStore finishes what an earlier create or setup left unfinished: it
+// puts the key that it left in a file in the key store, records the app with
+// that store, and deletes the file. It returns the app and its key, for
+// setup to install with; without --apply, it only says what it would do.
+func (s *appSession) finishStore(reg *registration, rec *appRecord) (*ghapp.App, *ghapp.Key, error) {
 	app := reg.unfinished
 	path := string(app.KeyFile)
 
 	key, err := ghapp.ReadKeyFile(path)
 	if err != nil {
-		return fmt.Errorf("can't read the key create left in %s, for the app %s: %w", path, app.Slug, err)
+		return nil, nil, fmt.Errorf("can't read the key create left in %s, for the app %s: %w", path, app.Slug, err)
 	}
 
 	if stored := app.StoredKey(); stored == nil || stored.Fingerprint != key.Fingerprint {
-		return fmt.Errorf("%s holds the key %s, which the App record doesn't name as the app %s's", path, key.Fingerprint, app.Slug)
+		return nil, nil, fmt.Errorf("%s holds the key %s, which the App record doesn't name as the app %s's", path, key.Fingerprint, app.Slug)
 	}
 
 	verb := "Finishing"
@@ -679,30 +703,27 @@ func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
 		finished.EnsureKey(key.Fingerprint).Stored = true
 	default:
 		if err := s.putInStore(reg, &finished, key); err != nil {
-			return fmt.Errorf("putting the key in key store %s failed, so it is still in %s; run this again to finish: %w", reg.store, path, err)
+			return nil, nil, fmt.Errorf("putting the key in key store %s failed, so it is still in %s; run this again to finish: %w", reg.store, path, err)
 		}
 	}
 
 	s.changeRecord("record the app with key store "+reg.store, func() { *app = finished })
 
 	if err := s.saveRecord(rec); err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	if !ghapp.KeyPath(path).SameFile(finished.KeyFile) {
 		if err := s.removeFile("delete the key file "+path+", now that key store "+reg.store+" holds the key", path); err != nil {
-			return fmt.Errorf("the app is recorded with key store %s, but deleting %s failed; delete it yourself: %w", reg.store, path, err)
+			return nil, nil, fmt.Errorf("the app is recorded with key store %s, but deleting %s failed; delete it yourself: %w", reg.store, path, err)
 		}
 	}
 
 	if !s.apply {
-		s.sayf("\nNothing was changed; run it again with --apply.")
-
-		return nil
+		return app, key, nil
 	}
 
 	s.sayf("Recorded the app in %s.", rec.Path)
-	s.installHint(app)
 
-	return nil
+	return app, key, nil
 }

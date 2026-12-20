@@ -290,6 +290,17 @@ func sweepCommands() []sweepCommand {
 			worlds: []sweepWorld{cleanWorld, keyFileTaken(spec.AppUser), otherAppsCreds(spec.UserSite)},
 			app:    spec.NewApp(spec.AppUser), given: []string{spec.UserRepo},
 		},
+		{
+			name: "setup --repo on an organization's repository, key store org",
+			reg:  "Organization",
+			setUp: func(_ *testing.T, w *spec.AppWorld) []string {
+				w.Fake.Install(spec.NewAppID, spec.AppOrg, "selected", spec.OrgRepo)
+
+				return []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld, otherAppsCreds(spec.OrgSite)},
+			app:    spec.NewApp(spec.AppOrg), given: []string{spec.OrgRepo},
+		},
 	}
 }
 
@@ -464,6 +475,31 @@ var knownSweepFailures = knownFailures(
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | base | B7",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only data/checkmuxer/keys/github.example | B7",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only given | B7",
+		},
+	},
+	knownFailure{
+		bug: "setup --repo with key store org: after giving the repository the organization's credentials fails, the install command it names can't check the installation without a terminal, with no key at hand",
+		runs: []string{
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | 500 at PUT /orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_CLIENT_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_SLUG/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | rate limit at PUT /orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_CLIENT_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, acme/web holds another app's credentials | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_SLUG/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | 500 at PUT /orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_CLIENT_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | 500 at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_SLUG/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | rate limit at PUT /orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_CLIENT_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_ID/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT/repositories/201 | B5",
+			"setup --repo on an organization's repository, key store org, clean | rate limit at PUT /orgs/acme/actions/variables/CHECKMUXER_APP_SLUG/repositories/201 | B5",
 		},
 	},
 )
