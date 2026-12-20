@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
@@ -55,13 +56,21 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 		}
 		defer rec.Close()
 
-		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile})
+		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile, finish: true})
 		if err != nil {
 			return err
 		}
 
+		if reg.unfinished != nil {
+			return s.finishCreate(reg, rec)
+		}
+
 		if !s.apply {
 			return s.describeRegistration(reg)
+		}
+
+		if err := s.recordWritable(rec); err != nil {
+			return err
 		}
 
 		s.plan(registrationSteps...)
@@ -104,6 +113,9 @@ type regOpts struct {
 	owner, name, store, keyFile string
 	// repo is the repository setup installs on, so store none is allowed.
 	repo string
+	// finish takes an app an earlier create left unfinished, rather than
+	// refusing it.
+	finish bool
 }
 
 // registration is an app about to be registered.
@@ -118,13 +130,57 @@ type registration struct {
 	keyFile    string
 	// orgVars are the organization's app variables there already.
 	orgVars map[string]string
+	// unfinished is the recorded app an earlier create registered and
+	// didn't finish, for this one to finish rather than register another.
+	unfinished *ghapp.App
+	// held says the store holds the unfinished app's key already: the key
+	// file, or the organization's secret with all its variables, as when
+	// create stopped after putting it there, or install gave it them.
+	held bool
 }
 
-// noAppYet stops when the record has an app of owner already.
-func (s *appSession) noAppYet(rec *appRecord, owner string) error {
-	if app := rec.Record.Find(s.server, owner); app != nil {
-		return fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `%s`",
-			owner, app.Slug, s.host, s.cmd("delete --owner "+owner))
+// noAppYet stops when the record has an app of owner already, but for one
+// create left unfinished, which it returns when finish says to take it.
+func (s *appSession) noAppYet(rec *appRecord, owner string, finish bool) (*ghapp.App, error) {
+	app := rec.Record.Find(s.server, owner)
+
+	switch {
+	case app == nil:
+		return nil, nil
+	case app.Unfinished != "" && finish:
+		return app, nil
+	case app.Unfinished != "":
+		return nil, fmt.Errorf("%s already has the app %s on %s, which create didn't finish putting in key store %s; finish it with `%s`",
+			owner, app.Slug, s.host, app.Unfinished, s.finishCmd(app, ""))
+	}
+
+	return nil, fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `%s`",
+		owner, app.Slug, s.host, s.cmd("delete --owner "+owner))
+}
+
+// finishCmd is the create command that finishes an app create left
+// unfinished, putting the key in keyFile, when given, for store file.
+func (s *appSession) finishCmd(app *ghapp.App, keyFile string) string {
+	args := "create"
+	if app.OwnerType == ghapp.OwnerOrganization {
+		args += " --owner " + app.Owner
+	}
+
+	if keyFile != "" {
+		args += " --key-file " + shellWord(keyFile)
+	} else {
+		args += " --key-store " + app.Unfinished
+	}
+
+	return s.cmd(args + " --apply")
+}
+
+// recordWritable stops before the app is registered when the App record
+// can't be written, since the app would then be registered with no record
+// of it.
+func (s *appSession) recordWritable(rec *appRecord) error {
+	if err := rec.locked.CheckWritable(); err != nil {
+		return fmt.Errorf("can't write the App record %s, so registering the app would leave no record of it: %w", rec.Path, err)
 	}
 
 	return nil
@@ -150,11 +206,11 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 		reg.isOrg = true
 	}
 
-	if err := s.noAppYet(rec, reg.owner); err != nil {
+	var err error
+
+	if reg.unfinished, err = s.noAppYet(rec, reg.owner, o.finish); err != nil {
 		return nil, err
 	}
-
-	var err error
 
 	free := reg.isOrg && s.orgFree(reg.owner)
 
@@ -174,7 +230,9 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 	}
 
 	reg.name = o.name
-	if reg.name == "" {
+	if reg.unfinished != nil {
+		reg.name = reg.unfinished.Slug
+	} else if reg.name == "" {
 		reg.name, err = appName(reg.owner, reg.isOrg)
 		if err != nil {
 			return nil, err
@@ -202,12 +260,12 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 			return err
 		}
 
-		vars, err := s.orgStoreFree(reg.owner)
+		vars, full, err := s.orgStoreFree(reg)
 		if err != nil {
 			return err
 		}
 
-		reg.orgVars = vars
+		reg.orgVars, reg.held = vars, full
 
 		if free {
 			s.warnf("%s is on GitHub Free, where an organization's secrets and variables reach its public repositories only; "+
@@ -219,10 +277,17 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 		}
 
 		if _, err := os.Lstat(reg.keyFile); err == nil {
-			return fmt.Errorf("the key file %s is there already, and a key file is never written over", reg.keyFile)
+			// Only a create finishing reads what is there, as a regular file
+			// holding the unfinished app's key.
+			fp := reg.unfinishedFingerprint()
+			if reg.held = fp != "" && ghapp.CheckKeyFile(reg.keyFile, fp) == nil; !reg.held {
+				return fmt.Errorf("the key file %s is there already, and a key file is never written over", reg.keyFile)
+			}
 		}
 	case ghapp.StoreKeyring:
-		if err := (ghapp.Keyring{}).CheckSlot(ghapp.KeyringAccount(s.host, reg.owner)); err != nil {
+		// A create stopped after putting the key there leaves the
+		// unfinished app's key, which Put puts there again.
+		if err := (ghapp.Keyring{}).CheckSlot(ghapp.KeyringAccount(s.host, reg.owner), reg.unfinishedFingerprint()); err != nil {
 			return keyringSlotError(err)
 		}
 	}
@@ -230,31 +295,74 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 	return nil
 }
 
-// orgStoreFree reads owner's variables, and refuses when owner holds an
-// app's secret or variables, which key store org would write over.
-func (s *appSession) orgStoreFree(owner string) (map[string]string, error) {
-	vars, err := s.variables(owner)
+// orgStoreFree reads the owner's variables, and refuses when the owner holds
+// an app's secret or variables, which key store org would write over, but
+// for those of the app an earlier create left unfinished; full says the
+// owner holds all of those already.
+func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, full bool, err error) {
+	owner := reg.owner
+
+	vars, err = s.variables(owner)
 	if err != nil {
-		return nil, orgCallError(err, "--key-store org")
+		return nil, false, orgCallError(err, "--key-store org")
 	}
 
 	sec, err := s.orgSecret(owner)
 	if err != nil {
-		return nil, orgCallError(err, "--key-store org")
+		return nil, false, orgCallError(err, "--key-store org")
 	}
 
-	if own := appOnly(vars); len(own) > 0 || sec != nil {
+	own := appOnly(vars)
+	if (len(own) > 0 || sec != nil) && !reg.finishesOrgCreds(own, sec != nil) {
 		which := "an app's credentials"
 		if slug := own[varSlug]; slug != "" {
 			which = "the app " + slug + "'s credentials"
 		}
 
-		return nil, fmt.Errorf("%s holds %s already, which --key-store org would write over: "+
+		return nil, false, fmt.Errorf("%s holds %s already, which --key-store org would write over: "+
 			"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
 			owner, which, s.cmd("install --org "+owner))
 	}
 
-	return vars, nil
+	return vars, sec != nil && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil
+}
+
+// finishesOrgCreds says whether the organization's app variables there
+// already, own, and its secret, when it has one, are the ones an earlier
+// create was putting there for the app it left unfinished, which this one
+// writes over. The record names the organization as a holder of the app's
+// key once that create set the secret; without that, the secret is another's.
+func (reg *registration) finishesOrgCreds(own map[string]string, secret bool) bool {
+	app := reg.unfinished
+	if app == nil || app.Unfinished != ghapp.StoreOrg {
+		return false
+	}
+
+	if k := app.Key(reg.unfinishedFingerprint()); secret && (k == nil || !slices.ContainsFunc(k.Holders, func(h string) bool { return equalOwner(h, reg.owner) })) {
+		return false
+	}
+
+	for _, kv := range appVarValues(app, reg.unfinishedFingerprint()) {
+		if v, ok := own[kv[0]]; ok && v != kv[1] {
+			return false
+		}
+	}
+
+	return true
+}
+
+// unfinishedFingerprint is the key of the app an earlier create left
+// unfinished, or empty.
+func (reg *registration) unfinishedFingerprint() string {
+	if reg.unfinished == nil {
+		return ""
+	}
+
+	if stored := reg.unfinished.StoredKey(); stored != nil {
+		return stored.Fingerprint
+	}
+
+	return ""
 }
 
 // appNamePrefix starts every app name checkmuxer picks.
@@ -421,8 +529,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 				err, ferr, s.appSettingsURL(app, "key_pairs"))
 		}
 
-		app.KeyStore, app.KeyFile = ghapp.StoreFile, ghapp.KeyPath(path)
-		app.Keys = nil
+		app.KeyStore, app.KeyFile, app.Unfinished = ghapp.StoreFile, ghapp.KeyPath(path), reg.store
 		app.EnsureKey(key.Fingerprint).Stored = true
 		s.markDone()
 
@@ -433,6 +540,8 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 		}
 
 		s.markDone()
+
+		fmt.Fprintf(s.env.Stderr, "Finish putting the key in key store %s with:\n\n  %s\n\n", reg.store, s.finishCmd(app, reg.keyFile))
 
 		return fmt.Errorf("storing the key in key store %s failed, so it is in %s and the app is recorded with key store file: %w", reg.store, path, err)
 	}
@@ -462,16 +571,23 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 		// set the organization's credentials.
 		delete(s.varCache, reg.owner)
 
-		vars, err := s.orgStoreFree(reg.owner)
+		vars, _, err := s.orgStoreFree(reg)
 		if err != nil {
 			return err
 		}
 
-		if err := s.setOrgCreds(reg.owner, app, key, visibilitySelected, vars); err != nil {
+		if err := s.setOrgSecret(reg.owner, key, visibilitySelected); err != nil {
 			return err
 		}
 
+		// Recorded at once, so a create run again after a failure from
+		// here on knows the secret is the app's.
 		app.AddHolder(key.Fingerprint, reg.owner)
+
+		if err := s.setOrgVars(reg.owner, app, key, visibilitySelected, vars); err != nil {
+			return err
+		}
+
 		s.sayf("Put the key %s in %s's secret, with its variables, visible to no repository yet.", key.Fingerprint, reg.owner)
 	case ghapp.StoreFile:
 		if err := s.writeKeyFile("write the key "+key.Fingerprint+" to "+reg.keyFile+", mode 0600", reg.keyFile, key.PEM); err != nil {
@@ -514,4 +630,79 @@ func (s *appSession) appsURL(reg *registration) string {
 	}
 
 	return s.server + "/settings/apps"
+}
+
+// finishCreate finishes what an earlier create left unfinished: it puts
+// the key that create left in a file in the key store, records the app with
+// that store, and deletes the file.
+func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
+	app := reg.unfinished
+	path := string(app.KeyFile)
+
+	key, err := ghapp.ReadKeyFile(path)
+	if err != nil {
+		return fmt.Errorf("can't read the key create left in %s, for the app %s: %w", path, app.Slug, err)
+	}
+
+	if stored := app.StoredKey(); stored == nil || stored.Fingerprint != key.Fingerprint {
+		return fmt.Errorf("%s holds the key %s, which the App record doesn't name as the app %s's", path, key.Fingerprint, app.Slug)
+	}
+
+	verb := "Finishing"
+	if !s.apply {
+		verb = "Would finish"
+	}
+
+	s.sayf("%s creating the GitHub App %s for %s on %s: it is registered, and its key %s is in %s, for key store %s.",
+		verb, s.bold(app.Slug), reg.ownerDesc(), s.host, s.bold(key.Fingerprint), path, s.bold(reg.store))
+
+	// The app's keys are kept, copied, since install and uninstall may have
+	// added to them meanwhile; the moved key is in the store once it is put
+	// there.
+	finished := *app
+	finished.Keys = make([]*ghapp.KeyEntry, 0, len(app.Keys))
+	finished.KeyStore, finished.KeyFile, finished.Unfinished = reg.store, "", ""
+
+	for _, k := range app.Keys {
+		c := *k
+		c.Holders = slices.Clone(k.Holders)
+		c.Stored = false
+		finished.Keys = append(finished.Keys, &c)
+	}
+
+	switch {
+	case reg.held && reg.store == ghapp.StoreOrg:
+		// Left as they are, with the repositories they are visible to.
+		finished.AddHolder(key.Fingerprint, reg.owner)
+	case reg.held:
+		finished.KeyFile = ghapp.KeyPath(reg.keyFile)
+		finished.EnsureKey(key.Fingerprint).Stored = true
+	default:
+		if err := s.putInStore(reg, &finished, key); err != nil {
+			return fmt.Errorf("putting the key in key store %s failed, so it is still in %s; run this again to finish: %w", reg.store, path, err)
+		}
+	}
+
+	s.changeRecord("record the app with key store "+reg.store, func() { *app = finished })
+
+	if err := s.saveRecord(rec); err != nil {
+		return err
+	}
+
+	if !ghapp.KeyPath(path).SameFile(finished.KeyFile) {
+		if err := s.removeFile("delete the key file "+path+", now that key store "+reg.store+" holds the key", path); err != nil {
+			return fmt.Errorf("the app is recorded with key store %s, but deleting %s failed; delete it yourself: %w", reg.store, path, err)
+		}
+	}
+
+	if !s.apply {
+		s.sayf("\nNothing was changed; run it again with --apply.")
+
+		return nil
+	}
+
+	s.sayf("Recorded the app in %s.", rec.Path)
+	s.installHint(app)
+
+	return nil
 }
