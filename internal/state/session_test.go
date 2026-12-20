@@ -45,6 +45,20 @@ func TestSessionsReplay(t *testing.T) {
 	}
 }
 
+func TestSessionsReplayTheCollectorsError(t *testing.T) {
+	t.Parallel()
+
+	sessions := state.Sessions([]state.Record{
+		{Event: state.EventOpened, Key: "a", Name: "lint", FIFO: true},
+		{Event: state.EventCollector, Key: "a", PID: 7},
+		{Event: state.EventCollectorStopped, Key: "a", Error: "write log: no space left on device"},
+	})
+
+	if a := sessions[0]; !a.CollectorStopped || a.CollectorError != "write log: no space left on device" {
+		t.Errorf("session a = %+v", a)
+	}
+}
+
 func TestScopeRoundTrips(t *testing.T) {
 	t.Parallel()
 

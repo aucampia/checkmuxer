@@ -110,12 +110,13 @@ stdout and stderr `begin` was given, or both through stderr with `--eval`,
 whose stdout `$(...)` captures. With `at-end` it holds no pipe. When the
 last `end` signals it, it reads until the FIFOs are empty, which is
 everything, since each writer has closed its end by then, appends
-`collector_stopped` (`key`), and exits. The last `end` waits a few seconds
-for `collector_stopped`, and with `at-end` then prints `log` to its
-stdout. It also exits when its scope is gone (see below), so a job killed
-before `end` doesn't leave it running. The runner also kills leftover
-processes, but only at the end of the job, in its "Cleaning up orphan
-processes" step
+`collector_stopped` (`key`, and `error` when it couldn't write all of it to
+`log` or echo it), and exits. The last `end` waits a few seconds for
+`collector_stopped`, logs its `error` in the job log, and with `at-end` then
+prints `log` to its stdout. It also exits when its scope is gone (see
+below), so a job killed before `end` doesn't leave it running. The runner
+also kills leftover processes, but only at the end of the job, in its
+"Cleaning up orphan processes" step
 ([`JobExtension.cs`](https://github.com/actions/runner/blob/main/src/Runner.Worker/JobExtension.cs)),
 and not inside a container.
 
@@ -127,7 +128,8 @@ reads, where the writer would block.
 
 **`finalize`**: under the lock, stops any collector still running on this
 host and waits for its `collector_stopped`, so a session left open keeps the
-output written before the job ended. It then replays the journal. Every
+output written before the job ended, and logs the `error` of a session left
+open. It then replays the journal. Every
 check run with `created` and no `completed`, from `run` or a
 session, is set to `cancelled`, with a session's output, and gets a
 `completed` record. Unless the journal already has `finalized`, it appends

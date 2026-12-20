@@ -26,7 +26,7 @@ func (c *FinalizeCmd) Run(env *Env) error {
 
 	err := sc.locked(func(records []state.Record) error {
 		for _, s := range state.Sessions(records) {
-			if !s.Completed && s.CollectorPID != 0 && !s.CollectorStopped {
+			if !s.Completed && s.CollectorPID != 0 {
 				sc.stopCollector(s)
 			}
 		}

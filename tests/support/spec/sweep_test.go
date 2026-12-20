@@ -2,11 +2,15 @@ package spec
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
+	"github.com/aucampia/checkmuxer/internal/state"
 )
 
 // The sweep's checks, each shown catching the case it is for.
@@ -393,6 +397,191 @@ func TestNamesFixMatchesTheHoldersWholeName(t *testing.T) {
 	} {
 		if got := namesFix(tt.out, tt.holder, githubfake.State{}); got != tt.want {
 			t.Errorf("namesFix(%q, %s) = %v, want %v", tt.out, tt.holder, got, tt.want)
+		}
+	}
+}
+
+// reportingJob is a job of one run, which reports a check run lint that
+// passes, as a reportingRun in which it does.
+func reportingJob() (ReportingCase, reportingRun) {
+	c := ReportingCase{
+		Name:        "run",
+		Steps:       []ReportingStep{{Script: "checkmuxer run --name lint -- echo out"}},
+		Output:      []string{"out"},
+		Conclusions: map[string]string{"lint": "success"},
+	}
+
+	r := reportingRun{
+		Stdout:    "out\n",
+		exits:     []int{0, 0},
+		checkRuns: []githubfake.CheckRun{{Name: "lint", Status: "completed", Conclusion: "success"}},
+		summary:   "## Checks\n\n- ✅ [lint](https://github.example/octo/repo/runs/1): success in 1s\n",
+	}
+
+	return c, r
+}
+
+func TestReportingSweepChecksPassAJobThatKeepsTheRule(t *testing.T) {
+	t.Parallel()
+
+	c, r := reportingJob()
+	if got := c.check(r); len(got) != 0 {
+		t.Errorf("check = %v, want none", got)
+	}
+
+	// A check run cancelled, or that finalize couldn't cancel and says so,
+	// is what the Cases say a fault may leave.
+	r.checkRuns[0].Conclusion = "cancelled"
+	if got := c.check(r); len(got) != 0 {
+		t.Errorf("check = %v, want none for a cancelled check run", got)
+	}
+
+	r.checkRuns[0].Status = "in_progress"
+	r.summary = "## Checks\n\n- ⏳ [lint](https://github.example/octo/repo/runs/1): in progress, as it couldn't be cancelled\n"
+
+	if got := c.check(r); len(got) != 0 {
+		t.Errorf("check = %v, want none for a check run finalize says it couldn't cancel", got)
+	}
+}
+
+func TestReportingSweepChecksCatchWhatFailsTheJob(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		change func(r *reportingRun)
+		want   string
+	}{
+		"a step's exit code": {func(r *reportingRun) { r.exits[0] = 1 }, "B16 exit: step 1"},
+		"lost output":        {func(r *reportingRun) { r.Stdout = "" }, `B16 output: "out" reaches the job log 0 times`},
+		"output twice":       {func(r *reportingRun) { r.Stdout = strings.Repeat("out\n", 2) }, `B16 output: "out" reaches the job log 2 times`},
+		"a wrong conclusion": {func(r *reportingRun) { r.checkRuns[0].Conclusion = "failure" }, "B16 state: check run lint concludes failure"},
+		"a check run left open": {
+			func(r *reportingRun) { r.checkRuns[0].Status = "in_progress" },
+			"B16 state: check run lint is left in_progress",
+		},
+		"a check run made twice": {
+			func(r *reportingRun) { r.checkRuns = append(r.checkRuns, r.checkRuns[0]) },
+			"B16 state: made 2 check runs lint",
+		},
+		"no step summary": {func(r *reportingRun) { r.summary = "" }, "B16 state: the step summary is"},
+		"a check run the summary leaves out": {
+			func(r *reportingRun) { r.summary = "## Checks\n\n" },
+			"B16 state: the step summary lists check run lint 0 times",
+		},
+		"a check never created that the summary leaves out": {
+			func(r *reportingRun) {
+				r.journal = []state.Record{{Event: state.EventStart, Name: "test"}}
+			},
+			"B16 state: the step summary lists check run test 0 times",
+		},
+		"no step summary for a check never created": {
+			func(r *reportingRun) {
+				r.checkRuns, r.summary = nil, ""
+				r.journal = []state.Record{{Event: state.EventStart, Name: "lint"}}
+			},
+			"B16 state: the step summary is",
+		},
+		"an unreadable journal line": {
+			func(r *reportingRun) { r.errs = []error{os.ErrInvalid} },
+			"B16 state: the journal has a line it can't read",
+		},
+		"a collector left running": {
+			func(r *reportingRun) {
+				r.journal = []state.Record{{Event: state.EventCollector, PID: os.Getpid()}}
+			},
+			"B16 state: the collector",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, r := reportingJob()
+			tc.change(&r)
+
+			got := c.check(r)
+			if !slices.ContainsFunc(got, func(p string) bool { return strings.HasPrefix(p, tc.want) }) {
+				t.Errorf("check = %v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReportingSweepTakesAnUnreapedCollectorForStopped(t *testing.T) {
+	t.Parallel()
+
+	// A child that exits and isn't waited for stays a zombie, as a
+	// collector does until init reaps it.
+	cmd := exec.Command("true")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	pid := cmd.Process.Pid
+
+	deadline := time.Now().Add(5 * time.Second)
+	for !zombie(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d never became a zombie", pid)
+		}
+
+		time.Sleep(pollInterval)
+	}
+
+	if stillRuns(pid) {
+		t.Errorf("stillRuns(%d) = true for a zombie, want false", pid)
+	}
+}
+
+func TestReportingSweepChecksCountOnlyWholeLinesOfOutput(t *testing.T) {
+	t.Parallel()
+
+	for name, out := range map[string]string{
+		"run together with another": "junk out\n",
+		"split":                     "ou\nt\n",
+		"run on into the next line": "out",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c, r := reportingJob()
+			r.Stdout = out
+
+			got := c.check(r)
+			if !slices.ContainsFunc(got, func(p string) bool { return strings.HasPrefix(p, `B16 output: "out" reaches the job log 0 times`) }) {
+				t.Errorf("check = %v, want the output lost", got)
+			}
+		})
+	}
+}
+
+func TestReportingSweepJobScriptWritesExitCodesUnderAPathWithASpace(t *testing.T) {
+	t.Parallel()
+
+	exits := filepath.Join(t.TempDir(), "with space")
+	if err := os.Mkdir(exits, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	script := jobScript([]ReportingStep{{Script: "true"}, {Script: "false"}}, 0)
+
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), exitsVar+"="+exits)
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sh: %v\n%s", err, out)
+	}
+
+	for step, want := range map[string]string{"1": "0\n", "2": "1\n"} {
+		if got, err := os.ReadFile(filepath.Join(exits, step)); err != nil || string(got) != want {
+			t.Errorf("step %s's exit code = %q, %v, want %q", step, got, err, want)
 		}
 	}
 }
