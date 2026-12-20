@@ -1,0 +1,61 @@
+# The code docs/tools/make.md shows, between its snippet markers. See
+# tasks/doc-examples.yml to run it.
+
+.PHONY: all docs-tee docs-fifo docs-eval
+all:
+	$(MAKE) -k validate docs-tee docs-fifo docs-eval
+
+# begin-snippet: wrap
+CM = checkmuxer run --name $@ --
+
+.PHONY: validate lint test shellcheck
+validate:
+	$(MAKE) -k lint test shellcheck
+
+lint:
+	$(CM) ruff check .
+
+test:
+	checkmuxer run --name test-unit -- pytest tests/unit
+	checkmuxer run --name test-integration -- pytest tests/integration
+
+shellcheck:
+	$(CM) bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
+# end-snippet
+
+# begin-snippet: bracket-tee
+SHELL := bash
+.SHELLFLAGS := -Eeuo pipefail -c
+.ONESHELL:
+
+TEE = 2>&1 | checkmuxer tee $@
+
+docs-tee:
+	checkmuxer begin $@
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end $@ "$$?"' EXIT
+	uv sync --group docs $(TEE)
+	sphinx-build -W -b html docs build/html $(TEE)
+# end-snippet
+
+# begin-snippet: bracket-fifo
+IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
+
+docs-fifo:
+	checkmuxer begin --fifo $@
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end $@ "$$?"' EXIT
+	uv sync --group docs $(IO)
+	sphinx-build -W -b html docs build/html $(IO)
+# end-snippet
+
+# begin-snippet: redirect
+docs-eval:
+	eval "$$(checkmuxer begin --fifo --eval $@)"
+	uv sync --group docs
+	sphinx-build -W -b html docs build/html
+# end-snippet

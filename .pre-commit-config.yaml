@@ -6,7 +6,7 @@
 # Generated files, marked linguist-generated in .gitattributes, are left out
 # of the Taskfile's file lists; leave them out here too with a top-level
 # exclude: that matches the same paths.
-exclude: ^examples/([^/]+/reports/|gradle/(gradlew|gradlew\.bat|gradle/wrapper/))
+exclude: ^(examples/([^/]+/reports/|gradle/(gradlew|gradlew\.bat|gradle/wrapper/))|docs/tools/[^/]+/code/reports/)
 # Hooks run at commit unless they name other stages.
 default_stages: [pre-commit]
 repos:

@@ -1,0 +1,147 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: '3'
+
+# Included from Taskfile.yml as doc-example, so these run as
+# task doc-example:go-task:gha:exec -- task docs-tee. They run the code the
+# pages in docs/tools/ show, from docs/tools/TOOL/code/, as tasks/examples.yml
+# runs examples/, with the same fake tools and checkmuxer.
+
+vars:
+  DOC_EXAMPLES: [go-task, make, mise, npm, bash, python]
+  # The command that runs all of a doc example's code, and its reports run.
+  DOC_EXAMPLE_COMMANDS:
+    map:
+      go-task: task all
+      make: make -s all
+      mise: mise run --continue-on-error all
+      npm: npm run -s validate
+      bash: ./checks.sh
+      python: python3 checks.py
+  # The programs each doc example needs, without which doc-examples skips it.
+  DOC_EXAMPLE_TOOLS:
+    map:
+      go-task: task bash
+      make: make bash
+      mise: mise bash
+      npm: npm node bash
+      bash: bash
+      python: python3 bash
+  EXAMPLE_FAIL_TOOL: sphinx-build
+  EXAMPLE_PATH: '{{.ROOT_DIR}}/examples/bin:{{.ROOT_DIR}}/.cache/bin'
+  EXAMPLE_STATE_DIR: '{{.ROOT_DIR}}/.cache/doc-examples/state'
+
+tasks:
+  '*:gha:exec':
+    desc: Run a command in docs/tools/TOOL/code as on GitHub Actions, against the fake GitHub API
+    vars:
+      TOOL: '{{index .MATCH 0}}'
+      DEPS:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-example-deps.XXXXXX"
+    requires:
+      vars:
+        - name: TOOL
+          enum: {ref: .DOC_EXAMPLES}
+    cmds:
+      - defer: rm -rf {{.DEPS | q}}
+      - task: _prepare
+        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
+      - task: _fake
+        vars:
+          TOOL: '{{.TOOL}}'
+          DEPS: '{{.DEPS}}'
+          COMMAND: '{{.CLI_ARGS | default (get .DOC_EXAMPLE_COMMANDS .TOOL)}}'
+
+  '*:local:exec':
+    desc: Run a command in docs/tools/TOOL/code as outside GitHub Actions, where checkmuxer only runs the commands
+    vars:
+      TOOL: '{{index .MATCH 0}}'
+      COMMAND: '{{.CLI_ARGS | default (get .DOC_EXAMPLE_COMMANDS .TOOL)}}'
+      DEPS:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-example-deps.XXXXXX"
+    requires:
+      vars:
+        - name: TOOL
+          enum: {ref: .DOC_EXAMPLES}
+    dir: docs/tools/{{.TOOL}}/code
+    cmds:
+      - defer: rm -rf {{.DEPS | q}}
+      - task: _prepare
+        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
+      - >-
+        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .DEPS "/node_modules/.bin" | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/docs/tools/mise/code" | q}} npm_config_update_notifier=false {{.COMMAND}}
+
+  run:
+    desc: Run every doc example whose tools are installed, writing its reports to docs/tools/TOOL/code/reports/, and fail if any report changed
+    vars:
+      RUN_DIR:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-examples.XXXXXX"
+    cmds:
+      - defer: rm -rf {{.RUN_DIR | q}}
+      - for: {var: DOC_EXAMPLES}
+        cmd: mkdir -p {{print .RUN_DIR "/before/" .ITEM | q}} && if [ -d docs/tools/{{.ITEM}}/code/reports ]; then cp -R docs/tools/{{.ITEM}}/code/reports/. {{print .RUN_DIR "/before/" .ITEM | q}}; fi
+      - for: {var: DOC_EXAMPLES}
+        task: _run
+        vars: {TOOL: '{{.ITEM}}', DEPS: '{{.RUN_DIR}}/deps'}
+      - >-
+        status=0;
+        for tool in {{.DOC_EXAMPLES | join " "}}; do
+        diff -ruN {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
+        { echo "docs/tools/${tool}/code/reports changed: check the change, and commit it if it is right" >&2; status=1; };
+        done;
+        exit "${status}"
+
+  # Writes npm's package.json from its package.jsonc, without the comment
+  # lines, and installs its dependencies in DEPS as the npm example does.
+  _prepare:
+    internal: true
+    deps: [':example:_build']
+    cmds:
+      - cmd: sed '/^[[:space:]]*\/\//d' docs/tools/npm/code/package.jsonc > docs/tools/npm/code/package.json
+        if: '{{eq .TOOL "npm"}}'
+      - task: ':example:_deps'
+        if: '{{eq .TOOL "npm"}}'
+        vars: {DEPS: '{{.DEPS}}'}
+
+  _run:
+    internal: true
+    vars:
+      TOOLS: '{{get .DOC_EXAMPLE_TOOLS .TOOL}}'
+      HAS_TOOLS: >-
+        sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
+    cmds:
+      - task: _reports
+        if: '{{.HAS_TOOLS}}'
+        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
+      - cmd: >-
+          echo 'docs/tools/{{.TOOL}}/code: skipped, as it needs {{.TOOLS}}' >&2
+        if: '! {{.HAS_TOOLS}}'
+
+  _reports:
+    internal: true
+    vars:
+      COMMAND: '{{get .DOC_EXAMPLE_COMMANDS .TOOL}}'
+      REPORTS: docs/tools/{{.TOOL}}/code/reports
+    cmds:
+      - task: _prepare
+        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
+      - mkdir -p {{.REPORTS | q}}
+      - task: _fake
+        vars:
+          TOOL: '{{.TOOL}}'
+          REPORT: '{{.REPORTS}}/passing.md'
+          COMMAND: '{{.COMMAND}}'
+          DEPS: '{{.DEPS}}'
+      # The command must fail, as the report records.
+      - task: _fake
+        vars:
+          TOOL: '{{.TOOL}}'
+          REPORT: '{{.REPORTS}}/failing.md'
+          COMMAND: env CHECKMUXER_EXAMPLE_FAIL={{.EXAMPLE_FAIL_TOOL}} {{.COMMAND}}
+          DEPS: '{{.DEPS}}'
+          EXPECT_FAILURE: true
+
+  _fake:
+    internal: true
+    cmds:
+      - >-
+        {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C docs/tools/{{.TOOL}}/code {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .DEPS "/node_modules/.bin:${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/docs/tools/mise/code" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}

@@ -8,6 +8,7 @@
 # docs/report/** linguist-generated
 # Written by task examples.
 examples/*/reports/** linguist-generated
+docs/tools/*/code/reports/** linguist-generated
 # The Gradle example's wrapper, as gradle wrapper writes it.
 examples/gradle/gradlew linguist-generated
 examples/gradle/gradlew.bat linguist-generated eol=crlf
