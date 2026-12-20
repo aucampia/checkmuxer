@@ -206,9 +206,13 @@ func (t *ghToken) Renew(ctx context.Context, refused string) (string, error) {
 	return t.read(ctx)
 }
 
-// read runs gh auth token, never traced, since it prints the token.
+// read runs gh auth token, never traced, since it prints the token. It runs
+// apart from the call's deadline and cancellation, which would kill gh: gh
+// may be refreshing the token, which revokes the old one, and holds off
+// SIGINT and SIGTERM until it has saved the new one, within its own timeouts,
+// but can't hold off a kill. Ctrl-C still reaches it from the terminal.
 func (t *ghToken) read(ctx context.Context) (string, error) {
-	out, err := t.gh.run(ctx, gh("auth", "token", "--hostname", t.host))
+	out, err := t.gh.run(context.WithoutCancel(ctx), gh("auth", "token", "--hostname", t.host))
 	if err != nil {
 		return "", err
 	}
