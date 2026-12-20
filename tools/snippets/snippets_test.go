@@ -184,6 +184,26 @@ func TestMarkersInAFencedBlockAreLeftAlone(t *testing.T) {
 	}
 }
 
+func TestOnlyAClosingFenceLineEndsAFencedBlock(t *testing.T) {
+	t.Parallel()
+
+	for _, inside := range []string{"```python", "    ```", "~~~", "``"} {
+		page := "```markdown\n" + inside + "\n<!-- snippet: missing.yml -->\n<!-- endSnippet -->\n```\n"
+		root := tree(t, map[string]string{"page.md": page})
+
+		if code, _, stderr := runIn(t, root, "-check", filepath.Join(root, "page.md")); code != 0 {
+			t.Errorf("%q closed the block: exit %d:\n%s", inside, code, stderr)
+		}
+	}
+
+	page := "````markdown\n``` \n````  \n<!-- snippet: missing.yml -->\n<!-- endSnippet -->\n"
+	root := tree(t, map[string]string{"page.md": page})
+
+	if code, _, _ := runIn(t, root, "-check", filepath.Join(root, "page.md")); code != 1 {
+		t.Errorf("a longer closing fence with trailing spaces didn't close the block: exit %d", code)
+	}
+}
+
 func TestPathsResolveFromThePageWhereverItRuns(t *testing.T) {
 	root := tree(t, map[string]string{
 		"docs/tools/bash/code/checks.sh": "# begin-snippet: tee\necho tee\n# end-snippet\n",
