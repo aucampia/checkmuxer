@@ -227,7 +227,7 @@ func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
 	}
 
 	problems := tagged("B8", otherAppsLeftAlone(t, w, c.App, before, base))
-	problems = append(problems, tagged("B14", onTheHost(t, w))...)
+	problems = append(problems, tagged("B14", onTheHost(t, w, 0))...)
 	if res.ExitCode == 0 {
 		problems = append(problems, c.succeeded(t, w, before)...)
 	} else {
@@ -389,6 +389,9 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 		problems = append(problems, tagged("B1", keptStillAtRateLimit(w, files, after.files, res))...)
 	}
 
+	problems = append(problems, tagged("B14", onTheHost(t, w, 0))...)
+	ran := len(w.GHRuns(t))
+
 	if res.ExitCode == 0 {
 		return append(problems, c.finished(t, w, before, after, base, "exits 0 despite the fault")...)
 	}
@@ -403,7 +406,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	again := c.run(t, w.Elsewhere(t), next)
 	end := w.snapshot(t)
 
-	problems = append(problems, tagged("B14", onTheHost(t, w))...)
+	problems = append(problems, tagged("B14", onTheHost(t, w, ran))...)
 
 	// Running it again mustn't touch another app's credentials either.
 	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, end))...)
@@ -581,15 +584,15 @@ func shellFields(line string) []string {
 }
 
 // onTheHost checks "Suggested commands act on the same server" (B14):
-// every gh command the world's runs made went to the world's host, the one
-// --hostname names or else GH_HOST, but `gh auth status` without
-// --hostname, which looks for the host.
-func onTheHost(t *testing.T, w *AppWorld) []string {
+// every gh command the world's runs made, from the one numbered from on,
+// went to the world's host, the one --hostname names or else GH_HOST, but
+// `gh auth status` without --hostname, which looks for the host.
+func onTheHost(t *testing.T, w *AppWorld, from int) []string {
 	t.Helper()
 
 	var problems []string
 
-	for _, r := range w.GHRuns(t) {
+	for _, r := range w.GHRuns(t)[from:] {
 		host, named := r.GHHost, false
 
 		for i, a := range r.Args[:max(len(r.Args)-1, 0)] {
