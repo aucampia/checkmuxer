@@ -65,5 +65,4 @@ Settled decisions are in [`docs/decisions.md`](docs/decisions.md), among them
 why a GitHub App rather than `GITHUB_TOKEN` or a personal access token.
 
 - [x] Whether a GitHub App's `redirect_url` may be `http://127.0.0.1`, which
-  `github app setup` depends on: it may, as the operator's first run of it
-  showed on 2026-12-11.
+  `github app setup` depends on: it may, as the first run of it showed.
