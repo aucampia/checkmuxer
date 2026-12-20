@@ -3,7 +3,7 @@
 How to use checkmuxer with each tool that has an example in
 [`examples/`](../../examples/): each of the [methods](../integration.md),
 wrapping a command, bracketing commands and redirecting a script, as the tool
-uses it, and the tool's example.
+uses it, with a link to the tool's example.
 
 - [**go-task**](go-task.md): all three, with `defer:` to end a bracketed
   check.
@@ -13,5 +13,5 @@ uses it, and the tool's example.
 - [**npm**](npm.md): wrapping a command and redirecting a script, with the
   check's name from `npm_lifecycle_event`.
 - [**Bash scripts**](bash.md): all three, with `EXIT` traps to end a check.
-- [**Python runners**](python.md): all three, with `finally:` to end a
+- [**Python**](python.md): all three, with `finally:` to end a
   bracketed check.

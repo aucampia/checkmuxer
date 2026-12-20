@@ -3,55 +3,47 @@
 ## Summary
 
 [go-task](https://taskfile.dev/) runs the tasks of a `Taskfile.yml`, each a
-list of shell commands, with dependencies run in parallel. Its tasks are
-commands, so all three [methods](../integration.md) work with it, and
-`defer:` makes bracketing commands simplest.
-[`examples/go-task/`](../../examples/go-task/) is its example.
+list of shell commands, with dependencies run in parallel. All three
+[methods](../integration.md) work with it, and `defer:` makes bracketing
+commands simplest.
 
 ## Wrapping a command
 
-go-task doesn't export the task's name to the environment, so the prefix is a
-var that takes it from `{{.TASK}}`. The top-level `set:` applies to every
-command, and its `pipefail` keeps a command's own exit code when it pipes
-into `checkmuxer tee`, as below:
-
-<!-- example: examples/go-task/Taskfile.yml -->
+go-task doesn't export the task's name to the environment, so a var takes it
+from `{{.TASK}}` and gives the prefix:
 
 ```yaml
+version: '3'
+
 set: [errexit, nounset, pipefail]
 
 vars:
   CM: checkmuxer run --name {{shellQuote .TASK}} --
-  CM_SARIF: checkmuxer run --findings-format sarif --code-scanning --name {{shellQuote .TASK}} --
 
 tasks:
+  validate:
+    deps: [lint, test]
   lint:
     cmds:
-      - "{{.CM}} ruff check ."
+      - '{{.CM}} ruff check .'
   test:
     cmds:
       - checkmuxer run --name test-unit -- pytest tests/unit
       - checkmuxer run --name test-integration -- pytest tests/integration
-  zizmor:
-    cmds:
-      - "{{.CM_SARIF}} zizmor --format sarif .github/workflows"
 ```
 
-The checks then appear as `lint`, `test-unit`, `test-integration` and
-`zizmor`. A task with more than one command names each. A `validate` task
-that lists the checks under `deps:` runs them in parallel, and
-`task --concurrency 1 validate` runs them one at a time. With
-`task --output group`, go-task's own `::group::` lines already fold each
-task's output in the job log. `CM_SARIF` is for a tool that writes SARIF to
-stdout, as [Findings](../integration.md#findings) says.
+The checks appear as `lint`, `test-unit` and `test-integration`; a task with
+more than one command names each. `validate` runs the checks in parallel,
+and `task --concurrency 1 validate` one at a time. With `task --output group`,
+go-task's own `::group::` lines also fold each task's output in the job log.
+A tool that writes SARIF to stdout gets a second var, with
+`--findings-format sarif`, as [Findings](../integration.md#findings) says.
 
-A pipeline or script goes to `bash` on stdin through a heredoc, as one
-check, starting with `set -Eeuo pipefail`, since the Taskfile's `set:`
-doesn't reach a script handed to another shell. `run` passes its stdin to
-the child, and the quoted `'SCRIPT'` keeps the shell from expanding anything
-in it:
-
-<!-- example: examples/go-task/Taskfile.yml -->
+A pipeline or a script goes to `bash` on stdin through a heredoc, as one
+command. It starts with `set -Eeuo pipefail`, since the Taskfile's `set:`
+doesn't reach a script handed to another shell, and the quoted `'SCRIPT'`
+keeps the shell from expanding anything in it; go-task still expands
+`{{...}}` in it first:
 
 ```yaml
 tasks:
@@ -64,20 +56,17 @@ tasks:
         SCRIPT
 ```
 
-go-task still expands `{{...}}` in the heredoc before the shell sees it.
-
-A go-task `sh:` var runs while the task's vars are resolved, before any of
-its `cmds:`, so a failure there can't be reported. Moving the command from
-the var into `cmds:` makes it reportable.
+A command in an `sh:` var runs while the task's vars are resolved, before any
+of its `cmds:`, so a failure there can't be reported as a check: it has to
+move into `cmds:` to be one.
 
 ## Bracketing commands
 
-A task whose `cmds:` together make one check brackets them with `begin` and
-`end`.
-`defer:` runs the end even when a command fails, and `{{.EXIT_CODE}}` holds
-the failing command's code:
-
-<!-- example: examples/go-task/Taskfile.yml -->
+`defer:` runs the `end` even when a command fails, and `{{.EXIT_CODE}}` holds
+the failing command's code, so a task's `cmds:` bracket as one check with no
+traps. Each `cmds:` entry runs in a shell of its own, so each pipes into
+`tee` itself, and the Taskfile's `set: [pipefail]` keeps each command's exit
+code through the pipe:
 
 ```yaml
 tasks:
@@ -89,23 +78,17 @@ tasks:
       - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
       - uv sync --group docs {{.TEE}}
       - sphinx-build -W -b html docs build/html {{.TEE}}
-      - sphinx-build -b doctest docs build/doctest {{.TEE}}
 ```
 
-Each `cmds:` entry runs in a fresh shell, so each needs its own `{{.TEE}}`;
-the top-level `set: [pipefail]` reaches every one of them. A command that
-doesn't pipe into `tee` still counts towards the check's conclusion, but its
-output shows only in the job log.
+A command that doesn't pipe into `tee` still counts towards the check's
+conclusion, but its output shows only in the job log.
 
-With FIFOs, each command redirects into them rather than piping. go-task's
-shell rejects fds above 2 and each `cmds:` entry is a fresh shell, so each
-command carries the redirect, appending with `>>`:
-
-<!-- example: examples/go-task/Taskfile.yml -->
+With `begin --fifo`, each command redirects into the FIFOs instead, which
+keeps stdout and stderr apart:
 
 ```yaml
 tasks:
-  docs-fifo:
+  docs:
     vars:
       IO: >-
         >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
@@ -114,19 +97,16 @@ tasks:
       - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
       - uv sync --group docs {{.IO}}
       - sphinx-build -W -b html docs build/html {{.IO}}
-      - sphinx-build -b doctest docs build/doctest {{.IO}}
 ```
 
 ## Redirecting a script
 
-go-task's own shell rejects fds above 2, so a script redirected as a whole
-goes to `bash` through a heredoc as one `cmds:` entry:
-
-<!-- example: examples/go-task/Taskfile.yml -->
+go-task's own shell rejects file descriptors above 2, which the redirect
+needs, so the check goes to `bash` through a heredoc as one `cmds:` entry:
 
 ```yaml
 tasks:
-  docs-eval:
+  docs:
     cmds:
       - |
         bash <<'SCRIPT'
@@ -134,16 +114,14 @@ tasks:
         eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
         uv sync --group docs
         sphinx-build -W -b html docs build/html
-        sphinx-build -b doctest docs build/doctest
         SCRIPT
 ```
 
-## The example
+## Example
 
-[`examples/go-task/`](../../examples/go-task/) runs its checks with
-`task validate`, which lists them under `deps:`. As
-[`examples/README.md`](../../examples/README.md#running-them) says, all checks
-in parallel, then one at a time, then one task:
+[`examples/go-task/`](../../examples/go-task/) has a `Taskfile.yml` that uses
+each of these, and runs against a fake GitHub API with, for all checks in
+parallel, one at a time, or one task:
 
 ```sh
 task example:go-task:gha:exec -- task validate

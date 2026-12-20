@@ -158,7 +158,9 @@ process group when another task fails, which is how this came to light.
 
 **Runnable examples**: each supported tool has an example under `examples/`,
 with fake tools and the fake GitHub API of `github fake`, which its page in
-`docs/tools/` quotes, with a spec test keeping the quotes in step.
+`docs/tools/` links. Each page stands on its own, with snippets of its own
+that the example reflects but doesn't have to match, so no spec test keeps
+the two in step.
 
 **Spec tests test methods, examples run locally**: the spec tests test each
 way of using checkmuxer, `run`, `begin`, `tee` and `end`, FIFOs and `eval`,

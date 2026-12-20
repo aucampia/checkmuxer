@@ -1,40 +1,34 @@
-# Bash scripts
+# Bash
 
 ## Summary
 
-A bash script that runs a project's checks, one after another, is the tool
-here: each check is a command or a stretch of commands in the script, and all
-three [methods](../integration.md) work in it.
-[`examples/bash/`](../../examples/bash/) is its example, and the other pages
-point here for `begin`, `tee` and `end` in a script, which a shell script
-shows most plainly.
+A bash script can run a project's checks itself, each a command or a stretch
+of commands, and all three [methods](../integration.md) work in it. Making
+each check a function, run in a subshell, scopes its traps and redirects to
+that check.
 
 ## Wrapping a command
 
-The script runs in strict mode, `set -Eeuo pipefail`, makes each check a
-function and runs each in a subshell, carrying on after a failure so every
-check reports, then exits non-zero if any failed. `./checks.sh NAME...` runs
-only the checks named:
-
-<!-- example: examples/bash/checks.sh -->
+Each command that should be a check runs under `checkmuxer run`. The script
+carries on after a failure, so every check reports, and exits non-zero if
+any failed:
 
 ```bash
+#!/usr/bin/env bash
 set -Eeuo pipefail
 
 lint() { checkmuxer run --name lint -- ruff check .; }
-
+test() { checkmuxer run --name test -- pytest tests; }
 shellcheck_() {
     checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 }
 
-...
 status=0
-for check in "$@"; do
-    ...
+for check in lint test shellcheck_; do
     set +e
     (
         set -e
-        "${function}"
+        "${check}"
     )
     [[ $? -eq 0 ]] || status=1
     set -e
@@ -42,21 +36,18 @@ done
 exit "${status}"
 ```
 
-The subshell scopes each check's traps and redirects, and runs its `EXIT`
-trap when the check ends. `set -e` is switched back on inside it, since bash
-ignores `-e` in a function called as `f || status=1`, so a failing command
-wouldn't stop the check.
+`set -e` is switched back on inside the subshell, since bash ignores `-e` in
+a function called as `f || status=1`, so a failing command wouldn't stop the
+check. The functions below are run the same way.
 
 ## Bracketing commands
 
-A stretch of commands makes one check with `begin` and `end`. An `EXIT`
-trap does the end, and a brace group sends the whole stretch through one
-`tee`, and the script's `pipefail` keeps a failing command's exit code
-through the pipe. The traps for `HUP`, `INT` and `TERM` give the `EXIT` trap
-the signal's exit code, as
+A stretch of commands makes one check with `begin` and `end`, with an `EXIT`
+trap doing the end, so it runs after a failure too. A brace group sends the
+whole stretch through one `tee`, and `pipefail` keeps a failing command's
+exit code through the pipe. The traps for `HUP`, `INT` and `TERM` give the
+`EXIT` trap the signal's exit code, as
 [Cancelled runs](../integration.md#cancelled-runs) says:
-
-<!-- example: examples/bash/checks.sh -->
 
 ```bash
 docs() {
@@ -68,73 +59,54 @@ docs() {
     {
         uv sync --group docs
         sphinx-build -W -b html docs build/html
-        sphinx-build -b doctest docs build/doctest
     } 2>&1 | checkmuxer tee docs
 }
 ```
 
+A brace group on the left of a pipe runs in a subshell, so variables it sets
+are gone after it.
+
 ## Redirecting a script
 
-A function that is one check can redirect the rest of itself instead. It
-saves its stdout and stderr on fds 3 and 4, points them at the FIFOs with
-`exec`, and puts them back before `end`. There is no pipe and no subshell, so
-variables survive and no `pipefail` is needed. The redirects append, with
-`>>`:
-
-<!-- example: examples/bash/checks.sh -->
+A function that is one check can redirect the rest of itself into the FIFOs
+instead. It saves its stdout and stderr on fds 3 and 4, points them at the
+FIFOs with `exec`, and puts them back before `end`. There is no pipe and no
+subshell, so variables survive and no `pipefail` is needed:
 
 ```bash
-docs_fifo() {
-    checkmuxer begin --fifo docs-fifo
+docs() {
+    checkmuxer begin --fifo docs
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    # shellcheck disable=SC2154 # rc is set in the trap itself.
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"' EXIT
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs "$rc"' EXIT
     exec 3>&1 4>&2 \
-        >>"$(checkmuxer fifo docs-fifo stdout)" \
-        2>>"$(checkmuxer fifo docs-fifo stderr)"
+        >>"$(checkmuxer fifo docs stdout)" \
+        2>>"$(checkmuxer fifo docs stderr)"
     uv sync --group docs
     sphinx-build -W -b html docs build/html
-    sphinx-build -b doctest docs build/doctest
 }
 ```
 
-`begin --fifo --eval NAME` prints that `exec` and `trap` as shell code, so
-`eval` does the setup in one line:
-
-<!-- example: examples/bash/checks.sh -->
+`eval "$(checkmuxer begin --fifo --eval NAME)"` does that setup in one line,
+as [Redirecting a script](../integration.md#redirecting-a-script) shows:
 
 ```bash
-docs_eval() {
-    eval "$(checkmuxer begin --fifo --eval docs-eval)"
+docs() {
+    eval "$(checkmuxer begin --fifo --eval docs)"
     uv sync --group docs
     sphinx-build -W -b html docs build/html
-    sphinx-build -b doctest docs build/doctest
 }
 ```
 
-It prints:
+Its traps replace any the function already has, so a function with its own
+writes the lines itself, as above.
 
-<!-- example: begin-fifo-eval-output -->
+## Example
 
-```sh
-exec 3>&1 4>&2 >'/path/to/stdout' 2>'/path/to/stderr'
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc"' EXIT
-```
-
-The traps replace any the script already has, so a script with its own
-writes the lines itself. Since `$(...)` captures `begin`'s
-stdout, the collector writes both streams to the job log through `begin`'s
-stderr, or `$(...)` would wait for it to exit.
-
-## The example
-
-[`examples/bash/`](../../examples/bash/) has every check as a function in
-`checks.sh`, which runs them all, or those named:
+[`examples/bash/`](../../examples/bash/) has a `checks.sh` that uses each of
+these, and runs against a fake GitHub API with, for all checks or those
+named:
 
 ```sh
 task example:bash:gha:exec -- ./checks.sh

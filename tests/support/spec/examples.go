@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// DocBlock is a code block in a doc under docs/ that a comment names, as
-// `<!-- example: NAME -->`.
+// DocBlock is a code block in a doc under docs/ that a comment names as the
+// output it shows, as `<!-- output: NAME -->`.
 type DocBlock struct {
 	Doc  string
 	Name string
@@ -18,12 +18,12 @@ type DocBlock struct {
 }
 
 var (
-	docBlock   = regexp.MustCompile("(?ms)^<!-- example: ([^ ]+) -->\\n+```[a-z]*\\n(.*?)^```")
-	docComment = regexp.MustCompile("(?m)^<!-- example: ")
+	docBlock   = regexp.MustCompile("(?ms)^<!-- output: ([^ ]+) -->\\n+```[a-z]*\\n(.*?)^```")
+	docComment = regexp.MustCompile("(?m)^<!-- output: ")
 )
 
 // DocBlocks returns the named code blocks in the Markdown files under docs/,
-// with each file's in order, and how many `<!-- example: -->` comments there
+// with each file's in order, and how many `<!-- output: -->` comments there
 // are in all, which is more than the blocks when one names no code block.
 func DocBlocks(t *testing.T) (blocks []DocBlock, comments int) {
 	t.Helper()
