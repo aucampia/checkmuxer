@@ -361,3 +361,40 @@ func TestNeedsScope(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTokenGoesToTheAPIAlone(t *testing.T) {
+	t.Parallel()
+
+	var elsewhere atomic.Value
+
+	other, _ := server(t, func(w http.ResponseWriter, r *http.Request, _ int32) {
+		elsewhere.Store(r.Header.Get("Authorization"))
+
+		if _, err := w.Write([]byte(`{"login":"octo"}`)); err != nil {
+			t.Error(err)
+		}
+	})
+
+	api, _ := server(t, func(w http.ResponseWriter, r *http.Request, _ int32) {
+		if r.Header.Get("Authorization") != "Bearer gho_x" {
+			t.Errorf("the API got Authorization %q", r.Header.Get("Authorization"))
+		}
+
+		http.Redirect(w, r, other.URL+"/users/octo", http.StatusFound)
+	})
+
+	_, limits := github.NewRateLimits(t.Context())
+
+	client, err := github.NewClient(github.Options{APIURL: api.URL, Auth: &tokens{current: "gho_x"}, Stop: limits})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := client.Users.Get(t.Context(), "octo"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := elsewhere.Load().(string); got != "" {
+		t.Errorf("another origin got Authorization %q", got)
+	}
+}

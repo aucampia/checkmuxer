@@ -74,7 +74,7 @@ func NewClient(opts Options) (*gh.Client, error) {
 	}
 
 	if opts.Auth != nil {
-		transport = &tokenTransport{base: transport, source: opts.Auth}
+		transport = &tokenTransport{base: transport, source: opts.Auth, origin: u}
 	}
 
 	options := []gh.ClientOptionsFunc{

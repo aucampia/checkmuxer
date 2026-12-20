@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 )
 
 // TokenSource gives the token each call is made with.
@@ -21,13 +23,20 @@ type Renewer interface {
 	Renew(ctx context.Context, refused string) (string, error)
 }
 
-// tokenTransport sets each call's Authorization from a TokenSource.
+// tokenTransport sets each call's Authorization from a TokenSource, for
+// calls to the API's origin alone, as go-github does for a token it is
+// given: a redirect to another origin goes out without the token.
 type tokenTransport struct {
 	base   http.RoundTripper
 	source TokenSource
+	origin *url.URL
 }
 
 func (t *tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !strings.EqualFold(req.URL.Scheme, t.origin.Scheme) || !strings.EqualFold(req.URL.Host, t.origin.Host) {
+		return t.base.RoundTrip(req)
+	}
+
 	token, err := t.source.Token(req.Context())
 	if err != nil {
 		return nil, err
