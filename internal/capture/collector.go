@@ -29,6 +29,9 @@ type Collector struct {
 	Stop <-chan struct{}
 	// Gone says the scope's session has ended, so no `end` will come.
 	Gone func() bool
+	// Ready, when set, is called once the log and every FIFO are open, so
+	// a writer that opens a FIFO from then on finds a reader.
+	Ready func()
 }
 
 // Run collects until Stop is closed or Gone says so, then reads what is
@@ -46,12 +49,27 @@ func (c Collector) Run() error {
 		errs     = make([]error, len(c.Streams))
 	)
 
-	for i, s := range c.Streams {
+	fifos := make([]*os.File, 0, len(c.Streams))
+
+	for _, s := range c.Streams {
 		fifo, err := openFIFO(s.FIFO)
 		if err != nil {
+			for _, f := range fifos {
+				err = errors.Join(err, f.Close())
+			}
+
 			return err
 		}
 
+		fifos = append(fifos, fifo)
+	}
+
+	if c.Ready != nil {
+		c.Ready()
+	}
+
+	for i, s := range c.Streams {
+		fifo := fifos[i]
 		log := NewLineLog(f)
 
 		wg.Go(func() {

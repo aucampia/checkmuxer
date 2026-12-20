@@ -174,3 +174,61 @@ func TestCollectorFailsWhenItCantWriteTheLog(t *testing.T) {
 		t.Errorf("echoed %q", out.String())
 	}
 }
+
+func TestCollectorIsReadyOnceItsFIFOsAreOpen(t *testing.T) {
+	t.Parallel()
+
+	fifos := mkfifos(t, "stdout", "stderr")
+
+	var out syncBuffer
+
+	stop := make(chan struct{})
+	ready := make(chan struct{})
+	done := make(chan error)
+
+	go func() {
+		done <- capture.Collector{
+			Streams: []capture.Stream{{FIFO: fifos[0], Echo: &out}, {FIFO: fifos[1], Echo: &out}},
+			Log:     filepath.Join(t.TempDir(), "log"),
+			Stop:    stop,
+			Ready:   func() { close(ready) },
+		}.Run()
+	}()
+
+	<-ready
+
+	// A writer that doesn't wait for a reader finds one.
+	for _, fifo := range fifos {
+		fd, err := unix.Open(fifo, unix.O_WRONLY|unix.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatalf("open %s: %v", fifo, err)
+		}
+
+		if err := unix.Close(fd); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	close(stop)
+
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCollectorIsNeverReadyWhenItCantOpenTheLog(t *testing.T) {
+	t.Parallel()
+
+	fifos := mkfifos(t, "stdout")
+
+	err := capture.Collector{
+		Streams: []capture.Stream{{FIFO: fifos[0], Echo: &syncBuffer{}}},
+		// A directory, which can't be opened for writing.
+		Log:   t.TempDir(),
+		Stop:  make(chan struct{}),
+		Ready: func() { t.Error("ready, without its log") },
+	}.Run()
+	if !errors.Is(err, syscall.EISDIR) {
+		t.Errorf("err = %v, want EISDIR", err)
+	}
+}
