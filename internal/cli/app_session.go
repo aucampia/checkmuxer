@@ -603,7 +603,7 @@ func (s *appSession) resolveDataDir() error {
 		return errors.New("none of --data-dir, CHECKMUXER_DATA_DIR, XDG_DATA_HOME and HOME is set")
 	}
 
-	abs, err := physicalAbs(dir)
+	abs, err := physicalPath(dir)
 	if err != nil {
 		return fmt.Errorf("the data directory %s: %w", dir, err)
 	}
@@ -611,31 +611,68 @@ func (s *appSession) resolveDataDir() error {
 	s.dataDir = abs
 	// Suggested commands leave --data-dir out only when they would find
 	// the same directory without it, from any directory.
-	s.dataDirArg = fromEnv != "" || !filepath.IsAbs(home) || abs != filepath.Clean(def)
+	s.dataDirArg = fromEnv != "" || !filepath.IsAbs(home)
+	if !s.dataDirArg {
+		physDef, err := physicalPath(def)
+		if err != nil {
+			return fmt.Errorf("the data directory %s: %w", def, err)
+		}
+
+		s.dataDirArg = abs != physDef
+	}
 
 	return nil
 }
 
-// physicalAbs is dir as an absolute path, a relative one taken from the
-// working directory with its symlinks resolved, as the system takes it,
-// rather than from the shell's PWD, against which ".." can name another
-// parent.
-func physicalAbs(dir string) (string, error) {
-	if filepath.IsAbs(dir) {
-		return filepath.Clean(dir), nil
+// physicalPath is dir as the system finds it, as an absolute path with
+// its symlinks resolved: a relative one is taken from the working
+// directory, and each ".." from the directory the part before it resolves
+// to, rather than by dropping that part, which under a symlink names
+// another parent. The parts that don't exist yet are kept as they are.
+func physicalPath(dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+
+		dir = wd + string(filepath.Separator) + dir
 	}
 
-	wd, err := os.Getwd()
-	if err != nil {
-		return "", err
+	resolved := string(filepath.Separator)
+	exists := true
+
+	for part := range strings.SplitSeq(dir, string(filepath.Separator)) {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			resolved = filepath.Dir(resolved)
+
+			continue
+		}
+
+		resolved = filepath.Join(resolved, part)
+
+		if !exists {
+			continue
+		}
+
+		if _, err := os.Lstat(resolved); errors.Is(err, os.ErrNotExist) {
+			exists = false
+
+			continue
+		}
+
+		r, err := filepath.EvalSymlinks(resolved)
+		if err != nil {
+			return "", err
+		}
+
+		resolved = r
 	}
 
-	wd, err = filepath.EvalSymlinks(wd)
-	if err != nil {
-		return "", err
-	}
-
-	return filepath.Join(wd, dir), nil
+	return resolved, nil
 }
 
 const ghAuthSuccess = "success"

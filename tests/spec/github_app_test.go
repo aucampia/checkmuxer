@@ -152,28 +152,50 @@ func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
 	}
 }
 
-// B14: a relative data directory is taken from the working directory as
-// the system resolves it, so ".." under a symlinked directory names the
-// same directory the command and the one it suggests open.
+// B14: a data directory is taken as the system resolves it, so ".." under
+// a symlinked directory names the same directory the command and the one
+// it suggests open.
 func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
 	t.Parallel()
 
-	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
-	sub := filepath.Join(w.WorkDir(), "real", "sub")
-	link := filepath.Join(w.WorkDir(), "link")
+	for _, tt := range []struct {
+		name string
+		// env and args give the data directory, from link, which is
+		// real/sub, with WORK for the working directory's parent.
+		env  []string
+		args []string
+		want string
+	}{
+		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "../xdg"}, nil, "real/xdg/checkmuxer"},
+		{"--data-dir, absolute", nil, []string{"--data-dir", "WORK/link/../data"}, "real/data"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if err := os.MkdirAll(sub, 0o700); err != nil {
-		t.Fatal(err)
+			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+			sub := filepath.Join(w.WorkDir(), "real", "sub")
+			link := filepath.Join(w.WorkDir(), "link")
+
+			if err := os.MkdirAll(sub, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.Symlink(sub, link); err != nil {
+				t.Fatal(err)
+			}
+
+			in := w.In(link)
+			in.Env = in.Env.With(append([]string{"PWD", link}, tt.env...)...)
+
+			args := []string{"install", "--repo", spec.OrgRepo}
+			for _, a := range tt.args {
+				args = append(args, strings.ReplaceAll(a, "WORK", w.WorkDir()))
+			}
+
+			res := in.App(t, args...)
+
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, " --data-dir "+filepath.Join(w.WorkDir(), tt.want)+"`")
+		})
 	}
-
-	if err := os.Symlink(sub, link); err != nil {
-		t.Fatal(err)
-	}
-
-	in := w.In(link)
-	in.Env = in.Env.With("XDG_DATA_HOME", "../xdg", "PWD", link)
-	res := in.App(t, "install", "--repo", spec.OrgRepo)
-
-	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, " --data-dir "+filepath.Join(w.WorkDir(), "real", "xdg", "checkmuxer")+"`")
 }
