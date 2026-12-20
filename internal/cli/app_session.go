@@ -842,7 +842,7 @@ func (s *appSession) client() (*gogh.Client, error) {
 		return s.ghClient, nil
 	}
 
-	client, err := s.clientWith(&ghToken{gh: s.gh, host: s.host}, "")
+	client, err := s.clientWith(&ghToken{gh: s.gh, host: s.host}, "", true)
 	if err != nil {
 		return nil, err
 	}
@@ -853,8 +853,10 @@ func (s *appSession) client() (*gogh.Client, error) {
 }
 
 // clientWith is a GitHub client for the calls made with auth, with the
-// session's policy, each call traced with --verbose followed by as.
-func (s *appSession) clientWith(auth github.TokenSource, as string) (*gogh.Client, error) {
+// session's policy, each call traced with --verbose followed by as, and
+// with bodies its answer. Calls signed as the app, or as an installation,
+// are traced without their answers, which can hold an installation token.
+func (s *appSession) clientWith(auth github.TokenSource, as string, bodies bool) (*gogh.Client, error) {
 	if s.host == "" || s.apiURL == "" {
 		return nil, errors.New("calling GitHub before the host is known")
 	}
@@ -864,7 +866,7 @@ func (s *appSession) clientWith(auth github.TokenSource, as string) (*gogh.Clien
 		opts.Trace = func(call string, status int, body []byte) {
 			s.trace(fmt.Sprintf("%s%s: %d", call, as, status))
 
-			if b := strings.TrimSpace(string(body)); b != "" {
+			if b := strings.TrimSpace(string(body)); bodies && b != "" {
 				s.trace("  " + strings.ReplaceAll(b, "\n", "\n  "))
 			}
 		}

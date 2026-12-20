@@ -318,7 +318,7 @@ func selectRepo(org, kind, name string, repoID int64, add bool) *apiChange {
 // issuer, with the `github app` commands' policy: each call is made once,
 // and a rate limit stops the session.
 func (s *appSession) appClient(issuer string, key *ghapp.Key) (*gogh.Client, error) {
-	return s.clientWith(ghapp.AppJWT{Issuer: issuer, Key: key}, " (signed as the app with "+key.Fingerprint+")")
+	return s.clientWith(ghapp.AppJWT{Issuer: issuer, Key: key}, " (signed as the app with "+key.Fingerprint+")", false)
 }
 
 // getAppAs is ghapp.GetApp, signed as the app with key, as issuer.
@@ -361,7 +361,7 @@ func (s *appSession) installationRepos(client *gogh.Client, id int64) ([]string,
 		return nil, s.callError(err)
 	}
 
-	inst, err := s.clientWith(staticToken(tok.GetToken()), fmt.Sprintf(" (as the installation %d)", id))
+	inst, err := s.clientWith(staticToken(tok.GetToken()), fmt.Sprintf(" (as the installation %d)", id), false)
 	if err != nil {
 		return nil, err
 	}
