@@ -217,7 +217,8 @@ Every `github app` command takes these, beside `--color`:
   `github.com`.
 - **`-v`, `--verbose`**: also shows, on stderr, the `gh` commands and calls
   that only read, with their output, a call as `GET /PATH: STATUS`; never a
-  token.
+  token, so a call signed as the app, or as an installation, is shown
+  without its answer.
 
 Commands that change something also take:
 

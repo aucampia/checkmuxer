@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -177,6 +178,53 @@ func TestAPIChangeLine(t *testing.T) {
 	} {
 		if got := tt.change.String(tt.host); got != tt.want {
 			t.Errorf("got  %s\nwant %s", got, tt.want)
+		}
+	}
+}
+
+// TestVerboseLeavesOutTheInstallationToken: with --verbose, the calls signed
+// as the app and as the installation are traced without their answers,
+// which hold the installation's token.
+func TestVerboseLeavesOutTheInstallationToken(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := `{"total_count":1,"repositories":[{"full_name":"octo/tools"}]}`
+		if r.URL.Path == "/app/installations/7/access_tokens" {
+			w.WriteHeader(http.StatusCreated)
+
+			body = `{"token":"ghs_secret_token"}`
+		}
+
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	s, key := signingSession(t.Context(), t, srv.URL)
+	s.flags.Verbose = true
+
+	var trace []string
+
+	s.gh.trace = func(line string) { trace = append(trace, line) }
+
+	client, err := s.appClient("Iv23test", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if repos, err := s.installationRepos(client, 7); err != nil || len(repos) != 1 {
+		t.Fatalf("installationRepos = %v, %v", repos, err)
+	}
+
+	if len(trace) != 2 {
+		t.Errorf("traced %q, want the two calls", trace)
+	}
+
+	for _, line := range trace {
+		if strings.Contains(line, "ghs_secret_token") {
+			t.Errorf("traced the token: %s", line)
 		}
 	}
 }
