@@ -35,7 +35,7 @@ func TestGitHubAppUninstallRemovesAllTracesFromTheRepository(t *testing.T) {
 
 	res := w.App(t, "uninstall", "--repo", spec.UserRepo)
 	wantExit(t, res, 0)
-	wantContains(t, "stdout", res.Stdout, "would run: GH_HOST=github.example gh secret delete CHECKMUXER_APP_PRIVATE_KEY --repo octo-user/tools")
+	wantContains(t, "stdout", res.Stdout, "would run: GH_HOST=github.example gh api --method DELETE repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY")
 	wantNoChanges(t, w)
 
 	res = w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")

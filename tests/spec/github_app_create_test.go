@@ -114,15 +114,21 @@ func TestGitHubAppCreateForAnOrganizationPutsTheKeyInItsSecret(t *testing.T) {
 		}
 	}
 
-	// B2: the key goes on stdin, shown by fingerprint.
+	// B2: the key goes to GitHub encrypted, shown by fingerprint.
 	wantContains(t, "stdout", res.Stdout,
-		"$ GH_HOST=github.example gh secret set CHECKMUXER_APP_PRIVATE_KEY --org acme --visibility selected --no-repos-selected (private key "+fp+" on stdin)")
+		"$ GH_HOST=github.example gh api --method PUT orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY -f visibility=selected "+
+			"-F 'selected_repository_ids[]' -f encrypted_value=<private key "+fp+", encrypted> -f key_id=<public-key-id>")
 	wantLacks(t, "stdout", res.Stdout, "PRIVATE KEY-----")
 
-	runs := reg.World.GHRuns(t)
-	for _, r := range runs {
+	for _, r := range reg.World.GHRuns(t) {
 		if strings.Contains(strings.Join(r.Args, " "), "PRIVATE KEY") {
 			t.Errorf("the key is in gh's arguments: %v", r.Args)
+		}
+	}
+
+	for _, r := range reg.World.Fake.Requests() {
+		if strings.Contains(r.Path, "/actions/") && strings.Contains(string(r.Body), "PRIVATE KEY") {
+			t.Errorf("the key went to GitHub unencrypted: %s %s", r.Method, r.Path)
 		}
 	}
 
@@ -162,7 +168,8 @@ func TestGitHubAppCreateWithoutApplyRegistersNothing(t *testing.T) {
 
 	// B1: the manifest, the owner, the store and what it would set.
 	wantContains(t, "stdout", res.Stdout, `"name": "checkmuxer-acme"`, "the organization acme", "key store org",
-		"would run: GH_HOST=github.example gh secret set CHECKMUXER_APP_PRIVATE_KEY --org acme --visibility selected --no-repos-selected (the new private key on stdin)",
+		"would run: GH_HOST=github.example gh api --method PUT orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY -f visibility=selected "+
+			"-F 'selected_repository_ids[]' -f encrypted_value=<the new private key, encrypted> -f key_id=<public-key-id>",
 		"Nothing was registered")
 	wantLacks(t, "stderr", res.Stderr, "registration page")
 	wantNoChanges(t, w)
@@ -355,7 +362,7 @@ func TestGitHubAppSetupKeepsTheKeyInMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantContains(t, "stdout", res.Stdout, "(private key "+fp+" on stdin)")
+	wantContains(t, "stdout", res.Stdout, "-f encrypted_value=<private key "+fp+", encrypted>")
 
 	apps := reg.World.Record(t)
 	if len(apps) != 1 || apps[0].KeyStore != "none" || len(apps[0].Keys) != 1 || apps[0].Keys[0].Fingerprint != fp ||

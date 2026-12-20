@@ -142,24 +142,36 @@ func uncancellableWait(ctx context.Context) {
 	}
 }
 
-func appIdentity(ctx context.Context, c *ghapp.AppClient) (ghapp.AppInfo, error) {
-	info, err := c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+type appSession struct{}
+
+func (appSession) getAppAs(context.Context) (ghapp.AppInfo, error) { return ghapp.AppInfo{}, nil }
+
+func appIdentity(ctx context.Context, s appSession, c *gogh.Client) (ghapp.AppInfo, error) {
+	info, err := s.getAppAs(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
 	_ = info
-	info, _ = c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
-	_, err = c.GetApp(ctx)
+	info, _ = s.getAppAs(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+	_, err = s.getAppAs(ctx)
 	_ = err
 
-	if _, err := c.GetApp(ctx); err != nil {
+	if _, err := s.getAppAs(ctx); err != nil {
 		return info, err
 	}
 
-	var got, _ = c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+	var got, _ = s.getAppAs(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
 	_ = got
 
-	var _, probe = c.GetApp(ctx)
+	var _, probe = s.getAppAs(ctx)
 	_ = probe
 
-	return c.GetApp(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+	_, _ = ghapp.GetApp(ctx, c) // want `call GET /app through the session's getAppAs`
+
+	return s.getAppAs(ctx) // want `take GET /app's answer as the app's only through acceptIdentity`
+}
+
+func getAppReadsItsAnswer(ctx context.Context, c *gogh.Client) {
+	_, _, _ = c.Apps.Get(ctx, "")       // want `call GET /app with ghapp.GetApp`
+	_, _, _ = c.Apps.Get(ctx, "an-app") // want `call GET /app with ghapp.GetApp`
+	_, _, _ = c.Apps.GetInstallation(ctx, 1)
 }
 
 func isRateLimit(err error) bool { return err != nil }

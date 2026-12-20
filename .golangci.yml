@@ -106,8 +106,9 @@ linters:
         - ".*"
     forbidigo:
       # Every change the github app commands make goes through their session
-      # (app_session.go, app_gh.go), which says it, counts it and skips it
-      # without --apply. Scoped to those commands' files under exclusions.
+      # (app_session.go, app_gh.go, and app_api.go for GitHub), which says it,
+      # counts it and skips it without --apply. Scoped to those commands'
+      # files under exclusions.
       analyze-types: true
       forbid:
         - pattern: ^os\.(WriteFile|Create|CreateTemp|OpenFile|Truncate|Remove|RemoveAll|Rename|Chmod|Chown|Lchown|Chtimes|Mkdir|MkdirAll|MkdirTemp|Symlink|Link)$
@@ -125,7 +126,20 @@ linters:
         - pattern: ^exec\.Command(Context)?$
           msg: run commands through the github app session, such as s.ghChange
         - pattern: ^cli\.ghRunner\.run$
-          msg: run gh through the github app session, such as s.ghChange or s.gh.read
+          msg: run gh through the github app session, such as s.gh.read
+        # Setting the whole list of repositories an organization secret or
+        # variable is visible to takes it from any the list leaves out, as a
+        # list made from a listing that is short can. Only the change of
+        # visibility in app_widen.go, which makes its list from what GitHub
+        # lists for the secret, does it.
+        - pattern: ^github\.ActionsService\.SetSelectedReposForOrg(Secret|Variable)$
+          pkg: ^github\.com/google/go-github/v\d+/github$
+          msg: "whole list: add or remove one repository, as selectRepo does; only the change of visibility in app_widen.go sets the list"
+        - pattern: ^cli\.selectOrgSecretRepos$
+          msg: "whole list: add or remove one repository, as selectRepo does; only the change of visibility in app_widen.go sets the list"
+        - pattern: ^github\.(ActionsService|AppsService)\.(CreateOrUpdate|Create|Update|Delete|Add|Remove|Set)\w*$
+          pkg: ^github\.com/google/go-github/v\d+/github$
+          msg: "change GitHub through the github app session: an apiChange from app_api.go, made with s.apiChange"
     gocritic:
       enabled-checks:
         - regexpSimplify
@@ -179,6 +193,15 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/cli/app_(session|gh)\.go$
+      # The changes the session makes, and the one whole list of repositories.
+      - linters:
+          - forbidigo
+        path: ^internal/cli/app_(api|widen)\.go$
+        text: "change GitHub through the github app session"
+      - linters:
+          - forbidigo
+        path: ^internal/cli/app_widen\.go$
+        text: "whole list: "
       # Their tests set up files and commands for the session to find.
       - linters:
           - forbidigo
