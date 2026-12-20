@@ -863,18 +863,24 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 		// recordedAs is what the error says of how the app is recorded,
 		// beside the rate limit.
 		recordedAs string
+		// report is the list of what was done and what wasn't.
+		report string
 	}{
 		{
 			name: "create, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
 			args:       []string{"create", "--owner", spec.AppOrg, "--apply"},
 			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
 			recordedAs: "the app is recorded with key store file",
+			report: "Stopped part way.\nDone:\n  - register the app\n  - write its key to a file instead\n  - record the app with key store file\n" +
+				"Partly done:\n  - store its key\n",
 		},
 		{
 			name: "setup, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
 			args:       []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--apply"},
 			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
 			recordedAs: "the app is recorded with key store file",
+			report: "Stopped part way.\nDone:\n  - register the app\n  - write its key to a file instead\n  - record the app with key store file\n" +
+				"Partly done:\n  - store its key\n",
 		},
 		{
 			name: "setup, giving the repository the app's credentials", owner: spec.AppUser, ownerType: "User",
@@ -905,6 +911,12 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 
 			if tt.recordedAs != "" {
 				wantContains(t, "stderr", res.Stderr, tt.recordedAs)
+			}
+
+			// B4: it lists what it did, the fallback included, and what it
+			// didn't.
+			if tt.report != "" {
+				wantContains(t, "stderr", res.Stderr, tt.report)
 			}
 
 			m := regexp.MustCompile(`Wrote the private key \S+ to (\S+), so it isn't lost`).FindStringSubmatch(res.Stderr)
@@ -991,5 +1003,33 @@ func TestGitHubAppCreateSaysTheAppMayBeRegisteredOnALongRateLimit(t *testing.T) 
 	res := reg.Finish(t)
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "POST /app-manifests/CODE/conversions hit GitHub's rate limit", "GitHub may have registered the app", "/settings/apps")
-	wantLacks(t, "stderr", res.Stderr, "nothing was registered")
+	wantLacks(t, "stderr", res.Stderr, "nothing was registered", "Stopped before changing anything")
+	// B4: the registration GitHub may have made is listed.
+	wantContains(t, "stderr", res.Stderr, "Stopped part way.\nPartly done:\n  - register the app\nNot done:\n  - store its key\n  - record the app\n")
+}
+
+func TestGitHubAppCreateSaysTheAppIsRegisteredWhenGitHubsAnswerIsUnusable(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		edit func(*githubfake.ManifestApp)
+		want string
+	}{
+		{name: "no key", edit: func(m *githubfake.ManifestApp) { m.PEM = "" }, want: "GitHub may have registered the app"},
+		{name: "no client id", edit: func(m *githubfake.ManifestApp) { m.ClientID = "" }, want: "GitHub may have registered the app"},
+		{name: "a key that isn't one", edit: func(m *githubfake.ManifestApp) { m.PEM = "nope" }, want: "the key GitHub gave for " + spec.NewAppSlug},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewRegistrationWorldWith(t, spec.AppUser, "User", tt.edit)
+			res := w.StartRegistration(t, "create", "--key-store", "file", "--no-browser", "--apply").Finish(t)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, tt.want, "/settings/apps")
+			// B4: the app GitHub registered is listed.
+			wantLacks(t, "stderr", res.Stderr, "nothing was registered", "Stopped before changing anything")
+			wantContains(t, "stderr", res.Stderr, "Stopped part way.\nPartly done:\n  - register the app\nNot done:\n  - store its key\n  - record the app\n")
+		})
+	}
 }

@@ -102,7 +102,7 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			return nil
 		}
 
-		s.plan("register the app", "store its key")
+		s.plan(registrationSteps...)
 
 		app, key, err := s.register(reg)
 		if err != nil {
@@ -120,8 +120,6 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 
 			return err
 		}
-
-		s.stepDone()
 
 		if repo == "" {
 			s.installHint(app)

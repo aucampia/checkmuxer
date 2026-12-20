@@ -64,10 +64,14 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 			return s.describeRegistration(reg)
 		}
 
+		s.plan(registrationSteps...)
+
 		app, key, err := s.register(reg)
 		if err != nil {
 			return err
 		}
+
+		s.stepDone()
 
 		if err := s.storeKey(reg, app, key, rec); err != nil {
 			return err
@@ -357,6 +361,9 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 	got, err := flow.Wait(ctx)
 	if errors.Is(err, setup.ErrNoCredentials) {
 		s.keepRateLimit(err)
+		// GitHub may have registered it, so the report lists the
+		// registration as partly done.
+		s.changes++
 
 		return nil, nil, fmt.Errorf("%w; delete it on %s if it is there, then run this again", err, s.appsURL(reg))
 	}
@@ -367,7 +374,10 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 
 	key, err := ghapp.ParseKey([]byte(got.PEM), "")
 	if err != nil {
-		return nil, nil, fmt.Errorf("the key GitHub gave for %s: %w", got.Slug, err)
+		// GitHub registered it, but without a key checkmuxer can use.
+		s.changes++
+
+		return nil, nil, fmt.Errorf("the key GitHub gave for %s: %w; delete the app on %s, then run this again", got.Slug, err, s.appsURL(reg))
 	}
 
 	ownerType := ghapp.OwnerUser
@@ -385,6 +395,10 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 	return app, key, nil
 }
 
+// registrationSteps are the steps create and setup take to register an
+// app, for the report when they stop; storeKey marks the last two done.
+var registrationSteps = []string{"register the app", "store its key", "record the app"}
+
 // storeKey puts the new app's key in its store and records the app. When
 // storing fails, or is interrupted, the key goes to the default file path
 // rather than being lost, the app is recorded with store file, and it
@@ -399,6 +413,8 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 	}
 
 	if err != nil && reg.store != ghapp.StoreNone {
+		s.fallBack("write its key to a file instead", "record the app with key store file")
+
 		path, ferr := s.writeFallbackKey(app.Owner, key)
 		if ferr != nil {
 			return fmt.Errorf("storing the key failed (%w), and so did writing it to a file (%w); generate a new key on %s",
@@ -408,11 +424,15 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 		app.KeyStore, app.KeyFile = ghapp.StoreFile, ghapp.KeyPath(path)
 		app.Keys = nil
 		app.EnsureKey(key.Fingerprint).Stored = true
+		s.markDone()
+
 		rec.Record.Apps = append(rec.Record.Apps, app)
 
 		if serr := s.saveRecordOfChanges(rec); serr != nil {
 			return errors.Join(err, serr)
 		}
+
+		s.markDone()
 
 		return fmt.Errorf("storing the key in key store %s failed, so it is in %s and the app is recorded with key store file: %w", reg.store, path, err)
 	}
@@ -421,10 +441,14 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 		return err
 	}
 
+	s.stepDone()
+
 	rec.Record.Apps = append(rec.Record.Apps, app)
 	if err := s.saveRecord(rec); err != nil {
 		return err
 	}
+
+	s.stepDone()
 
 	s.sayf("Recorded the app in %s.", rec.Path)
 

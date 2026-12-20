@@ -261,7 +261,7 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 
 	app := App{ID: cfg.GetID(), Slug: cfg.GetSlug(), ClientID: cfg.GetClientID(), PEM: cfg.GetPEM()}
 	if app.Slug == "" || app.ClientID == "" || app.PEM == "" {
-		return app, errors.New("getting the GitHub App's credentials: GitHub's answer lacks the slug, client id or key")
+		return app, fmt.Errorf("%w: GitHub's answer lacks the slug, client id or key", ErrNoCredentials)
 	}
 
 	return app, nil

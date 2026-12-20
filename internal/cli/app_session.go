@@ -66,6 +66,10 @@ type appSession struct {
 
 	steps []string
 	done  int
+	// partly and notDone are the steps a fallback took the place of: those
+	// that stopped part way, and those that stopped before any change.
+	partly  []string
+	notDone []string
 	// changes counts the changes run, and changesAtDone those run when the
 	// last step was done, so a step stopped part way shows.
 	changes       int
@@ -205,6 +209,12 @@ func (s *appSession) stepDone() {
 		return
 	}
 
+	s.markDone()
+}
+
+// markDone marks the next planned step done, even after a rate limit, for
+// a fallback whose change is known to have gone through.
+func (s *appSession) markDone() {
 	if s.done < len(s.steps) {
 		s.done++
 	}
@@ -212,11 +222,28 @@ func (s *appSession) stepDone() {
 	s.changesAtDone = s.changes
 }
 
+// fallBack takes the next planned step, which stopped, off the plan, to be
+// reported as done part way or not at all, and plans the fallback's steps
+// in place of it and those after it.
+func (s *appSession) fallBack(steps ...string) {
+	if s.done < len(s.steps) {
+		if stopped := s.steps[s.done]; s.changes > s.changesAtDone {
+			s.partly = append(s.partly, stopped)
+		} else {
+			s.notDone = append(s.notDone, stopped)
+		}
+	}
+
+	s.changesAtDone = s.changes
+	s.steps = s.steps[:s.done]
+	s.plan(steps...)
+}
+
 func (s *appSession) reportStop() {
 	w := s.env.Stderr
 	partly := s.changes > s.changesAtDone
 
-	if s.done == 0 && !partly {
+	if s.done == 0 && !partly && len(s.partly) == 0 {
 		fmt.Fprintln(w, s.env.Err.Warning("Stopped before changing anything."))
 
 		return
@@ -237,15 +264,16 @@ func (s *appSession) reportStop() {
 	}
 
 	rest := s.steps[s.done:]
-
-	list("Done:", s.steps[:s.done])
+	partlyDone := s.partly
 
 	if partly && len(rest) > 0 {
-		list("Partly done:", rest[:1])
+		partlyDone = append(slices.Clip(partlyDone), rest[0])
 		rest = rest[1:]
 	}
 
-	list("Not done:", rest)
+	list("Done:", s.steps[:s.done])
+	list("Partly done:", partlyDone)
+	list("Not done:", append(slices.Clip(s.notDone), rest...))
 }
 
 func (s *appSession) lookup(name string) string {

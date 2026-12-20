@@ -99,8 +99,19 @@ func startRegistration(t *testing.T, browser, owner, ownerType string, args ...s
 func NewRegistrationWorld(t *testing.T, owner, ownerType string) *AppWorld {
 	t.Helper()
 
+	return NewRegistrationWorldWith(t, owner, ownerType, nil)
+}
+
+// NewRegistrationWorldWith is NewRegistrationWorld with GitHub's answer to
+// the manifest conversion changed by edit, such as to leave a field out.
+func NewRegistrationWorldWith(t *testing.T, owner, ownerType string, edit func(*githubfake.ManifestApp)) *AppWorld {
+	t.Helper()
+
 	key := Keys(t)[3]
 	m := &githubfake.ManifestApp{Code: manifestCode, ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, PEM: key.KeyPEM}
+	if edit != nil {
+		edit(m)
+	}
 	app := githubfake.App{
 		ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, Owner: owner, OwnerType: ownerType, Keys: PublicKeys(key),
 	}
