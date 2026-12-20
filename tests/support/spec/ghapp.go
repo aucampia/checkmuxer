@@ -7,8 +7,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -133,7 +135,6 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 		homeVar:                    filepath.Join(w.dir, "home"),
 		"GH_HOST":                  AppHost,
 		"GITHUB_API_URL":           w.Fake.URL(),
-		"CHECKMUXER_SPEC_GH_API":   w.Fake.URL(),
 		"CHECKMUXER_SPEC_GH_LOG":   filepath.Join(w.dir, "gh.log"),
 		"CHECKMUXER_SPEC_GH_HOSTS": AppHost,
 		"CHECKMUXER_SPEC_GH_LOGIN": AppUser,
@@ -243,24 +244,11 @@ func (w *AppWorld) Record(t *testing.T) []RecordedApp {
 // GHRun is one run of the gh stub.
 type GHRun struct {
 	Args   []string `json:"args"`
-	Stdin  string   `json:"stdin"`
 	GHHost string   `json:"gh_host"`
 }
 
 // Line is the run as a command line.
 func (r GHRun) Line() string { return "gh " + strings.Join(r.Args, " ") }
-
-// Changes says whether the run changes something on GitHub.
-func (r GHRun) Changes() bool {
-	line := r.Line()
-	if strings.HasPrefix(line, "gh api ") {
-		return strings.Contains(line, "--method PUT") || strings.Contains(line, "--method POST") ||
-			strings.Contains(line, "--method PATCH") || strings.Contains(line, "--method DELETE")
-	}
-
-	return strings.HasPrefix(line, "gh secret set") || strings.HasPrefix(line, "gh secret delete") ||
-		strings.HasPrefix(line, "gh variable set") || strings.HasPrefix(line, "gh variable delete")
-}
 
 // GHRuns are the gh stub's runs, in order.
 func (w *AppWorld) GHRuns(t *testing.T) []GHRun {
@@ -293,20 +281,22 @@ func (w *AppWorld) GHRuns(t *testing.T) []GHRun {
 	return runs
 }
 
-// GHChanges are the runs that change something.
-func (w *AppWorld) GHChanges(t *testing.T) []GHRun {
-	t.Helper()
+// Changes are the requests to the fake that change something: any method
+// but GET and HEAD, and but making an installation token, which only reads
+// as the installation.
+func (w *AppWorld) Changes() []githubfake.Request {
+	var out []githubfake.Request
 
-	var out []GHRun
-
-	for _, r := range w.GHRuns(t) {
-		if r.Changes() {
+	for _, r := range w.Fake.Requests() {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !installationToken.MatchString(r.Path) {
 			out = append(out, r)
 		}
 	}
 
 	return out
 }
+
+var installationToken = regexp.MustCompile(`^/app/installations/\d+/access_tokens$`)
 
 // Opened lists the browser's runs, each its arguments: those BROWSER gives,
 // then the URL.

@@ -12,20 +12,18 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
 )
 
-// ghCmd is one gh command: its arguments, and the key it reads on stdin.
+// ghCmd is one gh command, for what is about this computer rather than
+// GitHub: gh's login, its token, and the working directory's repository.
 type ghCmd struct {
 	args []string
-	key  *ghapp.Key
 }
 
 func gh(args ...string) ghCmd { return ghCmd{args: append([]string{"gh"}, args...)} }
 
-// String is the command as a copyable command line, with the key named by
-// fingerprint, never by path or value.
+// String is the command as a copyable command line.
 func (c ghCmd) String(host string) string {
 	words := make([]string, 0, len(c.args)+1)
 	if host != defaultHost {
@@ -36,19 +34,7 @@ func (c ghCmd) String(host string) string {
 		words = append(words, shellWord(a))
 	}
 
-	s := strings.Join(words, " ")
-	if c.key != nil {
-		s += " " + c.key.OnStdin()
-	}
-
-	return s
-}
-
-// withKey has the command read key on stdin.
-func (c ghCmd) withKey(key *ghapp.Key) ghCmd {
-	c.key = key
-
-	return c
+	return strings.Join(words, " ")
 }
 
 // ghError is a gh command that failed, with what it said.
@@ -67,26 +53,18 @@ func (e *ghError) Error() string {
 	return e.cmd + ": " + msg
 }
 
-// httpStatus finds GitHub's status in gh's errors, which gh api words as
-// "MESSAGE (HTTP 403)", and secret and variable as "HTTP 403: MESSAGE (URL)".
+// httpStatus finds GitHub's status in gh's errors, which gh words as
+// "MESSAGE (HTTP 403)".
 var httpStatus = regexp.MustCompile(`\bHTTP (\d{3})\b`)
 
 // isStatus says whether err is a call GitHub answered with status.
-func isStatus(err error, status int) bool {
-	var ge *ghError
-
-	return errors.As(err, &ge) && ge.status == status || github.Status(err) == status
-}
+func isStatus(err error, status int) bool { return github.Status(err) == status }
 
 func isNotFound(err error) bool { return isStatus(err, 404) }
 
 // needsAdminOrg says whether err is GitHub refusing a call for want of the
 // admin:org scope.
-func needsAdminOrg(err error) bool {
-	var ge *ghError
-
-	return errors.As(err, &ge) && strings.Contains(ge.stderr, "admin:org") || github.NeedsScope(err, "admin:org")
-}
+func needsAdminOrg(err error) bool { return github.NeedsScope(err, "admin:org") }
 
 // ghRunner runs gh against one host, one command at a time.
 type ghRunner struct {
@@ -109,10 +87,6 @@ func (g *ghRunner) run(ctx context.Context, c ghCmd) ([]byte, error) {
 	cmd.Env = append(append([]string{}, g.environ...), "GH_PROMPT_DISABLED=1", "NO_COLOR=1", "GH_NO_UPDATE_NOTIFIER=1")
 	if g.host != "" {
 		cmd.Env = append(cmd.Env, "GH_HOST="+g.host)
-	}
-
-	if c.key != nil {
-		cmd.Stdin = bytes.NewReader(c.key.PEM)
 	}
 
 	var stdout, stderr bytes.Buffer

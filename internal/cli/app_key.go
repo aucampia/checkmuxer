@@ -424,11 +424,11 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 // keeping an organization secret's visibility.
 func (s *appSession) giveHolderKey(holder string, key *ghapp.Key) error {
 	if strings.Contains(holder, "/") {
-		if err := s.ghChange(gh("secret", "set", secretKey, "--repo", holder).withKey(key)); err != nil {
+		if err := s.apiChange(setRepoSecret(holder, key)); err != nil {
 			return err
 		}
 
-		if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", holder, "--body", s.fingerprintArg(key))); err != nil {
+		if err := s.apiChange(setRepoVariable(holder, varFingerprint, s.fingerprintArg(key))); err != nil {
 			return &staleFingerprintError{err: err}
 		}
 
@@ -444,27 +444,21 @@ func (s *appSession) giveHolderKey(holder string, key *ghapp.Key) error {
 		return fmt.Errorf("%s has no %s", holder, secretKey)
 	}
 
-	args := []string{"secret", "set", secretKey, "--org", holder, "--visibility", sec.Visibility}
+	// GitHub takes a selected secret set without its repositories as visible
+	// to none, so they are set again, as GitHub lists them for the secret.
+	var ids []int64
 
 	if sec.Visibility == visibilitySelected {
-		names, err := s.selectedRepoNames(holder)
-		if err != nil {
+		if ids, err = s.orgSelectedRepos(holder, kindSecrets, secretKey); err != nil {
 			return err
-		}
-
-		if len(names) == 0 {
-			args = append(args, "--no-repos-selected")
-		} else {
-			args = append(args, "--repos", strings.Join(names, ","))
 		}
 	}
 
-	if err := s.ghChange(gh(args...).withKey(key)); err != nil {
+	if err := s.apiChange(setOrgSecret(holder, key, sec.Visibility, ids)); err != nil {
 		return orgCallError(err, "setting "+holder+"'s secret")
 	}
 
-	if err := s.ghChange(gh("api", methodFlag, "PATCH", "orgs/"+holder+"/actions/variables/"+varFingerprint,
-		"-f", "name="+varFingerprint, "-f", "value="+s.fingerprintArg(key), "--silent")); err != nil {
+	if err := s.apiChange(setOrgVariableValue(holder, varFingerprint, s.fingerprintArg(key))); err != nil {
 		return &staleFingerprintError{err: err}
 	}
 
@@ -477,38 +471,6 @@ type staleFingerprintError struct{ err error }
 
 func (e *staleFingerprintError) Error() string { return e.err.Error() }
 func (e *staleFingerprintError) Unwrap() error { return e.err }
-
-// selectedRepoNames names the repositories the organization's secret is
-// visible to.
-func (s *appSession) selectedRepoNames(org string) ([]string, error) {
-	ids, err := s.orgSelectedRepos(org, kindSecrets, secretKey)
-	if err != nil || len(ids) == 0 {
-		return nil, err
-	}
-
-	repos, err := s.ownerRepos(org, true)
-	if err != nil {
-		return nil, err
-	}
-
-	var names []string
-
-	for _, r := range repos {
-		if slices.Contains(ids, r.ID) {
-			_, name := splitRepo(r.FullName)
-			names = append(names, name)
-		}
-	}
-
-	// gh sets the secret's repositories by name, so one the listing leaves
-	// out would lose the secret.
-	if len(names) < len(ids) {
-		return nil, fmt.Errorf("%s's secret is visible to %d repositories, of which the listing of %s's repositories names only %d, "+
-			"so it isn't changed, since that would take it away from the others", org, len(ids), org, len(names))
-	}
-
-	return names, nil
-}
 
 // replaceStored puts key in the app's file or keyring store, in place of
 // the key old.

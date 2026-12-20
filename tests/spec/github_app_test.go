@@ -71,8 +71,8 @@ func wantNoRepoCreds(t *testing.T, w *spec.AppWorld, repo string) {
 func wantNoChanges(t *testing.T, w *spec.AppWorld) {
 	t.Helper()
 
-	if ch := w.GHChanges(t); len(ch) != 0 {
-		t.Errorf("gh changed something: %v", ch)
+	for _, r := range w.Changes() {
+		t.Errorf("changed something: %s %s", r.Method, r.Path)
 	}
 }
 

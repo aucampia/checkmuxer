@@ -94,12 +94,12 @@ func (k *Key) Describe() string {
 	return k.Fingerprint + " (in memory)"
 }
 
-// OnStdin is how a command shows the key it gets on stdin, never by path or
-// value.
-func (k *Key) OnStdin() string {
+// Encrypted is how a command shows the key it sends sealed to a holder's
+// public key, never by path or value.
+func (k *Key) Encrypted() string {
 	if k.Fingerprint == "" {
-		return "(the new private key on stdin)"
+		return "<the new private key, encrypted>"
 	}
 
-	return "(private key " + k.Fingerprint + " on stdin)"
+	return "<private key " + k.Fingerprint + ", encrypted>"
 }

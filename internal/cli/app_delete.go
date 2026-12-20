@@ -57,7 +57,7 @@ func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool)
 	gone := false
 
 	if key != nil {
-		_, err := s.appClient(issuer(app), key).GetApp(s.ctx)
+		_, err := s.getAppAs(s.ctx, issuer(app), key)
 
 		switch {
 		case errors.Is(err, ghapp.ErrAppGone):
@@ -187,10 +187,8 @@ func (s *appSession) waitAppGone(app *ghapp.App, key *ghapp.Key) error {
 	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
 	defer cancel()
 
-	client := s.appClient(issuer(app), key)
-
 	for {
-		_, err := client.GetApp(ctx)
+		_, err := s.getAppAs(ctx, issuer(app), key)
 		if errors.Is(err, ghapp.ErrAppGone) {
 			s.sayf("The app %s is deleted.", app.Slug)
 

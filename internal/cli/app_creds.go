@@ -8,8 +8,6 @@ import (
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 )
 
-const apiCmd = "api"
-
 // appVarValues are the app's variables, as I13 and I9 name them.
 func appVarValues(app *ghapp.App, fingerprint string) [][2]string {
 	return [][2]string{
@@ -76,16 +74,16 @@ func (s *appSession) fingerprintArg(key *ghapp.Key) string {
 func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key) error {
 	vals := s.shownVarValues(app, key)
 	for _, kv := range vals[:len(vals)-1] {
-		if err := s.ghChange(gh("variable", "set", kv[0], "--repo", repo, "--body", kv[1])); err != nil {
+		if err := s.apiChange(setRepoVariable(repo, kv[0], kv[1])); err != nil {
 			return err
 		}
 	}
 
-	if err := s.ghChange(gh("secret", "set", secretKey, "--repo", repo).withKey(key)); err != nil {
+	if err := s.apiChange(setRepoSecret(repo, key)); err != nil {
 		return err
 	}
 
-	if err := s.ghChange(gh("variable", "set", varFingerprint, "--repo", repo, "--body", s.fingerprintArg(key))); err != nil {
+	if err := s.apiChange(setRepoVariable(repo, varFingerprint, s.fingerprintArg(key))); err != nil {
 		return fmt.Errorf("%s's secret holds the key %s, but setting its %s failed, so it may name another key; run this again: %w",
 			repo, key.Fingerprint, varFingerprint, err)
 	}
@@ -97,14 +95,14 @@ func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key) e
 // repository: the variables in vars, and the secret when it has one.
 func (s *appSession) deleteRepoCreds(repo string, vars map[string]string, secret bool) error {
 	if secret {
-		if err := s.ghChange(gh("secret", "delete", secretKey, "--repo", repo)); err != nil {
+		if err := s.apiChange(deleteSecret(repo)); err != nil {
 			return err
 		}
 	}
 
 	for _, name := range appVars {
 		if _, ok := vars[name]; ok {
-			if err := s.ghChange(gh("variable", "delete", name, "--repo", repo)); err != nil {
+			if err := s.apiChange(deleteVariable(repo, name)); err != nil {
 				return err
 			}
 		}
@@ -116,12 +114,7 @@ func (s *appSession) deleteRepoCreds(repo string, vars map[string]string, secret
 // setOrgCreds sets the organization's variables and secret with
 // visibility, all or selected; selected with no repositories yet.
 func (s *appSession) setOrgCreds(org string, app *ghapp.App, key *ghapp.Key, visibility string, existing map[string]string) error {
-	args := []string{"secret", "set", secretKey, "--org", org, "--visibility", visibility}
-	if visibility == visibilitySelected {
-		args = append(args, "--no-repos-selected")
-	}
-
-	if err := s.ghChange(gh(args...).withKey(key)); err != nil {
+	if err := s.apiChange(setOrgSecret(org, key, visibility, nil)); err != nil {
 		return orgCallError(err, "setting "+org+"'s secret")
 	}
 
@@ -135,36 +128,24 @@ func (s *appSession) setOrgCreds(org string, app *ghapp.App, key *ghapp.Key, vis
 	return nil
 }
 
-// setOrgVariable sets an organization variable with gh api, since gh
-// variable set can't make a selected one visible to no repository.
+// setOrgVariable sets an organization variable with visibility; a
+// selected one is visible to no repository yet.
 func (s *appSession) setOrgVariable(org, name, value, visibility string, exists bool) error {
-	args := []string{apiCmd, methodFlag, "POST", "orgs/" + org + "/actions/variables", "-f", "name=" + name}
-	if exists {
-		args = []string{apiCmd, methodFlag, "PATCH", "orgs/" + org + "/actions/variables/" + name, "-f", "name=" + name}
-	}
-
-	args = append(args, "-f", "value="+value, "-f", "visibility="+visibility)
-	if visibility == visibilitySelected {
-		args = append(args, "-F", "selected_repository_ids[]")
-	}
-
-	args = append(args, "--silent")
-
-	return orgCallError(s.ghChange(gh(args...)), "setting "+org+"'s variables")
+	return orgCallError(s.apiChange(writeOrgVariable(org, name, value, visibility, exists)), "setting "+org+"'s variables")
 }
 
 // deleteOrgCreds deletes the organization's variables in vars, and its
 // secret when it has one.
 func (s *appSession) deleteOrgCreds(org string, vars map[string]string, secret bool) error {
 	if secret {
-		if err := s.ghChange(gh("secret", "delete", secretKey, "--org", org)); err != nil {
+		if err := s.apiChange(deleteSecret(org)); err != nil {
 			return orgCallError(err, "deleting "+org+"'s secret")
 		}
 	}
 
 	for _, name := range appVars {
 		if _, ok := vars[name]; ok {
-			if err := s.ghChange(gh("variable", "delete", name, "--org", org)); err != nil {
+			if err := s.apiChange(deleteVariable(org, name)); err != nil {
 				return orgCallError(err, "deleting "+org+"'s variables")
 			}
 		}
@@ -174,40 +155,24 @@ func (s *appSession) deleteOrgCreds(org string, vars map[string]string, secret b
 }
 
 // orgSelection changes whether a repository sees the organization's
-// selected secret and variables: method PUT adds it, DELETE takes it off.
-func (s *appSession) orgSelection(org, method string, repoID int64, vars map[string]string, secret bool) error {
-	id := strconv.FormatInt(repoID, 10)
-
+// selected secret and variables: add puts it there, and otherwise it is
+// taken off.
+func (s *appSession) orgSelection(org string, add bool, repoID int64, vars map[string]string, secret bool) error {
 	if secret {
-		if err := s.ghChange(gh(apiCmd, methodFlag, method, "orgs/"+org+"/actions/secrets/"+secretKey+"/repositories/"+id, "--silent")); err != nil {
+		if err := s.apiChange(selectRepo(org, kindSecrets, secretKey, repoID, add)); err != nil {
 			return orgCallError(err, "changing which repositories see "+org+"'s secret")
 		}
 	}
 
 	for _, name := range appVars {
 		if _, ok := vars[name]; ok {
-			if err := s.ghChange(gh(apiCmd, methodFlag, method, "orgs/"+org+"/actions/variables/"+name+"/repositories/"+id, "--silent")); err != nil {
+			if err := s.apiChange(selectRepo(org, kindVariables, name, repoID, add)); err != nil {
 				return orgCallError(err, "changing which repositories see "+org+"'s variables")
 			}
 		}
 	}
 
 	return nil
-}
-
-// orgSetSelection sets the repositories the organization's secret is
-// visible to, for one whose value isn't at hand.
-func (s *appSession) orgSetSelection(org string, ids []int64) error {
-	args := []string{apiCmd, methodFlag, "PUT", "orgs/" + org + "/actions/secrets/" + secretKey + "/repositories"}
-	if len(ids) == 0 {
-		args = append(args, "-F", "selected_repository_ids[]")
-	}
-
-	for _, id := range ids {
-		args = append(args, "-F", "selected_repository_ids[]="+strconv.FormatInt(id, 10))
-	}
-
-	return orgCallError(s.ghChange(gh(append(args, "--silent")...)), "changing which repositories see "+org+"'s secret")
 }
 
 // orgVarVisibility reads each of the organization's app variables'

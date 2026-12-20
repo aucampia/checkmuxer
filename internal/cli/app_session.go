@@ -321,16 +321,6 @@ func (s *appSession) change(desc string, run func() error) error {
 	return run()
 }
 
-// ghChange runs gh command c as a change.
-func (s *appSession) ghChange(c ghCmd) error {
-	return s.change(c.String(s.host), func() error {
-		s.varCache = nil
-		_, err := s.gh.run(s.ctx, c)
-
-		return err
-	})
-}
-
 // local makes a change on this computer, such as deleting a file; without
 // --apply it only says it would.
 func (s *appSession) local(desc string, run func() error) error {
@@ -852,22 +842,7 @@ func (s *appSession) client() (*gogh.Client, error) {
 		return s.ghClient, nil
 	}
 
-	if s.host == "" || s.apiURL == "" {
-		return nil, errors.New("calling GitHub before the host is known")
-	}
-
-	opts := github.Options{APIURL: s.apiURL, Auth: &ghToken{gh: s.gh, host: s.host}, Stop: s.limits}
-	if s.flags.Verbose {
-		opts.Trace = func(call string, status int, body []byte) {
-			s.trace(fmt.Sprintf("%s: %d", call, status))
-
-			if b := strings.TrimSpace(string(body)); b != "" {
-				s.trace("  " + strings.ReplaceAll(b, "\n", "\n  "))
-			}
-		}
-	}
-
-	client, err := github.NewClient(opts)
+	client, err := s.clientWith(&ghToken{gh: s.gh, host: s.host}, "")
 	if err != nil {
 		return nil, err
 	}
@@ -877,16 +852,27 @@ func (s *appSession) client() (*gogh.Client, error) {
 	return client, nil
 }
 
+// clientWith is a GitHub client for the calls made with auth, with the
+// session's policy, each call traced with --verbose followed by as.
+func (s *appSession) clientWith(auth github.TokenSource, as string) (*gogh.Client, error) {
+	if s.host == "" || s.apiURL == "" {
+		return nil, errors.New("calling GitHub before the host is known")
+	}
+
+	opts := github.Options{APIURL: s.apiURL, Auth: auth, Stop: s.limits}
+	if s.flags.Verbose {
+		opts.Trace = func(call string, status int, body []byte) {
+			s.trace(fmt.Sprintf("%s%s: %d", call, as, status))
+
+			if b := strings.TrimSpace(string(body)); b != "" {
+				s.trace("  " + strings.ReplaceAll(b, "\n", "\n  "))
+			}
+		}
+	}
+
+	return github.NewClient(opts)
+}
+
 // callError is err from a call to GitHub, with the rate limit that stopped
 // the session in place of the cancellation it caused.
 func (s *appSession) callError(err error) error { return github.CallError(s.ctx, err) }
-
-// appClient signs calls as the app with key.
-func (s *appSession) appClient(issuer string, key *ghapp.Key) *ghapp.AppClient {
-	c := &ghapp.AppClient{APIURL: s.apiURL, Issuer: issuer, Key: key, Limits: s.limits}
-	if s.gh.trace != nil {
-		c.Trace = func(call string, status int) { s.trace(fmt.Sprintf("%s: %d", call, status)) }
-	}
-
-	return c
-}
