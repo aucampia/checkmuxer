@@ -1007,3 +1007,29 @@ func TestGitHubAppCreateSaysTheAppMayBeRegisteredOnALongRateLimit(t *testing.T) 
 	// B4: the registration GitHub may have made is listed.
 	wantContains(t, "stderr", res.Stderr, "Stopped part way.\nPartly done:\n  - register the app\nNot done:\n  - store its key\n  - record the app\n")
 }
+
+func TestGitHubAppCreateSaysTheAppIsRegisteredWhenGitHubsAnswerIsUnusable(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		edit func(*githubfake.ManifestApp)
+		want string
+	}{
+		{name: "no key", edit: func(m *githubfake.ManifestApp) { m.PEM = "" }, want: "GitHub may have registered the app"},
+		{name: "no client id", edit: func(m *githubfake.ManifestApp) { m.ClientID = "" }, want: "GitHub may have registered the app"},
+		{name: "a key that isn't one", edit: func(m *githubfake.ManifestApp) { m.PEM = "nope" }, want: "the key GitHub gave for " + spec.NewAppSlug},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewRegistrationWorldWith(t, spec.AppUser, "User", tt.edit)
+			res := w.StartRegistration(t, "create", "--key-store", "file", "--no-browser", "--apply").Finish(t)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, tt.want, "/settings/apps")
+			// B4: the app GitHub registered is listed.
+			wantLacks(t, "stderr", res.Stderr, "nothing was registered", "Stopped before changing anything")
+			wantContains(t, "stderr", res.Stderr, "Stopped part way.\nPartly done:\n  - register the app\nNot done:\n  - store its key\n  - record the app\n")
+		})
+	}
+}

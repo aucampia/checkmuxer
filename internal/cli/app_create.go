@@ -374,7 +374,10 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 
 	key, err := ghapp.ParseKey([]byte(got.PEM), "")
 	if err != nil {
-		return nil, nil, fmt.Errorf("the key GitHub gave for %s: %w", got.Slug, err)
+		// GitHub registered it, but without a key checkmuxer can use.
+		s.changes++
+
+		return nil, nil, fmt.Errorf("the key GitHub gave for %s: %w; delete the app on %s, then run this again", got.Slug, err, s.appsURL(reg))
 	}
 
 	ownerType := ghapp.OwnerUser
