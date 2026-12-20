@@ -260,3 +260,17 @@ func TestGitHubAppDataDirThroughAFileIsRefused(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, file+" isn't a directory")
 }
+
+// A data directory whose path goes out of a directory that isn't there is
+// refused, as the system refuses it, rather than taken to name another
+// directory.
+func TestGitHubAppDataDirOutOfAMissingDirectoryIsRefused(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	missing := filepath.Join(w.WorkDir(), "missing")
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", missing+"/../data")
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, missing+" doesn't exist")
+}

@@ -638,6 +638,11 @@ func physicalPath(dir string) (string, error) {
 		case "", ".":
 			continue
 		case "..":
+			// The system follows ".." only out of a directory that is there.
+			if !exists {
+				return "", fmt.Errorf("%s doesn't exist, so %s can't be followed out of it", resolved, part)
+			}
+
 			resolved = filepath.Dir(resolved)
 
 			continue
