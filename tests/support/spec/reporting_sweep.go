@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -302,7 +303,7 @@ func (c ReportingCase) left(r reportingRun) []string {
 func stillRuns(pid int) bool {
 	deadline := time.Now().Add(time.Second)
 
-	for unix.Kill(pid, 0) == nil {
+	for unix.Kill(pid, 0) == nil && !zombie(pid) {
 		if time.Now().After(deadline) {
 			return true
 		}
@@ -311,6 +312,14 @@ func stillRuns(pid int) bool {
 	}
 
 	return false
+}
+
+// zombie says pid has exited but isn't reaped yet, as a collector is
+// until init, which may be slow to in a container, reaps it.
+func zombie(pid int) bool {
+	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+
+	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
 }
 
 func firstLine(s string) string {

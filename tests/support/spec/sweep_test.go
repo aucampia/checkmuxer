@@ -2,10 +2,12 @@ package spec
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/internal/state"
@@ -490,5 +492,37 @@ func TestReportingSweepChecksCatchWhatFailsTheJob(t *testing.T) {
 				t.Errorf("check = %v, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestReportingSweepTakesAnUnreapedCollectorForStopped(t *testing.T) {
+	t.Parallel()
+
+	// A child that exits and isn't waited for stays a zombie, as a
+	// collector does until init reaps it.
+	cmd := exec.Command("true")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	pid := cmd.Process.Pid
+
+	deadline := time.Now().Add(5 * time.Second)
+	for !zombie(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d never became a zombie", pid)
+		}
+
+		time.Sleep(pollInterval)
+	}
+
+	if stillRuns(pid) {
+		t.Errorf("stillRuns(%d) = true for a zombie, want false", pid)
 	}
 }
