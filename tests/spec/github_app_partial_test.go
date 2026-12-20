@@ -863,18 +863,24 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 		// recordedAs is what the error says of how the app is recorded,
 		// beside the rate limit.
 		recordedAs string
+		// report is the list of what was done and what wasn't.
+		report string
 	}{
 		{
 			name: "create, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
 			args:       []string{"create", "--owner", spec.AppOrg, "--apply"},
 			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
 			recordedAs: "the app is recorded with key store file",
+			report: "Stopped part way.\nDone:\n  - register the app\n  - write its key to a file instead\n  - record the app with key store file\n" +
+				"Partly done:\n  - store its key\n",
 		},
 		{
 			name: "setup, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
 			args:       []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--apply"},
 			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
 			recordedAs: "the app is recorded with key store file",
+			report: "Stopped part way.\nDone:\n  - register the app\n  - write its key to a file instead\n  - record the app with key store file\n" +
+				"Partly done:\n  - store its key\n",
 		},
 		{
 			name: "setup, giving the repository the app's credentials", owner: spec.AppUser, ownerType: "User",
@@ -905,6 +911,12 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 
 			if tt.recordedAs != "" {
 				wantContains(t, "stderr", res.Stderr, tt.recordedAs)
+			}
+
+			// B4: it lists what it did, the fallback included, and what it
+			// didn't.
+			if tt.report != "" {
+				wantContains(t, "stderr", res.Stderr, tt.report)
 			}
 
 			m := regexp.MustCompile(`Wrote the private key \S+ to (\S+), so it isn't lost`).FindStringSubmatch(res.Stderr)
