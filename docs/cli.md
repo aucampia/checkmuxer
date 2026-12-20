@@ -352,15 +352,16 @@ there, since the browser flow gives something else time to fill it. When storing
 the key fails, or the command is interrupted, after the app is registered, it
 writes the key to the default `file` path, or that path with `.1` and on added
 when it is taken, records the app with store `file` and as `unfinished`, names
-the `create` command that finishes the job, and exits 1, so the key is never
-lost. Run again for an owner whose app is `unfinished`, `create` registers
-nothing: it puts the key from that file in the store, as it would a new app's
-key, writing over the variables that name the app, and the organization's secret
-when the record names the organization as holding the app's key, or takes the
-key file there, when only its owner can read it, or the keyring entry, already
-when it holds the app's key, or the organization's secret and variables, as
-visible as they are, when it holds them all, whichever store the app was
-unfinished in, records the app with the store, and deletes the file.
+the `create` command that finishes the job, or `setup`'s, and exits 1, so the
+key is never lost. Run again for an owner whose app is `unfinished`, `create`
+registers nothing: it puts the key from that file in the store, which defaults
+to the one it was going to, as it would a new app's key, writing over the
+variables that name the app, and the organization's secret when the record names
+the organization as holding the app's key, or takes the key file there, when
+only its owner can read it, or the keyring entry, already when it holds the
+app's key, or the organization's secret and variables, as visible as they are,
+when it holds them all, whichever store the app was unfinished in, records the
+app with the store, and deletes the file.
 
 - **`--owner ORG`**: registers the app for the organization ORG rather than
   for the user.
@@ -575,8 +576,15 @@ would stop on, such as a repository secret of its own, so no app is made that
 can't be installed. When the install fails or is interrupted after the app is
 registered, a key of store `none` is written to the default `file` path, and it
 prints the `install` command that finishes the job, which names the app with
-`--app-client-id` when the App record couldn't be saved. Without a repository it
-only creates the app, and `none` is refused.
+`--app-client-id` when the App record couldn't be saved. It stops before
+registering when the App record can't be written, as `create` does. When storing
+the key fails after the app is registered, it leaves the app `unfinished` as
+`create` does, but names the `setup` command that finishes the job. Run again
+for an owner whose app is `unfinished`, `setup` registers nothing: it finishes
+putting the key in the store as `create` does, then installs the app on the
+repository. For an `unfinished` app the store defaults to the one it was going
+to, and `none` is refused, since finishing deletes the key file. Without a
+repository it only creates the app, and `none` is refused.
 
 - **`--owner ORG`**, **`--name NAME`**, **`--key-file PATH`**: as for
   `create`.

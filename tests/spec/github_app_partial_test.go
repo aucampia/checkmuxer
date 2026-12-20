@@ -869,6 +869,9 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 		// finishes says running it again finishes the job, rather than
 		// refusing the app it recorded.
 		finishes bool
+		// gives is the repository running it again gives the app, once it
+		// is installed there.
+		gives string
 	}{
 		{
 			name: "create, putting the key in the organization's secret", owner: spec.AppOrg, ownerType: "Organization",
@@ -884,6 +887,7 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 			args:       []string{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org", "--apply"},
 			fail:       rateLimit(http.MethodPut, "/orgs/acme/actions/secrets/"+spec.SecretKey),
 			recordedAs: "the app is recorded with key store file",
+			finishes:   true, gives: spec.OrgRepo,
 			report: "Stopped part way.\nDone:\n  - register the app\n  - write its key to a file instead\n  - record the app with key store file\n" +
 				"Partly done:\n  - store its key\n",
 		},
@@ -933,6 +937,10 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 				t.Errorf("the key isn't in %s", m[1])
 			}
 
+			if tt.gives != "" {
+				reg.World.Fake.Install(33, tt.owner, "selected", tt.gives)
+			}
+
 			// Running it again finds the app recorded, rather than
 			// registering a second one.
 			again := reg.World.App(t, tt.args...)
@@ -959,6 +967,13 @@ func TestGitHubAppRecordsTheAppItRegisteredOnARateLimit(t *testing.T) {
 
 			if _, err := os.Stat(m[1]); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("the key file %s is still there: %v", m[1], err)
+			}
+
+			// B7: setup then installs the app as it would have.
+			if tt.gives != "" {
+				for _, p := range reg.World.CredsProblems(tt.gives, spec.NewApp(tt.owner)) {
+					t.Error(p)
+				}
 			}
 		})
 	}
