@@ -148,11 +148,16 @@ through `gh`, and share these rules:
   it, or prints the URL with `--no-browser`, and says what to do there on a
   line that starts `Required user action:`. A change on this computer is
   echoed as it is made, as in `deleting the key file ...`.
-- A command it suggests starts the way checkmuxer was run: `checkmuxer` from
-  `PATH`, a path such as `./checkmuxer` as typed, or `go run .` for a binary
-  that `go run` built, and it ends with `--hostname HOST` when the host came
-  from `--hostname` or the working directory's repository rather than from
-  `GH_HOST` or gh's default.
+- A command it suggests acts on the same host and App record as the command
+  that printed it, from whichever directory it runs. It starts the way
+  checkmuxer was run: `checkmuxer` from `PATH`, a path such as `./checkmuxer`
+  as typed, or `go run .` for a binary that `go run` built, and those last
+  two still run only from the directory the first ran in. It ends with
+  `--hostname HOST`, wherever the host came from, and with
+  `--data-dir DIR`, the data directory as an absolute path, unless that is
+  the default, `~/.local/share/checkmuxer` under an absolute `HOME`, and
+  neither `CHECKMUXER_DATA_DIR` nor `XDG_DATA_HOME` is set.
+  A `gh` command it suggests names the host with `--hostname HOST` too.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says
   "Stopped before changing anything" only when no change went through.
@@ -212,6 +217,11 @@ Every `github app` command takes these, beside `--color`:
   `gh auth token --hostname HOST` gives it, `GH_TOKEN` and
   `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST` set to it, echoed
   as `GH_HOST=HOST gh ...` when it isn't `github.com`.
+- **`--data-dir DIR`**: the data directory, which holds the
+  [App record](#the-app-record) and the key files. Without it, it is
+  `CHECKMUXER_DATA_DIR`, then `$XDG_DATA_HOME/checkmuxer`, then
+  `~/.local/share/checkmuxer`. A relative path is taken from the working
+  directory, and shown as an absolute one.
 - **`-v`, `--verbose`**: also shows, on stderr, the `gh` commands and calls
   that only read, with their output, a call as `GET /PATH: STATUS`; never a
   token.
@@ -239,7 +249,7 @@ A repository it can't set up stops it before anything changes: one that
 doesn't exist or gh's user can't see, an archived one, or one gh's user isn't
 an admin of. Calls to an organization's secrets and variables need
 `admin:org` on gh's token; without it, a command stops, printing
-`gh auth refresh -s admin:org`.
+`gh auth refresh --hostname HOST -s admin:org`.
 
 ### Key stores
 
@@ -253,7 +263,7 @@ Where an app's key is kept, picked with `--key-store` and recorded in the
   repository yet. An install only makes them visible to the repository, so
   the key never touches the disk. Organizations only.
 - **`file`**: a file, mode `0600`, by default
-  `$XDG_DATA_HOME/checkmuxer/keys/HOST/OWNER.private-key.pem`, or at
+  `keys/HOST/OWNER.private-key.pem` in the data directory, or at
   `--key-file`.
 - **`keyring`**: the system keyring, as service `checkmuxer` and account
   `HOST/OWNER`: the Secret Service on Linux, the macOS Keychain, or the
@@ -283,7 +293,7 @@ A repository's own secret and variables win over the organization's.
 
 ### The App record
 
-`$XDG_DATA_HOME/checkmuxer/apps.yaml`, mode `0600`, written through a
+`apps.yaml` in the data directory, mode `0600`, written through a
 temporary file and under a lock, `apps.yaml.lock`, so two commands don't
 write it at once; the second says it is waiting, and Ctrl-C stops the wait.
 With `--apply`, `create` and `setup` take the lock before checking that no app
@@ -307,7 +317,7 @@ command says so.
 ```console
 checkmuxer github app create [--owner ORG] [--name NAME]
   [--key-store org|file|keyring | --key-file PATH] [--no-browser] [--apply]
-  [--hostname HOST] [-v]
+  [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Registers a GitHub App through GitHub's manifest flow, for the user or for
@@ -348,7 +358,7 @@ so the key is never lost.
 ```console
 checkmuxer github app install (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
   [--key-source auto|repo|org|record|new | --key-file PATH] [--force]
-  [--app-client-id ID | --app-id ID] [--no-browser] [--apply] [--hostname HOST] [-v]
+  [--app-client-id ID | --app-id ID] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Installs the owner's app on a repository and gives the repository its
@@ -404,7 +414,7 @@ the credentials.
   - **`new`**: a key generated for this repository alone. It opens the app's
     private keys page, waits for the download, `SLUG.DATE.private-key.pem`
     in `XDG_DOWNLOAD_DIR` or `~/Downloads`, and moves it at once to
-    `$XDG_DATA_HOME/checkmuxer/keys/HOST/`, mode `0600`, since the browser
+    `keys/HOST/` in the data directory, mode `0600`, since the browser
     saves it readable by all. A path typed on the terminal is taken instead.
 - **`--key-file PATH`**: a key to put in the repository's secret, such as one
   just generated.
@@ -417,7 +427,7 @@ the credentials.
 
 ```console
 checkmuxer github app uninstall (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
-  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [-v]
+  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Takes the app away from a repository:
@@ -449,7 +459,7 @@ the `uninstall --repo` command for each.
 ## github app delete
 
 ```console
-checkmuxer github app delete [--owner OWNER] [--remove-credentials] [--no-browser] [--apply] [--hostname HOST] [-v]
+checkmuxer github app delete [--owner OWNER] [--remove-credentials] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Deletes the app: GitHub has no API for it, so it opens the app's Advanced
@@ -471,7 +481,7 @@ the stored key and run `delete` again.
 ## github app key list
 
 ```console
-checkmuxer github app key list [--owner OWNER] [--hostname HOST] [-v]
+checkmuxer github app key list [--owner OWNER] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Lists the app's keys by fingerprint, with where each is stored and what holds
@@ -490,7 +500,7 @@ fingerprint. It changes nothing on GitHub.
 
 ```console
 checkmuxer github app key rotate [--owner OWNER] [--key FINGERPRINT] [--key-file PATH]
-  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [-v]
+  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Replaces a key wherever it is held. It takes the new key from `--key-file`, or
@@ -519,7 +529,7 @@ another key or what isn't a key, naming what it found.
 ## github app key forget
 
 ```console
-checkmuxer github app key forget [--owner OWNER] --key FINGERPRINT [--apply] [--hostname HOST] [-v]
+checkmuxer github app key forget [--owner OWNER] --key FINGERPRINT [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Drops an orphaned key from the record, once it is deleted on the app's
@@ -536,7 +546,7 @@ can't be read may hold.
 ```console
 checkmuxer github app setup [--owner ORG] [--name NAME]
   [--key-store none|org|file|keyring | --key-file PATH]
-  [--repo OWNER/NAME | --current-repo] [--no-browser] [--apply] [--hostname HOST] [-v]
+  [--repo OWNER/NAME | --current-repo] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 `create`, then, with a repository, `install`, in one process, holding the key
@@ -657,8 +667,7 @@ The environment the commands read, beside what reporting reads, which
 - **`GH_REPO`**: the repository `--current-repo` takes, as gh does.
 - **`BROWSER`**: the browser the `github app` commands open, as
   `--no-browser` says.
-- **`XDG_DATA_HOME`**, **`HOME`**: the App record and key files are under
-  `$XDG_DATA_HOME/checkmuxer`, or `~/.local/share/checkmuxer` when
-  `XDG_DATA_HOME` is unset.
+- **`CHECKMUXER_DATA_DIR`**, **`XDG_DATA_HOME`**, **`HOME`**: the
+  `github app` commands' data directory, as `--data-dir` says.
 - **`XDG_DOWNLOAD_DIR`**: where `--key-source new` and `key rotate` wait for
   the key the browser downloads, or `~/Downloads` when it is unset.

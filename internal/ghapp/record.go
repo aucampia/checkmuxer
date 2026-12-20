@@ -159,7 +159,7 @@ type LockedRecord struct {
 	lock   *os.File
 }
 
-// RecordPath is apps.yaml in dataDir, $XDG_DATA_HOME/checkmuxer.
+// RecordPath is apps.yaml in dataDir, the data directory.
 func RecordPath(dataDir string) string { return filepath.Join(dataDir, "apps.yaml") }
 
 // ReadRecord reads the record at path without locking it. A record that

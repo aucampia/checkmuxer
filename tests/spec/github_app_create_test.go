@@ -60,10 +60,12 @@ func TestGitHubAppCreateRegistersTheAppAndStoresItsKey(t *testing.T) {
 	}
 
 	// B10: the key is named by its fingerprint, and the next command given.
-	// The next commands, one a line, run the way checkmuxer was.
+	// The next commands, one a line, run the way checkmuxer was, on the
+	// same host and data directory.
+	tail := reg.World.Suggests()
 	wantContains(t, "stdout", res.Stdout, fp,
-		"\n  "+spec.Binary()+" github app install --repo="+spec.AppUser+"/NAME\n",
-		"\n  "+spec.Binary()+" github app install --current-repo\n")
+		"\n  "+spec.Binary()+" github app install --repo="+spec.AppUser+"/NAME"+tail+"\n",
+		"\n  "+spec.Binary()+" github app install --current-repo"+tail+"\n")
 	wantLacks(t, "stdout", res.Stdout, "--org=", "--current-org")
 	wantLacks(t, "stdout", res.Stdout+res.Stderr, "PRIVATE KEY")
 
@@ -90,11 +92,12 @@ func TestGitHubAppCreateForAnOrganizationPutsTheKeyInItsSecret(t *testing.T) {
 
 	res := reg.Finish(t)
 	wantExit(t, res, 0)
+	tail := reg.World.Suggests()
 	wantContains(t, "stdout", res.Stdout,
-		"\n  "+spec.Binary()+" github app install --repo="+spec.AppOrg+"/NAME\n",
-		"\n  "+spec.Binary()+" github app install --current-repo\n",
-		"\n  "+spec.Binary()+" github app install --org="+spec.AppOrg+"\n",
-		"\n  "+spec.Binary()+" github app install --current-org\n")
+		"\n  "+spec.Binary()+" github app install --repo="+spec.AppOrg+"/NAME"+tail+"\n",
+		"\n  "+spec.Binary()+" github app install --current-repo"+tail+"\n",
+		"\n  "+spec.Binary()+" github app install --org="+spec.AppOrg+tail+"\n",
+		"\n  "+spec.Binary()+" github app install --current-org"+tail+"\n")
 
 	key := spec.Keys(t)[3]
 	fp := spec.Fingerprint(t, key)
@@ -183,14 +186,15 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 		env      []string
 		want     string
 	}{
-		{"a second app", true, false, []string{"create", "--key-store", "file"}, nil, "checkmuxer github app delete --owner octo-user"},
-		// A host given with --hostname, rather than GH_HOST, goes in the
-		// command it names.
+		{"a second app", true, false, []string{"create", "--key-store", "file"}, nil, "checkmuxer github app delete --owner octo-user --hostname " + spec.AppHost},
+		// The host goes in the command it names, wherever it came from.
 		{"a second app on a host given with --hostname", true, false, []string{"create", "--key-store", "file", "--hostname", spec.AppHost},
+			[]string{"GH_HOST", ""}, "checkmuxer github app delete --owner octo-user --hostname " + spec.AppHost},
+		{"a second app on gh's default host", true, false, []string{"create", "--key-store", "file"},
 			[]string{"GH_HOST", ""}, "checkmuxer github app delete --owner octo-user --hostname " + spec.AppHost},
 		{"store org for a personal account", false, false, []string{"create", "--key-store", "org"}, nil, "--key-store org is for an organization"},
 		{"store org without admin:org", false, false, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
-			[]string{"CHECKMUXER_SPEC_GH_SCOPES", "repo"}, "gh auth refresh -s admin:org"},
+			[]string{"CHECKMUXER_SPEC_GH_SCOPES", "repo"}, "gh auth refresh --hostname " + spec.AppHost + " -s admin:org"},
 		// The organization's credentials, with no record of them here,
 		// aren't written over.
 		{"store org where the organization holds an app's credentials", false, true, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},

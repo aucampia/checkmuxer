@@ -3,6 +3,7 @@ package spec_test
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -105,4 +106,145 @@ func removeAtCleanup(t *testing.T, path string) {
 			t.Error(err)
 		}
 	})
+}
+
+// B14: a command a `github app` command suggests names the host and data
+// directory it used, the data directory as an absolute path, unless it is
+// the default under HOME, so it acts on the same ones from any directory.
+func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		env  []string
+		args []string
+		// want is the data directory in the command, relative to the
+		// working directory; none when empty.
+		want string
+	}{
+		{"the default under HOME", []string{"XDG_DATA_HOME", ""}, nil, ""},
+		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "xdg"}, nil, "xdg/checkmuxer"},
+		{"CHECKMUXER_DATA_DIR, relative", []string{"CHECKMUXER_DATA_DIR", "env"}, nil, "env"},
+		{"--data-dir, relative, over CHECKMUXER_DATA_DIR", []string{"CHECKMUXER_DATA_DIR", "env"}, []string{"--data-dir", "flag"}, "flag"},
+		// Without --data-dir, CHECKMUXER_DATA_DIR would take over.
+		{"--data-dir the default under HOME, over CHECKMUXER_DATA_DIR", []string{"CHECKMUXER_DATA_DIR", "env"},
+			[]string{"--data-dir", "home/.local/share/checkmuxer"}, "home/.local/share/checkmuxer"},
+		// The default under a relative HOME depends on the directory.
+		{"the default under a relative HOME", []string{"XDG_DATA_HOME", "", "HOME", "home"}, nil, "home/.local/share/checkmuxer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+			w.Env = w.Env.With(append([]string{"HOME", filepath.Join(w.WorkDir(), "home")}, tt.env...)...)
+			res := w.App(t, append([]string{"install", "--repo", spec.OrgRepo}, tt.args...)...)
+
+			wantExit(t, res, 1)
+
+			// The host came from GH_HOST, and goes in the command all the same.
+			want := "github app create --owner acme --hostname " + spec.AppHost
+			if tt.want != "" {
+				want += " --data-dir " + filepath.Join(w.WorkDir(), tt.want)
+			}
+
+			wantContains(t, "stderr", res.Stderr, want+"`")
+		})
+	}
+}
+
+// B14: a data directory is taken as the system resolves it, so ".." under
+// a symlinked directory names the directory the system would, which the
+// commands it suggests name too.
+func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		// env and args give the data directory, from link, which is
+		// real/sub, with WORK for the working directory's parent.
+		env  []string
+		args []string
+		want string
+	}{
+		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "../xdg"}, nil, "real/xdg/checkmuxer"},
+		{"--data-dir, absolute", nil, []string{"--data-dir", "WORK/link/../data"}, "real/data"},
+		{"XDG_DATA_HOME, absolute", []string{"XDG_DATA_HOME", "WORK/link/../xdg"}, nil, "real/xdg/checkmuxer"},
+		{"the default under HOME", []string{"XDG_DATA_HOME", "", "HOME", "WORK/link/../home"}, nil, "real/home/.local/share/checkmuxer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+			sub := filepath.Join(w.WorkDir(), "real", "sub")
+			link := filepath.Join(w.WorkDir(), "link")
+
+			if err := os.MkdirAll(sub, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.Symlink(sub, link); err != nil {
+				t.Fatal(err)
+			}
+
+			in := w.In(link)
+			in.Env = in.Env.With("PWD", link)
+
+			for i := 0; i+1 < len(tt.env); i += 2 {
+				in.Env[tt.env[i]] = strings.ReplaceAll(tt.env[i+1], "WORK", w.WorkDir())
+			}
+
+			args := []string{"create", "--key-store", "file"}
+			for _, a := range tt.args {
+				args = append(args, strings.ReplaceAll(a, "WORK", w.WorkDir()))
+			}
+
+			res := in.App(t, args...)
+
+			wantExit(t, res, 0)
+			wantContains(t, "stdout", res.Stdout, "record the app in "+filepath.Join(w.WorkDir(), tt.want, "apps.yaml"))
+		})
+	}
+}
+
+// A default data directory that can't be resolved doesn't stop a command
+// given another one, whose suggestions name it.
+func TestGitHubAppDataDirGivenBesideABrokenDefault(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	home := filepath.Join(w.WorkDir(), "home")
+	share := filepath.Join(home, ".local", "share")
+
+	if err := os.MkdirAll(share, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(filepath.Join(w.WorkDir(), "gone"), filepath.Join(share, "checkmuxer")); err != nil {
+		t.Fatal(err)
+	}
+
+	data := filepath.Join(w.WorkDir(), "data")
+	w.Env = w.Env.With("HOME", home, "XDG_DATA_HOME", "")
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", data)
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "create --owner acme --hostname "+spec.AppHost+" --data-dir "+data+"`")
+}
+
+// A data directory whose path goes through a file is refused, as the
+// system refuses it, rather than taken to name another directory.
+func TestGitHubAppDataDirThroughAFileIsRefused(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	file := filepath.Join(w.WorkDir(), "file")
+
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", file+"/../data")
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, file+" isn't a directory")
 }

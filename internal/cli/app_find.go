@@ -116,7 +116,7 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	if o.isOrg {
 		vars, err := s.variables(o.owner)
 		if err != nil {
-			return nil, orgCallError(err, "reading "+o.owner+"'s variables")
+			return nil, s.orgCallError(err, "reading "+o.owner+"'s variables")
 		}
 
 		src, err := varSource(o.owner+"'s variables", vars)
@@ -318,10 +318,12 @@ func mergeSources(sources []appSource) (appSource, error) {
 }
 
 func (s *appSession) noAppError(owner string, isOrg bool) error {
-	create := s.cmd("create")
+	args := "create"
 	if isOrg {
-		create += " --owner " + owner
+		args += " --owner " + owner
 	}
+
+	create := s.cmd(args)
 
 	return &noAppError{fmt.Sprintf("found no app of %s on %s: create one with `%s`, or name one made elsewhere with --app-client-id or --app-id", owner, s.host, create)}
 }

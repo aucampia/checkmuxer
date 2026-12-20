@@ -335,7 +335,7 @@ func TestGitHubAppInstallWithNoAppPrintsTheCreateCommand(t *testing.T) {
 	res := w.App(t, "install", "--repo", spec.OrgRepo)
 
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "checkmuxer github app create --owner acme", "--app-client-id", "--app-id")
+	wantContains(t, "stderr", res.Stderr, "checkmuxer github app create --owner acme"+w.Suggests()+"`", "--app-client-id", "--app-id")
 }
 
 func TestGitHubAppInstallStopsWhenThePlacesThatNameTheAppDisagree(t *testing.T) {

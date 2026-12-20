@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,7 @@ const (
 // appFlags are the flags every `github app` command takes.
 type appFlags struct {
 	Hostname string `help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
+	DataDir  string `help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
 	Verbose  bool   `help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
 }
 
@@ -54,15 +56,16 @@ type appSession struct {
 	limits *github.RateLimits
 	echo   echoer
 	// self is how checkmuxer was run, to start the commands it suggests.
-	self string
-	host string
-	// hostArg says the host goes in suggested commands as --hostname.
-	hostArg bool
+	self    string
+	host    string
 	server  string
 	apiURL  string
 	login   string
 	scopes  []string
 	dataDir string
+	// dataDirArg says the data directory goes in suggested commands as
+	// --data-dir, since it isn't the default one.
+	dataDirArg bool
 
 	steps []string
 	done  int
@@ -439,10 +442,13 @@ func (s *appSession) changeRecord(desc string, change func()) {
 	change()
 }
 
-// cmd is a checkmuxer github app command, run the way checkmuxer was.
+// cmd is a checkmuxer github app command, run the way checkmuxer was,
+// with the host and data directory the session uses, so that it acts on
+// the same server and App record wherever it is run.
 func (s *appSession) cmd(args string) string {
-	if s.hostArg {
-		args += " --hostname " + s.host
+	args += " --hostname " + s.host
+	if s.dataDirArg {
+		args += " --data-dir " + shellWord(s.dataDir)
 	}
 
 	return s.self + " github app " + args
@@ -540,10 +546,6 @@ func (s *appSession) resolveHost(repoHint string) error {
 		host = s.lookup("GH_HOST")
 	}
 
-	// A host neither GH_HOST nor gh's default gives goes in the commands it
-	// suggests, so they reach the same server.
-	s.hostArg = host == "" && repoHint != "" || s.flags.Hostname != ""
-
 	if host == "" {
 		host = repoHint
 	}
@@ -578,19 +580,108 @@ func (s *appSession) resolveHost(repoHint string) error {
 		return err
 	}
 
-	dir := s.lookup("XDG_DATA_HOME")
-	if dir == "" {
-		home := s.lookup("HOME")
-		if home == "" {
-			return errors.New("neither XDG_DATA_HOME nor HOME is set")
-		}
+	return s.resolveDataDir()
+}
 
-		dir = filepath.Join(home, ".local", "share")
+// resolveDataDir finds the directory of the App record and key files, as
+// an absolute path, so it doesn't depend on the working directory.
+func (s *appSession) resolveDataDir() error {
+	// The paths are joined as text, not with filepath.Join, which would
+	// drop a ".." before physicalPath resolves the symlink before it.
+	sep := string(filepath.Separator)
+
+	fromEnv := s.lookup("CHECKMUXER_DATA_DIR")
+	if xdg := s.lookup("XDG_DATA_HOME"); fromEnv == "" && xdg != "" {
+		fromEnv = xdg + sep + "checkmuxer"
 	}
 
-	s.dataDir = filepath.Join(dir, "checkmuxer")
+	home := s.lookup("HOME")
+
+	var def string
+	if home != "" {
+		def = home + sep + ".local" + sep + "share" + sep + "checkmuxer"
+	}
+
+	dir := cmp.Or(s.flags.DataDir, fromEnv, def)
+	if dir == "" {
+		return errors.New("none of --data-dir, CHECKMUXER_DATA_DIR, XDG_DATA_HOME and HOME is set")
+	}
+
+	abs, err := physicalPath(dir)
+	if err != nil {
+		return fmt.Errorf("the data directory %s: %w", dir, err)
+	}
+
+	s.dataDir = abs
+	// Suggested commands leave --data-dir out only when they would find
+	// the same directory without it, from any directory.
+	s.dataDirArg = fromEnv != "" || !filepath.IsAbs(home)
+	if !s.dataDirArg {
+		// A default that can't be resolved isn't the directory in use.
+		physDef, err := physicalPath(def)
+		s.dataDirArg = err != nil || abs != physDef
+	}
 
 	return nil
+}
+
+// physicalPath is dir as the system finds it, as an absolute path with
+// its symlinks resolved: a relative one is taken from the working
+// directory, and each ".." from the directory the part before it resolves
+// to, rather than by dropping that part, which under a symlink names
+// another parent. The parts that don't exist yet are kept as they are.
+func physicalPath(dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+
+		dir = wd + string(filepath.Separator) + dir
+	}
+
+	resolved := string(filepath.Separator)
+	exists := true
+
+	for part := range strings.SplitSeq(dir, string(filepath.Separator)) {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			resolved = filepath.Dir(resolved)
+
+			continue
+		}
+
+		resolved = filepath.Join(resolved, part)
+
+		if !exists {
+			continue
+		}
+
+		if _, err := os.Lstat(resolved); errors.Is(err, os.ErrNotExist) {
+			exists = false
+
+			continue
+		}
+
+		r, err := filepath.EvalSymlinks(resolved)
+		if err != nil {
+			return "", err
+		}
+
+		// The system goes through nothing but a directory, so a ".." after
+		// a file names no directory at all.
+		if info, err := os.Stat(r); err != nil {
+			return "", err
+		} else if !info.IsDir() {
+			return "", fmt.Errorf("%s isn't a directory", r)
+		}
+
+		resolved = r
+	}
+
+	return resolved, nil
 }
 
 const ghAuthSuccess = "success"
@@ -658,18 +749,18 @@ func (s *appSession) requireAdminOrg(why string) error {
 		return nil
 	}
 
-	return adminOrgError(why)
+	return s.adminOrgError(why)
 }
 
-func adminOrgError(why string) error {
-	return fmt.Errorf("%s needs the admin:org scope on gh's token; run: gh auth refresh -s admin:org", why)
+func (s *appSession) adminOrgError(why string) error {
+	return fmt.Errorf("%s needs the admin:org scope on gh's token; run: gh auth refresh --hostname %s -s admin:org", why, s.host)
 }
 
 // orgCallError turns a refusal for want of admin:org into the command that
 // fixes it.
-func orgCallError(err error, why string) error {
+func (s *appSession) orgCallError(err error, why string) error {
 	if needsAdminOrg(err) {
-		return adminOrgError(why)
+		return s.adminOrgError(why)
 	}
 
 	return err

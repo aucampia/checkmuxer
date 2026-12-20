@@ -63,6 +63,12 @@ type AppWorld struct {
 	// Keys[2], the organization's app Keys[1].
 	Keys [4]App
 	dir  string
+	// dataDir is the data directory, $XDG_DATA_HOME/checkmuxer unless
+	// OnSecondHost gives it as --data-dir.
+	dataDir string
+	// workDir is the working directory commands run in; the test's when
+	// empty.
+	workDir string
 }
 
 // WorldOptions change the world.
@@ -86,7 +92,13 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 	t.Helper()
 
 	keys := Keys(t)
-	w := &AppWorld{Keys: keys, dir: t.TempDir()}
+	// The directory as the system resolves it, which checkmuxer prints.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := &AppWorld{Keys: keys, dir: dir}
 
 	cfg := githubfake.Config{
 		User: AppUser,
@@ -144,6 +156,8 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 		"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + filepath.Join(w.dir, "no-dbus"),
 	}
 
+	w.dataDir = filepath.Join(w.Env["XDG_DATA_HOME"], "checkmuxer")
+
 	return w
 }
 
@@ -159,7 +173,50 @@ func PublicKeys(keys ...App) []*rsa.PublicKey {
 
 // Options runs a command in the world, with the gh stub first on PATH.
 func (w *AppWorld) Options() Options {
-	return Options{Env: w.Env, Path: []string{ghStubDir}}
+	return Options{Env: w.Env, Dir: w.workDir, Path: []string{ghStubDir}}
+}
+
+// Elsewhere is the world with commands run from a directory outside any
+// repository.
+func (w *AppWorld) Elsewhere(t *testing.T) *AppWorld {
+	t.Helper()
+
+	dir := filepath.Join(w.dir, "elsewhere")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	return w.In(dir)
+}
+
+// In is the world with commands run in dir.
+func (w *AppWorld) In(dir string) *AppWorld {
+	e := *w
+	e.workDir = dir
+
+	return &e
+}
+
+// WorkDir is the working directory commands run in; the test's when
+// empty.
+func (w *AppWorld) WorkDir() string { return w.workDir }
+
+// Suggests is how a command the world's commands suggest ends: with the
+// host and data directory, so it acts on the same ones wherever it runs.
+func (w *AppWorld) Suggests() string {
+	return " --hostname " + AppHost + " --data-dir " + w.dataDir
+}
+
+// OnSecondHost makes the world's host one gh isn't on by default: gh is
+// logged in to github.com too, and GH_HOST is unset, so only --hostname,
+// which the returned arguments end with, reaches it. Its data directory
+// is likewise reached only by --data-dir, with XDG_DATA_HOME unset.
+func (w *AppWorld) OnSecondHost(args []string) []string {
+	delete(w.Env, "GH_HOST")
+	delete(w.Env, "XDG_DATA_HOME")
+	w.Env["CHECKMUXER_SPEC_GH_HOSTS"] = "github.com," + AppHost
+
+	return append(args, "--hostname", AppHost, "--data-dir", w.dataDir)
 }
 
 // App runs `checkmuxer github app` with args.
@@ -176,8 +233,8 @@ func (w *AppWorld) StartApp(t *testing.T, args ...string) *Process {
 	return StartCheckmuxer(t, w.Options(), append([]string{githubCmd, "app"}, args...)...)
 }
 
-// DataDir is $XDG_DATA_HOME/checkmuxer.
-func (w *AppWorld) DataDir() string { return filepath.Join(w.Env["XDG_DATA_HOME"], "checkmuxer") }
+// DataDir is the data directory, $XDG_DATA_HOME/checkmuxer.
+func (w *AppWorld) DataDir() string { return w.dataDir }
 
 // Downloads is the download directory.
 func (w *AppWorld) Downloads() string { return w.Env["XDG_DOWNLOAD_DIR"] }

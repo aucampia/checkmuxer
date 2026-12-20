@@ -22,9 +22,9 @@ what each command does.
   secret `CHECKMUXER_APP_PRIVATE_KEY`. The variables let anyone with access
   find the app and see which key a holder has, without the key.
 - **GitHub is the truth about holders.** What holds a key is read from the
-  fingerprint variables on GitHub. The App record in
-  `$XDG_DATA_HOME/checkmuxer/apps.yaml` is a cache of it, and of the app's
-  ids, so it can be lost, or be on another computer, without harm.
+  fingerprint variables on GitHub. The App record, `apps.yaml` in the data
+  directory, is a cache of it, and of the app's ids, so it can be lost, or be on
+  another computer, without harm.
 - **Orphaned keys.** A key nothing holds any more still signs as the app
   until it is deleted on GitHub. The commands warn about it, open the page
   to delete it, and track it as orphaned until `key forget` drops it.
