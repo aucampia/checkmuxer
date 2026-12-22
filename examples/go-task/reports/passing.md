@@ -4,7 +4,7 @@ What checkmuxer reported to the fake GitHub API while `task validate` ran in
 `examples/go-task`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 0, and made 8 check runs: ✅ 8 success.
+The command exited with code 0, and made 8 check runs: ✅ 8 success, edited by hand for the failing demo.
 
 ## ✅ docs
 
