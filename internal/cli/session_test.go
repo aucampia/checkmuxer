@@ -56,16 +56,16 @@ func TestEndWarnsOfEachJournalLineItCantRead(t *testing.T) {
 func TestBeginWithAnEmptyTaskNameSendsOutputLive(t *testing.T) {
 	t.Parallel()
 
+	// The loop ends only if the output arrives before end: at-end, it would
+	// wait until the shell is killed.
 	res, _ := shell(t, `
-		checkmuxer begin --fifo d
+		checkmuxer begin --fifo d >"$HOME/log"
 		echo built >"$(checkmuxer fifo d stdout)"
-		sleep 1
-		echo before-end
+		until grep -q built "$HOME/log"; do sleep 0.05; done
 		checkmuxer end d 0
 	`, "MISE_TASK_NAME", "")
 
 	wantExit(t, res, 0)
-	wantContains(t, "stdout", res.Stdout, "built\nbefore-end\n")
 }
 
 func TestBeginThatCantMakeItsFIFOsStillReports(t *testing.T) {
@@ -111,7 +111,6 @@ func TestEndThatCantRecordLeavingPrintsTheOutputOnlyForTheLastMember(t *testing.
 
 			res, fake := shell(t, tt.begins+`
 				echo built >"$(checkmuxer fifo d stdout)"
-				sleep 1
 				`+jobDir+`chmod 400 "$job/journal.jsonl"
 				checkmuxer end d 0
 				rc=$?
@@ -147,7 +146,6 @@ func TestEndCompletesACheckWhoseOutputItCantRead(t *testing.T) {
 			res, fake := shell(t, `
 				checkmuxer begin --fifo --job-log at-end d
 				echo built >"$(checkmuxer fifo d stdout)"
-				sleep 1
 				`+jobDir+`log=$(echo "$job"/sessions/*/log); `+spoil+`
 				checkmuxer end d 0
 			`)
@@ -167,8 +165,7 @@ func TestEndSaysNothingOfAnOutputThatWasNeverKept(t *testing.T) {
 
 	res, fake := shell(t, `
 		checkmuxer begin --fifo --job-log at-end d
-		`+jobDir+`rm "$job"/sessions/*/log
-		checkmuxer end d 0
+		`+jobDir+`rm "$job"/sessions/*/log && checkmuxer end d 0
 	`)
 
 	wantExit(t, res, 0)
@@ -208,10 +205,10 @@ func TestFifoAfterTheCollectorDiedSendsOutputToTheJobLog(t *testing.T) {
 				while ps -o stat= -p "$pid" | grep -qv "^Z"; do sleep 0.05; done
 				checkmuxer fifo d stdout
 				checkmuxer begin --fifo --eval d
-				checkmuxer end d 0
-				checkmuxer end d 0
+				checkmuxer end d 0 && checkmuxer end d 0
 			`)
 
+			wantExit(t, res, 0)
 			wantContains(t, "stdout", res.Stdout, "/dev/stdout\n", "trap ")
 			wantContains(t, "stderr", res.Stderr, "only goes to the job log")
 			wantLacks(t, "stdout", res.Stdout, "exec 3>&1")
@@ -282,7 +279,9 @@ func TestEndWarnsOfACollectorItCantStop(t *testing.T) {
 				`+tt.pid+`
 				`+jobDir+`grep '"event":"collector"' "$job/journal.jsonl" | sed "s/\"pid\":[0-9]*/\"pid\":$pid/" >>"$job/journal.jsonl"
 				checkmuxer end d 0
-				kill -9 "$pid" 2>/dev/null || true
+				rc=$?
+				kill -9 "$pid" 2>/dev/null
+				exit $rc
 			`)
 
 			wantExit(t, res, 0)

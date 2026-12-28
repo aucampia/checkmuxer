@@ -52,7 +52,12 @@ func TestRunOfACommandThatCantStart(t *testing.T) {
 			wantExit(t, res, 127)
 			wantContains(t, "stderr", res.Stderr, `"no-such-command": executable file not found`)
 
-			if reported != "" && onlyCheckRun(t, fake).Conclusion != "failure" {
+			switch {
+			case reported == "":
+				if runs := fake.CheckRuns(); len(runs) != 0 {
+					t.Errorf("check runs = %+v, want none", runs)
+				}
+			case onlyCheckRun(t, fake).Conclusion != "failure":
 				t.Errorf("check runs = %+v", fake.CheckRuns())
 			}
 		})
