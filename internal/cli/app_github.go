@@ -540,6 +540,22 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 	return out
 }
 
+// recordedSecretOnly lists those in secretOnly, as the App record names
+// them.
+func (h *holderScan) recordedSecretOnly(app *ghapp.App) []string {
+	var out []string
+
+	for _, k := range app.Keys {
+		for _, holder := range h.unnamed(app, k.Fingerprint) {
+			if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, holder) }) {
+				out = append(out, holder)
+			}
+		}
+	}
+
+	return out
+}
+
 // unnamed lists those the App record says hold fingerprint, which have the
 // secret but no variable naming its key.
 func (h *holderScan) unnamed(app *ghapp.App, fingerprint string) []string {
