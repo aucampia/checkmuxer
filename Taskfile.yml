@@ -127,18 +127,24 @@ tasks:
         done
         { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
         {{shellQuote .BRANCHCOVER}} strip "$dir/cover.out" "$dir/spec.out"
+      TEST: >-
+        {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
+        {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./...
+        -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}}
+        -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
-      - '{{.GO}} build -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover'
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
+      # The build is part of the test check, which it can fail. Without the
+      # commit in the binary, go's cache of what it rewrote outlives a commit.
       # -count=1, as a cached result would leave the spec tests' coverage out.
-      - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}'
+      - '{{.CM}} sh -c {{shellQuote .TEST}}'
       - '{{.PROFILES}}'
 
   test:integration:
