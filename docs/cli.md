@@ -582,9 +582,10 @@ the key fails after the app is registered, it leaves the app `unfinished` as
 `create` does, but names the `setup` command that finishes the job. Run again
 for an owner whose app is `unfinished`, `setup` registers nothing: it finishes
 putting the key in the store as `create` does, then installs the app on the
-repository. For an `unfinished` app the store defaults to the one it was going
-to, and `none` is refused, since finishing deletes the key file. Without a
-repository it only creates the app, and `none` is refused.
+repository, even when deleting the key file failed, after which it exits 1,
+naming the file to delete. For an `unfinished` app the store defaults to the one
+it was going to, and `none` is refused, since finishing deletes the key file.
+Without a repository it only creates the app, and `none` is refused.
 
 - **`--owner ORG`**, **`--name NAME`**, **`--key-file PATH`**: as for
   `create`.
