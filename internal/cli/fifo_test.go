@@ -2,21 +2,36 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/state"
+	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
 // TestMain lets startCollector run this test binary as the collector, as
-// it runs checkmuxer.
+// it runs checkmuxer, and builds the checkmuxer the command tests run.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "collect" {
 		os.Exit(Main(os.Args[1:], Env{Stdout: os.Stdout, Stderr: os.Stderr, Lookup: os.LookupEnv, Environ: os.Environ}))
 	}
 
-	os.Exit(m.Run())
+	cleanup, err := spec.Build()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	code := m.Run()
+
+	if err := cleanup(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = max(code, 1)
+	}
+
+	os.Exit(code)
 }
 
 func TestACollectorThatCantOpenItsLogIsNeverHandedOut(t *testing.T) {
