@@ -73,6 +73,10 @@
             "automerge": true,
             "automergeStrategy": "squash",
             "platformAutomerge": true,
+            // Without a body of its own, GitHub gives an automerged commit the PR
+            // description, release notes and all. Lock file maintenance has no
+            // depName, and pinning a digest no displayFrom.
+            "commitBody": "{{#each upgrades}}{{#if depName}}{{{depName}}}: {{#if displayFrom}}{{{displayFrom}}} -> {{/if}}{{{displayTo}}}{{else}}lock file maintenance: {{{packageFile}}}{{/if}}\n{{/each}}",
             // Use "behind-base-branch" where a ruleset needs PRs to be up to
             // date with the default branch.
             "rebaseWhen": "conflicted",
