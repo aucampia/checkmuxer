@@ -111,6 +111,8 @@ tasks:
       # tar leaves reports/ out, as cp fails on a report another run replaces
       # while it copies it.
       - tar -C docs/tools/{{.TOOL}}/code --exclude=./reports -cf - . | tar -C {{.COPY | q}} -xf -
+      # tar gave it the code's mode, in place of mktemp's private one.
+      - chmod 700 {{.COPY | q}}
       - cd {{.COPY | q}} && rm -rf .task node_modules
       - task: ':example:_deps'
         if: '{{eq .TOOL "npm"}}'

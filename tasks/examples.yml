@@ -177,6 +177,8 @@ tasks:
     cmds:
       - mkdir -p {{.COPY | q}}
       - tar -C examples/{{.EXAMPLE}} --exclude=./reports -cf - . | tar -C {{.COPY | q}} -xf -
+      # tar gave it the example's mode, in place of mktemp's private one.
+      - chmod 700 {{.COPY | q}}
       - cd {{.COPY | q}} && rm -rf .gradle .task build target node_modules
       - task: _deps
         if: '{{eq .EXAMPLE "npm"}}'
