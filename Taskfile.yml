@@ -41,7 +41,7 @@ vars:
   BRANCH_REPORT: >-
     {{if .GITHUB_ACTIONS}}checkmuxer run --name coverage:branch --{{end}}
     {{.GO}} run ./tools/branchcover --profile {{shellQuote (print .COVERAGE_DIR "/merged.out")}}
-    --config .testcoverage.yml --threshold 75
+    --plan {{shellQuote (print .COVERAGE_DIR "/plan.json")}} --config .testcoverage.yml --threshold 75
     --summary-json {{shellQuote (print .COVERAGE_DIR "/branch.json")}}
   # For tools that write SARIF to stdout under Actions, which checkmuxer turns
   # into annotations.
@@ -110,8 +110,9 @@ tasks:
     vars:
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
       BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
+      PLAN: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/plan.json'
       # go splits it on spaces, but for quoted parts.
-      TOOLEXEC: '{{print "\"" .BRANCHCOVER "\" toolexec"}}'
+      TOOLEXEC: '{{print "\"" .BRANCHCOVER "\" toolexec \"--plan=" .PLAN "\""}}'
       # covdata writes an empty file when the spec tests didn't run. Each
       # checkmuxer process wrote to a directory of its own, whose files are
       # linked into SPEC_COVERDIR, which covdata reads, once nothing writes.
@@ -125,9 +126,11 @@ tasks:
         {{.GO}} tool covdata textfmt -i="$dir/spec" -o="$dir/spec.out"
         [ -s "$dir/spec.out" ] || echo 'mode: atomic' > "$dir/spec.out"
         { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
-        {{shellQuote .BRANCHCOVER}} strip "$dir/cover.out" "$dir/spec.out"
+        {{shellQuote .BRANCHCOVER}} strip --plan "$dir/plan.json" "$dir/cover.out" "$dir/spec.out"
       TEST: >-
         {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
+        {{.MISE_EXEC}} {{shellQuote .BRANCHCOVER}} prepare --plan {{shellQuote .PLAN}}
+        --build-flag=-race --build-flag=-tags=speccover ./... &&
         {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./...
         -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}}
         -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}
@@ -140,7 +143,8 @@ tasks:
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
-      # The build is part of the test check, which it can fail. Without the
+      # The build is part of the test check, which it can fail. prepare gets the
+      # flags of the tests, and of the binaries they build. Without the
       # commit in the binary, go's cache of what it rewrote outlives a commit.
       # -count=1, as a cached result would leave the spec tests' coverage out.
       - '{{.CM}} sh -c {{shellQuote .TEST}}'

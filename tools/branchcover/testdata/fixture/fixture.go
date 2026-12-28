@@ -12,8 +12,13 @@ var errFixture = errors.New("fixture")
 
 type flag bool
 
-// A constant can't be wrapped.
-const debug = true && !false
+// A constant has no branches, and can't be wrapped.
+const (
+	debug  = true && !false
+	length = 2
+)
+
+type bools [1]bool
 
 func ifNoElse(a bool) int {
 	n := 0
@@ -69,10 +74,17 @@ func count(f func() bool) int {
 func named(a, b flag) flag { return a && !b } // want: cond-true=1 cond-false=1 cond-true=0 cond-false=1
 
 func nested(xs []bool) bool {
-	return second(xs, true && xs[0]) && !xs[1] // want: cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=0 cond-false=1
+	return second(xs, true && xs[0]) && !xs[1] // want: cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=0 cond-false=1
 }
 
 func second(_ []bool, v bool) bool { return v }
+
+func received(ch chan bool, b bool) {
+	for range [1]bool{<-ch && b} { // want: loop-entered=1 cond-true=1 cond-false=0 cond-true=1 cond-false=0
+	}
+}
+
+func negated(b bool) [1]bool { return [1]bool{!b} } // want: cond-true=1 cond-false=1
 
 func either(xs []bool, _ bool) []bool { return xs }
 
@@ -182,9 +194,14 @@ func jumpedIntoLoop(n int) {
 	goto loop
 loop:
 	for i := range n { // want: loop-entered=2 loop-skipped=1
+	each:
 		for range 2 { // want: loop-entered=2
 			if i == 1 { // want: cond-true=1 cond-false=1
 				break loop
+			}
+
+			if n < 0 { // want: cond-true=0 cond-false=1
+				break each
 			}
 
 			continue loop
@@ -249,7 +266,15 @@ func evaluated(xs []bool, a, b bool) int {
 		}
 	}
 
+	for i, _ := range [1]bool{a || b} { // want: loop-entered=2 cond-true=2 cond-false=0 cond-true=0 cond-false=0
+		n += i
+	}
+
 	for range either(xs, !b) { // want: loop-entered=2 loop-skipped=0 cond-true=1 cond-false=1
+		n++
+	}
+
+	for range negated(!b) { // want: loop-entered=2 cond-true=1 cond-false=1
 		n++
 	}
 
@@ -351,19 +376,19 @@ func loops(n int) {
 	for range "ab" { // want: loop-entered=4
 	}
 
-	for range 0x0 { // want: loop-entered=0 loop-skipped=2
+	for range 0x0 {
 	}
 
 	for range [2]int{} { // want: loop-entered=4
 	}
 
-	for range [0]int{} { // want: loop-entered=0 loop-skipped=2
+	for range [0]int{} {
 	}
 
-	for range 0 { // want: loop-entered=0 loop-skipped=2
+	for range 0 {
 	}
 
-	for range []int{} { // want: loop-entered=0 loop-skipped=2
+	for range []int{} {
 	}
 
 	for range n { // want: loop-entered=3 loop-skipped=1
@@ -375,8 +400,8 @@ func loops(n int) {
 	}
 }
 
-// unevaluated has arrays Go takes only the length of, so eleven conditions that
-// aren't measured.
+// unevaluated has what Go doesn't evaluate, which would panic if it did, and
+// which has no branches.
 func unevaluated(p *bool) int {
 	n := 0
 
@@ -384,16 +409,83 @@ func unevaluated(p *bool) int {
 		n++
 	}
 
+	for _ = range bools([1]bool{!*p}) { // want: loop-entered=1
+		n++
+	}
+
+	for range map[bool][2]int{}[*p && true] { // want: loop-entered=2
+		n++
+	}
+
+	for i := range &[1]bool{*p || true} { // want: loop-entered=1
+		n += i
+	}
+
 	for range first([]bool{true}, func() bool { return p == nil && n > 0 }()) { // want: loop-entered=1 loop-skipped=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0
 		n++
 	}
 
 	n += (len)([1]bool{*p && true}) - 1
-	n += int(unsafe.Sizeof(func() bool { return !*p }())) - 1
+	n += len(bools([1]bool{*p && true}))
 	n += int((unsafe.Sizeof)(*p && second(nil, *p)))
+	n += int(unsafe.Sizeof(func() bool {
+		if *p {
+			return true
+		}
+
+		switch n {
+		case 1, 2:
+		case 3:
+		}
+
+		for range n {
+		}
+
+		return !*p
+	}()))
 	n += [...]int{len([1]bool{true && false}): n}[1]
 
 	return [...]int{len([1]flag{flag(true && false)}): n}[1]
+}
+
+// sizeOf's size is no constant, but still not evaluated.
+func sizeOf[T any](p *T, a *bool) uintptr {
+	return unsafe.Sizeof(func() T {
+		if *a && !*a {
+			return *p
+		}
+
+		return *p
+	}())
+}
+
+func constants(x bool) {
+	if debug {
+	}
+
+	if !debug || length > 3 {
+		panics()
+	}
+
+	if debug && x { // want: if-true=1 if-false=0 cond-true=1 cond-false=0
+	}
+
+	switch {
+	case debug: // want: case=1
+	}
+
+	for debug { // want: loop-entered=1
+		break
+	}
+
+	for !debug {
+	}
+
+	for range length { // want: loop-entered=2
+	}
+
+	for range length - 2 {
+	}
 }
 
 func never(a bool) {
@@ -425,13 +517,24 @@ func _(a bool) {
 	}
 }
 
-// shadowed has a variable of the name of a type its clause has, so the types
-// aren't measured.
-func shadowed(v any) {
-	switch flag := v.(type) { // want: implicit-default=0
-	case flag, string: // want: case=1
+// shadowed has variables of the names of what their clauses' types name.
+func shadowed(v any) string {
+	switch flag := v.(type) { // want: implicit-default=1
+	case int: // want: case=1
+	case flag, string: // want: case-type=0 case-type=1
 		_ = flag
 	}
+
+	switch runtime := v.(type) { // want: implicit-default=0
+	case runtime.Error, *runtime.Func: // want: case-type=0 case-type=1
+		return ""
+	case int: // want: case=1
+		v = runtime + 1
+	case string: // want: case=1
+		return runtime
+	}
+
+	return "int"
 }
 
 func anyShadowed(v interface{}, any int) int {

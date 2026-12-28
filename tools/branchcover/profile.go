@@ -4,48 +4,38 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"flag"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
+	"io"
 
-	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/cover"
 
 	"github.com/aucampia/checkmuxer/internal/atomicfile"
 )
 
-// sourceFile is a file of a profile, in the original source's positions.
-type sourceFile struct {
-	// name is the file's path in the module, with slashes.
-	name   string
-	source []byte
+// profileFile is a file of a profile, in the original source's positions.
+type profileFile struct {
+	// name is the file's as the profile gives it.
+	name string
+	// plan is nil when prepare knew of no such file.
+	plan   *filePlan
 	blocks []cover.ProfileBlock
-	// counted is whether the file has helpers, as all but generated ones do.
-	counted bool
-	// branches are those the helpers count.
-	branches []branch
+	// helpers are the counts of the plan's helpers.
+	helpers map[int]int
 }
 
 type profile struct {
 	mode  string
-	files []sourceFile
-	// names are the files' names as the profile gives them.
-	names []string
+	files []*profileFile
 }
 
 // errPlain is a file without the helpers' counts.
 var errPlain = errors.New("no condition was counted: was it built with branchcover toolexec?")
 
-// readProfile reads the profile at profilePath, of the module at root, built
-// with toolexec, taking the helpers' blocks out of it and giving the others
-// the columns they have in the original sources.
-func readProfile(root, profilePath string) (*profile, error) {
-	module, err := modulePath(root)
-	if err != nil {
-		return nil, err
-	}
-
+// readProfile reads the profile at profilePath, of a build by toolexec of p,
+// taking the helpers' blocks out of it and giving the others the columns they
+// have in the original sources.
+func readProfile(p *plan, profilePath string) (*profile, error) {
 	parsed, err := cover.ParseProfiles(profilePath)
 	if err != nil {
 		return nil, err
@@ -56,18 +46,8 @@ func readProfile(root, profilePath string) (*profile, error) {
 
 	var plain error
 
-	for _, p := range parsed {
-		name, ok := strings.CutPrefix(p.FileName, module+"/")
-		if !ok {
-			return nil, fmt.Errorf("%s: %s is outside the module %s", profilePath, p.FileName, module)
-		}
-
-		source, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil {
-			return nil, err
-		}
-
-		file, err := newSourceFile(name, source, p.Blocks)
+	for _, of := range parsed {
+		file, err := readFile(p.Files[of.FileName], of)
 		if errors.Is(err, errPlain) {
 			plain = cmp.Or(plain, err)
 
@@ -78,10 +58,9 @@ func readProfile(root, profilePath string) (*profile, error) {
 			return nil, err
 		}
 
-		counted = counted || file.counted
-		result.mode = p.Mode
+		counted = counted || len(file.helpers) > 0
+		result.mode = of.Mode
 		result.files = append(result.files, file)
-		result.names = append(result.names, p.FileName)
 	}
 
 	// Not errPlain, as the profile isn't one of a plain build.
@@ -92,71 +71,109 @@ func readProfile(root, profilePath string) (*profile, error) {
 	return result, plain
 }
 
-func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sourceFile, error) {
-	result, err := rewrite(name, source)
-	if err != nil {
-		return sourceFile{}, err
+func readFile(planned *filePlan, of *cover.Profile) (*profileFile, error) {
+	file := &profileFile{name: of.FileName, plan: planned, helpers: map[int]int{}}
+
+	if planned == nil || planned.Helpers == 0 {
+		file.blocks = of.Blocks
+
+		return file, nil
 	}
 
-	file := sourceFile{name: name, source: source, counted: result.helpers > 0}
-	helpers := map[int]int{}
 	stamp := [2]int{}
 
-	for _, b := range blocks {
-		if b.StartLine > result.lines {
-			helper := b.StartLine - result.lines - 1
+	for _, b := range of.Blocks {
+		if b.StartLine > planned.Lines {
+			helper := b.StartLine - planned.Lines - 1
 
-			helpers[helper] = b.Count
-			if helper == result.helpers-1 {
+			file.helpers[helper] = b.Count
+			if helper == planned.Helpers-1 {
 				stamp = [2]int{b.StartCol, b.EndCol}
 			}
 
 			continue
 		}
 
-		b.StartCol = result.originalColumn(b.StartLine, b.StartCol)
-		b.EndCol = result.originalColumn(b.EndLine, b.EndCol)
+		b.StartCol = planned.originalColumn(b.StartLine, b.StartCol)
+		b.EndCol = planned.originalColumn(b.EndLine, b.EndCol)
 		file.blocks = append(file.blocks, b)
 	}
 
-	if len(helpers) == 0 && result.helpers > 0 {
-		return sourceFile{}, fmt.Errorf("%s: %w", name, errPlain)
+	if len(file.helpers) == 0 {
+		return nil, fmt.Errorf("%s: %w", of.FileName, errPlain)
 	}
 
-	if len(helpers) != result.helpers || stamp != result.stamp {
-		return sourceFile{}, fmt.Errorf("%s has changed since the profile was made: run the tests again", name)
-	}
-
-	for _, b := range result.branches {
-		if b.helper < 0 {
-			file.branches = append(file.branches, branch{file: name, line: b.line, kind: b.kind, detail: b.detail, unmeasured: true})
-
-			continue
-		}
-
-		count := helpers[b.helper]
-		if b.minus >= 0 {
-			count -= helpers[b.minus]
-		}
-
-		file.branches = append(file.branches, branch{file: name, line: b.line, kind: b.kind, detail: b.detail, count: count})
+	if len(file.helpers) != planned.Helpers || stamp != planned.Stamp {
+		return nil, fmt.Errorf("%s: the profile is of a build with another plan: run branchcover prepare, and the tests, again", of.FileName)
 	}
 
 	return file, nil
 }
 
-// strip rewrites each profile as a build without toolexec would give it, and
-// leaves one of such a build as it is. It writes none before it has read all, as
-// task test runs it again on the same profiles when it fails.
-func strip(root string, paths []string) error {
-	if len(paths) == 0 {
+// originalColumn maps a column of the rewritten source back to the original.
+func (f *filePlan) originalColumn(line, col int) int {
+	added := 0
+
+	for _, ins := range f.Insertions {
+		if ins.Line != line {
+			continue
+		}
+
+		if col < ins.Col+added+ins.Size {
+			return min(col-added, ins.Col)
+		}
+
+		added += ins.Size
+	}
+
+	return col - added
+}
+
+// firstIn returns the count of the first block to start in s, where the code
+// there is entered. An empty body or clause has a block of no statements.
+func (f *profileFile) firstIn(s *span) (int, bool) {
+	found, count := false, 0
+
+	var earliest position
+
+	for _, b := range f.blocks {
+		start := position{b.StartLine, b.StartCol}
+		if s.First.compare(start) <= 0 && start.compare(s.Last) <= 0 && (!found || start.compare(earliest) < 0) {
+			found, count, earliest = true, b.Count, start
+		}
+	}
+
+	return count, found
+}
+
+func stripCommand(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("branchcover strip", flag.ContinueOnError)
+	planPath := flags.String("plan", "", "the plan the profiles' builds used")
+
+	if done, err := parseFlags(flags, args, out); done || err != nil {
+		return err
+	}
+
+	if flags.NArg() == 0 {
 		return errors.New("strip: no profile given")
 	}
 
+	p, err := readPlan(*planPath)
+	if err != nil {
+		return err
+	}
+
+	return strip(p, flags.Args())
+}
+
+// strip rewrites each profile as a build without toolexec would give it, and
+// leaves one of such a build as it is. It writes none before it has read all, as
+// task test runs it again on the same profiles when it fails.
+func strip(p *plan, paths []string) error {
 	stripped := map[string][]byte{}
 
 	for _, profilePath := range paths {
-		p, err := readProfile(root, profilePath)
+		read, err := readProfile(p, profilePath)
 		if errors.Is(err, errPlain) {
 			continue
 		}
@@ -167,12 +184,12 @@ func strip(root string, paths []string) error {
 
 		var out bytes.Buffer
 
-		fmt.Fprintf(&out, "mode: %s\n", p.mode)
+		fmt.Fprintf(&out, "mode: %s\n", read.mode)
 
-		for i, file := range p.files {
+		for _, file := range read.files {
 			for _, b := range file.blocks {
 				fmt.Fprintf(&out, "%s:%d.%d,%d.%d %d %d\n",
-					p.names[i], b.StartLine, b.StartCol, b.EndLine, b.EndCol, b.NumStmt, b.Count)
+					file.name, b.StartLine, b.StartCol, b.EndLine, b.EndCol, b.NumStmt, b.Count)
 			}
 		}
 
@@ -186,17 +203,4 @@ func strip(root string, paths []string) error {
 	}
 
 	return nil
-}
-
-func modulePath(root string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return "", err
-	}
-
-	if module := modfile.ModulePath(data); module != "" {
-		return module, nil
-	}
-
-	return "", errors.New("go.mod names no module")
 }

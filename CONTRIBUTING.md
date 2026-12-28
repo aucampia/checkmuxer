@@ -81,24 +81,27 @@ each way, whether each condition, those within `&&`, `||` and `!` included, was
 both true and false, and whether each value or type of a `case` matched. An `if`
 of a single condition counts once, by its condition.
 
-`task test` builds with it as Go's `-toolexec`. It adds what counts these to the
-copies of the sources that `go tool cover` reads, and never changes the sources
-themselves. The counts it adds are taken out of `cover.out` and `spec.out`, so
-statement coverage is as without it. The percentages `go test` itself prints
-have them in, and so are lower. Taking them out needs the sources as they were
-built, so `task test` fails when one is changed while it runs.
+`task test` first has it type-check the packages and plan what to add to count
+these, and then builds with it as Go's `-toolexec`, which adds that to the
+copies of the sources that `go tool cover` reads. It never changes the sources
+themselves, and a source changed after the plan was made fails the build. The
+counts it adds are taken out of `cover.out` and `spec.out`, so statement
+coverage is as without it. The percentages `go test` itself prints have them in,
+and so are lower.
 
 The calls it adds can keep Go from inlining a function, so a test of how much
 one allocates, as with `testing.AllocsPerRun`, can fail under `task test` only.
 
+What can go only one way isn't counted: a condition that is a constant, a loop
+over a constant, an array or a literal, and what Go doesn't evaluate, such as
+the argument of `unsafe.Sizeof`.
+
 It can't tell everything:
 
 - A `case` value whose comparison panics looks as if it matched.
-- What is listed as not measured isn't in the total: a condition within `&&`,
-  `||` or `!` in the argument of `len` or `cap`, or in what a `range` is over,
-  when counting it could change what the code does; one in `unsafe.Sizeof` and
-  the like; and a type of a `case` of several that has the name of the
-  `switch`'s variable.
+- A loop that always runs for a reason that isn't in its `range`, as in
+  `for i := 0; i < 3; i++`, is listed as never skipped.
+- Generated files are left out.
 - A file for another system, such as `scope_darwin.go` on Linux, isn't
   counted.
 - A checkmuxer killed before it exits loses its counts, so what it ran can

@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,14 +53,46 @@ func buildTool(t *testing.T) string {
 	return tool
 }
 
-// runFixture runs the fixture's tests under real go test and cover, with
-// extra arguments, and returns the profile they wrote.
-func runFixture(t *testing.T, args ...string) string {
+// plans prepares the module at dir, and returns its plan and the file it is in.
+func plans(t *testing.T, dir string) (*plan, string) {
 	t.Helper()
 
-	return runModule(t, fixture, args...)
+	p, err := prepare(t.Context(), dir, nil, []string{"./..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return p, writePlan(t, p)
 }
 
+func writePlan(t *testing.T, p *plan) string {
+	t.Helper()
+
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	planPath := filepath.Join(t.TempDir(), "the plan.json")
+	writeFile(t, planPath, string(data))
+
+	return planPath
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runModule runs a module's tests under real go test and cover, with extra
+// arguments, and returns the profile they wrote.
 func runModule(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 
@@ -69,7 +106,9 @@ func runModule(t *testing.T, dir string, args ...string) string {
 	return profile
 }
 
-func toolExecFlag(tool string) string { return fmt.Sprintf("-toolexec='%s' toolexec", tool) }
+func toolExecFlag(tool, planPath string) string {
+	return fmt.Sprintf("-toolexec='%s' toolexec '--plan=%s'", tool, planPath)
+}
 
 // wantBranches reads the fixture's want comments, as line: kind=count.
 func wantBranches(t *testing.T) []string {
@@ -97,30 +136,21 @@ func wantBranches(t *testing.T) []string {
 // branchcover: that a Go release changes neither how cover is run nor where
 // its blocks start and end.
 func TestEveryBranchKind(t *testing.T) {
-	branches, err := measure(fixture, runFixture(t, toolExecFlag(buildTool(t))), nil)
+	p, planPath := plans(t, fixture)
+
+	branches, err := measure(p, runModule(t, fixture, toolExecFlag(buildTool(t), planPath)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var got, unmeasured []string
+	var got []string
 
 	for _, b := range branches {
-		if b.file != "fixture.go" {
-			t.Errorf("unexpected branch in %s", b.file)
-		}
-
-		if b.unmeasured {
-			unmeasured = append(unmeasured, b.kind)
-
-			continue
+		if b.file != "fixture.go" || b.unmeasured {
+			t.Errorf("unexpected branch: %+v", b)
 		}
 
 		got = append(got, fmt.Sprintf("%d: %s=%d", b.line, b.kind, b.count))
-	}
-
-	// Those in unevaluated and shadowed.
-	if !slices.Equal(unmeasured, append(slices.Repeat([]string{"cond"}, 11), "case-type", "case-type")) {
-		t.Errorf("not measured: %q", unmeasured)
 	}
 
 	want := wantBranches(t)
@@ -147,8 +177,10 @@ func TestStripGivesThePlainProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stripped, plain := runModule(t, dir, toolExecFlag(buildTool(t))), runModule(t, dir)
-	if err := strip(dir, []string{stripped}); err != nil {
+	p, planPath := plans(t, dir)
+
+	stripped, plain := runModule(t, dir, toolExecFlag(buildTool(t), planPath)), runModule(t, dir)
+	if err := strip(p, []string{stripped}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -170,13 +202,15 @@ func sortedLines(t *testing.T, path string) []string {
 }
 
 func TestAPlainBuildIsRefused(t *testing.T) {
-	profile := runFixture(t)
-	if _, err := measure(fixture, profile, nil); !errors.Is(err, errPlain) {
+	p, _ := plans(t, fixture)
+
+	profile := runModule(t, fixture)
+	if _, err := measure(p, profile, nil); !errors.Is(err, errPlain) {
 		t.Errorf("measuring a build without toolexec: %v", err)
 	}
 
 	before := sortedLines(t, profile)
-	if err := strip(fixture, []string{profile}); err != nil {
+	if err := strip(p, []string{profile}); err != nil {
 		t.Errorf("stripping it: %v", err)
 	}
 
@@ -190,67 +224,56 @@ func TestAPlainBuildIsRefused(t *testing.T) {
 func TestAnotherCoverIsRunAsItIs(t *testing.T) {
 	args := []string{"-new-flag", "x", "a.go"}
 
-	got, _, err := rewriteArgs(args)
+	got, _, err := rewriteArgs(&plan{}, args)
 	if err != nil || !slices.Equal(got, args) {
 		t.Errorf("got %q, %v; want %q", got, err, args)
 	}
 }
 
 func TestToolFailureKeepsItsExitCode(t *testing.T) {
-	err := toolexec(context.Background(), []string{"sh", "-c", "exit 3"})
+	err := toolexec(t.Context(), []string{"sh", "-c", "exit 3"}, io.Discard)
 	if exit, ok := errors.AsType[exitError](err); !ok || exit.code != 3 {
 		t.Errorf("got %v, want exit status 3", err)
 	}
 }
 
-// module writes a module whose one package has an if that was only true, and
-// a profile of it.
-func module(t *testing.T) (root, profile string) {
+// module writes a module whose two packages have an if that was only true, and
+// returns its plan, a profile of it and a config that excludes the second.
+func module(t *testing.T) (p *plan, profile, config string) {
 	t.Helper()
 
-	root = t.TempDir()
+	root := t.TempDir()
 	source := "package p\n\nfunc f(a bool) {\n\tif a {\n\t\treturn\n\t}\n}\n"
 
-	files := map[string]string{
-		"go.mod":     "module example.com/m // Deprecated: a comment is allowed.\n",
-		"p/p.go":     source,
-		"q/q.go":     source,
-		"config.yml": "threshold:\n  total: 80\nexclude:\n  paths:\n    - ^q/\n",
-	}
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/m // Deprecated: a comment is allowed.\n")
+	writeFile(t, filepath.Join(root, "p", "p.go"), source)
+	writeFile(t, filepath.Join(root, "q", "q.go"), source)
 
-	files["profile"] = "mode: atomic\n"
-	for _, name := range []string{"p/p.go", "q/q.go"} {
-		result, err := rewrite(name, []byte(source))
-		if err != nil {
-			t.Fatal(err)
-		}
+	p, _ = plans(t, root)
+	blocks := "mode: atomic\n"
 
+	for _, name := range []string{"example.com/m/p/p.go", "example.com/m/q/q.go"} {
 		// The if's block, as wide as the wrapped condition makes it, its
 		// body's, and the helpers' for true and false and the stamp.
-		stamp := fmt.Sprintf("F:10.%d,10.%d 1 0\n", result.stamp[0], result.stamp[1])
-		files["profile"] += strings.ReplaceAll("F:4.2,4.90 1 2\nF:5.3,5.9 1 2\nF:8.1,8.2 1 2\nF:9.1,9.2 1 0\n"+stamp, "F", "example.com/m/"+name)
+		stamp := p.Files[name].Stamp
+		blocks += strings.ReplaceAll(fmt.Sprintf(
+			"F:4.2,4.90 1 2\nF:5.3,5.9 1 2\nF:8.1,8.2 1 2\nF:9.1,9.2 1 0\nF:10.%d,10.%d 1 0\n", stamp[0], stamp[1]), "F", name)
 	}
 
-	for name, content := range files {
-		path := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	profile, config = filepath.Join(root, "profile"), filepath.Join(root, "config.yml")
+	writeFile(t, profile, blocks)
+	writeFile(t, config, "threshold:\n  total: 80\nexclude:\n  paths:\n    - ^q/\n")
 
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	return root, filepath.Join(root, "profile")
+	return p, profile, config
 }
 
 func TestReport(t *testing.T) {
-	root, profile := module(t)
-	config, summaryPath := filepath.Join(root, "config.yml"), filepath.Join(root, "summary.json")
+	p, profile, config := module(t)
+	planPath, summaryPath := writePlan(t, p), filepath.Join(t.TempDir(), "summary.json")
+	args := []string{"--plan", planPath, "--profile", profile, "--config"}
 
 	var out bytes.Buffer
-	if err := report(root, []string{"--profile", profile, "--config", config, "--threshold", "50", "--summary-json", summaryPath}, &out); err != nil {
+	if err := report(append(args, config, "--threshold", "50", "--summary-json", summaryPath), &out); err != nil {
 		t.Fatal(err)
 	}
 
@@ -277,25 +300,27 @@ Total branch coverage: 50.0% (1/2)
 		t.Errorf("summary: %+v", got)
 	}
 
-	if err := report(root, []string{"--profile", profile, "--config", config, "--threshold", "50.1"}, &out); err == nil {
+	if err := report(append(args, config, "--threshold", "50.1"), &out); err == nil {
 		t.Error("passed below the threshold")
 	}
 
-	if err := report(root, []string{"--profile", profile, "--config", filepath.Join(root, "none.yml")}, &out); !errors.Is(err, fs.ErrNotExist) {
+	if err := report(append(args, config, "extra", "--threshold", "99"), &out); err == nil {
+		t.Error("the threshold after an unexpected argument was ignored")
+	}
+
+	if err := report(append(args, filepath.Join(t.TempDir(), "none.yml")), &out); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a config that isn't there: %v", err)
 	}
 }
 
 func TestAnEmptyProfileFails(t *testing.T) {
-	root, _ := module(t)
+	p, _, _ := module(t)
 
-	empty := filepath.Join(root, "empty")
-	if err := os.WriteFile(empty, []byte("mode: atomic\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	empty := filepath.Join(t.TempDir(), "empty")
+	writeFile(t, empty, "mode: atomic\n")
 
 	var out bytes.Buffer
-	if err := report(root, []string{"--profile", empty}, &out); err == nil {
+	if err := report([]string{"--plan", writePlan(t, p), "--profile", empty}, &out); err == nil {
 		t.Error("a profile with no branches passed")
 	}
 
@@ -305,40 +330,69 @@ func TestAnEmptyProfileFails(t *testing.T) {
 }
 
 func TestASetProfileIsRefused(t *testing.T) {
-	root, profile := module(t)
+	p, profile, _ := module(t)
 
 	data, err := os.ReadFile(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	set := bytes.Replace(data, []byte("mode: atomic"), []byte("mode: set"), 1)
-	if err := os.WriteFile(profile, set, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, profile, strings.Replace(string(data), "mode: atomic", "mode: set", 1))
 
-	if _, err := measure(root, profile, nil); err == nil {
+	if _, err := measure(p, profile, nil); err == nil {
 		t.Error("a profile of mode set was measured")
 	}
 }
 
-func TestAChangedSourceIsRefused(t *testing.T) {
-	root, profile := module(t)
-	path := filepath.Join(root, "p", "p.go")
+func TestAProfileOfAnotherPlanIsRefused(t *testing.T) {
+	p, profile, _ := module(t)
+	p.Files["example.com/m/p/p.go"].Stamp[1]++
 
-	source, err := os.ReadFile(path)
+	if _, err := measure(p, profile, nil); err == nil || errors.Is(err, errPlain) {
+		t.Errorf("got %v, want an error about the plan", err)
+	}
+}
+
+func TestAFileThatIsNotInThePlanIsListed(t *testing.T) {
+	p, profile, _ := module(t)
+
+	data, err := os.ReadFile(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Each needs as many counts as before, and the last has as many lines.
-	for _, edit := range [][2]string{{"\n\n", "\n"}, {"if a", "if !a"}} {
-		if err := os.WriteFile(path, bytes.Replace(source, []byte(edit[0]), []byte(edit[1]), 1), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	unknown := "example.com/m/p/p.y:1.1,2.2 1 1\n"
+	writeFile(t, profile, string(data)+unknown)
 
-		if _, err := measure(root, profile, nil); err == nil {
-			t.Errorf("a profile from before %q became %q was measured", edit[0], edit[1])
+	branches, err := measure(p, profile, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Contains(branches, branch{file: "p/p.y", line: 1, kind: "file", unmeasured: true}) {
+		t.Errorf("p.y isn't listed: %+v", branches)
+	}
+
+	if err := strip(p, []string{profile}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Contains(sortedLines(t, profile), unknown) {
+		t.Error("stripping the profile lost p.y")
+	}
+}
+
+// TestToolexecRefusesWhatWasNotPrepared has a source that changed or that
+// prepare didn't see fail the build, rather than go uncounted.
+func TestToolexecRefusesWhatWasNotPrepared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "p.go")
+	writeFile(t, path, "package p\n")
+
+	args := []string{"-outfilelist", filepath.Join(t.TempDir(), "list"), path}
+
+	for _, p := range []*plan{{}, {Files: map[string]*filePlan{"p.go": {Path: path, Hash: hash(nil)}}}} {
+		if _, _, err := rewriteArgs(p, args); err == nil || !strings.Contains(err.Error(), path) {
+			t.Errorf("got %v, want an error naming %s", err, path)
 		}
 	}
 }
@@ -354,13 +408,6 @@ func TestMarkVersion(t *testing.T) {
 	}
 }
 
-func TestAnUnexpectedArgumentFails(t *testing.T) {
-	root, profile := module(t)
-	if err := report(root, []string{"--profile", profile, "extra", "--threshold", "99"}, &bytes.Buffer{}); err == nil {
-		t.Error("the threshold after an unexpected argument was ignored")
-	}
-}
-
 func TestAMissedBranchIsOneLine(t *testing.T) {
 	var out bytes.Buffer
 
@@ -371,20 +418,44 @@ func TestAMissedBranchIsOneLine(t *testing.T) {
 	}
 }
 
-func TestASyntaxErrorNamesItsFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "main.go")
-	if err := os.WriteFile(path, []byte("package p\n\nfunc f(\n"), 0o600); err != nil {
+// TestErrorsInTheSourceNameTheirFile has an error of the source, or of its types,
+// fail prepare.
+func TestErrorsInTheSourceNameTheirFile(t *testing.T) {
+	for _, source := range []string{"package p\n\nfunc f(\n", "package p\n\nvar x int = true\n"} {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "go.mod"), "module m\n")
+		writeFile(t, filepath.Join(dir, "p.go"), source)
+
+		if _, err := prepare(t.Context(), dir, nil, []string{"."}); err == nil || !strings.Contains(err.Error(), "p.go:3") {
+			t.Errorf("%q: got %v, want an error at p.go:3", source, err)
+		}
+	}
+}
+
+func TestPrepareReadsTheBuildFlags(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module m\n")
+	writeFile(t, filepath.Join(dir, "p.go"), "package p\n")
+	writeFile(t, filepath.Join(dir, "tagged.go"), "//go:build tagged\n\npackage p\n")
+	t.Chdir(dir)
+
+	planPath := filepath.Join(dir, "plan.json")
+	if err := run(t.Context(), []string{"prepare", "--plan", planPath, "--build-flag=-tags=tagged", "."}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
-	_, _, err := rewriteArgs([]string{"-outfilelist", filepath.Join(t.TempDir(), "list"), path})
-	if err == nil || !strings.HasPrefix(err.Error(), path+":") {
-		t.Errorf("got %v, want an error at %s", err, path)
+	p, err := readPlan(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := slices.Sorted(maps.Keys(p.Files)), []string{"m/p.go", "m/tagged.go"}; !slices.Equal(got, want) || p.Module != "m" {
+		t.Errorf("got %q of module %q, want %q", got, p.Module, want)
 	}
 }
 
 func TestAPartlyPlainProfileIsRefused(t *testing.T) {
-	root, profile := module(t)
+	p, profile, _ := module(t)
 
 	data, err := os.ReadFile(profile)
 	if err != nil {
@@ -401,7 +472,7 @@ func TestAPartlyPlainProfileIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := strip(root, []string{profile}); err == nil || !strings.Contains(err.Error(), "q/q.go") {
+	if err := strip(p, []string{profile}); err == nil || !strings.Contains(err.Error(), "q/q.go") {
 		t.Errorf("got %v, want an error naming q/q.go", err)
 	}
 }
@@ -417,26 +488,32 @@ func TestPercentagesAreRoundedDown(t *testing.T) {
 	}
 }
 
-func TestHelpAndAMissingProfile(t *testing.T) {
-	var out bytes.Buffer
-	if err := report(".", []string{"-h"}, &out); err != nil || !strings.Contains(out.String(), "-threshold") {
-		t.Errorf("-h: got %v and %q", err, &out)
+func TestHelpAndMissingFlags(t *testing.T) {
+	for _, command := range []string{"", "prepare", "strip", "toolexec"} {
+		args := strings.Fields(command)
+		if err := run(t.Context(), append(args, "-h"), io.Discard); err != nil {
+			t.Errorf("%s -h: %v", command, err)
+		}
 	}
 
-	if err := report(".", nil, &out); err == nil || !strings.Contains(err.Error(), "--profile") {
-		t.Errorf("without a profile: got %v", err)
+	for want, args := range map[string][]string{
+		"--profile": {}, "--plan": {"--profile", "x"}, "--plan is": {"prepare", "."}, "--plan is required": {"strip", "x"}, "no profile": {"strip"}, "no tool": {"toolexec"},
+	} {
+		if err := run(t.Context(), args, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %q in it", args, err, want)
+		}
 	}
 }
 
 func TestAFailedStripChangesNothing(t *testing.T) {
-	root, profile := module(t)
+	p, profile, _ := module(t)
 
 	before, err := os.ReadFile(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := strip(root, []string{profile, filepath.Join(root, "missing")}); err == nil {
+	if err := strip(p, []string{profile, filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Error("a missing profile was stripped")
 	}
 
@@ -472,45 +549,72 @@ func TestAnotherLineDirectiveFails(t *testing.T) {
 	}
 }
 
+// planSource plans a file of source, which can import only unsafe.
+func planSource(t *testing.T, source string) (*filePlan, error) {
+	t.Helper()
+
+	fset := token.NewFileSet()
+
+	file, err := parser.ParseFile(fset, "p.go", source, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs:  map[*ast.Ident]types.Object{},
+		Uses:  map[*ast.Ident]types.Object{},
+	}
+	if _, err := (&types.Config{Importer: importer.Default()}).Check("p", fset, []*ast.File{file}, info); err != nil {
+		t.Fatal(err)
+	}
+
+	return planFile(fset, file, []byte(source), info)
+}
+
 func TestUnsafeUnderAnotherName(t *testing.T) {
 	for _, c := range []struct{ name, function string }{
 		{"", "unsafe.Sizeof"}, {"u ", "u.Alignof"}, {". ", "Sizeof"}, {"_ \"unsafe\"; import ", "unsafe.Sizeof"},
 	} {
-		source := fmt.Sprintf("package p\n\nimport %s\"unsafe\"\n\nfunc f(a, b bool) uintptr { return %s(a && b) }\n", c.name, c.function)
-
-		result, err := rewrite("p.go", []byte(source))
+		planned, err := planSource(t, fmt.Sprintf(
+			"package p\n\nimport %s\"unsafe\"\n\nfunc f(a, b bool) uintptr { return %s(a && b) }\n", c.name, c.function))
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(result.branches) != 2 || result.branches[0].helper >= 0 || result.branches[1].helper >= 0 {
-			t.Errorf("%s: got %+v, want two conditions not measured", c.function, result.branches)
+		if len(planned.Branches) != 0 {
+			t.Errorf("%s: got %+v, want no branches", c.function, planned.Branches)
 		}
 	}
 }
 
 func TestALineDirectiveIsRefused(t *testing.T) {
 	for _, directive := range []string{"//line other.y:100\n", "/*line other.y:100:1*/"} {
-		if _, err := rewrite("p.go", []byte("package p\n\nfunc f() {\n"+directive+"}\n")); err == nil || !strings.Contains(err.Error(), "p.go:4") {
+		if _, err := planSource(t, "package p\n\nfunc f() {\n"+directive+"}\n"); err == nil || !strings.Contains(err.Error(), "p.go:4") {
 			t.Errorf("%q: got %v, want an error at p.go:4", directive, err)
+		}
+
+		// Unless it is a generator's.
+		if _, err := planSource(t, "// Code generated by x. DO NOT EDIT.\n\npackage p\n\nfunc f() {\n"+directive+"}\n"); err != nil {
+			t.Errorf("%q, generated: %v", directive, err)
 		}
 	}
 }
 
-func TestTheStampIsOfMostOfTheHash(t *testing.T) {
+func TestTheStampTellsSourcesApart(t *testing.T) {
 	seen := map[[2]int]int{}
 
 	for i := range 3000 {
-		result, err := rewrite("p.go", fmt.Appendf(nil, "package p\n\nfunc f(a int) bool { return a == %d && true }\n", i))
+		planned, err := planSource(t, fmt.Sprintf("package p\n\nfunc f(a int, b bool) bool { return a == %d && b }\n", i))
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if other, ok := seen[result.stamp]; ok {
+		if other, ok := seen[planned.Stamp]; ok {
 			t.Fatalf("the sources with %d and %d have the same stamp", other, i)
 		}
 
-		seen[result.stamp] = i
+		seen[planned.Stamp] = i
 	}
 }
 
@@ -531,7 +635,7 @@ func TestOneLine(t *testing.T) {
 
 func TestACommentLikeALineDirectiveIsAccepted(t *testing.T) {
 	for _, comment := range []string{"//line up the values below\n", "/*line up*/\n", "\t//line other.y:100\n"} {
-		if _, err := rewrite("p.go", []byte("package p\n\nfunc f() {\n"+comment+"}\n")); err != nil {
+		if _, err := planSource(t, "package p\n\nfunc f() {\n"+comment+"}\n"); err != nil {
 			t.Errorf("%q: %v", comment, err)
 		}
 	}
@@ -546,24 +650,24 @@ func f(v interface{}, a bool) {
 	}
 
 	switch v.(type) {
-	case error, fmt.Stringer:
+	case error, interface{ F() }:
 	}
 
 	switch {
 	case a && a:
 	}
 
-	for range v {
+	for a {
 	}
 }
 `
 
-	result, err := rewrite("p.go", []byte(source))
+	planned, err := planSource(t, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	added := finishMarkers(string(result.source))
+	added := finishMarkers(string(planned.Rewritten))
 	for _, name := range []string{"int", "any", "true", "false", "nil"} {
 		if regexp.MustCompile(`\b` + name + `\b`).MatchString(added) {
 			t.Errorf("%s is named in\n%s", name, added)

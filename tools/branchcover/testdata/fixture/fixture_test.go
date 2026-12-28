@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -42,6 +43,10 @@ func TestFixture(t *testing.T) {
 	<-ch
 	selects(ch)
 
+	bools := make(chan bool, 1)
+	bools <- true
+	received(bools, true)
+
 	fallenInto(true, false)
 	fallenIntoNil(func() {})
 	nilTwice(func() {})
@@ -59,7 +64,13 @@ func TestFixture(t *testing.T) {
 	predeclaredShadowed(0)
 	notShadowed(struct{ x int }{})
 	anyShadowed(1, 1)
-	shadowed("")
+
+	if shadowed("s") != "s" || shadowed(1) != "int" || shadowed(&runtime.Func{}) != "" {
+		t.Error("shadowed")
+	}
+
+	constants(true)
+	sizeOf(new(int), nil)
 	evaluated([]bool{true}, true, true)
 	evaluated([]bool{true}, true, false)
 	sameLabels(1)

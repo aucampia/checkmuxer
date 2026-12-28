@@ -3,9 +3,6 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
 	"maps"
 	"os"
@@ -13,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -63,30 +61,47 @@ func readExclusions(configPath string) ([]*regexp.Regexp, error) {
 
 // measure returns every branch of the files in the profile but those
 // excluded, sorted.
-func measure(root, profilePath string, excluded []*regexp.Regexp) ([]branch, error) {
-	p, err := readProfile(root, profilePath)
+func measure(p *plan, profilePath string, excluded []*regexp.Regexp) ([]branch, error) {
+	read, err := readProfile(p, profilePath)
 	if err != nil {
 		return nil, err
 	}
 
 	// Some branches are told from the difference of two counts.
-	if p.mode == "set" {
+	if read.mode == "set" {
 		return nil, fmt.Errorf("%s: mode set doesn't count: build with -covermode=atomic", profilePath)
 	}
 
 	var branches []branch
 
-	for _, file := range p.files {
-		if slices.ContainsFunc(excluded, func(re *regexp.Regexp) bool { return re.MatchString(file.name) }) {
+	for _, file := range read.files {
+		name := strings.TrimPrefix(file.name, p.Module+"/")
+		if slices.ContainsFunc(excluded, func(re *regexp.Regexp) bool { return re.MatchString(name) }) {
 			continue
 		}
 
-		found, err := fileBranches(file)
-		if err != nil {
-			return nil, err
+		if file.plan == nil {
+			// Such as one that a generated file's line directives name.
+			branches = append(branches, branch{file: name, line: 1, kind: "file", unmeasured: true})
+
+			continue
 		}
 
-		branches = append(branches, found...)
+		for _, planned := range file.plan.Branches {
+			b := branch{file: name, line: planned.Line, kind: planned.Kind, detail: planned.Detail}
+
+			if planned.Block != nil {
+				count, ok := file.firstIn(planned.Block)
+				b.count, b.unmeasured = count, !ok
+			} else {
+				b.count = file.helpers[planned.Helper]
+				if planned.Minus >= 0 {
+					b.count -= file.helpers[planned.Minus]
+				}
+			}
+
+			branches = append(branches, b)
+		}
 	}
 
 	slices.SortStableFunc(branches, func(a, b branch) int {
@@ -94,148 +109,6 @@ func measure(root, profilePath string, excluded []*regexp.Regexp) ([]branch, err
 	})
 
 	return branches, nil
-}
-
-type measurer struct {
-	fset     *token.FileSet
-	file     sourceFile
-	branches []branch
-}
-
-func fileBranches(file sourceFile) ([]branch, error) {
-	fset := token.NewFileSet()
-
-	parsed, err := parser.ParseFile(fset, file.name, file.source, parser.ParseComments)
-	if err != nil {
-		return nil, err
-	}
-
-	// Generated files aren't rewritten, and aren't ours to cover.
-	if ast.IsGenerated(parsed) {
-		return nil, nil
-	}
-
-	m := &measurer{fset: fset, file: file, branches: file.branches}
-
-	ast.Inspect(parsed, func(node ast.Node) bool {
-		switch n := node.(type) {
-		case *ast.FuncDecl:
-			return !isBlank(n)
-		case *ast.SwitchStmt:
-			m.clauses(n.Body, func(c *ast.CaseClause) bool { return n.Tag == nil || len(c.List) > 1 && !onlyNil(n) })
-		case *ast.TypeSwitchStmt:
-			m.clauses(n.Body, func(c *ast.CaseClause) bool { return len(c.List) > 1 && !namesBound(n, c) })
-		case *ast.SelectStmt:
-			m.clauses(n.Body, nil)
-		case *ast.ForStmt:
-			// The counts of a single condition say whether the body ran.
-			if n.Cond == nil || !isSingle(n.Cond) {
-				m.loop(n.For, n.Body)
-			}
-		case *ast.RangeStmt:
-			m.loop(n.For, n.Body)
-		}
-
-		return true
-	})
-
-	return m.branches, nil
-}
-
-// add records a branch, as not measured when no block gave its count.
-func (m *measurer) add(pos token.Pos, kind string, count int, measured bool) {
-	m.branches = append(m.branches, branch{
-		file: m.file.name, line: m.fset.PositionFor(pos, false).Line, kind: kind, count: count, unmeasured: !measured,
-	})
-}
-
-// clauses measures each clause but those counted, whose values' or
-// types' counts say whether they were taken.
-func (m *measurer) clauses(body *ast.BlockStmt, counted func(*ast.CaseClause) bool) {
-	fallenInto := false
-
-	for _, stmt := range body.List {
-		var colon token.Pos
-
-		covered := false
-
-		switch c := stmt.(type) {
-		case *ast.CaseClause:
-			colon = c.Colon
-			// A clause fallen into is entered without its values.
-			covered = c.List != nil && counted(c) && !fallenInto
-			fallenInto = fallsThrough(c.Body)
-		case *ast.CommClause:
-			colon = c.Colon
-		}
-
-		if !covered {
-			count, ok := m.firstIn(colon, stmt.End())
-			m.add(stmt.Pos(), "case", count, ok)
-		}
-	}
-}
-
-// fallsThrough reports whether statements, a clause's, end in a fallthrough,
-// which can have labels, and empty statements after it.
-func fallsThrough(statements []ast.Stmt) bool {
-	for _, stmt := range slices.Backward(statements) {
-		for {
-			labeled, ok := stmt.(*ast.LabeledStmt)
-			if !ok {
-				break
-			}
-
-			stmt = labeled.Stmt
-		}
-
-		if _, ok := stmt.(*ast.EmptyStmt); ok {
-			continue
-		}
-
-		last, ok := stmt.(*ast.BranchStmt)
-
-		return ok && last.Tok == token.FALLTHROUGH
-	}
-
-	return false
-}
-
-// loop measures whether a loop's body ran.
-func (m *measurer) loop(keyword token.Pos, body *ast.BlockStmt) {
-	count, ok := m.firstIn(body.Lbrace, body.Rbrace)
-	m.add(keyword, "loop-entered", count, ok)
-}
-
-type position struct{ line, col int }
-
-func comparePositions(a, b position) int {
-	return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.col, b.col))
-}
-
-func (m *measurer) position(pos token.Pos) position {
-	p := m.fset.PositionFor(pos, false)
-
-	return position{p.Line, p.Column}
-}
-
-// firstIn returns the count of the first block to start from lowest to
-// highest, where the code between them is entered. An empty body or clause has
-// a block of no statements there.
-func (m *measurer) firstIn(lowest, highest token.Pos) (int, bool) {
-	low, high := m.position(lowest), m.position(highest)
-	found, count := false, 0
-
-	var earliest position
-
-	for _, b := range m.file.blocks {
-		start := position{b.StartLine, b.StartCol}
-		if comparePositions(low, start) <= 0 && comparePositions(start, high) <= 0 && (!found || comparePositions(start, earliest) < 0) {
-			found, count, earliest = true, b.Count, start
-		}
-	}
-
-	return count, found
 }
 
 // writeReport writes the branches missed and not measured, each package's coverage and the
