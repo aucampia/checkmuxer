@@ -12,7 +12,7 @@ require (
 	github.com/quasilyte/go-ruleguard v0.4.5
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/zalando/go-keyring v0.2.9
-	go.yaml.in/yaml/v3 v3.0.6
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/exp/typeparams v0.0.0-20261221221335-b60be12c2001
 	golang.org/x/sys v0.51.0
