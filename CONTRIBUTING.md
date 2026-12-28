@@ -91,9 +91,11 @@ built, so `task test` fails when one is changed while it runs.
 It can't tell everything:
 
 - A `case` value whose comparison panics looks as if it matched.
-- A condition within `&&`, `||` or `!` in the argument of `len` or `cap`, or in
-  what a `range` is over, is listed as not measured when counting it could
-  change what the code does.
+- What is listed as not measured isn't in the total: a condition within `&&`,
+  `||` or `!` in the argument of `len` or `cap`, or in what a `range` is over,
+  when counting it could change what the code does; one in `unsafe.Sizeof` and
+  the like; and a type of a `case` of several that has the name of the
+  `switch`'s variable.
 - A file for another system, such as `scope_darwin.go` on Linux, isn't
   counted.
 - A checkmuxer killed before it exits loses its counts, so what it ran can
