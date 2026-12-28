@@ -468,7 +468,9 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 			s.sayf("The App record keeps key store org for %s; install --org sets the organization's secret again.", app.Slug)
 		}
 
-		if scan, err := s.scanHolders(app, org, true); err == nil {
+		if scan, err := s.scanHolders(app, org, true); err != nil {
+			s.warnf("can't look for repositories that keep credentials of their own: %v", err)
+		} else {
 			left = scan
 		}
 	}
