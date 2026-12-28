@@ -8,6 +8,7 @@ require (
 	github.com/cli/browser v1.3.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v93 v93.0.0
+	github.com/mattn/go-shellwords v1.0.18
 	github.com/quasilyte/go-ruleguard v0.4.5
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/zalando/go-keyring v0.2.9

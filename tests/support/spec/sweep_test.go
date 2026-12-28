@@ -273,6 +273,11 @@ func TestSweepFindsTheCommandTheOutputNames(t *testing.T) {
 			Result{Stderr: "run `checkmuxer github app key rotate --apply --data-dir '/tmp/a`b'` next"},
 			[]string{"key", "rotate", "--apply", "--data-dir", "/tmp/a`b"},
 		},
+		{
+			"with a command in a quoted path",
+			Result{Stderr: "run `checkmuxer github app key rotate --data-dir '/tmp/`checkmuxer github app delete --apply`'` next"},
+			same,
+		},
 		{"without --apply", Result{Stderr: "Delete it first with `checkmuxer github app delete --owner acme`"}, same},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

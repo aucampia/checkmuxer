@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mattn/go-shellwords"
+
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 )
 
@@ -552,13 +554,28 @@ func hintsIn(line string) [][]string {
 		}
 	}
 
-	var out [][]string
+	var (
+		out  [][]string
+		next int
+	)
 
 	for _, start := range starts {
-		words := shellFields(line[start:])
+		// A backquote inside a command found isn't the start of another.
+		if start < next {
+			continue
+		}
+
+		end := spanEnd(line[start:])
+
+		// Words a shell can't split aren't a command.
+		words, err := shellwords.Parse(line[start : start+end])
+		if err != nil {
+			continue
+		}
 
 		if len(words) > 3 && path.Base(words[0]) == "checkmuxer" && words[1] == "github" && words[2] == "app" {
 			out = append(out, words[3:])
+			next = start + end
 		}
 	}
 
@@ -640,50 +657,25 @@ func (c SweepCase) suggestedArgs(res Result) ([]string, bool) {
 
 const requiredAction = "Required user action:"
 
-// shellFields splits a command line as a POSIX shell does, for words that
-// are plain, single-quoted or backslash-escaped, up to a backquote that
-// isn't quoted.
-func shellFields(line string) []string {
-	var (
-		out    []string
-		word   strings.Builder
-		inWord bool
-		quoted bool
-	)
+// spanEnd is where the shell words at the start of text end: at a
+// backquote that isn't in single quotes or escaped.
+func spanEnd(text string) int {
+	quoted := false
 
-	for i := 0; i < len(line); i++ {
-		ch := line[i]
-
-		switch {
-		case quoted && ch == '\'':
-			quoted = false
+	for i := 0; i < len(text); i++ {
+		switch ch := text[i]; {
 		case quoted:
-			word.WriteByte(ch)
+			quoted = ch != '\''
 		case ch == '\'':
-			quoted, inWord = true, true
-		case ch == '\\' && i+1 < len(line):
+			quoted = true
+		case ch == '\\':
 			i++
-			word.WriteByte(line[i])
-			inWord = true
 		case ch == '`':
-			i = len(line)
-		case ch == ' ' || ch == '\t':
-			if inWord {
-				out = append(out, word.String())
-				word.Reset()
-				inWord = false
-			}
-		default:
-			word.WriteByte(ch)
-			inWord = true
+			return i
 		}
 	}
 
-	if inWord {
-		out = append(out, word.String())
-	}
-
-	return out
+	return len(text)
 }
 
 // onTheHost checks "Suggested commands act on the same server" (B14):
