@@ -231,8 +231,18 @@ func (w *rewriter) visit(node ast.Node) bool {
 	case *ast.ArrayType:
 		return false
 	case *ast.CallExpr:
+		if w.isSizeof(n) {
+			ast.Inspect(n, func(node ast.Node) bool {
+				w.unmeasured(node)
+
+				return true
+			})
+
+			return false
+		}
+
 		for _, arg := range n.Args {
-			if w.isSizeof(n) || isLen(n) && !isEvaluated(arg) {
+			if isLen(n) && !isEvaluated(arg) {
 				markOperators(arg, w.unevaluated)
 			}
 		}

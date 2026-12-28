@@ -375,7 +375,7 @@ func loops(n int) {
 	}
 }
 
-// unevaluated has arrays Go takes only the length of, so ten conditions that
+// unevaluated has arrays Go takes only the length of, so eleven conditions that
 // aren't measured.
 func unevaluated(p *bool) int {
 	n := 0
@@ -389,6 +389,7 @@ func unevaluated(p *bool) int {
 	}
 
 	n += (len)([1]bool{*p && true}) - 1
+	n += int(unsafe.Sizeof(func() bool { return !*p }())) - 1
 	n += int((unsafe.Sizeof)(*p && second(nil, *p)))
 	n += [...]int{len([1]bool{true && false}): n}[1]
 

@@ -119,7 +119,7 @@ func TestEveryBranchKind(t *testing.T) {
 	}
 
 	// Those in unevaluated and shadowed.
-	if !slices.Equal(unmeasured, append(slices.Repeat([]string{"cond"}, 10), "case-type", "case-type")) {
+	if !slices.Equal(unmeasured, append(slices.Repeat([]string{"cond"}, 11), "case-type", "case-type")) {
 		t.Errorf("not measured: %q", unmeasured)
 	}
 
