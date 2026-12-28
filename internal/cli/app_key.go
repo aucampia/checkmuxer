@@ -309,8 +309,9 @@ type rotation struct {
 	orgSecrets map[string]orgSecretVisibility
 	// given got the new key, and keep still hold the old one.
 	given, keep []string
-	// recorded says the App record has the rotation.
-	recorded bool
+	// usable says the new key was got and is the app's, and recorded that
+	// the App record has the rotation.
+	usable, recorded bool
 }
 
 // orgSecretVisibility is what an organization secret is visible to, which
@@ -383,7 +384,9 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 				return err
 			}
 
-			if s.apply && s.changes > 0 && r.key != nil && r.key.Path != "" {
+			// A key got in the browser is left on disk even with nothing
+			// changed, and a plain run again would ask for another.
+			if s.apply && r.key != nil && r.key.Path != "" && (s.changes > 0 || r.usable && c.KeyFile == "") {
 				args := "key rotate --owner " + app.Owner + " --key " + r.old + " --key-file " + shellWord(string(r.key.Path))
 				if c.ForgetKey {
 					args += " --forget-key"
@@ -563,11 +566,15 @@ func (s *appSession) newRotationKey(r *rotation) error {
 		return fmt.Errorf("the new key %s is the old one", r.old)
 	}
 
-	if r.key.Fingerprint == "" {
-		return nil
+	if r.key.Fingerprint != "" {
+		if err := s.verifyKey(r.app, r.key); err != nil {
+			return err
+		}
 	}
 
-	return s.verifyKey(r.app, r.key)
+	r.usable = true
+
+	return nil
 }
 
 // giveRotationKey gives every holder of the old key the new one, and stops,
