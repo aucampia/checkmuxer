@@ -1,7 +1,5 @@
 //go:build rulecases
 
-// Package cases holds the test cases of checkmuxer's ruleguard rules: each
-// line a rule flags has a want comment, and each line it lets be has none.
 package cases
 
 import (
