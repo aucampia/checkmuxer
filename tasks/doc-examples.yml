@@ -96,7 +96,7 @@ tasks:
         status=0;
         for tool in {{.DOC_EXAMPLES | join " "}}; do
         [ -d docs/tools/"${tool}"/code/reports ] || continue;
-        diff -ruN {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
+        diff -ruN -x '.*' {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
         { echo "docs/tools/${tool}/code/reports changed: check the change, and commit it if it is right" >&2; status=1; };
         done;
         exit "${status}"
@@ -110,10 +110,9 @@ tasks:
       - mkdir -p {{.COPY | q}}
       # tar leaves reports/ out, as cp fails on a report another run replaces
       # while it copies it.
-      - tar -C docs/tools/{{.TOOL}}/code --exclude=./reports -cf - . | tar -C {{.COPY | q}} -xf -
+      - tar -C docs/tools/{{.TOOL}}/code --exclude=./reports --exclude=./.task --exclude=./node_modules -cf - . | tar -C {{.COPY | q}} -xf -
       # tar gave it the code's mode, in place of mktemp's private one.
       - chmod 700 {{.COPY | q}}
-      - cd {{.COPY | q}} && rm -rf .task node_modules
       - task: ':example:_deps'
         if: '{{eq .TOOL "npm"}}'
         vars: {COPY: '{{.COPY}}'}

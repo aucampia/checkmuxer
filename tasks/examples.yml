@@ -107,7 +107,7 @@ tasks:
       - >-
         status=0;
         for example in {{.EXAMPLES | join " "}}; do
-        diff -ru {{print .RUN_DIR "/before" | q}}/"${example}" examples/"${example}"/reports ||
+        diff -ru -x '.*' {{print .RUN_DIR "/before" | q}}/"${example}" examples/"${example}"/reports ||
         { echo "examples/${example}/reports changed: check the change, and commit it if it is right" >&2; status=1; };
         done;
         exit "${status}"
@@ -170,16 +170,15 @@ tasks:
         vars: {REPORT: '{{.COPIES}}/failing.md', TO: 'examples/{{.EXAMPLE}}/reports/failing.md'}
 
   # A copy of the example for one run, without what runs in place leave
-  # behind, so runs at the same time share no files. tar leaves reports/ out,
-  # as cp fails on a report another run replaces while it copies it.
+  # behind, so runs at the same time share no files. tar leaves those out, and
+  # reports/, as cp fails on a report another run replaces while it copies it.
   _copy:
     internal: true
     cmds:
       - mkdir -p {{.COPY | q}}
-      - tar -C examples/{{.EXAMPLE}} --exclude=./reports -cf - . | tar -C {{.COPY | q}} -xf -
+      - tar -C examples/{{.EXAMPLE}} --exclude=./reports --exclude=./.gradle --exclude=./.task --exclude=./build --exclude=./target --exclude=./node_modules -cf - . | tar -C {{.COPY | q}} -xf -
       # tar gave it the example's mode, in place of mktemp's private one.
       - chmod 700 {{.COPY | q}}
-      - cd {{.COPY | q}} && rm -rf .gradle .task build target node_modules
       - task: _deps
         if: '{{eq .EXAMPLE "npm"}}'
         vars: {COPY: '{{.COPY}}'}
@@ -204,7 +203,8 @@ tasks:
         part="$(mktemp .cache/report.XXXXXX)" &&
         sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' {{.REPORT | q}} > "${part}" &&
         chmod 644 "${part}" &&
-        mv "${part}" {{.TO | q}}
+        mv "${part}" {{.TO | q}} ||
+        { rm -f "${part}"; exit 1; }
 
   _fake:
     internal: true
