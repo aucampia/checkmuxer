@@ -415,3 +415,16 @@ func TestGitHubAppKeyRotateRecordsTheHoldersThatTookNoKey(t *testing.T) {
 		t.Errorf("holders = %v", k.Holders)
 	}
 }
+
+// A dry run goes on to the rest of the plan when a holder has no secret.
+func TestGitHubAppKeyRotateDryRunGoesOnPastAHolderWithNoSecret(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.DeleteOrgSecret(spec.AppOrg, spec.SecretKey)
+
+	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--no-browser")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "Nothing was changed")
+}

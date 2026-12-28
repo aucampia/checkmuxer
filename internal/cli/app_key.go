@@ -646,6 +646,11 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 			"the old key in its secret stops working once it is deleted on GitHub", joinNames(failed), varFingerprint)
 	}
 
+	// A dry run gives no key, and goes on to the rest of the plan.
+	if !s.apply {
+		return nil
+	}
+
 	if len(r.given) == 0 && len(r.done) == 0 {
 		kept := ""
 		if r.key.Path != "" {
