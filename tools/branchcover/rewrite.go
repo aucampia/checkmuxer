@@ -623,7 +623,7 @@ func inspectFunction(body *ast.BlockStmt, visit func(ast.Node)) {
 }
 
 func isLen(n *ast.CallExpr) bool {
-	f, ok := n.Fun.(*ast.Ident)
+	f, ok := ast.Unparen(n.Fun).(*ast.Ident)
 
 	return ok && (f.Name == "len" || f.Name == "cap")
 }
@@ -631,7 +631,7 @@ func isLen(n *ast.CallExpr) bool {
 // isSizeof reports whether n is a call of what is in unsafe that never evaluates
 // its argument.
 func isSizeof(n *ast.CallExpr) bool {
-	f, ok := n.Fun.(*ast.SelectorExpr)
+	f, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
