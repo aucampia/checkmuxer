@@ -326,13 +326,23 @@ func writeReport(out io.Writer, branches []branch) summary {
 
 	for _, dir := range slices.Sorted(maps.Keys(packages)) {
 		s := packages[dir]
-		fmt.Fprintf(out, "%5.1f%% (%d/%d) %s\n", percent(s.Covered, s.Total), s.Covered, s.Total, dir)
+		fmt.Fprintf(out, "%5.1f%% (%d/%d) %s\n", roundDown(s), s.Covered, s.Total, dir)
 	}
 
 	total.Percent = percent(total.Covered, total.Total)
-	fmt.Fprintf(out, "Total branch coverage: %.1f%% (%d/%d)\n", total.Percent, total.Covered, total.Total)
+	fmt.Fprintf(out, "Total branch coverage: %.1f%% (%d/%d)\n", roundDown(&total), total.Covered, total.Total)
 
 	return total
+}
+
+// roundDown returns s's percentage to one decimal, never up, so that one below a
+// threshold doesn't look as if it reached it.
+func roundDown(s *summary) float64 {
+	if s.Total == 0 {
+		return 0
+	}
+
+	return float64(1000*s.Covered/s.Total) / 10
 }
 
 func percent(covered, total int) float64 {

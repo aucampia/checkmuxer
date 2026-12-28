@@ -135,7 +135,7 @@ func report(root string, args []string, out io.Writer) error {
 	}
 
 	if total.Percent < *threshold {
-		return fmt.Errorf("branch coverage %.1f%% is below the threshold of %g%%", total.Percent, *threshold)
+		return fmt.Errorf("branch coverage %.1f%% is below the threshold of %g%%", roundDown(&total), *threshold)
 	}
 
 	return nil

@@ -402,3 +402,14 @@ func TestAPartlyPlainProfileIsRefused(t *testing.T) {
 		t.Errorf("got %v, want an error naming q/q.go", err)
 	}
 }
+
+func TestPercentagesAreRoundedDown(t *testing.T) {
+	for _, c := range []struct {
+		covered, total int
+		want           float64
+	}{{4948, 6600, 74.9}, {392, 500, 78.4}, {3, 3, 100}, {0, 0, 0}} {
+		if got := roundDown(&summary{Covered: c.covered, Total: c.total}); got != c.want {
+			t.Errorf("%d/%d: got %v, want %v", c.covered, c.total, got, c.want)
+		}
+	}
+}
