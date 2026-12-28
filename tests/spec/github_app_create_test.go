@@ -783,47 +783,54 @@ func TestGitHubAppCreateRunAgainTwiceFinishes(t *testing.T) {
 func TestGitHubAppCreateRunAgainStopsWhenTheRecordCantBeWritten(t *testing.T) {
 	t.Parallel()
 
-	if os.Geteuid() == 0 {
-		t.Skip("root writes in a read-only directory")
-	}
+	for _, args := range [][]string{
+		{"create", "--owner", spec.AppOrg, "--key-store", "org"},
+		{"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root writes in a read-only directory")
+			}
 
-	w := spec.NewAppWorld(t, spec.WorldOptions{})
-	fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
 
-	if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
-		t.Fatal(err)
-	}
+			if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
+				t.Fatal(err)
+			}
 
-	if err := os.WriteFile(fallback, []byte(w.Keys[1].KeyPEM), 0o600); err != nil {
-		t.Fatal(err)
-	}
+			if err := os.WriteFile(fallback, []byte(w.Keys[1].KeyPEM), 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-	record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
-		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true})
-	w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: org\n    keys:\n", 1))
+			record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
+				spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true})
+			w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: org\n    keys:\n", 1))
 
-	// The lock file is there, so the record's write fails rather than
-	// taking its lock.
-	if err := os.WriteFile(w.RecordPath()+".lock", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+			// The lock file is there, so the record's write fails rather than
+			// taking its lock.
+			if err := os.WriteFile(w.RecordPath()+".lock", nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-	if err := os.Chmod(w.DataDir(), 0o500); err != nil {
-		t.Fatal(err)
-	}
+			if err := os.Chmod(w.DataDir(), 0o500); err != nil {
+				t.Fatal(err)
+			}
 
-	t.Cleanup(func() {
-		if err := os.Chmod(w.DataDir(), 0o700); err != nil {
-			t.Error(err)
-		}
-	})
+			t.Cleanup(func() {
+				if err := os.Chmod(w.DataDir(), 0o700); err != nil {
+					t.Error(err)
+				}
+			})
 
-	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply")
-	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "can't write the App record")
+			res := w.App(t, append(args, "--no-browser", "--apply")...)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "can't write the App record")
 
-	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
-		t.Errorf("%s's secret was set", spec.AppOrg)
+			if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
+				t.Errorf("%s's secret was set", spec.AppOrg)
+			}
+		})
 	}
 }
 
@@ -1005,7 +1012,8 @@ func TestGitHubAppSetupRunAgainInstallsWhenDeletingTheKeyFileFails(t *testing.T)
 
 	res := w.App(t, "setup", "--repo", spec.UserRepo, "--no-browser", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "delete it yourself", fallback)
+	wantContains(t, "stderr", res.Stderr, "delete it yourself", fallback,
+		"Stopped part way.\nDone:\n  - store its key in key store file\n  - record the app with key store file\n", "Partly done:\n  - delete the key file")
 
 	apps := w.Record(t)
 	if len(apps) != 1 || apps[0].KeyStore != "file" || apps[0].KeyFile != w.UserKeyFile() {
