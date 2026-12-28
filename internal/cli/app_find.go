@@ -225,9 +225,8 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 
 		switch has := s.hasSecret(o.owner); has.state {
 		case unknown:
-			s.warnf("can't read whether %s has a %s, so taking it that it does: %v", o.owner, secretKey, has.why)
-
-			app.KeyStore = ghapp.StoreOrg
+			// The record would keep a guess.
+			return nil, s.orgCallError(has.why, "reading "+o.owner+"'s secrets")
 		case present:
 			app.KeyStore = ghapp.StoreOrg
 		case absent:

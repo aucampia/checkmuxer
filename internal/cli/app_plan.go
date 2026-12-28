@@ -97,9 +97,16 @@ func (s *appSession) recordHeld(rec *appRecord, app *ghapp.App, fingerprint, hol
 			return errors.Join(err, rerr)
 		}
 
-		if app = rec.Record.Find(app.ServerURL, app.Owner); app == nil {
-			return err
+		recorded := rec.Record.Find(app.ServerURL, app.Owner)
+		if recorded == nil {
+			// The app the secret was set for, which the record didn't have.
+			unrecorded := *app
+			unrecorded.Keys = []*ghapp.KeyEntry{}
+			recorded = &unrecorded
+			rec.Record.Apps = append(rec.Record.Apps, recorded)
 		}
+
+		app = recorded
 	}
 
 	app.AddHolder(fingerprint, holder)

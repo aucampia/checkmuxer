@@ -69,3 +69,22 @@ func TestGitHubAppInstallOrgDoesntCallASecretWithoutItsFingerprintDone(t *testin
 		t.Errorf("fingerprint variable = %q", v.Value)
 	}
 }
+
+// A rate limit after the secret was set records the holder of an app the
+// record didn't have, so running it again needs no --force.
+func TestGitHubAppInstallRunsAgainAfterARateLimitWithAnUnrecordedApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "all")
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	// The fingerprint variable is the fourth made.
+	limit := rateLimit(http.MethodPost, "/repos/octo-user/tools/actions/variables")
+	limit.After = 3
+	w.Fake.Fail(limit)
+	key := w.WriteKey(t, "given.pem", w.Keys[0])
+	args := []string{"install", "--repo", spec.UserRepo, "--app-client-id", spec.UserAppClientID, "--key-file", key, "--apply"}
+
+	wantExit(t, w.App(t, args...), 1)
+	wantExit(t, w.App(t, args...), 0)
+}
