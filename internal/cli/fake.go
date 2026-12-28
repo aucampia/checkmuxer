@@ -256,9 +256,10 @@ type GitHubFakeRunCmd struct {
 
 	NoFinalize bool `help:"Don't run checkmuxer finalize after the command, as a workflow's last step does."`
 
-	Dir     string   `help:"Run the command in this directory."                                                     placeholder:"DIR"                                      short:"C"`
-	Env     []string `help:"Set an environment variable for the command, expanding $$VAR in its value. Repeatable." placeholder:"VAR=VAL"                                  sep:"none"     short:"e"`
-	Command []string `arg:""                                                                                        help:"The command to run and its arguments, after --." passthrough:""`
+	Dir           string   `help:"Run the command in this directory."                                                     placeholder:"DIR"                                      short:"C"`
+	ReportDirName string   `help:"Name NAME in the report as the directory the command ran in." placeholder:"NAME"`
+	Env           []string `help:"Set an environment variable for the command, expanding $$VAR in its value. Repeatable." placeholder:"VAR=VAL"                                  sep:"none"     short:"e"`
+	Command       []string `arg:""                                                                                        help:"The command to run and its arguments, after --." passthrough:""`
 }
 
 // Run implements the command.
@@ -384,7 +385,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		return err
 	}
 
-	if err := srv.writeReport(env.Stderr, &ranCommand{dir: c.Dir, argv: argv, exitCode: exitCode, stepSummary: summary}); err != nil {
+	if err := srv.writeReport(env.Stderr, &ranCommand{dir: c.Dir, dirName: c.ReportDirName, argv: argv, exitCode: exitCode, stepSummary: summary}); err != nil {
 		return err
 	}
 

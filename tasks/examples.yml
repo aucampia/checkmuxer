@@ -31,61 +31,60 @@ vars:
       maven: mvn java
       gradle: java
   # The examples that build a real Java project, which their failing.patch
-  # breaks in place of a fake tool, and whose reports are written from a
-  # copy of the example, so their build output stays out of examples/.
+  # breaks in place of a fake tool.
   PATCHED_EXAMPLES: [maven, gradle]
   # The tool the failing reports make fail.
   EXAMPLE_FAIL_TOOL: sphinx-build
   # The fake tools, then the checkmuxer _build puts in .cache/bin.
   EXAMPLE_PATH: '{{.ROOT_DIR}}/examples/bin:{{.ROOT_DIR}}/.cache/bin'
-  # For the local tasks, kept out of examples/, where checkmuxer's default,
-  # .cache/checkmuxer in the working directory, would put it. The gha tasks
-  # get a fresh one from the fake's own RUNNER_TEMP.
-  EXAMPLE_STATE_DIR: '{{.ROOT_DIR}}/.cache/examples/state'
+  # Prints the PATH mise gives the repository, which the copies, being outside
+  # it, don't get on their own.
+  MISE_PATH: >-
+    {{.MISE_EXEC}} sh -c 'printf %s "${PATH}"'
 
 tasks:
   '*:gha:exec':
-    desc: Run a command in examples/EXAMPLE as on GitHub Actions, against the fake GitHub API
+    desc: Run a command in a copy of examples/EXAMPLE as on GitHub Actions, against the fake GitHub API
     deps: [_build]
     vars:
       EXAMPLE: '{{index .MATCH 0}}'
-      DEPS:
-        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-deps.XXXXXX"
+      # task runs an sh var's command once a run, so each example's must
+      # differ.
+      COPY:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-{{.EXAMPLE}}.XXXXXX"
     requires:
       vars:
         - name: EXAMPLE
           enum: {ref: .EXAMPLES}
     cmds:
-      - defer: rm -rf {{.DEPS | q}}
-      - task: _deps
-        if: '{{eq .EXAMPLE "npm"}}'
-        vars: {DEPS: '{{.DEPS}}'}
+      - defer: rm -rf {{.COPY | q}}
+      - task: _copy
+        vars: {EXAMPLE: '{{.EXAMPLE}}', COPY: '{{.COPY}}'}
       - task: _fake
         vars:
           EXAMPLE: '{{.EXAMPLE}}'
-          DEPS: '{{.DEPS}}'
+          COPY: '{{.COPY}}'
           COMMAND: '{{.CLI_ARGS | default (get .EXAMPLE_COMMANDS .EXAMPLE)}}'
 
   '*:local:exec':
-    desc: Run a command in examples/EXAMPLE as outside GitHub Actions, where checkmuxer only runs the commands
+    desc: Run a command in a copy of examples/EXAMPLE as outside GitHub Actions, where checkmuxer only runs the commands
     deps: [_build]
     vars:
       EXAMPLE: '{{index .MATCH 0}}'
       COMMAND: '{{.CLI_ARGS | default (get .EXAMPLE_COMMANDS .EXAMPLE)}}'
-      DEPS:
-        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-deps.XXXXXX"
+      COPY:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-local-{{.EXAMPLE}}.XXXXXX"
     requires:
       vars:
         - name: EXAMPLE
           enum: {ref: .EXAMPLES}
-    dir: examples/{{.EXAMPLE}}
     cmds:
-      - defer: rm -rf {{.DEPS | q}}
-      - task: _deps
-        if: '{{eq .EXAMPLE "npm"}}'
-        vars: {DEPS: '{{.DEPS}}'}
+      - defer: rm -rf {{.COPY | q}}
+      - task: _copy
+        vars: {EXAMPLE: '{{.EXAMPLE}}', COPY: '{{.COPY}}'}
       - >-
-        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .DEPS "/node_modules/.bin" | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} npm_config_update_notifier=false {{.COMMAND}}
+        PATH="$({{.MISE_PATH}})" && cd {{.COPY | q}} &&
+        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .COPY "/node_modules/.bin" | q}}:"${PATH}" MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} npm_config_update_notifier=false {{.COMMAND}}
 
   run:
     desc: Run every example whose tools are installed, writing its reports to examples/EXAMPLE/reports/, and fail if any report changed
@@ -97,16 +96,13 @@ tasks:
       - defer: rm -rf {{.RUN_DIR | q}}
       - for: {var: EXAMPLES}
         cmd: mkdir -p {{print .RUN_DIR "/before" | q}} && cp -R examples/{{.ITEM}}/reports {{print .RUN_DIR "/before/" .ITEM | q}}
-      - task: _deps
-        if: for tool in {{get .EXAMPLE_TOOLS "npm"}}; do command -v "${tool}" >/dev/null || exit 1; done
-        vars: {DEPS: '{{.RUN_DIR}}/deps'}
       - for: {var: EXAMPLES}
         task: _run
-        vars: {EXAMPLE: '{{.ITEM}}', DEPS: '{{.RUN_DIR}}/deps'}
+        vars: {EXAMPLE: '{{.ITEM}}', COPIES: '{{.RUN_DIR}}/copies/{{.ITEM}}'}
       - >-
         status=0;
         for example in {{.EXAMPLES | join " "}}; do
-        diff -ru {{print .RUN_DIR "/before" | q}}/"${example}" examples/"${example}"/reports ||
+        diff -ru -x '*.part.*' {{print .RUN_DIR "/before" | q}}/"${example}" examples/"${example}"/reports ||
         { echo "examples/${example}/reports changed: check the change, and commit it if it is right" >&2; status=1; };
         done;
         exit "${status}"
@@ -117,89 +113,91 @@ tasks:
     sources: ['**/*.go', go.mod, go.sum]
     generates: [.cache/bin/checkmuxer]
     cmds:
-      - '{{.GO}} build -o .cache/bin/checkmuxer .'
+      # Renamed into place, so a run at the same time never sees part of it.
+      - '{{.GO}} build -o .cache/bin/checkmuxer.$$ . && mv .cache/bin/checkmuxer.$$ .cache/bin/checkmuxer'
 
   _run:
     internal: true
     vars:
       TOOLS: '{{get .EXAMPLE_TOOLS .EXAMPLE}}'
-      # On the PATH the example runs with: mise's for the patched examples,
-      # which _reports:patched uses, and the caller's for the others.
       HAS_TOOLS: >-
-        {{if has .EXAMPLE .PATCHED_EXAMPLES}}{{.MISE_EXEC}} {{end}}sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
+        {{.MISE_EXEC}} sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
     cmds:
       - task: _reports
         if: '{{.HAS_TOOLS}}'
-        vars: {EXAMPLE: '{{.EXAMPLE}}', OUT_DIR: examples, DEPS: '{{.DEPS}}'}
+        vars: {EXAMPLE: '{{.EXAMPLE}}', COPIES: '{{.COPIES}}'}
       - cmd: >-
           echo 'examples/{{.EXAMPLE}}: skipped, as it needs {{.TOOLS}}' >&2
         if: '! {{.HAS_TOOLS}}'
 
+  # Writes the passing report, then the failing one, each from a fresh copy in
+  # COPIES, which the caller removes.
   _reports:
     internal: true
     vars:
       COMMAND: '{{get .EXAMPLE_COMMANDS .EXAMPLE}}'
-      REPORTS: '{{.OUT_DIR}}/{{.EXAMPLE}}/reports'
+      PATCHED: '{{if has .EXAMPLE .PATCHED_EXAMPLES}}true{{end}}'
     cmds:
-      - task: '{{if has .EXAMPLE .PATCHED_EXAMPLES}}_reports:patched{{else}}_reports:fake-tools{{end}}'
-        vars: {EXAMPLE: '{{.EXAMPLE}}', COMMAND: '{{.COMMAND}}', REPORTS: '{{.REPORTS}}', DEPS: '{{.DEPS}}'}
-
-  _reports:fake-tools:
-    internal: true
-    cmds:
+      - task: _copy
+        vars: {EXAMPLE: '{{.EXAMPLE}}', COPY: '{{.COPIES}}/passing'}
       - task: _fake
         vars:
           EXAMPLE: '{{.EXAMPLE}}'
-          REPORT: '{{.REPORTS}}/passing.md'
+          COPY: '{{.COPIES}}/passing'
+          REPORT: '{{.COPIES}}/passing.md'
           COMMAND: '{{.COMMAND}}'
-          DEPS: '{{.DEPS}}'
+      - task: _publish
+        vars: {REPORT: '{{.COPIES}}/passing.md', TO: 'examples/{{.EXAMPLE}}/reports/passing.md'}
+      - task: _copy
+        vars: {EXAMPLE: '{{.EXAMPLE}}', COPY: '{{.COPIES}}/failing'}
+      - cmd: cd {{print .COPIES "/failing" | q}} && git apply failing.patch
+        if: '{{eq .PATCHED "true"}}'
       # The command must fail, as the report records.
       - task: _fake
         vars:
           EXAMPLE: '{{.EXAMPLE}}'
-          REPORT: '{{.REPORTS}}/failing.md'
-          COMMAND: env CHECKMUXER_EXAMPLE_FAIL={{.EXAMPLE_FAIL_TOOL}} {{.COMMAND}}
-          DEPS: '{{.DEPS}}'
+          COPY: '{{.COPIES}}/failing'
+          REPORT: '{{.COPIES}}/failing.md'
+          COMMAND: '{{if not .PATCHED}}env CHECKMUXER_EXAMPLE_FAIL={{.EXAMPLE_FAIL_TOOL}} {{end}}{{.COMMAND}}'
           EXPECT_FAILURE: true
+      - task: _publish
+        vars: {REPORT: '{{.COPIES}}/failing.md', TO: 'examples/{{.EXAMPLE}}/reports/failing.md'}
 
-  _reports:patched:
+  # A copy of the example for one run, without what runs in place leave
+  # behind, so runs at the same time share no files.
+  _copy:
     internal: true
-    vars:
-      COPIES:
-        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-example-{{.EXAMPLE}}.XXXXXX"
     cmds:
-      - defer: rm -rf {{.COPIES | q}}
-      - mkdir -p {{.REPORTS | q}}
-      - for: [passing, failing]
-        # The fake runs in the copy, so the report names it as ., and
-        # writes the report by its absolute path. The copy is outside the
-        # repository, so it gets the PATH mise gives the repository. Gradle
-        # says how long a failed build took, which sed takes out, as
-        # checkmuxer does with its own durations.
-        cmd: >-
-          report="$(cd {{.REPORTS | q}} && pwd)/{{.ITEM}}.md" &&
-          PATH="$({{.MISE_EXEC}} sh -c 'printf %s "${PATH}"')" &&
-          cp -R examples/{{.EXAMPLE}} {{print .COPIES "/" .ITEM | q}} &&
-          cd {{print .COPIES "/" .ITEM | q}} &&
-          rm -rf .gradle build target &&
-          {{if eq .ITEM "failing"}}git apply failing.patch &&{{end}}
-          {{if eq .ITEM "failing"}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run --report "${report}" -e {{print "PATH=" .EXAMPLE_PATH ":${PATH}" | q}} -- {{.COMMAND}} &&
-          sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' "${report}" > "${report}.tmp" &&
-          mv "${report}.tmp" "${report}"
+      - mkdir -p {{.COPY | q}}
+      - cp -R examples/{{.EXAMPLE}}/. {{.COPY | q}}
+      - cd {{.COPY | q}} && rm -rf .gradle .task build target node_modules reports
+      - task: _deps
+        if: '{{eq .EXAMPLE "npm"}}'
+        vars: {COPY: '{{.COPY}}'}
 
-  # Installs the npm example's dependencies in DEPS, a directory of the
-  # run's own whose node_modules/.bin goes on PATH, rather than in
-  # examples/npm, where one run's npm ci would remove them from under
-  # another's.
+  # Installs the npm example's dependencies in COPY.
   _deps:
     internal: true
     cmds:
-      - mkdir -p {{.DEPS | q}}
-      - cp examples/npm/package.json examples/npm/package-lock.json {{.DEPS | q}}
-      - npm_config_update_notifier=false npm ci --prefix {{.DEPS | q}} --no-audit --no-fund
+      - cp examples/npm/package.json examples/npm/package-lock.json {{.COPY | q}}
+      - npm_config_update_notifier=false {{.MISE_EXEC}} npm ci --prefix {{.COPY | q}} --no-audit --no-fund
+
+  # Gradle says how long a failed build took, which sed takes out, as
+  # checkmuxer does with its own durations. Renamed into place, so a run at
+  # the same time never sees part of a report.
+  _publish:
+    internal: true
+    vars:
+      PART: '{{.TO}}.part'
+    cmds:
+      - mkdir -p "$(dirname {{.TO | q}})"
+      - >-
+        sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' {{.REPORT | q}} > {{.PART | q}}."$$" &&
+        mv {{.PART | q}}."$$" {{.TO | q}}
 
   _fake:
     internal: true
     cmds:
       - cmd: >-
-          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .DEPS "/node_modules/.bin:${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/examples/mise" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
+          PATH="$({{.MISE_PATH}})" &&
+          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .COPY "/node_modules/.bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}

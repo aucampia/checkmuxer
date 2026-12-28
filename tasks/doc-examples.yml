@@ -3,8 +3,9 @@ version: '3'
 
 # Included from Taskfile.yml as doc-example, so these run as
 # task doc-example:go-task:gha:exec -- task docs-tee. They run the code the
-# pages in docs/tools/ show, from docs/tools/TOOL/code/, as tasks/examples.yml
-# runs examples/, with the same fake tools and checkmuxer.
+# pages in docs/tools/ show, from a copy of docs/tools/TOOL/code/ for each run,
+# as tasks/examples.yml runs examples/, with the same fake tools and
+# checkmuxer.
 
 vars:
   DOC_EXAMPLES: [go-task, make, mise, npm, bash, python]
@@ -28,49 +29,54 @@ vars:
       python: uv bash
   EXAMPLE_FAIL_TOOL: sphinx-build
   EXAMPLE_PATH: '{{.ROOT_DIR}}/examples/bin:{{.ROOT_DIR}}/.cache/bin'
-  EXAMPLE_STATE_DIR: '{{.ROOT_DIR}}/.cache/doc-examples/state'
+  MISE_PATH: >-
+    {{.MISE_EXEC}} sh -c 'printf %s "${PATH}"'
 
 tasks:
   '*:gha:exec':
-    desc: Run a command in docs/tools/TOOL/code as on GitHub Actions, against the fake GitHub API
+    desc: Run a command in a copy of docs/tools/TOOL/code as on GitHub Actions, against the fake GitHub API
+    deps: [':example:_build']
     vars:
       TOOL: '{{index .MATCH 0}}'
-      DEPS:
-        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-example-deps.XXXXXX"
+      COPY:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-example-{{.TOOL}}.XXXXXX"
     requires:
       vars:
         - name: TOOL
           enum: {ref: .DOC_EXAMPLES}
     cmds:
-      - defer: rm -rf {{.DEPS | q}}
-      - task: _prepare
-        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
+      - defer: rm -rf {{.COPY | q}}
+      - task: _copy
+        vars: {TOOL: '{{.TOOL}}', COPY: '{{.COPY}}'}
       - task: _fake
         vars:
           TOOL: '{{.TOOL}}'
-          DEPS: '{{.DEPS}}'
+          COPY: '{{.COPY}}'
           COMMAND: '{{.CLI_ARGS | default (get .DOC_EXAMPLE_COMMANDS .TOOL)}}'
 
   '*:local:exec':
-    desc: Run a command in docs/tools/TOOL/code as outside GitHub Actions, where checkmuxer only runs the commands
+    desc: Run a command in a copy of docs/tools/TOOL/code as outside GitHub Actions, where checkmuxer only runs the commands
+    deps: [':example:_build']
     vars:
       TOOL: '{{index .MATCH 0}}'
       COMMAND: '{{.CLI_ARGS | default (get .DOC_EXAMPLE_COMMANDS .TOOL)}}'
-      DEPS:
-        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-example-deps.XXXXXX"
+      COPY:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-example-local-{{.TOOL}}.XXXXXX"
     requires:
       vars:
         - name: TOOL
           enum: {ref: .DOC_EXAMPLES}
     cmds:
-      - defer: rm -rf {{.DEPS | q}}
-      - task: _prepare
-        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
+      - defer: rm -rf {{.COPY | q}}
+      - task: _copy
+        vars: {TOOL: '{{.TOOL}}', COPY: '{{.COPY}}'}
       - >-
-        cd docs/tools/{{.TOOL}}/code && env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .DEPS "/node_modules/.bin" | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/docs/tools/mise/code" | q}} npm_config_update_notifier=false {{.COMMAND}}
+        PATH="$({{.MISE_PATH}})" && cd {{.COPY | q}} &&
+        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .COPY "/node_modules/.bin" | q}}:"${PATH}" MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} npm_config_update_notifier=false {{.COMMAND}}
 
   run:
     desc: Run every doc example whose tools are installed, writing its reports to docs/tools/TOOL/code/reports/, and fail if any report changed
+    deps: [':example:_build']
     vars:
       RUN_DIR:
         sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-doc-examples.XXXXXX"
@@ -80,38 +86,41 @@ tasks:
         cmd: mkdir -p {{print .RUN_DIR "/before/" .ITEM | q}} && if [ -d docs/tools/{{.ITEM}}/code/reports ]; then cp -R docs/tools/{{.ITEM}}/code/reports/. {{print .RUN_DIR "/before/" .ITEM | q}}; fi
       - for: {var: DOC_EXAMPLES}
         task: _run
-        vars: {TOOL: '{{.ITEM}}', DEPS: '{{.RUN_DIR}}/deps'}
+        vars: {TOOL: '{{.ITEM}}', COPIES: '{{.RUN_DIR}}/copies/{{.ITEM}}'}
       - >-
         status=0;
         for tool in {{.DOC_EXAMPLES | join " "}}; do
         [ -d docs/tools/"${tool}"/code/reports ] || continue;
-        diff -ruN {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
+        diff -ruN -x '*.part.*' {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
         { echo "docs/tools/${tool}/code/reports changed: check the change, and commit it if it is right" >&2; status=1; };
         done;
         exit "${status}"
 
-  # Writes npm's package.json from its package.jsonc, without the comment
-  # lines, and installs its dependencies in DEPS as the npm example does.
-  _prepare:
+  # A copy of the code for one run. npm's gets its package.json written from
+  # its package.jsonc, without the comment lines, and the npm example's
+  # dependencies.
+  _copy:
     internal: true
-    deps: [':example:_build']
     cmds:
-      - cmd: sed '/^[[:space:]]*\/\//d' docs/tools/npm/code/package.jsonc > docs/tools/npm/code/package.json
-        if: '{{eq .TOOL "npm"}}'
+      - mkdir -p {{.COPY | q}}
+      - cp -R docs/tools/{{.TOOL}}/code/. {{.COPY | q}}
+      - cd {{.COPY | q}} && rm -rf .task node_modules reports
       - task: ':example:_deps'
         if: '{{eq .TOOL "npm"}}'
-        vars: {DEPS: '{{.DEPS}}'}
+        vars: {COPY: '{{.COPY}}'}
+      - cmd: sed '/^[[:space:]]*\/\//d' docs/tools/npm/code/package.jsonc > {{print .COPY "/package.json" | q}}
+        if: '{{eq .TOOL "npm"}}'
 
   _run:
     internal: true
     vars:
       TOOLS: '{{get .DOC_EXAMPLE_TOOLS .TOOL}}'
       HAS_TOOLS: >-
-        sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
+        {{.MISE_EXEC}} sh -c {{print "for tool in " .TOOLS "; do command -v \"${tool}\" >/dev/null || exit 1; done" | shellQuote}}
     cmds:
       - task: _reports
         if: '{{.HAS_TOOLS}}'
-        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
+        vars: {TOOL: '{{.TOOL}}', COPIES: '{{.COPIES}}'}
       - cmd: >-
           echo 'docs/tools/{{.TOOL}}/code: skipped, as it needs {{.TOOLS}}' >&2
         if: '! {{.HAS_TOOLS}}'
@@ -122,26 +131,32 @@ tasks:
       COMMAND: '{{get .DOC_EXAMPLE_COMMANDS .TOOL}}'
       REPORTS: docs/tools/{{.TOOL}}/code/reports
     cmds:
-      - task: _prepare
-        vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
-      - mkdir -p {{.REPORTS | q}}
+      - task: _copy
+        vars: {TOOL: '{{.TOOL}}', COPY: '{{.COPIES}}/passing'}
       - task: _fake
         vars:
           TOOL: '{{.TOOL}}'
-          REPORT: '{{.REPORTS}}/passing.md'
+          COPY: '{{.COPIES}}/passing'
+          REPORT: '{{.COPIES}}/passing.md'
           COMMAND: '{{.COMMAND}}'
-          DEPS: '{{.DEPS}}'
+      - task: ':example:_publish'
+        vars: {REPORT: '{{.COPIES}}/passing.md', TO: '{{.REPORTS}}/passing.md'}
+      - task: _copy
+        vars: {TOOL: '{{.TOOL}}', COPY: '{{.COPIES}}/failing'}
       # The command must fail, as the report records.
       - task: _fake
         vars:
           TOOL: '{{.TOOL}}'
-          REPORT: '{{.REPORTS}}/failing.md'
+          COPY: '{{.COPIES}}/failing'
+          REPORT: '{{.COPIES}}/failing.md'
           COMMAND: env CHECKMUXER_EXAMPLE_FAIL={{.EXAMPLE_FAIL_TOOL}} {{.COMMAND}}
-          DEPS: '{{.DEPS}}'
           EXPECT_FAILURE: true
+      - task: ':example:_publish'
+        vars: {REPORT: '{{.COPIES}}/failing.md', TO: '{{.REPORTS}}/failing.md'}
 
   _fake:
     internal: true
     cmds:
       - >-
-        {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C docs/tools/{{.TOOL}}/code {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .DEPS "/node_modules/.bin:${PATH}" | q}} -e MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/docs/tools/mise/code" | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
+        PATH="$({{.MISE_PATH}})" &&
+        {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name docs/tools/{{.TOOL}}/code {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .COPY "/node_modules/.bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}

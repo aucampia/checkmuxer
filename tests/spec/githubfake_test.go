@@ -207,6 +207,32 @@ func TestGitHubFakeRunKeepsItsCommandsWorkflowCommandsFromTheJob(t *testing.T) {
 	})
 }
 
+func TestGitHubFakeRunReportDirNameNamesTheDirectory(t *testing.T) {
+	t.Parallel()
+
+	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
+	dir := t.TempDir()
+
+	for format, want := range map[string]string{"markdown": "ran in\n`examples/demo`,", "json": `"dir": "examples/demo"`} {
+		report := filepath.Join(t.TempDir(), "report")
+
+		res := spec.GitHubFake(t, opts, "run", "-C", dir, "--report", report, "--report-format", format,
+			"--report-dir-name", "examples/demo", "--", "checkmuxer", "run", "--name", "lint", "--", "pwd")
+		if res.ExitCode != 0 {
+			t.Fatalf("github fake: %+v", res)
+		}
+
+		data, err := os.ReadFile(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !strings.Contains(string(data), want) || strings.Contains(string(data), dir) {
+			t.Errorf("%s report, want %q and not %q:\n%s", format, want, dir, data)
+		}
+	}
+}
+
 // reportPath is the path run printed as the last line of stderr, or "".
 func reportPath(stderr string) string {
 	lines := strings.Split(strings.TrimRight(stderr, "\n"), "\n")
