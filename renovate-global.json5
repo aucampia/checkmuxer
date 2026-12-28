@@ -40,6 +40,8 @@
                 "osvVulnerabilitySummary": "unresolved",
             },
             "prConcurrentLimit": 5,
+            // The default of 2 would let a daily run open only 2 PRs.
+            "prHourlyLimit": 0,
             "lockFileMaintenance": {
                 "enabled": true,
                 "schedule": ["* * * * *"],
