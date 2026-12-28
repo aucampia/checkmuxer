@@ -393,13 +393,13 @@ func TestCallsCarryTheUserAgentGiven(t *testing.T) {
 
 	var agent string
 
-	client := httpClient(t, github.Options{Retry: github.RetryTransport{Base: roundTrip(func(req *http.Request) (*http.Response, error) {
+	base := roundTrip(func(req *http.Request) (*http.Response, error) {
 		agent = req.UserAgent()
 
 		return answer(200, strings.NewReader("{}")), nil
-	})}})
+	})
 
-	api, err := github.NewClient(github.Options{APIURL: apiURL, UserAgent: "checkmuxer/1", Retry: github.RetryTransport{Base: client.Transport}})
+	api, err := github.NewClient(github.Options{APIURL: apiURL, UserAgent: "checkmuxer/1", Retry: github.RetryTransport{Base: base}})
 	if err != nil {
 		t.Fatal(err)
 	}
