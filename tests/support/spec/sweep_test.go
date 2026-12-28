@@ -263,6 +263,16 @@ func TestSweepFindsTheCommandTheOutputNames(t *testing.T) {
 			Result{Stdout: "Required user action: once it is deleted there, drop it with:\n  checkmuxer github app key forget --apply\n"},
 			same,
 		},
+		{
+			"with a quoted executable",
+			Result{Stderr: "run `'/tmp/a b/checkmuxer' github app key rotate --apply` next"},
+			[]string{"key", "rotate", "--apply"},
+		},
+		{
+			"with a backquote in a quoted path",
+			Result{Stderr: "run `checkmuxer github app key rotate --apply --data-dir '/tmp/a`b'` next"},
+			[]string{"key", "rotate", "--apply", "--data-dir", "/tmp/a`b"},
+		},
 		{"without --apply", Result{Stderr: "Delete it first with `checkmuxer github app delete --owner acme`"}, same},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

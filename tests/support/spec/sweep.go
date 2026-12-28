@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -532,9 +533,35 @@ func (c SweepCase) run(t *testing.T, w *AppWorld, args []string) Result {
 	return res
 }
 
-// suggested is a command the output suggests that makes changes, in
-// backquotes or on a line of its own.
-var suggested = regexp.MustCompile("(?:`|^[ \t]+)\\S*checkmuxer github app ([^`\n]*--apply[^`\n]*)")
+// suggestedWords are the arguments of a command that makes changes, which
+// a line suggests in backquotes or on a line of its own, as a shell takes
+// them: the executable can be quoted, and so can a path with a backquote.
+func suggestedWords(line string) ([]string, bool) {
+	line = strings.TrimRight(line, "\r\n")
+
+	starts := []int{}
+
+	if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+		starts = append(starts, 0)
+	}
+
+	for i, ch := range line {
+		if ch == '`' {
+			starts = append(starts, i+1)
+		}
+	}
+
+	for _, start := range starts {
+		words := shellFields(line[start:])
+
+		if len(words) > 3 && path.Base(words[0]) == "checkmuxer" && words[1] == "github" && words[2] == "app" &&
+			slices.Contains(words[3:], "--apply") {
+			return words[3:], true
+		}
+	}
+
+	return nil, false
+}
 
 // nextArgs are the arguments of the command a failed run's output names to
 // finish the job, or else of the same command.
@@ -559,8 +586,8 @@ func (c SweepCase) suggestedArgs(res Result) ([]string, bool) {
 				continue
 			}
 
-			if m := suggested.FindStringSubmatch(line); m != nil && !afterAction && !strings.Contains(line, requiredAction) {
-				return shellFields(m[1]), true
+			if words, ok := suggestedWords(line); ok && !afterAction && !strings.Contains(line, requiredAction) {
+				return words, true
 			}
 
 			afterAction = strings.HasPrefix(line, requiredAction)
@@ -573,7 +600,8 @@ func (c SweepCase) suggestedArgs(res Result) ([]string, bool) {
 const requiredAction = "Required user action:"
 
 // shellFields splits a command line as a POSIX shell does, for words that
-// are plain, single-quoted or backslash-escaped.
+// are plain, single-quoted or backslash-escaped, up to a backquote that
+// isn't quoted.
 func shellFields(line string) []string {
 	var (
 		out    []string
@@ -596,6 +624,8 @@ func shellFields(line string) []string {
 			i++
 			word.WriteByte(line[i])
 			inWord = true
+		case ch == '`':
+			i = len(line)
 		case ch == ' ' || ch == '\t':
 			if inWord {
 				out = append(out, word.String())
