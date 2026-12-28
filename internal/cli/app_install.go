@@ -1090,13 +1090,17 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 				return s.widenOrgCreds(org, app, orgVars)
 			}
 
-			err := s.giveOrgKey(rec, org, app, key, orgVars)
+			held, err := s.giveOrgKey(org, app, key, orgVars)
+			if err == nil || !held {
+				return err
+			}
+
 			// Run again, the command would get another new key.
-			if err != nil && in.source == sourceNew && holds(app, key.Fingerprint, org) {
+			if in.source == sourceNew {
 				s.warnf("finish with `%s`", s.cmd("install --org "+org+" --key-file "+shellWord(string(key.Path))+" --apply"))
 			}
 
-			return err
+			return s.recordHeld(rec, app, key.Fingerprint, org, err)
 		}},
 		record: &step{"record " + org + " as a holder", func() error {
 			switch {
@@ -1136,9 +1140,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 }
 
 // giveOrgKey sets the organization's secret to key, and its variables,
-// visible to all its repositories. A fingerprint variable there that names
+// visible to all its repositories, and says whether the secret got the key.
+// A fingerprint variable there that names
 // another key goes first, so it never names a key the secret doesn't hold.
-func (s *appSession) giveOrgKey(rec *appRecord, org string, app *ghapp.App, key *ghapp.Key, orgVars map[string]string) error {
+func (s *appSession) giveOrgKey(org string, app *ghapp.App, key *ghapp.Key, orgVars map[string]string) (bool, error) {
 	existing := maps.Clone(orgVars)
 
 	was := existing[varFingerprint]
@@ -1146,7 +1151,7 @@ func (s *appSession) giveOrgKey(rec *appRecord, org string, app *ghapp.App, key 
 
 	if stale {
 		if err := s.apiChange(deleteVariable(org, varFingerprint)); err != nil {
-			return s.orgCallError(err, "deleting "+org+"'s variables")
+			return false, s.orgCallError(err, "deleting "+org+"'s variables")
 		}
 
 		delete(existing, varFingerprint)
@@ -1157,14 +1162,10 @@ func (s *appSession) giveOrgKey(rec *appRecord, org string, app *ghapp.App, key 
 			err = unnamedKeyError(org, was, err)
 		}
 
-		return err
+		return false, err
 	}
 
-	if err := s.setOrgVars(org, app, key, visibilityAll, existing); err != nil {
-		return s.recordHeld(rec, app, key.Fingerprint, org, err)
-	}
-
-	return nil
+	return true, s.setOrgVars(org, app, key, visibilityAll, existing)
 }
 
 // warnFreeOrg warns that a Free organization's credentials don't reach its

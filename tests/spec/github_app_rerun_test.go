@@ -2,6 +2,8 @@ package spec_test
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -111,4 +113,28 @@ func TestGitHubAppKeyRotateRestoresTheVariablesOfAnOrganizationThatHasTheNewKey(
 	if v, _ := w.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); v.Value != spec.OrgAppSlug {
 		t.Errorf("slug variable = %q", v.Value)
 	}
+}
+
+// The command that finishes install --org with a new key is named after a
+// rate limit too.
+func TestGitHubAppInstallOrgNamesTheNewKeyFileAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", ""))
+	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.Fake.Fail(rateLimit(http.MethodPost, "/orgs/acme/actions/variables"))
+
+	proc := w.StartApp(t, "install", "--org", spec.AppOrg, "--key-source", "new", "--apply")
+	proc.WaitForStdout(t, regexpQuote("Waiting for the key's download"))
+
+	download := filepath.Join(w.Downloads(), spec.OrgAppSlug+".2026-12-19.private-key.pem")
+	if err := os.WriteFile(download, []byte(w.Keys[3].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := proc.Wait()
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "finish with", "--key-file", spec.OrgAppSlug+".2026-12-19.private-key.pem")
 }
