@@ -470,3 +470,18 @@ func TestAnotherLineDirectiveFails(t *testing.T) {
 		t.Error("a file that wasn't completed went unnoticed")
 	}
 }
+
+func TestUnsafeUnderAnotherName(t *testing.T) {
+	for _, c := range []struct{ name, function string }{{"", "unsafe.Sizeof"}, {"u ", "u.Alignof"}, {". ", "Sizeof"}} {
+		source := fmt.Sprintf("package p\n\nimport %s\"unsafe\"\n\nfunc f(a, b bool) uintptr { return %s(a && b) }\n", c.name, c.function)
+
+		result, err := rewrite("p.go", []byte(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(result.branches) != 2 || result.branches[0].helper >= 0 || result.branches[1].helper >= 0 {
+			t.Errorf("%s: got %+v, want two conditions not measured", c.function, result.branches)
+		}
+	}
+}

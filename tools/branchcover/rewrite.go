@@ -101,6 +101,7 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 		labels:      map[ast.Stmt]token.Pos{},
 		targets:     gotoTargets(file),
 		entered:     map[ast.Stmt]string{},
+		unsafe:      unsafeName(file),
 	}
 
 	if !ast.IsGenerated(file) {
@@ -131,6 +132,8 @@ type rewriter struct {
 	targets map[ast.Stmt]bool
 	// entered has the label of each statement whose own label a goto names.
 	entered map[ast.Stmt]string
+	// unsafe is the name unsafe is imported under.
+	unsafe string
 }
 
 func (w *rewriter) result() *rewritten {
@@ -203,7 +206,7 @@ func (w *rewriter) visit(node ast.Node) bool {
 		return false
 	case *ast.CallExpr:
 		for _, arg := range n.Args {
-			if isSizeof(n) || isLen(n) && !isEvaluated(arg) {
+			if w.isSizeof(n) || isLen(n) && !isEvaluated(arg) {
 				markOperators(arg, w.unevaluated)
 			}
 		}
@@ -639,15 +642,36 @@ func isLen(n *ast.CallExpr) bool {
 
 // isSizeof reports whether n is a call of what is in unsafe that never evaluates
 // its argument.
-func isSizeof(n *ast.CallExpr) bool {
-	f, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return false
+func (w *rewriter) isSizeof(n *ast.CallExpr) bool {
+	name, pkg := "", "."
+
+	switch f := ast.Unparen(n.Fun).(type) {
+	case *ast.Ident:
+		name = f.Name
+	case *ast.SelectorExpr:
+		if x, ok := f.X.(*ast.Ident); ok {
+			name, pkg = f.Sel.Name, x.Name
+		}
 	}
 
-	pkg, ok := f.X.(*ast.Ident)
+	return pkg == w.unsafe && slices.Contains([]string{"Sizeof", "Alignof", "Offsetof"}, name)
+}
 
-	return ok && pkg.Name == "unsafe" && slices.Contains([]string{"Sizeof", "Alignof", "Offsetof"}, f.Sel.Name)
+// unsafeName returns the name file imports unsafe under, if it does.
+func unsafeName(file *ast.File) string {
+	for _, spec := range file.Imports {
+		if spec.Path.Value != `"unsafe"` && spec.Path.Value != "`unsafe`" {
+			continue
+		}
+
+		if spec.Name != nil {
+			return spec.Name.Name
+		}
+
+		return "unsafe"
+	}
+
+	return ""
 }
 
 // isEvaluated reports whether the source alone shows that Go evaluates e, the
