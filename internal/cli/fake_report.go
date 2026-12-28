@@ -113,15 +113,21 @@ func buildReport(ran *ranCommand, runs []githubfake.CheckRun, uploads []githubfa
 	}
 
 	// A command prints the directory's physical path where a symlink leads to
-	// it, as with macOS's TMPDIR. That one goes first, as abs can be part of it.
+	// it, as with macOS's TMPDIR.
 	physical, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		physical = abs
 	}
 
+	// Either path can be part of the other, so the longer goes first.
+	paths := []string{physical, abs}
+	slices.SortFunc(paths, func(a, b string) int { return len(b) - len(a) })
+
 	stable := func(s string) string {
-		s = strings.ReplaceAll(s, physical, ".")
-		s = strings.ReplaceAll(s, abs, ".")
+		for _, path := range paths {
+			s = strings.ReplaceAll(s, path, ".")
+		}
+
 		return reportDuration.ReplaceAllString(s, "after [duration]")
 	}
 

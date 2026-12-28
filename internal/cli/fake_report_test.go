@@ -49,19 +49,26 @@ func TestReportHidesBothPathsOfASymlinkedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(physical, link); err != nil {
-		t.Fatal(err)
-	}
+	// The second link's path holds the physical one, and the first's doesn't.
+	base := t.TempDir()
+	for _, link := range []string{filepath.Join(base, "link"), filepath.Join(base, physical)} {
+		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+			t.Fatal(err)
+		}
 
-	report, err := buildReport(&ranCommand{dir: link}, []githubfake.CheckRun{
-		{Name: "lint", Output: githubfake.Output{Text: physical + "/a " + link + "/b"}},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+		if err := os.Symlink(physical, link); err != nil {
+			t.Fatal(err)
+		}
 
-	if got := report.CheckRuns[0].Output.Text; got != "./a ./b" {
-		t.Errorf("output.text = %q, want both paths named .", got)
+		report, err := buildReport(&ranCommand{dir: link}, []githubfake.CheckRun{
+			{Name: "lint", Output: githubfake.Output{Text: physical + "/a " + link + "/b"}},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := report.CheckRuns[0].Output.Text; got != "./a ./b" {
+			t.Errorf("ran in %s: output.text = %q, want both paths named .", link, got)
+		}
 	}
 }
