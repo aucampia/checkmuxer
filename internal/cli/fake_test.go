@@ -178,6 +178,8 @@ func TestFakeServeWithoutAnEnvFile(t *testing.T) {
 		done <- code
 	}()
 
+	deadline := time.After(30 * time.Second)
+
 	for {
 		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 			t.Fatal(err)
@@ -190,6 +192,8 @@ func TestFakeServeWithoutAnEnvFile(t *testing.T) {
 			}
 
 			return
+		case <-deadline:
+			t.Fatal("serve didn't stop on SIGTERM")
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
