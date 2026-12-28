@@ -152,10 +152,11 @@ def docs_tee() -> None:
 
 ### Redirecting a script
 
-`redirected` does the same with `begin --fifo`: the function's output, and its
-commands', goes to the files `checkmuxer fifo` names, which keeps stdout and
-stderr apart. The files are opened to append, since outside GitHub Actions
-they are `/dev/stdout` and `/dev/stderr`:
+`begin --fifo --eval` prints shell code, which Python has no use for, so
+`redirected` does what it does in process: with `begin --fifo`, the function's
+output, and its commands', goes to the files `checkmuxer fifo` names, which
+keeps stdout and stderr apart. The files are opened to append, since outside
+GitHub Actions they are `/dev/stdout` and `/dev/stderr`:
 
 <!-- snippet: python/code/checks.py#redirect -->
 ```python

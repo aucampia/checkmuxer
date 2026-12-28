@@ -47,7 +47,6 @@ type pageResult struct {
 	// page is the page's path inside the root.
 	page     string
 	snippets []snippet
-	written  bool
 }
 
 // snippet is one pair of page markers: the block between them and the block
@@ -200,8 +199,6 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 	if err := e.root.WriteFile(filepath.FromSlash(rel), []byte(updated), info.Mode().Perm()); err != nil {
 		return result, err
 	}
-
-	result.written = true
 
 	return result, nil
 }

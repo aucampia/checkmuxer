@@ -39,6 +39,10 @@ a cancelled job leaves behind.
   its reports, and fail if any report changed. CI doesn't run it: run it
   before a PR that changes how checks are reported, run or named, and
   after any large change
+- `task doc-examples` — The same for the code that `docs/tools/` shows,
+  from `docs/tools/TOOL/code/`
+- `task snippets:fix` — Refresh the code blocks on the `docs/tools/` pages
+  from that code
 
 ## Best Practices and Communication
 

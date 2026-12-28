@@ -8,16 +8,18 @@ all:
 # begin-snippet: wrap
 CM = checkmuxer run --name $@ --
 
-.PHONY: validate lint test shellcheck
+.PHONY: validate lint test-unit test-integration shellcheck
 validate:
-	$(MAKE) -k lint test shellcheck
+	$(MAKE) -k lint test-unit test-integration shellcheck
 
 lint:
 	$(CM) ruff check .
 
-test:
-	checkmuxer run --name test-unit -- pytest tests/unit
-	checkmuxer run --name test-integration -- pytest tests/integration
+test-unit:
+	$(CM) pytest tests/unit
+
+test-integration:
+	$(CM) pytest tests/integration
 
 shellcheck:
 	$(CM) bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'

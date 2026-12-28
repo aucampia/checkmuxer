@@ -12,23 +12,26 @@ the last two under `.ONESHELL:`.
 ### Wrapping a command
 
 `$@` names the target, so a recursively expanded variable, set with `=`
-rather than `:=`, gives each recipe a prefix with the target's name. A
-pipeline goes to `bash -c` as one command:
+rather than `:=`, gives each recipe a prefix with the target's name, and a
+target of its own for each command keeps the recipes to one command, which
+matters under `.ONESHELL:`. A pipeline goes to `bash -c` as one command:
 
 <!-- snippet: make/code/Makefile#wrap -->
 ```make
 CM = checkmuxer run --name $@ --
 
-.PHONY: validate lint test shellcheck
+.PHONY: validate lint test-unit test-integration shellcheck
 validate:
-	$(MAKE) -k lint test shellcheck
+	$(MAKE) -k lint test-unit test-integration shellcheck
 
 lint:
 	$(CM) ruff check .
 
-test:
-	checkmuxer run --name test-unit -- pytest tests/unit
-	checkmuxer run --name test-integration -- pytest tests/integration
+test-unit:
+	$(CM) pytest tests/unit
+
+test-integration:
+	$(CM) pytest tests/integration
 
 shellcheck:
 	$(CM) bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'

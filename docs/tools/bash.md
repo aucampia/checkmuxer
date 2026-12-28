@@ -13,8 +13,8 @@ that check.
 
 Each command that should be a check runs under `checkmuxer run`.
 `run_checks` runs each check function it is given, carries on after a
-failure, so every check reports, and fails if any failed; the script ends by
-calling it with the names of its checks:
+failure, so every check reports, and fails if any failed; a script ends by
+calling it with the names of its checks, as `run_checks lint test_`:
 
 <!-- snippet: bash/code/checks.sh#wrap -->
 ```bash
