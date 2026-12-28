@@ -36,9 +36,9 @@ const (
 
 // appFlags are the flags every `github app` command takes.
 type appFlags struct {
-	Hostname string `help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
-	DataDir  string `help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
-	Verbose  bool   `help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
+	Hostname string  `help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
+	DataDir  *string `help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
+	Verbose  bool    `help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
 }
 
 // appSession is one run of a `github app` command.
@@ -592,7 +592,16 @@ func (s *appSession) resolveDataDir() error {
 		def = home + sep + ".local" + sep + "share" + sep + "checkmuxer"
 	}
 
-	dir := cmp.Or(s.flags.DataDir, fromEnv, def)
+	dir := cmp.Or(fromEnv, def)
+
+	if given := s.flags.DataDir; given != nil {
+		if *given == "" {
+			return errors.New("--data-dir is empty")
+		}
+
+		dir = *given
+	}
+
 	if dir == "" {
 		return errors.New("none of --data-dir, CHECKMUXER_DATA_DIR, XDG_DATA_HOME and HOME is set")
 	}

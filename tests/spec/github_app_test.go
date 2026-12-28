@@ -417,3 +417,15 @@ func TestGitHubAppDataDirIsJudgedAsGiven(t *testing.T) {
 		wantContains(t, "stderr", res.Stderr, "file name too long")
 	})
 }
+
+// An empty --data-dir is refused, rather than taken for an omitted one,
+// which would act on the App record at the default.
+func TestGitHubAppEmptyDataDirIsRefused(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", "")
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "--data-dir is empty")
+}
