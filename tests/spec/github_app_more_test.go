@@ -229,6 +229,7 @@ func TestGitHubAppUninstallSaysADeletedAppIsGone(t *testing.T) {
 	wantExit(t, res, 0)
 	wantContains(t, "stdout", res.Stdout, "is already gone on GitHub")
 	wantLacks(t, "stdout", res.Stdout, "remove "+spec.UserRepo+" from it there")
+	wantLacks(t, "stderr", res.Stderr, "done in the browser")
 }
 
 func TestGitHubAppUninstallDoesNotSendToTheKeysOfADeletedApp(t *testing.T) {
