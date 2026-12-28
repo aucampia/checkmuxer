@@ -343,8 +343,10 @@ func plural(n int, one, many string) string {
 // at names where a finding is, leaving out what it doesn't say.
 func at(path string, line int) string {
 	switch {
-	case path == "":
+	case path == "" && line == 0:
 		return ""
+	case path == "":
+		return fmt.Sprintf(" at line %d", line)
 	case line == 0:
 		return fmt.Sprintf(" at `%s`", path)
 	default:

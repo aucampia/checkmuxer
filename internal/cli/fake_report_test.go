@@ -19,6 +19,7 @@ func TestReportShowsEveryKindOfResult(t *testing.T) {
 	located.Annotations = []githubfake.Annotation{
 		{AnnotationLevel: "notice", Message: "nowhere"},
 		{AnnotationLevel: "notice", Path: "a.go", Message: "somewhere"},
+		{AnnotationLevel: "notice", StartLine: 5, Message: "some line"},
 	}
 
 	got, err := renderReport(formatMarkdown, nil, []githubfake.CheckRun{
@@ -42,11 +43,12 @@ func TestReportShowsEveryKindOfResult(t *testing.T) {
 		"## ❌ slow", "## ➖ skipped", "## ⏳ running",
 		"- `started_at`: *not set*",
 		"upload from an unnamed tool", "- `results`: *not set*",
-		// A result without a level or a location, and one without a line.
+		// Findings lacking a level, a location, a line or a path.
 		"- `results[]`: warning `r`: m\n",
 		"- `results[]`: warning `r` at `a.go`: m\n",
 		"- `output.annotations[]`: notice: nowhere\n",
 		"- `output.annotations[]`: notice at `a.go`: somewhere\n",
+		"- `output.annotations[]`: notice at line 5: some line\n",
 	} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("report lacks %q:\n%s", want, got)
