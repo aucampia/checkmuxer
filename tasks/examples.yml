@@ -110,10 +110,11 @@ tasks:
   _build:
     internal: true
     run: once
-    sources: ['**/*.go', go.mod, go.sum]
-    generates: [.cache/bin/checkmuxer]
     cmds:
-      # Renamed into place, so a run at the same time never sees part of it.
+      # Built every time, as go's cache makes it cheap: task stores the
+      # sources: checksum before building, so a run at the same time would
+      # take the old binary for up to date. Renamed into place, so it never
+      # sees part of one.
       - '{{.GO}} build -o .cache/bin/checkmuxer.$$ . && mv .cache/bin/checkmuxer.$$ .cache/bin/checkmuxer'
 
   _run:
