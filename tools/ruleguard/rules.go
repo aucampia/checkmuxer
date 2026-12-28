@@ -214,11 +214,14 @@ func processAlive(m dsl.Matcher) {
 
 // cutOffMessage refuses a message that stops mid-sentence, at an article, a
 // conjunction or a flag's "to", as "give --force to" did. A trailing
-// preposition alone is let be: "nothing to give a new key to" ends in one.
+// preposition alone is let be: "nothing to give a new key to" ends in one. A
+// flag before "to" is refused even where it would be a sentence.
 func cutOffMessage(m dsl.Matcher) {
 	m.Match(`errors.New($s)`, `fmt.Errorf($s, $*_)`, `fmt.Sprintf($s, $*_)`,
+		`fmt.Sprint($s)`, `fmt.Sprintln($s)`, `io.WriteString($_, $s)`,
 		`fmt.Fprint($_, $s)`, `fmt.Fprintln($_, $s)`, `fmt.Fprintf($_, $s, $*_)`,
-		`$_.sayf($s, $*_)`, `$_.warnf($s, $*_)`, `$_.notice($s)`, `$_.warning($s)`).
-		Where(m["s"].Text.Matches("(([ \"`]|\\\\n)(a|an|the|and|or)|--[a-z-]+ to)( |\\\\n)*[\"`]$")).
+		`$_.sayf($s, $*_)`, `$_.warnf($s, $*_)`, `$_.notice($s)`, `$_.warning($s)`,
+		`$_.change($s, $_)`, `$_.waitEnter($s)`).
+		Where(m["s"].Text.Matches("(([\\s\"`]|\\\\[nt])(a|an|the|and|or)|--[a-z-]+ to)(\\s|\\\\[nt])*[\"`]$")).
 		Report(`the message stops mid-sentence: finish it`)
 }

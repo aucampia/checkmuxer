@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -200,6 +201,8 @@ func (session) sayf(string, ...any)                           {}
 func (session) warnf(string, ...any)                          {}
 func (session) notice(string)                                 {}
 func (session) warning(string)                                {}
+func (session) change(string, func() error) error             { return nil }
+func (session) waitEnter(string) error                        { return nil }
 
 func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
 	_ = s.saveRecordOfChanges(rec) // want `only an app GitHub registered is saved after a rate limit`
@@ -226,6 +229,14 @@ func cutOffMessage(s session, name string) {
 	fmt.Fprintf(os.Stderr, "%s: give --force to\n", name)   // want `the message stops mid-sentence`
 	s.notice("give --force to")                             // want `the message stops mid-sentence`
 	s.warning("give --force to")                            // want `the message stops mid-sentence`
+	_ = errors.New( /* want `the message stops mid-sentence` */ `give --force to
+`)
+	_ = errors.New("give --force to\t")     // want `the message stops mid-sentence`
+	_ = fmt.Sprint("give --force to")       // want `the message stops mid-sentence`
+	_ = fmt.Sprintln("give --force to")     // want `the message stops mid-sentence`
+	_, _ = io.WriteString(os.Stderr, "and") // want `the message stops mid-sentence`
+	_ = s.change("DELETE the key and", nil) // want `the message stops mid-sentence`
+	_ = s.waitEnter("Press Enter for the")  // want `the message stops mid-sentence`
 	_ = errors.New("unknown shell flag -a")
 	_ = errors.New("no such file plan-a")
 	_ = errors.New("give --force to write over it")
