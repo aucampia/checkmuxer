@@ -403,6 +403,10 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 		}
 
 		if err := s.verifyKey(p.app, key); err != nil {
+			if errors.Is(err, errKeyUnchecked) {
+				return err
+			}
+
 			return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", key.Fingerprint, p.repo.FullName, p.app.Slug, err)
 		}
 

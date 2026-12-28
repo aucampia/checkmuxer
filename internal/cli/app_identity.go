@@ -99,6 +99,9 @@ func acceptIdentity(info ghapp.AppInfo, known appIdentity, owner, keyDesc string
 	return nil
 }
 
+// errKeyUnchecked is a key GitHub didn't get to accept or refuse.
+var errKeyUnchecked = errors.New("can't check whether")
+
 // appAsKey looks the app up by signing GET /app with key as issuer, and
 // accepts it as the app known, owned by owner.
 func (s *appSession) appAsKey(issuer string, key *ghapp.Key, known appIdentity, owner, name string) (ghapp.AppInfo, error) {
@@ -107,7 +110,7 @@ func (s *appSession) appAsKey(issuer string, key *ghapp.Key, known appIdentity, 
 	case errors.Is(err, ghapp.ErrKeyRefused), errors.Is(err, ghapp.ErrAppGone):
 		return info, fmt.Errorf("the key %s isn't the app %s's: %w", key.Fingerprint, name, err)
 	case err != nil:
-		return info, fmt.Errorf("can't check whether the key %s is the app %s's: %w", key.Fingerprint, name, err)
+		return info, fmt.Errorf("%w the key %s is the app %s's: %w", errKeyUnchecked, key.Fingerprint, name, err)
 	}
 
 	if err := acceptIdentity(info, known, owner, "the key "+key.Fingerprint); err != nil {

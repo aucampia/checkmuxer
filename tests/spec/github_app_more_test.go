@@ -201,6 +201,20 @@ func TestGitHubAppKeyListDoesNotSayNothingHoldsAKeyARepositoryItCannotReadMayHol
 	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403")
 }
 
+func TestGitHubAppInstallDoesNotCallAStoredKeyBadWhenGitHubCannotCheckIt(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/app", Times: 1, Status: http.StatusInternalServerError})
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "record", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "can't check whether the key")
+	wantLacks(t, "stderr", res.Stderr, "doesn't work as the app")
+	wantNoChanges(t, w)
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {
