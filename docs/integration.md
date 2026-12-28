@@ -23,9 +23,9 @@ All three give the same for both goals:
 
 - **Each step passes or fails as its own check**: exactly, from the exit code
   of the command, or of the commands, that make the check.
-- **Each check's details and output**: exactly, their own output, with
-  findings from SARIF or GitLab Code Quality as annotations when wrapping a
-  command.
+- **Each check's details and output**: their own output, with the caveats
+  under each method, and findings from SARIF or GitLab Code Quality as
+  annotations when wrapping a command.
 
 ## Methods
 
@@ -172,9 +172,9 @@ docs_fifo() {
 <!-- endSnippet -->
 
 `begin --fifo --eval NAME` prints that `exec` and those traps as shell code,
-with the trap closing fds 3 and 4 as well,
-so `eval` does the setup in one line. It sets no shell options, so `set -e`
-stops the script at its first failure, whose exit code the trap passes on:
+with the trap closing fds 3 and 4 as well, so `eval` does the setup in one
+line. It sets no shell options, so `set -e` stops the script at its first
+failure, whose exit code the trap passes on:
 
 <!-- snippet: tools/bash/code/checks.sh#redirect-eval -->
 ```bash

@@ -210,11 +210,18 @@ type fence struct {
 	open string
 }
 
+// opensFence says whether a fence of backticks or tildes, followed by info,
+// opens a block: in CommonMark the info string of a backtick fence can't hold
+// a backtick, so a line of inline code isn't one.
+func opensFence(fence, info string) bool {
+	return fence[0] != '`' || !strings.Contains(info, "`")
+}
+
 // step reads the next line, and says whether it opens, closes or is in a
 // fenced block.
 func (f *fence) step(line string) bool {
 	if f.open == "" {
-		if m := fenceOpen.FindStringSubmatch(line); m != nil {
+		if m := fenceOpen.FindStringSubmatch(line); m != nil && opensFence(m[1], line[len(m[0]):]) {
 			f.open = m[1]
 
 			return true

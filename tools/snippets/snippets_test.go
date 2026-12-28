@@ -204,6 +204,16 @@ func TestOnlyAClosingFenceLineEndsAFencedBlock(t *testing.T) {
 	}
 }
 
+func TestInlineCodeStartingALineIsNotAFence(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t, map[string]string{"page.md": "```code``` is shown\n<!-- snippet: missing.yml -->\n<!-- endSnippet -->\n"})
+
+	if code, _, stderr := runIn(t, root, "-check", filepath.Join(root, "page.md")); code != 1 || !strings.Contains(stderr, "missing.yml") {
+		t.Errorf("a line of inline code opened a fence: exit %d, stderr %q", code, stderr)
+	}
+}
+
 func TestMarkersInAFilledBlockAreLeftAlone(t *testing.T) {
 	t.Parallel()
 

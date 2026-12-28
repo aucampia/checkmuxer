@@ -7,6 +7,12 @@
 # shellcheck disable=SC2329
 set -Eeuo pipefail
 
+# The traps and set -e below are tried on bash 5.3, and need 4.4 or newer.
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+    echo "bash 4.4 or newer is needed, this is ${BASH_VERSION}" >&2
+    exit 1
+fi
+
 lint() { checkmuxer run --name lint -- ruff check .; }
 typecheck() { checkmuxer run --name typecheck -- mypy src; }
 

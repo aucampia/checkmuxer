@@ -58,7 +58,7 @@ def check[**P](name: str, begin: list[str], streams: Callable[[str], AbstractCon
                         func(*args, **kwargs)
                         exit_code = 0
                     except subprocess.CalledProcessError as error:
-                        exit_code = error.returncode
+                        exit_code = error.returncode if error.returncode > 0 else 128 - error.returncode
                     except Exception:
                         logging.exception("%s failed", name)
             except KeyboardInterrupt:

@@ -14,4 +14,4 @@ uses it, with a link to the tool's example.
   check's name from `npm_lifecycle_event`.
 - [**Bash scripts**](bash.md): all three, with `EXIT` traps to end a check.
 - [**Python**](python.md): all three, with decorators that make a function a
-  check.
+  check, and the redirect done in process.
