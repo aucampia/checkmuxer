@@ -223,6 +223,9 @@ with `gh`'s login, and share these rules:
   and goes on to keep it as after any interrupt that comes once the app is
   registered. A second interrupt, half a second or more after the first,
   aborts the call, and the command says the same as on a longer rate limit.
+  Closing the terminal, which sends `SIGHUP`, interrupts too, but never aborts
+  the call, however often it comes. A `SIGHUP` that is ignored, as under
+  `nohup`, stays ignored.
 
 Every `github app` command takes these, beside `--color`:
 

@@ -127,7 +127,13 @@ func NewRegistrationWorldWith(t *testing.T, owner, ownerType string, edit func(*
 func (w *AppWorld) StartRegistration(t *testing.T, args ...string) *Registration {
 	t.Helper()
 
-	proc := w.StartApp(t, args...)
+	return w.PlayRegistration(t, w.StartApp(t, args...))
+}
+
+// PlayRegistration plays the browser up to GitHub's form for proc, a command
+// started in this world.
+func (w *AppWorld) PlayRegistration(t *testing.T, proc *Process) *Registration {
+	t.Helper()
 
 	return w.playRegistration(t, proc, proc.WaitForStderr(t, openURL)[1])
 }

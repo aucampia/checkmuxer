@@ -1036,6 +1036,22 @@ func interruptTheExchange(t *testing.T, wait string, args ...string) (*spec.Regi
 	t.Helper()
 
 	reg := spec.StartRegistration(t, spec.AppUser, "User", args...)
+	answered := startTheExchange(t, reg, wait)
+
+	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	reg.Proc.WaitForStderr(t, waitingForKey)
+
+	return reg, answered
+}
+
+// startTheExchange returns from GitHub to a command whose app's key GitHub
+// gives only after a rate limit of wait seconds, and returns once the command
+// is waiting it out, with a channel closed once the browser has its answer.
+func startTheExchange(t *testing.T, reg *spec.Registration, wait string) <-chan struct{} {
+	t.Helper()
 
 	limited := make(chan struct{})
 	reg.World.Fake.Fail(githubfake.Failure{
@@ -1076,13 +1092,106 @@ func interruptTheExchange(t *testing.T, wait string, args ...string) (*spec.Regi
 		t.Fatal("the conversion didn't reach GitHub")
 	}
 
-	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
+	return answered
+}
+
+func hangUp(t *testing.T, proc *spec.Process) {
+	t.Helper()
+
+	if err := proc.HangUp(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantNewKeyKept checks that the new app's key is in the user's default key
+// file, and the app recorded with it, finished.
+func wantNewKeyKept(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+
+	keyFile := w.UserKeyFile()
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", keyFile)
+	}
+
+	apps := w.Record(t)
+	if len(apps) != 1 || apps[0].ID != spec.NewAppID || apps[0].KeyStore != "file" || apps[0].KeyFile != keyFile || apps[0].Unfinished != "" {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+// Closing the terminal hangs up every time it can, so however many come,
+// none aborts the exchange.
+func TestGitHubAppCreateKeepsTheKeyWhenTheTerminalCloses(t *testing.T) {
+	t.Parallel()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+	answered := startTheExchange(t, reg, "5")
+
+	hangUp(t, reg.Proc)
+	// Past what counts as the same press of Ctrl-C.
+	time.Sleep(time.Second)
+	hangUp(t, reg.Proc)
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 0)
+	wantNewKeyKept(t, reg.World)
+}
+
+func TestGitHubAppSetupKeepsTheKeyWhenTheTerminalClosesDuringTheExchange(t *testing.T) {
+	t.Parallel()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "setup", "--repo", spec.UserRepo, "--key-store", "file", "--apply")
+	answered := startTheExchange(t, reg, "5")
+
+	hangUp(t, reg.Proc)
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 1)
+	wantNewKeyKept(t, reg.World)
+	wantNoRepoCreds(t, reg.World, spec.UserRepo)
+}
+
+func TestGitHubAppSetupWritesTheKeyWhenTheTerminalClosesBeforeTheInstall(t *testing.T) {
+	t.Parallel()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "setup", "--repo", spec.UserRepo, "--apply")
+	reg.Register(t)
+	reg.Proc.WaitForStdout(t, installMsg)
+
+	hangUp(t, reg.Proc)
+
+	wantExit(t, reg.Proc.Wait(), 1)
+
+	keyFile := reg.World.UserKeyFile()
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", keyFile)
+	}
+
+	wantNoRepoCreds(t, reg.World, spec.UserRepo)
+}
+
+// Under nohup a hangup stops nothing.
+func TestGitHubAppSetupGoesOnThroughAHangupItIsToldToIgnore(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewRegistrationWorld(t, spec.AppUser, "User")
+	proc := w.StartAppIgnoringHangups(t, "setup", "--repo", spec.UserRepo, "--apply", "--no-browser")
+	reg := w.PlayRegistration(t, proc)
+	reg.Register(t)
+	proc.WaitForStdout(t, installMsg)
+
+	if err := proc.SignalGroup(syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
 
-	reg.Proc.WaitForStderr(t, waitingForKey)
+	w.Fake.Install(33, spec.AppUser, "selected", spec.UserRepo)
 
-	return reg, answered
+	wantExit(t, proc.Wait(), 0)
+	wantRepoCreds(t, w, spec.UserRepo, 33, spec.NewAppSlug, spec.NewAppClientID, spec.Keys(t)[3])
 }
 
 func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {

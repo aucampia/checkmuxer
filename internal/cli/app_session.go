@@ -101,7 +101,7 @@ const browserGrace = 2 * time.Second
 // when it stops part way. A rate limit that any call hit is in what it
 // returns, whatever fn returned.
 func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession) error) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), interrupts()...)
 	defer stop()
 
 	ctx, limits := github.NewRateLimits(ctx)
@@ -174,14 +174,27 @@ func (s *appSession) keepRateLimit(err error) {
 	}
 }
 
+// interrupts are the signals a `github app` command stops on rather than
+// dies of: Ctrl-C, SIGTERM and the SIGHUP of a closed terminal. A SIGHUP
+// ignored, as under nohup, stays ignored, since catching it would undo that.
+func interrupts() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+
+	return signals
+}
+
 // samePress is how soon after an interrupt another is taken for the same
 // press of Ctrl-C: under `go tool`, it arrives both from the terminal and
 // forwarded by go.
 const samePress = 500 * time.Millisecond
 
 // holdInterrupts covers a call that an interrupt mustn't cut short: the
-// first one only says so, and the next one aborts the call. done ends the
-// cover.
+// first one only says so, and the next one aborts the call. A SIGHUP never
+// aborts it: a closing terminal can send several, and leaves nobody to have
+// meant it. done ends the cover.
 func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
 	return s.holdInterruptsFor(samePress, abort)
 }
@@ -190,7 +203,7 @@ func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
 // the first for the same press.
 func (s *appSession) holdInterruptsFor(window time.Duration, abort context.CancelFunc) (done func()) {
 	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(signals, interrupts()...)
 
 	stop := make(chan struct{})
 
@@ -209,8 +222,8 @@ func (s *appSession) holdInterruptsFor(window time.Duration, abort context.Cance
 
 		for {
 			select {
-			case <-signals:
-				if time.Since(first) >= window {
+			case sig := <-signals:
+				if sig != syscall.SIGHUP && time.Since(first) >= window {
 					abort()
 					return
 				}
