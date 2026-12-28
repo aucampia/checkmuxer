@@ -372,6 +372,20 @@ func TestGitHubAppUninstallOfAWholeOrganizationSaysARateLimitOnce(t *testing.T) 
 	}
 }
 
+func TestGitHubAppInstallRefusesADeletedApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "repo", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --apply")
+	wantNoChanges(t, w)
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {

@@ -287,7 +287,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		p.pollKey = in.key
 	case p.app.KeyStore == ghapp.StoreFile || p.app.KeyStore == ghapp.StoreKeyring:
 		p.pollKey = s.keyAtHand(p.app)
-		if err := s.limits.Err(); err != nil {
+		if err := s.cantInstall(p.app); err != nil {
 			return nil, err
 		}
 	}
@@ -430,6 +430,21 @@ func (s *appSession) verifyKey(app *ghapp.App, key *ghapp.Key) error {
 	}
 
 	app.ID, app.Slug, app.ClientID = info.ID, info.Slug, info.ClientID
+
+	return nil
+}
+
+// cantInstall says, after keyAtHand, why the app can't be installed: a rate
+// limit stopped the command, or GitHub no longer knows the app.
+func (s *appSession) cantInstall(app *ghapp.App) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
+	if s.appGone {
+		return fmt.Errorf("the app %s is deleted on GitHub, so it can't be installed; drop it from the App record with `%s`",
+			app.Slug, s.cmd("delete --owner "+app.Owner+" --apply"))
+	}
 
 	return nil
 }
@@ -909,7 +924,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	pollKey := key
 	if pollKey == nil && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
 		pollKey = s.keyAtHand(app)
-		if err := s.limits.Err(); err != nil {
+		if err := s.cantInstall(app); err != nil {
 			return err
 		}
 	}
