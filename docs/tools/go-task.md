@@ -40,11 +40,12 @@ tasks:
 <!-- endSnippet -->
 
 The checks appear as `lint`, `test-unit` and `test-integration`; a task with
-more than one command names each. `validate` runs the checks in parallel,
-and `task --concurrency 1 validate` one at a time. With `task --output group`,
-go-task's own `::group::` lines also fold each task's output in the job log.
-A tool that writes SARIF to stdout gets a second var, with
-`--findings-format sarif`, as [Findings](../integration.md#findings) says.
+more than one command names each. `validate` runs the checks in parallel, and
+`task --concurrency 1 validate` one at a time. With `task --output group`,
+go-task's own `::group::` lines also fold each task's output in the job log. A
+tool that writes SARIF to stdout gets a second var, with
+`--findings-format sarif`, as [Findings](../integration.md#wrapping-a-command)
+says.
 
 A pipeline or a script goes to `bash` on stdin through a heredoc, as one
 command. It starts with `set -Eeuo pipefail`, since the Taskfile's `set:`

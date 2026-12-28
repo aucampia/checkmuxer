@@ -52,9 +52,7 @@ stdin, under one `run`:
 checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
 
-#### Findings
-
-A tool that writes SARIF to stdout, as zizmor does, is run with
+**Findings**: a tool that writes SARIF to stdout, as zizmor does, is run with
 `--findings-format sarif`. Its findings become annotations on the lines they
 name and are listed in the check run, and a finding fails the check even when
 the tool exits 0. `--findings-format gitlab` does the same for GitLab Code
@@ -73,14 +71,10 @@ SARIF to code scanning, which needs `security-events: write`, and on a private
 repository GitHub Code Security; without it, the annotations still show in the
 pull request.
 
-#### Nesting
-
-`run` inside another `run`, such as a `validate` task wrapped in a check that
-calls wrapped subtasks, reports both: the outer check covers the whole run,
-and each inner one its own step. Only the leaves are usually wanted, so only
-the leaves should be wrapped.
-
-#### Benefits and drawbacks
+**Nesting**: `run` inside another `run`, such as a `validate` task wrapped in a
+check that calls wrapped subtasks, reports both: the outer check covers the
+whole run, and each inner one its own step. Only the leaves are usually wanted,
+so only the leaves should be wrapped.
 
 - **Benefits**: the simplest method, one prefix per command, which can be
   made conditional on `GITHUB_ACTIONS`; the check's name can come from the
