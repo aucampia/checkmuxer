@@ -432,6 +432,19 @@ func TestErrorsInTheSourceNameTheirFile(t *testing.T) {
 	}
 }
 
+func TestAFileThatUsesCgoIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CGO_ENABLED", "1")
+	writeFile(t, filepath.Join(dir, "go.mod"), "module m\n")
+	writeFile(t, filepath.Join(dir, "p.go"), "package p\n")
+	writeFile(t, filepath.Join(dir, "c.go"), "package p\n\nimport \"C\"\n")
+
+	_, err := prepare(t.Context(), dir, nil, []string{"."})
+	if err == nil || !strings.Contains(err.Error(), "c.go: uses cgo") || strings.Contains(err.Error(), "p.go") {
+		t.Errorf("got %v, want an error that c.go uses cgo", err)
+	}
+}
+
 func TestPrepareReadsTheBuildFlags(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "go.mod"), "module m\n")

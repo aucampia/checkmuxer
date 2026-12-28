@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -148,7 +149,7 @@ func prepare(ctx context.Context, dir string, buildFlags, patterns []string) (*p
 		Context: ctx,
 		Dir:     dir,
 		Fset:    fset,
-		Mode: packages.NeedName | packages.NeedModule | packages.NeedCompiledGoFiles | packages.NeedImports |
+		Mode: packages.NeedName | packages.NeedModule | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
 			packages.NeedExportFile | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedTypesSizes,
 		BuildFlags: buildFlags,
 		ParseFile: func(fset *token.FileSet, name string, source []byte) (*ast.File, error) {
@@ -174,6 +175,13 @@ func prepare(ctx context.Context, dir string, buildFlags, patterns []string) (*p
 
 		if len(pkg.Errors) > 0 {
 			continue
+		}
+
+		for _, name := range pkg.GoFiles {
+			// What is compiled is what cgo makes of it.
+			if !slices.Contains(pkg.CompiledGoFiles, name) {
+				problems = append(problems, fmt.Errorf("%s: uses cgo, which can't be measured", name))
+			}
 		}
 
 		if pkg.Module != nil && pkg.Module.Main {
