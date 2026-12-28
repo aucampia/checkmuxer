@@ -209,7 +209,7 @@ func module(t *testing.T) (root, profile string) {
 	source := "package p\n\nfunc f(a bool) {\n\tif a {\n\t\treturn\n\t}\n}\n"
 
 	files := map[string]string{
-		"go.mod":     "module example.com/m\n",
+		"go.mod":     "module example.com/m // Deprecated: a comment is allowed.\n",
 		"p/p.go":     source,
 		"q/q.go":     source,
 		"config.yml": "threshold:\n  total: 80\nexclude:\n  paths:\n    - ^q/\n",

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/cover"
 
 	"github.com/aucampia/checkmuxer/internal/atomicfile"
@@ -180,10 +181,8 @@ func modulePath(root string) (string, error) {
 		return "", err
 	}
 
-	for line := range strings.Lines(string(data)) {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == "module" {
-			return fields[1], nil
-		}
+	if module := modfile.ModulePath(data); module != "" {
+		return module, nil
 	}
 
 	return "", errors.New("go.mod names no module")
