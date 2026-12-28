@@ -129,6 +129,15 @@ func fallenInto(a, b bool) {
 	}
 }
 
+func jumpedTo(n int) {
+again:
+	switch n { // unmeasured: implicit-default
+	case 1: // want: case=1
+		n++
+		goto again
+	}
+}
+
 func anyCase(v any) {
 	switch {
 	case v: // want: cond-true=1 cond-false=2

@@ -42,6 +42,7 @@ func TestFixture(t *testing.T) {
 	selects(ch)
 
 	fallenInto(true, false)
+	jumpedTo(1)
 	anyCase(true)
 	anyCase(false)
 	anyCase("true")

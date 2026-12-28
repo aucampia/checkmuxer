@@ -42,7 +42,8 @@
 //     look missed.
 //   - A file built into nothing the tests ran, such as another system's, isn't
 //     in the profile, so its branches aren't counted at all.
-//   - A switch with a fallthrough has no implicit-default branch.
+//   - A switch with a fallthrough has no implicit-default branch, and that of
+//     one a goto jumps to is not measured.
 package main
 
 import (

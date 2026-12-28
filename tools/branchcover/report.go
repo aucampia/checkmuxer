@@ -96,16 +96,33 @@ func measure(root, profilePath string, excluded []*regexp.Regexp) ([]branch, err
 	return branches, nil
 }
 
+// gotoLabels returns the names of the labels a goto in file jumps to.
+func gotoLabels(file *ast.File) map[string]bool {
+	labels := map[string]bool{}
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		if n, ok := node.(*ast.BranchStmt); ok && n.Tok == token.GOTO {
+			labels[n.Label.Name] = true
+		}
+
+		return true
+	})
+
+	return labels
+}
+
 func neverCounted(ast.Stmt) bool { return false }
 
 type measurer struct {
 	fset     *token.FileSet
 	file     sourceFile
 	branches []branch
+	// jumped are the statements a goto enters.
+	jumped map[ast.Stmt]bool
 }
 
 func fileBranches(file sourceFile) ([]branch, error) {
-	m := &measurer{fset: token.NewFileSet(), file: file}
+	m := &measurer{fset: token.NewFileSet(), file: file, jumped: map[ast.Stmt]bool{}}
 
 	parsed, err := parser.ParseFile(m.fset, file.name, file.source, parser.ParseComments)
 	if err != nil {
@@ -117,17 +134,23 @@ func fileBranches(file sourceFile) ([]branch, error) {
 		return nil, nil
 	}
 
+	gotos := gotoLabels(parsed)
+
 	ast.Inspect(parsed, func(node ast.Node) bool {
 		switch n := node.(type) {
+		case *ast.LabeledStmt:
+			if gotos[n.Label.Name] || m.jumped[n] {
+				m.jumped[n.Stmt] = true
+			}
 		case *ast.IfStmt:
 			m.ifStmt(n)
 		case *ast.SwitchStmt:
 			m.switchStmt(n)
 		case *ast.TypeSwitchStmt:
-			m.clauses(n.Switch, n.Body, true, neverCounted)
+			m.clauses(n, n.Switch, n.Body, true, neverCounted)
 		case *ast.SelectStmt:
 			// Without a default it waits for a case: there is no other way on.
-			m.clauses(n.Select, n.Body, false, neverCounted)
+			m.clauses(n, n.Select, n.Body, false, neverCounted)
 		case *ast.ForStmt:
 			if n.Cond == nil || !isSingle(n.Cond) {
 				m.loop(n.For, n.Body)
@@ -192,13 +215,15 @@ func (m *measurer) switchStmt(n *ast.SwitchStmt) {
 	last := len(n.Body.List) - 1
 	canSkip := last < 0 || !counted(n.Body.List[last])
 
-	m.clauses(n.Switch, n.Body, canSkip, counted)
+	m.clauses(n, n.Switch, n.Body, canSkip, counted)
 }
 
 // clauses measures each clause but those counted, whose condition's counts
 // say whether they were taken.
-func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool, counted func(ast.Stmt) bool) {
+func (m *measurer) clauses(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, canSkip bool, counted func(ast.Stmt) bool) {
 	total, measured := m.holding(keyword)
+	// cover counts what comes before a switch's label, which a goto skips.
+	measured = measured && !m.jumped[n]
 	sum := 0
 	fallenInto := false
 

@@ -86,7 +86,7 @@ func TestEveryBranchKind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var got []string
+	var got, unmeasured []string
 
 	for _, b := range branches {
 		if b.file != "fixture.go" {
@@ -94,10 +94,17 @@ func TestEveryBranchKind(t *testing.T) {
 		}
 
 		if b.unmeasured {
-			t.Errorf("%d: %s isn't measured", b.line, b.kind)
+			unmeasured = append(unmeasured, b.kind)
+
+			continue
 		}
 
 		got = append(got, fmt.Sprintf("%d: %s=%d", b.line, b.kind, b.count))
+	}
+
+	// The switch a goto jumps to.
+	if !slices.Equal(unmeasured, []string{"implicit-default"}) {
+		t.Errorf("not measured: %q", unmeasured)
 	}
 
 	want := wantBranches(t)
