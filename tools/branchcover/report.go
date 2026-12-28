@@ -176,11 +176,18 @@ func (m *measurer) ifStmt(n *ast.IfStmt) {
 }
 
 func (m *measurer) switchStmt(n *ast.SwitchStmt) {
-	m.clauses(n.Switch, n.Body, true, func(clause ast.Stmt) bool {
+	counted := func(clause ast.Stmt) bool {
 		c, ok := clause.(*ast.CaseClause)
 
 		return ok && n.Tag == nil && len(c.List) == 1 && isSingle(c.List[0])
-	})
+	}
+
+	// The cases are tried in order, so none matching is the last one's
+	// condition being false.
+	last := len(n.Body.List) - 1
+	canSkip := last < 0 || !counted(n.Body.List[last])
+
+	m.clauses(n.Switch, n.Body, canSkip, counted)
 }
 
 // clauses measures each clause but those counted, whose condition's counts

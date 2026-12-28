@@ -89,7 +89,11 @@ func version(ctx context.Context, tool string, args []string) error {
 func rewriteArgs(args []string) ([]string, error) {
 	i := slices.Index(args, "-outfilelist")
 	if i < 0 || i+1 >= len(args) {
-		return nil, errors.New("toolexec: cover has no -outfilelist, so how go runs it has changed")
+		// Another Go release's cover. The tests and statement coverage don't
+		// need the conditions counted, and report fails without them.
+		fmt.Fprintln(os.Stderr, "branchcover: cover was given no -outfilelist, so how go runs it has changed: conditions aren't counted")
+
+		return args, nil
 	}
 
 	dir := filepath.Join(filepath.Dir(args[i+1]), "branchcover")

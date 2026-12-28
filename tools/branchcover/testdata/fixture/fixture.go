@@ -78,8 +78,13 @@ func switches(n int, v any) {
 		n++
 	}
 
-	switch { // want: implicit-default=2
+	switch {
 	case n == 1: // want: cond-true=2 cond-false=2
+	}
+
+	switch { // want: implicit-default=1
+	case n == 1: // want: cond-true=2 cond-false=2
+	case n == 2, n == 3: // want: case=1
 	}
 
 	switch n {
@@ -125,7 +130,7 @@ func never(a bool) {
 		return
 	}
 
-	switch { // want: implicit-default=0
+	switch {
 	case !a: // want: cond-true=0 cond-false=0
 	}
 }

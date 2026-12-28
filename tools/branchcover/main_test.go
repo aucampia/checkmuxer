@@ -134,8 +134,29 @@ func sortedLines(t *testing.T, path string) []string {
 }
 
 func TestAPlainBuildIsRefused(t *testing.T) {
-	if _, err := measure(fixture, runFixture(t), nil); err == nil {
-		t.Error("a profile of a build without toolexec was measured")
+	profile := runFixture(t)
+	if _, err := measure(fixture, profile, nil); !errors.Is(err, errPlain) {
+		t.Errorf("measuring a build without toolexec: %v", err)
+	}
+
+	before := sortedLines(t, profile)
+	if err := strip(fixture, []string{profile}); err != nil {
+		t.Errorf("stripping it: %v", err)
+	}
+
+	if !slices.Equal(sortedLines(t, profile), before) {
+		t.Error("stripping it changed it")
+	}
+}
+
+// TestAnotherCoverIsRunAsItIs has a Go release that runs cover another way
+// break only the branch coverage, not the build.
+func TestAnotherCoverIsRunAsItIs(t *testing.T) {
+	args := []string{"-new-flag", "x", "a.go"}
+
+	got, err := rewriteArgs(args)
+	if err != nil || !slices.Equal(got, args) {
+		t.Errorf("got %q, %v; want %q", got, err, args)
 	}
 }
 

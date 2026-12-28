@@ -36,6 +36,9 @@ type profile struct {
 	names []string
 }
 
+// errPlain is a file whose conditions weren't counted.
+var errPlain = errors.New("no condition was counted: was it built with branchcover toolexec?")
+
 // readProfile reads the profile at profilePath, of the module at root, built
 // with toolexec, taking the helpers' blocks out of it and giving the others
 // the columns they have in the original sources.
@@ -97,8 +100,12 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 		file.blocks = append(file.blocks, b)
 	}
 
+	if len(helpers) == 0 && len(result.conditions) > 0 {
+		return sourceFile{}, fmt.Errorf("%s: %w", name, errPlain)
+	}
+
 	if len(helpers) != 2*len(result.conditions) {
-		return sourceFile{}, fmt.Errorf("%s: %d counts for %d conditions: was it built with branchcover toolexec, from this source?",
+		return sourceFile{}, fmt.Errorf("%s: %d counts for %d conditions: was it built from this source?",
 			name, len(helpers), len(result.conditions))
 	}
 
@@ -109,7 +116,8 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 	return file, nil
 }
 
-// strip rewrites each profile as a build without toolexec would give it.
+// strip rewrites each profile as a build without toolexec would give it, and
+// leaves one of such a build as it is.
 func strip(root string, paths []string) error {
 	if len(paths) == 0 {
 		return errors.New("strip: no profile given")
@@ -117,6 +125,10 @@ func strip(root string, paths []string) error {
 
 	for _, profilePath := range paths {
 		p, err := readProfile(root, profilePath)
+		if errors.Is(err, errPlain) {
+			continue
+		}
+
 		if err != nil {
 			return err
 		}
