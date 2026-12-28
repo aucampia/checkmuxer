@@ -143,5 +143,5 @@ func walkSources(root string) error {
 	})
 }
 
-// Binary is the checkmuxer the spec tests run, as they run it.
+// Binary is the checkmuxer Build built, which the tests run.
 func Binary() string { return binary }

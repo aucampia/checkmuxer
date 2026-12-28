@@ -119,7 +119,7 @@ tasks:
       PLAN: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/plan.json'
       # go splits it on spaces, but for quoted parts.
       TOOLEXEC: '{{print "\"" .BRANCHCOVER "\" toolexec \"--plan=" .PLAN "\""}}'
-      # covdata writes an empty file when the spec tests didn't run. Each
+      # covdata writes an empty file when no test ran checkmuxer. Each
       # checkmuxer process wrote to a directory of its own, whose files are
       # linked into SPEC_COVERDIR, which covdata reads, once nothing writes.
       # merged.out has the blocks of both, which branchcover sums, with the
@@ -152,7 +152,7 @@ tasks:
       # The build is part of the test check, which it can fail. prepare gets the
       # flags of the tests, and of the binaries they build. Without the
       # commit in the binary, go's cache of what it rewrote outlives a commit.
-      # -count=1, as a cached result would leave the spec tests' coverage out.
+      # -count=1, as a cached result would leave the built binaries' coverage out.
       - '{{.CM}} sh -c {{shellQuote .TEST}}'
       - '{{.PROFILES}}'
 
