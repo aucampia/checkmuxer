@@ -42,6 +42,7 @@ func TestFixture(t *testing.T) {
 	selects(ch)
 
 	loops(3)
+	unevaluated(nil)
 	loops(0)
 
 	_ = debug

@@ -63,10 +63,18 @@ func count(f func() bool) int {
 func named(a, b flag) flag { return a && !b } // want: cond-true=1 cond-false=1 cond-true=0 cond-false=1
 
 func nested(xs []bool) bool {
-	return first(xs, true && xs[0]) && !xs[1] // want: cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=0 cond-false=1
+	return second(xs, true && xs[0]) && !xs[1] // want: cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=0 cond-false=1
 }
 
-func first(_ []bool, v bool) bool { return v }
+func second(_ []bool, v bool) bool { return v }
+
+func first(xs []bool, v bool) []bool {
+	if v { // want: cond-true=1 cond-false=0
+		return xs[:1]
+	}
+
+	return nil
+}
 
 func switches(n int, v any) {
 	switch n { // want: implicit-default=1
@@ -132,6 +140,21 @@ func loops(n int) {
 	for i := 0; i < 0; i++ { // want: cond-true=0 cond-false=2
 		n++
 	}
+}
+
+// unevaluated has arrays Go takes only the length of.
+func unevaluated(p *bool) int {
+	n := 0
+
+	for range [1]bool{*p && true} { // want: loop-entered=1
+		n++
+	}
+
+	for range first([]bool{true}, func() bool { return p == nil && n > 0 }()) { // want: loop-entered=1 cond-true=1 cond-false=0 cond-true=1 cond-false=0
+		n++
+	}
+
+	return [...]int{len([1]bool{true && false}): n}[1]
 }
 
 func never(a bool) {

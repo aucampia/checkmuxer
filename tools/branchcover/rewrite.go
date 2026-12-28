@@ -148,8 +148,22 @@ func findConditions(file *ast.File) []ast.Expr {
 		}
 	}
 
+	unevaluated := map[ast.Node]bool{}
+
 	ast.Inspect(file, func(node ast.Node) bool {
+		if unevaluated[node] {
+			return true
+		}
+
 		switch n := node.(type) {
+		case *ast.CallExpr:
+			if f, ok := n.Fun.(*ast.Ident); ok && (f.Name == "len" || f.Name == "cap") {
+				for _, arg := range n.Args {
+					markOperators(arg, unevaluated)
+				}
+			}
+		case *ast.RangeStmt:
+			markOperators(n.X, unevaluated)
 		case *ast.GenDecl:
 			// A call isn't allowed in a constant.
 			return n.Tok != token.CONST
@@ -190,6 +204,23 @@ func findConditions(file *ast.File) []ast.Expr {
 	})
 
 	return found
+}
+
+// markOperators marks the boolean operators of e, the argument of a len or cap
+// or what a range is over. Go doesn't evaluate an array there, and takes its
+// length as a constant, unless e has a call in it, as wrapping adds. The bodies
+// of function literals are no part of that.
+func markOperators(e ast.Expr, marked map[ast.Node]bool) {
+	ast.Inspect(e, func(node ast.Node) bool {
+		switch node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.BinaryExpr, *ast.UnaryExpr:
+			marked[node] = true
+		}
+
+		return true
+	})
 }
 
 // isSingle reports whether e is one condition, negated or not, so that its

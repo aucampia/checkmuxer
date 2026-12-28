@@ -34,6 +34,9 @@
 //   - A block is counted as it is entered, so when a statement panics or
 //     exits, an if-false or implicit-default after it in the same block can
 //     look taken. The cond branches are counted directly.
+//   - An operand of &&, || or ! in the argument of len or cap, or in what a
+//     range is over, isn't counted, as wrapping it could have Go evaluate an
+//     array it otherwise only takes the length of.
 //   - A run killed before it exits loses its counts, so its branches can
 //     look missed.
 //   - A file built into nothing the tests ran, such as another system's, isn't
