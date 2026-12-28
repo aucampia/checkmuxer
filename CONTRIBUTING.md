@@ -62,7 +62,7 @@ Run `task --list` for every task. The everyday ones:
   fails then too.
 - `task coverage:branch`: report the branch coverage of the profile the last
   `task test` wrote, listing each branch never taken. It fails below its
-  threshold, 75%, which `BRANCH_REPORT` in [`Taskfile.yml`](Taskfile.yml)
+  threshold, 80%, which `BRANCH_REPORT` in [`Taskfile.yml`](Taskfile.yml)
   sets.
 - `task validate`: `check`, then `coverage`. It runs no examples, and
   neither does CI.
