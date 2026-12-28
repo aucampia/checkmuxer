@@ -112,6 +112,13 @@
                     "schedule": ["* * * * 1"],
                 },
                 {
+                    // Their tags start with a v, which Renovate would otherwise
+                    // write into .mise.toml, where the pins have none.
+                    "matchManagers": ["mise"],
+                    "matchDepNames": ["/^(go|github):/", "rumdl"],
+                    "extractVersion": "^v?(?<version>.+)$",
+                },
+                {
                     // Renovate leaves these alone by default.
                     "matchManagers": ["gomod"],
                     "matchDepTypes": ["indirect"],
@@ -137,19 +144,6 @@
                     "matchManagers": ["terraform"],
                     "matchUpdateTypes": ["lockFileMaintenance"],
                     "minimumReleaseAge": "3 days",
-                },
-                {
-                    // Their tags start with a v, which Renovate would otherwise
-                    // write into .mise.toml, where the pins have none.
-                    "matchManagers": ["mise"],
-                    "matchDepNames": [
-                        "go:github.com/vladopajic/go-test-coverage/v2",
-                        "go:golang.org/x/tools/cmd/deadcode",
-                        "go:golang.org/x/vuln/cmd/govulncheck",
-                        "github:plumber-cd/terraform-backend-git",
-                        "rumdl",
-                    ],
-                    "extractVersion": "^v(?<version>.+)$",
                 },
                 {
                     // One PR for go-test-coverage, which .mise.toml and
