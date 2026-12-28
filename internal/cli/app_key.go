@@ -298,6 +298,8 @@ type rotation struct {
 	orgSecrets map[string]orgSecretVisibility
 	// given got the new key, and keep still hold the old one.
 	given, keep []string
+	// recorded says the App record has the rotation.
+	recorded bool
 }
 
 // orgSecretVisibility is what an organization secret is visible to, which
@@ -341,7 +343,13 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 				s.warnf("the old key %s is still held by %s, so it isn't orphaned", r.old, joinNames(r.keep))
 			}
 
-			return s.saveRecord(rec)
+			if err := s.saveRecord(rec); err != nil {
+				return err
+			}
+
+			r.recorded = true
+
+			return nil
 		}},
 		// Last, since running it again needs the file until all else is done.
 		cleanup: &step{"delete the new key's file", func() error {
@@ -355,6 +363,14 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 			return nil
 		}},
 		failed: func(err error) error {
+			// The record dropped the old key, and the command to finish
+			// would be refused.
+			if r.recorded && c.ForgetKey && !r.forgotten() {
+				s.warnf("the rotation is done but for the new key's file, %s: delete it", r.key.Path)
+
+				return err
+			}
+
 			if s.apply && s.changes > 0 && r.key != nil && r.key.Path != "" {
 				args := "key rotate --owner " + app.Owner + " --key " + r.old + " --key-file " + shellWord(string(r.key.Path))
 				if c.ForgetKey {
@@ -435,7 +451,7 @@ func (r *rotation) forgotten() bool {
 		return k.Fingerprint == r.key.Fingerprint
 	}
 
-	return !slices.ContainsFunc(r.scan.fingerprints(), func(fp string) bool { return fp != r.key.Fingerprint })
+	return !slices.ContainsFunc(r.scan.fingerprints(), func(fp string) bool { return fp != r.old && fp != r.key.Fingerprint })
 }
 
 // readOrgSecrets reads the visibility of the secret of each organization
