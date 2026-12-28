@@ -807,3 +807,28 @@ func TestGitHubAppCreateRunAgainStopsWhenTheRecordCantBeWritten(t *testing.T) {
 		t.Errorf("%s's secret was set", spec.AppOrg)
 	}
 }
+
+// B4: create run again for an unfinished app whose recorded key file is a
+// FIFO stops, rather than wait on it for ever holding the App record's lock.
+func TestGitHubAppCreateRunAgainRefusesAFallbackThatIsAFIFO(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
+
+	if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := syscall.Mkfifo(fallback, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true})
+	w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: org\n    keys:\n", 1))
+
+	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "is not a regular file")
+}

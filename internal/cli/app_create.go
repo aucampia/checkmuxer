@@ -671,6 +671,11 @@ func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
 	app := reg.unfinished
 	path := string(app.KeyFile)
 
+	// Reading a FIFO, say, could wait for ever, holding the App record's lock.
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("the key create left in %s, for the app %s, is not a regular file", path, app.Slug)
+	}
+
 	key, err := ghapp.ReadKeyFile(path)
 	if err != nil {
 		return fmt.Errorf("can't read the key create left in %s, for the app %s: %w", path, app.Slug, err)
