@@ -438,6 +438,11 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 			return nil, fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `%s`", old, s.cmd("key forget --key "+old))
 		}
 
+		if unnamed := r.scan.unnamed(app, old); len(unnamed) > 0 {
+			return nil, fmt.Errorf("the App record says %s holds the key %s, but no %s there names it, so there is nothing to give a new key to; "+
+				"run install there with the new key", joinNames(unnamed), old, varFingerprint)
+		}
+
 		return nil, fmt.Errorf("nothing holds the key %s, so there is nothing to give a new key to", old)
 	}
 
@@ -629,7 +634,7 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 	}
 
 	// One that can never be written would otherwise stop every run.
-	if len(failed) > 0 && s.limits.Err() == nil {
+	if len(failed) > 0 && s.limits.Err() == nil && (len(r.given)+len(r.done) > 0 || r.storeHolds) {
 		s.warnf("if %s can't be written at all, delete %s there to leave it out, and run this again; "+
 			"the old key in its secret stops working once it is deleted on GitHub", joinNames(failed), varFingerprint)
 	}
