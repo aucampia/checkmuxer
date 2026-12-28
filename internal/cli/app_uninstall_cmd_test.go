@@ -1,0 +1,345 @@
+package cli_test
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/aucampia/checkmuxer/internal/githubfake"
+	"github.com/aucampia/checkmuxer/tests/support/spec"
+)
+
+func uninstall(flag, target string, more ...string) []string {
+	return append([]string{"uninstall", flag, target, "--no-browser"}, more...)
+}
+
+func TestAppUninstallRepo(t *testing.T) {
+	t.Parallel()
+
+	installation := "/repos/" + spec.UserRepo + "/installation"
+	// file records the user's app with store file, installed with
+	// selection on repos, and its credentials in UserRepo.
+	file := func(selection string, repos ...string) func(t *testing.T, w *spec.AppWorld) []string {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) []string {
+			t.Helper()
+			w.UserAppFileStore(t, spec.UserRepo)
+			repoCreds(t, w, spec.UserRepo)
+
+			if selection != "" {
+				w.Fake.Install(spec.UserAppID, spec.AppUser, selection, repos...)
+			}
+
+			return nil
+		}
+	}
+	spoiled := func(path string, status int, then func(t *testing.T, w *spec.AppWorld) []string) func(t *testing.T, w *spec.AppWorld) []string {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) []string {
+			t.Helper()
+			failGet(w, path, status, 0)
+
+			return then(t, w)
+		}
+	}
+	apply := uninstall("--repo", spec.UserRepo, "--apply")
+
+	runCmdCases(t, []cmdCase{
+		{
+			name: "its variables can't be read", setup: spoiled("/repos/"+spec.UserRepo+"/actions/variables", 500, file("")),
+			args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true,
+		},
+		{
+			name: "its secret can't be read", setup: spoiled("/repos/"+spec.UserRepo+"/actions/secrets/"+spec.SecretKey, 500, file("")),
+			args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true,
+		},
+		{
+			name: "the installation can't be read", setup: spoiled(installation, 500, file("selected", spec.UserRepo)),
+			args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true,
+		},
+		{
+			name:  "its installation's repositories can't be listed",
+			setup: spoiled("/installation/repositories", 500, file("selected", spec.UserRepo)),
+			args:  apply, exit: 1, stderr: []string{"broken read"}, unchanged: true,
+		},
+		{
+			name: "not installed", setup: file(""), args: apply,
+			stdout: []string{"The app " + spec.UserAppSlug + " isn't installed on " + spec.UserRepo},
+		},
+		{
+			name: "installed on all repositories", setup: file("all"), args: apply,
+			stdout: []string{"uninstalling it by API would remove it from every one", "without " + spec.UserRepo},
+		},
+		{
+			name: "one of several repositories", setup: file("selected", spec.UserRepo, spec.UserSite), args: apply,
+			stdout: []string{"remove " + spec.UserRepo + " from it there"},
+		},
+		{
+			name: "the installation's only repository", setup: file("selected", spec.UserRepo), args: apply,
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				if in := w.Fake.Installations(); len(in) != 0 {
+					t.Errorf("installations = %v", in)
+				}
+			},
+		},
+		{
+			name: "of an app deleted on GitHub",
+			setup: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				keyFile := w.UserAppFileStore(t)
+				storeApp(t, w, spec.AppUser, "file", keyFile,
+					spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true},
+					spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[2]), Holders: []string{spec.UserRepo}})
+				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+				w.Fake.DeleteApp(spec.UserAppID)
+
+				return nil
+			},
+			args: apply, stdout: []string{"is already gone on GitHub", "which went with the app"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				if keys := w.Record(t)[0].Keys; len(keys) != 1 {
+					t.Errorf("keys = %+v", keys)
+				}
+			},
+		},
+		{
+			name: "a secret with no fingerprint",
+			setup: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.UserAppFileStore(t)
+				w.Fake.SetRepoSecret(spec.UserRepo, spec.SecretKey, w.Keys[0].KeyPEM)
+
+				return nil
+			},
+			args: apply, stderr: []string{"so its key can't be traced"},
+		},
+		{
+			name: "no app found, in a dry run", args: uninstall("--repo", spec.UserRepo),
+			stdout: []string{"Would uninstall the app (none found) from " + spec.UserRepo, "holds no credentials of the app"}, unchanged: true,
+		},
+	})
+}
+
+func TestAppUninstallRepoFromTheOrganization(t *testing.T) {
+	t.Parallel()
+
+	secret := "/orgs/" + spec.AppOrg + "/actions/secrets/" + spec.SecretKey
+	apply := uninstall("--repo", spec.OrgRepo, "--apply")
+	// store is the organization's app with store org, its secret and
+	// variables with visibility.
+	store := func(visibility string) func(t *testing.T, w *spec.AppWorld) []string {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) []string {
+			t.Helper()
+			w.OrgAppOrgStore(t)
+			w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: visibility, Repos: []int64{201}})
+
+			for name, v := range spec.AppVarValues(t, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1]) {
+				w.Fake.SetOrgVariable(spec.AppOrg, name, githubfake.OrgItem{Value: v, Visibility: visibility, Repos: []int64{201}})
+			}
+
+			return nil
+		}
+	}
+	spoiled := func(path string, after int) func(t *testing.T, w *spec.AppWorld) []string {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) []string {
+			t.Helper()
+			failGet(w, path, http.StatusInternalServerError, after)
+
+			return store("selected")(t, w)
+		}
+	}
+	stays := []string{"are visible to all its repositories, or all private ones, so they stay visible to " + spec.OrgRepo}
+
+	runCmdCases(t, []cmdCase{
+		{name: "secret unreadable", setup: spoiled(secret, 0), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "variables unreadable", setup: spoiled("/orgs/"+spec.AppOrg+"/actions/variables/"+spec.VarSlug, 0), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "secret's repositories unreadable", setup: spoiled(secret+"/repositories", 0), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "a variable's repositories unreadable", setup: spoiled("/orgs/"+spec.AppOrg+"/actions/variables/"+spec.VarSlug+"/repositories", 0), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "visible to all", setup: store("all"), args: apply, stderr: stays},
+		{name: "visible to private repositories", setup: store("private"), args: apply, stderr: stays},
+		{
+			name: "visible to private repositories, from a public one", setup: store("private"),
+			args: uninstall("--repo", spec.OrgSite, "--apply"), stdout: []string{spec.OrgSite + " holds no credentials"}, lacks: stays,
+		},
+		{
+			name: "without admin:org, not installed",
+			setup: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				store("selected")(t, w)
+				w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = "repo"
+
+				return nil
+			},
+			args: apply, stdout: []string{spec.OrgRepo + " holds no credentials"}, lacks: stays, unchanged: true,
+		},
+		{name: "not installed", setup: store("selected"), args: apply, stdout: []string{"The app " + spec.OrgAppSlug + " isn't installed in " + spec.AppOrg}},
+		{
+			name: "installations that can't be listed", setup: spoiled("/orgs/"+spec.AppOrg+"/installations", 0),
+			args: apply, exit: 1, stderr: []string{"listing " + spec.AppOrg + "'s installations", "broken read"}, unchanged: true,
+		},
+		{
+			name: "of a deleted app with no key at hand",
+			setup: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				store("selected")(t, w)
+				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+				return nil
+			},
+			args: uninstall("--repo", spec.OrgRepo), stdout: []string{"would open the installation's settings"}, unchanged: true,
+		},
+	})
+}
+
+func TestAppUninstallOrg(t *testing.T) {
+	t.Parallel()
+
+	apply := uninstall("--org", spec.AppOrg, "--apply")
+	orgVars := "/orgs/" + spec.AppOrg + "/actions/variables"
+	file := func(spoil func(t *testing.T, w *spec.AppWorld)) func(t *testing.T, w *spec.AppWorld) []string {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) []string {
+			t.Helper()
+
+			keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
+			storeApp(t, w, spec.AppOrg, "file", keyFile, spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true})
+			w.SetOrgCreds(t)
+			spoil(t, w)
+
+			return nil
+		}
+	}
+	fail := func(path string, after int) func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		return func(_ *testing.T, w *spec.AppWorld) { failGet(w, path, http.StatusInternalServerError, after) }
+	}
+	installed := func(_ *testing.T, w *spec.AppWorld) { w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all") }
+	orgStore := func(spoil func(t *testing.T, w *spec.AppWorld)) func(t *testing.T, w *spec.AppWorld) []string {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) []string {
+			t.Helper()
+			w.OrgAppOrgStore(t)
+			spoil(t, w)
+
+			return nil
+		}
+	}
+
+	runCmdCases(t, []cmdCase{
+		{
+			name: "without admin:org",
+			setup: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = "repo"
+
+				return nil
+			},
+			args: apply, exit: 1, stderr: []string{"--org needs the admin:org scope"}, unchanged: true,
+		},
+		{name: "variables unreadable", setup: file(fail(orgVars, 0)), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "secret unreadable", setup: file(fail("/orgs/"+spec.AppOrg+"/actions/secrets/"+spec.SecretKey, 0)), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "installation unreadable", setup: file(fail("/orgs/"+spec.AppOrg+"/installation", 0)), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{
+			name: "not installed, with the key at hand", setup: file(func(*testing.T, *spec.AppWorld) {}), args: apply,
+			stdout: []string{"The app " + spec.OrgAppSlug + " isn't installed in " + spec.AppOrg},
+		},
+		{
+			name: "repositories that can't be listed, with the key kept", setup: file(fail("/orgs/"+spec.AppOrg+"/repos", 0)), args: apply,
+			stderr: []string{"can't look for repositories that keep credentials of their own"},
+		},
+		{
+			name:  "repositories that can't be listed, with a key to settle",
+			setup: orgStore(fail("/orgs/"+spec.AppOrg+"/repos", 0)),
+			args:  apply, exit: 1, stderr: []string{"broken read"}, unchanged: true,
+		},
+		{
+			name: "a rate limit listing repositories",
+			setup: file(func(_ *testing.T, w *spec.AppWorld) {
+				rateLimit(w, http.MethodGet, "/orgs/"+spec.AppOrg+"/repos")
+			}),
+			args: apply, exit: 1, stderr: []string{"rate limit"}, unchanged: true,
+		},
+		{
+			name: "repositories with credentials of their own",
+			setup: file(func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				installed(t, w)
+				w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+				w.Fake.SetRepoVariable(spec.OrgSite, spec.VarSlug, spec.OrgAppSlug)
+				w.Unreadable(spec.AppOrg + "/gone")
+			}),
+			args:   apply,
+			stdout: []string{"keep credentials of their own", "uninstall --repo " + spec.OrgRepo + " --apply", "uninstall --repo " + spec.OrgSite + " --apply"},
+		},
+		{
+			name: "one that can't be read",
+			setup: file(func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				installed(t, w)
+				w.Unreadable(spec.OrgSite)
+			}),
+			args: apply, stderr: []string{"can't read " + spec.OrgSite, "which may keep credentials of the app"},
+			lacks: []string{"keep credentials of their own"},
+		},
+		{
+			name: "no key at hand, not installed", setup: orgStore(func(*testing.T, *spec.AppWorld) {}), args: apply,
+			stdout: []string{"isn't installed in " + spec.AppOrg},
+		},
+		{
+			name: "no key at hand, installed", setup: orgStore(installed), args: apply,
+			stdout: []string{"uninstall it there", "keeps key store org"},
+		},
+		{
+			name:  "no key at hand, installations unreadable",
+			setup: orgStore(fail("/orgs/"+spec.AppOrg+"/installations", 0)),
+			args:  apply, exit: 1, stderr: []string{"listing " + spec.AppOrg + "'s installations"}, unchanged: true,
+		},
+		{
+			name:  "of an app deleted on GitHub",
+			setup: file(func(_ *testing.T, w *spec.AppWorld) { w.Fake.DeleteApp(spec.OrgAppID) }),
+			args:  apply, stdout: []string{"is already gone on GitHub"},
+		},
+		{
+			name: "nothing to take away", args: apply,
+			stdout: []string{spec.AppOrg + " holds no credentials of the app"}, unchanged: true,
+		},
+	})
+}
+
+func TestAppRefusesARepositoryOrAccountItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	spoiled := func(path string) func(t *testing.T, w *spec.AppWorld) []string {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) []string {
+			t.Helper()
+			failGet(w, path, http.StatusInternalServerError, 0)
+
+			return nil
+		}
+	}
+
+	runCmdCases(t, []cmdCase{
+		{name: "repository", setup: spoiled("/repos/" + spec.UserRepo), args: uninstall("--repo", spec.UserRepo), exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "no repository", args: uninstall("--repo", spec.AppUser+"/none"), exit: 1, stderr: []string{spec.AppUser + "/none doesn't exist"}, unchanged: true},
+		{name: "account", setup: spoiled("/users/" + spec.AppOrg), args: uninstall("--org", spec.AppOrg), exit: 1, stderr: []string{"broken read"}, unchanged: true},
+		{name: "no account", args: uninstall("--org", "nobody"), exit: 1, stderr: []string{"there is no account nobody"}, unchanged: true},
+		{
+			name: "a plan that isn't shown",
+			setup: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.OrgAppOrgStore(t)
+				w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/orgs/" + spec.AppOrg, Times: 100, Status: http.StatusOK})
+
+				return nil
+			},
+			args:   []string{"install", "--org", spec.AppOrg, "--no-browser"},
+			stderr: []string{"can't read " + spec.AppOrg + "'s plan, which needs an owner"}, unchanged: true,
+		},
+	})
+}
