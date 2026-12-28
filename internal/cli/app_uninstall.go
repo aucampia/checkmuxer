@@ -101,6 +101,11 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 		}
 	}
 
+	holdsNone := "record that " + full + " holds no key"
+	if take.unchecked {
+		holdsNone += " of its own"
+	}
+
 	if !s.apply {
 		s.sayf("Would uninstall the app %s from %s:", s.bold(appSlug(app)), s.bold(full))
 	}
@@ -119,7 +124,7 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 
 			return nil
 		}},
-		record: &step{"record that " + full + " holds no key", func() error {
+		record: &step{holdsNone, func() error {
 			if app != nil {
 				app.RemoveHolder(full)
 			}
