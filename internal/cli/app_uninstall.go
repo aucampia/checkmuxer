@@ -74,72 +74,69 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 		return err
 	}
 
-	vars, err := s.variables(full)
+	take, err := s.readRepoRemoval(r)
 	if err != nil {
 		return err
 	}
 
-	repoVars := appOnly(vars)
+	repoFP := take.vars[varFingerprint]
 
-	repoSecret, err := s.hasSecret(full)
-	if err != nil {
-		return err
-	}
+	uninstall := func() error { return nil }
 
-	repoFP := repoVars[varFingerprint]
-
-	if !s.apply {
-		s.sayf("Would uninstall the app %s from %s:", s.bold(appSlug(app)), s.bold(full))
-	} else {
-		s.plan("take "+full+"'s credentials away", "uninstall the app from "+full, "check whether its key is orphaned", "record that "+full+" holds no key")
-	}
-
-	if err := s.takeRepoCreds(r, repoVars, repoSecret); err != nil {
-		return err
-	}
-
-	s.stepDone()
+	var (
+		keys []string
+		scan *holderScan
+	)
 
 	if app != nil {
-		if err := s.uninstallFromRepo(app, owner, full, isOrg); err != nil {
+		if uninstall, err = s.planUninstallFromRepo(app, owner, full, isOrg); err != nil {
 			return err
 		}
-	}
 
-	s.stepDone()
-
-	if repoSecret && repoFP == "" {
-		s.warnf("%s's secret has no %s beside it, so its key can't be traced; check the app's private keys on its settings page", full, varFingerprint)
-	}
-
-	if app != nil {
-		for _, fp := range heldKeys(app, full, repoFP) {
-			if err := s.settleKey(app, fp, full, forget); err != nil {
-				// Its credentials are gone, so the record says so.
-				app.RemoveHolder(full)
-
-				return s.saveRecordAfter(rec, err)
+		keys = heldKeys(app, full, repoFP)
+		if needsScan(app, keys) {
+			if scan, err = s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization); err != nil {
+				return err
 			}
 		}
 	}
 
-	s.stepDone()
-
-	if app != nil {
-		app.RemoveHolder(full)
-	}
-
-	if err := s.saveRecord(rec); err != nil {
-		return err
-	}
-
-	s.stepDone()
-
 	if !s.apply {
-		s.sayf("\nNothing was changed; run it again with --apply.")
+		s.sayf("Would uninstall the app %s from %s:", s.bold(appSlug(app)), s.bold(full))
 	}
 
-	return nil
+	return s.applyPlan(changePlan{
+		take:      &step{"take " + full + "'s credentials away", func() error { return s.takeRepoCreds(r, take) }},
+		uninstall: &step{"uninstall the app from " + full, uninstall},
+		settle: &step{"check whether its key is orphaned", func() error {
+			if take.secret && repoFP == "" {
+				s.warnf("%s's secret has no %s beside it, so its key can't be traced; check the app's private keys on its settings page", full, varFingerprint)
+			}
+
+			for _, fp := range keys {
+				s.settleKey(app, fp, full, forget, scan)
+			}
+
+			return nil
+		}},
+		record: &step{"record that " + full + " holds no key", func() error {
+			if app != nil {
+				app.RemoveHolder(full)
+			}
+
+			return s.saveRecord(rec)
+		}},
+	})
+}
+
+// needsScan says whether settling keys needs to know who else holds them,
+// which a key that stays in the key store doesn't.
+func needsScan(app *ghapp.App, keys []string) bool {
+	return slices.ContainsFunc(keys, func(fp string) bool {
+		k := app.Key(fp)
+
+		return k == nil || !k.Stored
+	})
 }
 
 // heldKeys is the keys holder held: the one its fingerprint variable names,
@@ -169,178 +166,229 @@ func appSlug(app *ghapp.App) string {
 	return orDash(app.Slug)
 }
 
-// takeRepoCreds deletes the repository's own credentials, and takes it off
-// the organization's, which its own may have shadowed.
-func (s *appSession) takeRepoCreds(r repoInfo, repoVars map[string]string, repoSecret bool) error {
+// repoRemoval is what uninstall --repo takes away from a repository.
+type repoRemoval struct {
+	// vars and secret are the repository's own credentials.
+	vars   map[string]string
+	secret bool
+	// orgVars and orgSecret are those of the organization's that the
+	// repository is selected for.
+	orgVars   map[string]string
+	orgSecret bool
+	// broad says the organization's reach it without being selected for it.
+	broad bool
+}
+
+func (r repoRemoval) own() bool { return r.secret || len(r.vars) > 0 }
+
+// readRepoRemoval reads the repository's own credentials, and which of the
+// organization's it is selected for.
+func (s *appSession) readRepoRemoval(r repoInfo) (repoRemoval, error) {
+	var out repoRemoval
+
 	full, owner := r.FullName, r.ownerName()
 
-	own := repoSecret || len(repoVars) > 0
-	if own {
-		if err := s.deleteRepoCreds(full, repoVars, repoSecret); err != nil {
-			return err
-		}
+	vars := s.variables(full)
+	switch vars.state {
+	case unknown, absent:
+		return out, vars.why
+	case present:
+	}
+
+	out.vars = appOnly(vars.value)
+
+	switch has := s.hasSecret(full); has.state {
+	case unknown:
+		return out, has.why
+	case present:
+		out.secret = true
+	case absent:
 	}
 
 	if !r.ownerIsOrg() || len(s.scopes) > 0 && !slices.Contains(s.scopes, "admin:org") {
-		if !own {
-			s.sayf("%s holds no credentials of the app.", full)
-		}
-
-		return nil
+		return out, nil
 	}
 
-	sec, err := s.orgSecret(owner)
-	if err != nil {
-		return err
+	sec := s.orgSecret(owner)
+	if sec.state == unknown {
+		return out, sec.why
 	}
 
 	vis, err := s.orgVarVisibility(owner)
 	if err != nil {
-		return err
+		return out, err
 	}
-
-	secret := false
-	broad := false
 
 	sees := func(v string) bool {
 		return v == visibilityAll || (v == visibilityPrivate && r.Visibility != visibilityPublic)
 	}
 
-	if sec != nil {
-		switch {
-		case sec.Visibility == visibilitySelected:
-			ids, err := s.orgSelectedRepos(owner, kindSecrets, secretKey)
-			if err != nil {
-				return err
-			}
-
-			secret = slices.Contains(ids, r.ID)
-		case sees(sec.Visibility):
-			broad = true
+	// selected says whether the repository is one of those v is selected for.
+	selected := func(kind, name string) (bool, error) {
+		ids := s.orgSelectedRepos(owner, kind, name)
+		switch ids.state {
+		case unknown, absent:
+			return false, ids.why
+		case present:
 		}
+
+		return slices.Contains(ids.value, r.ID), nil
 	}
 
-	vars := map[string]string{}
+	switch sec.state {
+	case present:
+		switch {
+		case sec.value.Visibility == visibilitySelected:
+			if out.orgSecret, err = selected(kindSecrets, secretKey); err != nil {
+				return out, err
+			}
+		case sees(sec.value.Visibility):
+			out.broad = true
+		}
+	case absent, unknown:
+	}
+
+	out.orgVars = map[string]string{}
 
 	for name, v := range vis {
 		switch {
 		case v == visibilitySelected:
-			ids, err := s.orgSelectedRepos(owner, kindVariables, name)
+			has, err := selected(kindVariables, name)
 			if err != nil {
-				return err
+				return out, err
 			}
 
-			if slices.Contains(ids, r.ID) {
-				vars[name] = v
+			if has {
+				out.orgVars[name] = v
 			}
 		case sees(v):
-			broad = true
+			out.broad = true
 		}
 	}
 
-	if broad {
+	return out, nil
+}
+
+// takeRepoCreds deletes the repository's own credentials, and takes it off
+// the organization's, which its own may have shadowed.
+func (s *appSession) takeRepoCreds(r repoInfo, take repoRemoval) error {
+	full, owner := r.FullName, r.ownerName()
+
+	if take.own() {
+		if err := s.deleteRepoCreds(full, take.vars, take.secret); err != nil {
+			return err
+		}
+	}
+
+	if take.broad {
 		s.warnf("%s's credentials are visible to all its repositories, or all private ones, so they stay visible to %s; "+
 			"with the app uninstalled from it, they get it no token", owner, full)
 	}
 
-	if !secret && len(vars) == 0 {
-		if !broad && !own {
+	if !take.orgSecret && len(take.orgVars) == 0 {
+		if !take.broad && !take.own() {
 			s.sayf("%s holds no credentials of the app.", full)
 		}
 
 		return nil
 	}
 
-	return s.orgSelection(owner, false, r.ID, vars, secret)
+	return s.orgSelection(owner, false, r.ID, take.orgVars, take.orgSecret)
 }
 
-// uninstallFromRepo uninstalls the app from the repository: by API when the
-// key is at hand and the repository is the installation's only one,
-// otherwise on the installation's settings page.
-func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg bool) error {
+// planUninstallFromRepo works out how to uninstall the app from the
+// repository: by API when the key is at hand and the repository is the
+// installation's only one, otherwise on the installation's settings page.
+func (s *appSession) planUninstallFromRepo(app *ghapp.App, owner, full string, isOrg bool) (func() error, error) {
 	_, name := splitRepo(full)
 
-	key := s.keyAtHandIfStored(app)
-	if key != nil {
-		client, err := s.appClient(issuer(app), key)
+	say := func(format string, args ...any) func() error {
+		return func() error {
+			s.sayf(format, args...)
+
+			return nil
+		}
+	}
+
+	page := func(action string, id int64) func() error {
+		return func() error {
+			s.openPage("the installation's settings", action, s.installationURL(app, id))
+
+			return nil
+		}
+	}
+
+	switch key := s.keyAtHandIfStored(app); key.state {
+	case present:
+		client, err := s.appClient(issuer(app), key.value)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		inst, _, err := ghapp.GetInstallation(s.ctx, client, owner, name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		if inst == nil {
-			s.sayf("The app %s isn't installed on %s.", app.Slug, full)
-
-			return nil
+			return say("The app %s isn't installed on %s.", app.Slug, full), nil
 		}
 
 		if inst.RepositorySelection == visibilityAll {
-			s.sayf("The app's installation is on all of %s's repositories; uninstalling it by API would remove it from every one.", owner)
-			s.openPage("the installation's settings", "switch it there to \"Only select repositories\" without "+full, s.installationURL(app, inst.ID))
+			return func() error {
+				s.sayf("The app's installation is on all of %s's repositories; uninstalling it by API would remove it from every one.", owner)
 
-			return nil
+				return page("switch it there to \"Only select repositories\" without "+full, inst.ID)()
+			}, nil
 		}
 
 		repos, err := s.installationRepos(client, inst.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		if len(repos) == 1 && strings.EqualFold(repos[0], full) {
-			return s.deleteInstallation(client, key, inst.ID)
+			return func() error { return s.deleteInstallation(client, key.value, inst.ID) }, nil
 		}
 
-		s.openPage("the installation's settings", "remove "+full+" from it there", s.installationURL(app, inst.ID))
-
-		return nil
+		return page("remove "+full+" from it there", inst.ID), nil
+	case absent, unknown:
 	}
 
 	if s.appGone {
-		s.sayf("The app %s is already gone on GitHub.", app.Slug)
-
-		return nil
+		return say("The app %s is already gone on GitHub.", app.Slug), nil
 	}
 
 	var id int64
 
 	if isOrg {
-		oi, err := s.orgAppInstallation(owner, app)
-		if err != nil {
-			return err
+		switch inst := s.orgAppInstallation(owner, app); inst.state {
+		case unknown:
+			return nil, inst.why
+		case absent:
+			return say("The app %s isn't installed in %s.", app.Slug, owner), nil
+		case present:
+			id = inst.value.ID
 		}
-
-		if oi == nil {
-			s.sayf("The app %s isn't installed in %s.", app.Slug, owner)
-
-			return nil
-		}
-
-		id = oi.ID
 	}
 
-	s.openPage("the installation's settings", "remove "+full+" from it there", s.installationURL(app, id))
-
-	return nil
+	return page("remove "+full+" from it there", id), nil
 }
 
 // keyAtHandIfStored is the stored key, for stores file and keyring.
-func (s *appSession) keyAtHandIfStored(app *ghapp.App) *ghapp.Key {
+func (s *appSession) keyAtHandIfStored(app *ghapp.App) reading[*ghapp.Key] {
 	if app.KeyStore != ghapp.StoreFile && app.KeyStore != ghapp.StoreKeyring {
-		return nil
+		return missing[*ghapp.Key]()
 	}
 
 	return s.keyAtHand(app)
 }
 
 // settleKey checks, once holder no longer holds fingerprint, whether
-// anything else does, as B21 says, and when nothing does marks the key
-// orphaned, or drops it with forget, and sends the operator to delete it,
-// as B18 says.
-func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forget bool) error {
+// anything else does, as scan shows and B21 says, and when nothing does
+// marks the key orphaned, or drops it with forget, and sends the operator to
+// delete it, as B18 says.
+func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forget bool, scan *holderScan) {
 	if app.Key(fingerprint) == nil {
 		s.warnf("the key %s, which %s held, isn't in the App record", fingerprint, holder)
 	}
@@ -348,26 +396,21 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 	if k := app.Key(fingerprint); k != nil && k.Stored {
 		s.sayf("The key %s stays in key store %s.", fingerprint, app.KeyStore)
 
-		return nil
-	}
-
-	scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
-	if err != nil {
-		return err
+		return
 	}
 
 	holders := slices.DeleteFunc(scan.holders(fingerprint), func(h string) bool { return strings.EqualFold(h, holder) })
 	if len(holders) > 0 {
 		s.sayf("The key %s is still held by %s.", fingerprint, joinNames(holders))
 
-		return nil
+		return
 	}
 
 	unreadable := slices.DeleteFunc(slices.Clone(scan.unreadable), func(h string) bool { return strings.EqualFold(h, holder) })
 	if len(unreadable) > 0 {
 		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", scan.reasons(unreadable), fingerprint)
 
-		return nil
+		return
 	}
 
 	if s.appGone {
@@ -375,12 +418,10 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 			s.changeRecord("drop the key "+fingerprint+", which went with the app, from the App record", func() { app.DropKey(fingerprint) })
 		}
 
-		return nil
+		return
 	}
 
 	s.orphan(app, fingerprint, forget)
-
-	return nil
 }
 
 // orphan says a key is held by nothing, sends the operator to delete it,
@@ -424,133 +465,141 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 		return err
 	}
 
-	vars, err := s.variables(org)
-	if err != nil {
-		return s.orgCallError(err, "reading "+org+"'s variables")
+	vars := s.variables(org)
+	switch vars.state {
+	case unknown, absent:
+		return s.orgCallError(vars.why, "reading "+org+"'s variables")
+	case present:
 	}
 
-	orgVars := appOnly(vars)
+	orgVars := appOnly(vars.value)
 
-	sec, err := s.orgSecret(org)
-	if err != nil {
-		return err
+	sec := s.orgSecret(org)
+	if sec.state == unknown {
+		return sec.why
 	}
 
-	if !s.apply {
-		s.sayf("Would uninstall the app %s from %s as a whole:", s.bold(appSlug(app)), s.bold(org))
-	} else {
-		s.plan("delete "+org+"'s credentials", "uninstall the app from "+org, "check whether its key is orphaned", "record that "+org+" holds no key")
-	}
+	hasSecret := sec.state == present
+	uninstall := func() error { return nil }
 
-	if sec != nil || len(orgVars) > 0 {
-		if err := s.deleteOrgCreds(org, orgVars, sec != nil); err != nil {
+	var (
+		keys []string
+		scan *holderScan
+	)
+
+	if app != nil {
+		if uninstall, err = s.planUninstallFromOrg(app, org); err != nil {
 			return err
 		}
-	} else {
-		s.sayf("%s holds no credentials of the app.", org)
-	}
 
-	s.stepDone()
+		keys = heldKeys(app, org, orgVars[varFingerprint])
 
-	if app != nil {
-		if err := s.uninstallFromOrg(app, org); err != nil {
-			return err
-		}
-	}
-
-	s.stepDone()
-
-	if app != nil {
-		for _, fp := range heldKeys(app, org, orgVars[varFingerprint]) {
-			if err := s.settleKey(app, fp, org, forget); err != nil {
-				// Its credentials are gone, so the record says so.
-				app.RemoveHolder(org)
-
-				return s.saveRecordAfter(rec, err)
-			}
-		}
-	}
-
-	s.stepDone()
-
-	var left *holderScan
-
-	if app != nil {
-		app.RemoveHolder(org)
-
-		if app.KeyStore == ghapp.StoreOrg {
-			s.sayf("The App record keeps key store org for %s; install --org sets the organization's secret again.", app.Slug)
-		}
-
-		switch scan, err := s.scanHolders(app, org, true); {
+		switch read, err := s.scanHolders(app, org, true); {
 		case err == nil:
-			left = scan
-		case s.limits.Err() == nil:
+			scan = read
+		case needsScan(app, keys) || s.limits.Err() != nil:
+			return err
+		default:
 			s.warnf("can't look for repositories that keep credentials of their own: %v", err)
 		}
 	}
 
-	if err := s.saveRecord(rec); err != nil {
+	if !s.apply {
+		s.sayf("Would uninstall the app %s from %s as a whole:", s.bold(appSlug(app)), s.bold(org))
+	}
+
+	err = s.applyPlan(changePlan{
+		take: &step{"delete " + org + "'s credentials", func() error {
+			if !hasSecret && len(orgVars) == 0 {
+				s.sayf("%s holds no credentials of the app.", org)
+
+				return nil
+			}
+
+			return s.deleteOrgCreds(org, orgVars, hasSecret)
+		}},
+		uninstall: &step{"uninstall the app from " + org, uninstall},
+		settle: &step{"check whether its key is orphaned", func() error {
+			for _, fp := range keys {
+				s.settleKey(app, fp, org, forget, scan)
+			}
+
+			return nil
+		}},
+		record: &step{"record that " + org + " holds no key", func() error {
+			if app != nil {
+				app.RemoveHolder(org)
+
+				if app.KeyStore == ghapp.StoreOrg {
+					s.sayf("The App record keeps key store org for %s; install --org sets the organization's secret again.", app.Slug)
+				}
+			}
+
+			return s.saveRecord(rec)
+		}},
+	})
+	if err != nil {
 		return err
 	}
 
-	s.stepDone()
-
 	// Only now, so that a failed run doesn't name these as what to run next.
-	if left != nil {
-		s.listOwnCreds(left, org, app)
-	}
-
-	if !s.apply {
-		s.sayf("\nNothing was changed; run it again with --apply.")
+	if scan != nil {
+		s.listOwnCreds(scan, org, app)
 	}
 
 	return nil
 }
 
-// uninstallFromOrg uninstalls the app from the organization, by API with
-// the key at hand, otherwise on the installation's settings page.
-func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
-	if key := s.keyAtHandIfStored(app); key != nil {
-		client, err := s.appClient(issuer(app), key)
+// planUninstallFromOrg works out how to uninstall the app from the
+// organization: by API with the key at hand, otherwise on the
+// installation's settings page.
+func (s *appSession) planUninstallFromOrg(app *ghapp.App, org string) (func() error, error) {
+	say := func(format string, args ...any) func() error {
+		return func() error {
+			s.sayf(format, args...)
+
+			return nil
+		}
+	}
+
+	switch key := s.keyAtHandIfStored(app); key.state {
+	case present:
+		client, err := s.appClient(issuer(app), key.value)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		inst, _, err := ghapp.GetInstallation(s.ctx, client, org, "")
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		if inst == nil {
-			s.sayf("The app %s isn't installed in %s.", app.Slug, org)
-
-			return nil
+			return say("The app %s isn't installed in %s.", app.Slug, org), nil
 		}
 
-		return s.deleteInstallation(client, key, inst.ID)
+		return func() error { return s.deleteInstallation(client, key.value, inst.ID) }, nil
+	case absent, unknown:
 	}
 
 	if s.appGone {
-		s.sayf("The app %s is already gone on GitHub.", app.Slug)
-
-		return nil
+		return say("The app %s is already gone on GitHub.", app.Slug), nil
 	}
 
-	oi, err := s.orgAppInstallation(org, app)
-	if err != nil {
-		return err
+	switch inst := s.orgAppInstallation(org, app); inst.state {
+	case unknown:
+		return nil, inst.why
+	case absent:
+		return say("The app %s isn't installed in %s.", app.Slug, org), nil
+	case present:
+		return func() error {
+			s.openPage("the installation's settings", "uninstall it there", s.installationURL(app, inst.value.ID))
+
+			return nil
+		}, nil
 	}
 
-	if oi == nil {
-		s.sayf("The app %s isn't installed in %s.", app.Slug, org)
-
-		return nil
-	}
-
-	s.openPage("the installation's settings", "uninstall it there", s.installationURL(app, oi.ID))
-
-	return nil
+	return nil, nil
 }
 
 // listOwnCreds lists the repositories that keep credentials of their own,

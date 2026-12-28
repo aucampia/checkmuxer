@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -207,7 +208,7 @@ func (session) change(string, func() error) error             { return nil }
 func (session) waitEnter(string) error                        { return nil }
 
 func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
-	_ = s.saveRecordOfChanges(rec) // want `only an app GitHub registered is saved after a rate limit`
+	_ = s.saveRecordOfChanges(rec) // want `only what changes made is saved after a rate limit`
 	_ = s.saveRecord(rec)
 }
 
@@ -254,4 +255,23 @@ func hangup(ctx context.Context, c chan os.Signal, interrupts []os.Signal) {
 	signal.Notify(c, syscall.SIGINT, syscall.SIGHUP)
 	signal.Notify(c, syscall.SIGTERM)
 	signal.Notify(c, interrupts...)
+}
+
+func isNotFound(error) bool { return false }
+
+func readNotFound(err error, status int) {
+	_ = isNotFound(err)               // want `read a 404 through failed or readingOf`
+	_ = status == http.StatusNotFound // want `read a 404 through failed or readingOf`
+	_ = github.Status(err) != 404     // want `read a 404 through failed or readingOf`
+	_ = http.StatusNotFound == status // want `read a 404 through failed or readingOf`
+	switch github.Status(err) {       // want `read a 404 through failed or readingOf`
+	case http.StatusNotFound:
+	}
+	switch { // want `read a 404 through failed or readingOf`
+	case status == 0, status > 404:
+	}
+	_ = status == http.StatusConflict
+	switch status {
+	case http.StatusConflict:
+	}
 }

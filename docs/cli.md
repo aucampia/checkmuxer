@@ -165,6 +165,14 @@ with `gh`'s login, and share these rules:
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says
   "Stopped before changing anything" only when no change went through.
+- `install`, `uninstall` and `key rotate` read and check what they decide
+  from before their first change, and then change things in one order: a
+  holder gets a key before anything loses one, a secret before its
+  fingerprint, and the organization's credentials before a repository's own
+  are deleted. The App record is saved before a key file it took the key from
+  is deleted. One that finds nothing to change ends as one that changed
+  everything does: it saves the record, with the holders, and gives the same
+  warnings.
 - After any failure, each holder's `CHECKMUXER_APP_KEY_FINGERPRINT` names the
   key in its `CHECKMUXER_APP_PRIVATE_KEY`, or the output names the holder and
   the fingerprint to set; each key that a holder or the key store had still
@@ -424,13 +432,21 @@ credentials:
    installed on all the owner's repositories.
 4. Sets the repository's [variables and secret](#the-apps-variables-and-secret),
    or, with the organization's secret, makes the organization's visible to the
-   repository.
-5. Deletes a key from `--key-file` or `new` from disk, since only the secret
-   is to hold it, unless it is the store's own file, and records the
-   repository as a holder of the key.
+   repository. A fingerprint variable that names another key than the one
+   going in is deleted before the secret is set.
+5. Records the repository as a holder of the key, then deletes a key from
+   `--key-file` or `new` from disk, since only the secret is to hold it,
+   unless it is the store's own file.
 
 A repository that holds the app's credentials already, with the app installed,
-is set up already: it says so and changes nothing.
+is set up already: it says so, changes nothing on GitHub, and records the
+repository as a holder.
+
+When setting the fingerprint variable, or one of an organization's variables,
+fails after the secret was set, the App record keeps that the repository, or
+organization, holds the key. A run again takes a secret with no fingerprint
+beside it, which the record says holds that key, as its own: it writes over
+it without `--force`, and with `auto` it takes the key from the record.
 
 `--force` isn't needed for a key the repository holds already, by
 fingerprint. With the organization's secret, a secret or variable visible to
@@ -443,6 +459,7 @@ repositories, and makes the organization's variables visible to all of them.
 The organization's secret is set from the key at hand, visible to all of them,
 or, when it is there already and its value isn't at hand, made visible to each
 repository there is now, with a warning that ones made later don't get it. It
+It records the organization as a holder of the key its secret holds. It
 stops when the organization's secret holds another key, unless given
 `--force`. On GitHub Free it names the private repositories that won't get
 the credentials.
@@ -553,12 +570,20 @@ Replaces a key wherever it is held. It takes the new key from `--key-file`, or
 opens the app's private keys page to generate one and waits for the download, as
 `install --key-source new` does, and refuses it when it is the old key or isn't
 the app's. It puts it in the secret, and the fingerprint variable, of every
-holder, keeping an organization secret's visibility, then in the key store, and
-deletes the new key's file, unless setting a holder's fingerprint variable
-failed, which leaves the variable naming the old key, with a warning. A holder
-it can't write keeps the old key, with a warning, and the old key then isn't
-orphaned; otherwise the old key is orphaned, as `uninstall` does, since it works
-until it is deleted on GitHub.
+holder, keeping an organization secret's visibility, and adds any variable
+naming the app that a holder lacks. It then puts it in the key store, records
+it, and deletes the new key's file. A holder that can't be read keeps the old
+key, with a warning, and the old key then isn't orphaned; otherwise the old
+key is orphaned, as `uninstall` does, since it works until it is deleted on
+GitHub.
+
+A holder it can't write, or whose fingerprint variable can't be set, which
+leaves it naming the old key, is warned of, and the others are still tried.
+It then exits 1, leaving the key store and the new key's file as they are.
+After any failure that follows a change, it prints the command that finishes
+the rotation, with `--key` and `--key-file`. That command gives the new key to
+those still holding the old one, and goes on to the end when every holder has
+the new one already.
 
 It refuses an orphaned key, a key nothing holds, and, with store `none`, to
 guess the key without `--key`. Before changing anything, it refuses a key

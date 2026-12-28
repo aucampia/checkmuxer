@@ -33,9 +33,17 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 		}
 	}
 
-	sec, err := s.orgSecret(org)
-	if err != nil || sec == nil || sec.Visibility == visibilityAll {
-		return err
+	sec := s.orgSecret(org)
+	switch sec.state {
+	case unknown:
+		return sec.why
+	case absent:
+		return nil
+	case present:
+	}
+
+	if sec.value.Visibility == visibilityAll {
+		return nil
 	}
 
 	repos, err := s.ownerRepos(org, true)
@@ -45,10 +53,14 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 
 	// A repository the secret is visible to already keeps it, even when the
 	// listing leaves it out.
-	ids, err := s.orgSelectedRepos(org, kindSecrets, secretKey)
-	if err != nil {
-		return err
+	selected := s.orgSelectedRepos(org, kindSecrets, secretKey)
+	switch selected.state {
+	case unknown, absent:
+		return selected.why
+	case present:
 	}
+
+	ids := selected.value
 
 	for _, r := range repos {
 		if !slices.Contains(ids, r.ID) {

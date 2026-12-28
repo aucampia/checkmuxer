@@ -1070,15 +1070,17 @@ func (s *appSession) saveRecord(rec *appRecord) error {
 	return s.writeRecord(rec)
 }
 
-// saveRecordAfter saves the record after err stopped a command, and returns
-// both errors, once when they are the same rate limit.
-func (s *appSession) saveRecordAfter(rec *appRecord, err error) error {
-	saveErr := s.saveRecord(rec)
-	if errors.Is(err, saveErr) {
+// rereadRecord puts in rec what the record holds on disk, under the lock rec
+// already has, dropping what the command decided since reading it.
+func (s *appSession) rereadRecord(rec *appRecord) error {
+	snap, err := ghapp.ReadRecord(rec.Path)
+	if err != nil {
 		return err
 	}
 
-	return errors.Join(err, saveErr)
+	*rec.Record = snap.Record
+
+	return nil
 }
 
 // saveRecordOfChanges saves the record with --apply even after a rate limit,

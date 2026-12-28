@@ -493,3 +493,51 @@ func TestGitHubAppInstallForAWholeOrganizationOpensTheInstallPageWithAllReposito
 		spec.AppServer+"/apps/"+spec.OrgAppSlug+"/installations/new/permissions?suggested_target_id=20")
 	wantLacks(t, "stdout", res.Stdout, "suggested_target_id=20&")
 }
+
+// B15: with nothing to install or to give, install still records the holder
+// and warns of the installation.
+func TestGitHubAppInstallWithNothingToDoEndsLikeAChange(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "all")
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "is set up already")
+	wantContains(t, "stderr", res.Stderr, "the installation is on all of "+spec.AppUser+"'s repositories")
+	wantNoChanges(t, w)
+
+	for _, p := range w.RecordProblems(t, spec.UserApp) {
+		t.Error(p)
+	}
+
+	if k := w.Record(t)[0].Keys[0]; !slices.Equal(k.Holders, []string{spec.UserRepo}) {
+		t.Errorf("holders = %v", k.Holders)
+	}
+}
+
+// G7: install --org with the organization's secret there already records the
+// organization as holding its key.
+func TestGitHubAppInstallOrgRecordsTheKeyTheOrganizationHolds(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "the installation is on selected repositories only")
+
+	fp := spec.Fingerprint(t, w.Keys[1])
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == fp && slices.Equal(k.Holders, []string{spec.AppOrg}) {
+			return
+		}
+	}
+
+	t.Errorf("record = %+v", w.Record(t))
+}

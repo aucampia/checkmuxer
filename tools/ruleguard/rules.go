@@ -198,8 +198,34 @@ func rateLimitIsTheSessions(m dsl.Matcher) {
 	// The one save after a rate limit is create and setup's, of the app
 	// GitHub registered; anywhere else, what it saves may come from a read.
 	m.Match(`$s.saveRecordOfChanges($*_)`).
-		Where(!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_create\.go$`))).
-		Report(`only an app GitHub registered is saved after a rate limit: use saveRecord`)
+		Where(!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_(create|plan)\.go$`))).
+		Report(`only what changes made is saved after a rate limit: use saveRecord`)
+}
+
+// notThereIsPresences refuses reading a 404 outside the reads that turn one
+// into present, absent or unknown: failed, in app_presence.go, and ghapp's
+// reads signed as the app. Anywhere else, "couldn't tell" comes to be taken
+// for "no".
+func notThereIsPresences(m dsl.Matcher) {
+	const msg = `read a 404 through failed or readingOf, which tell absent from unknown`
+
+	m.Match(`isNotFound($*_)`).Report(msg)
+
+	m.Match(`$x == http.StatusNotFound`, `$x != http.StatusNotFound`, `http.StatusNotFound == $x`, `http.StatusNotFound != $x`,
+		`$x == 404`, `$x != 404`, `isStatus($_, http.StatusNotFound)`, `isStatus($_, 404)`).
+		Where(!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_presence\.go$`) ||
+			m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`) ||
+			// The fake answers 404s, and the tests expect them.
+			m.File().PkgPath.Matches(`/internal/githubfake$`) || m.File().Name.Matches(`_test\.go$`))).
+		Report(msg)
+
+	m.Match(`switch $_ { $*_ }`, `switch { $*_ }`).
+		Where(m["$$"].Text.Matches(`\bcase [^:\n]*\b(http\.StatusNotFound|404)\b`) &&
+			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_presence\.go$`) ||
+				m.File().PkgPath.Matches(`/internal/ghapp$`) && m.File().Name.Matches(`^client\.go$`) ||
+				// The fake answers 404s, and the tests expect them.
+				m.File().PkgPath.Matches(`/internal/githubfake$`) || m.File().Name.Matches(`_test\.go$`))).
+		Report(msg)
 }
 
 // processAlive refuses telling whether a process runs from kill(pid, 0)

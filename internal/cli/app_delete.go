@@ -161,10 +161,14 @@ func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool)
 // removeHolderCreds takes the app's credentials away from a holder, a
 // repository or an organization.
 func (s *appSession) removeHolderCreds(holder string, vars map[string]string) error {
-	secret, err := s.hasSecret(holder)
-	if err != nil {
-		return err
+	has := s.hasSecret(holder)
+	switch has.state {
+	case unknown:
+		return has.why
+	case present, absent:
 	}
+
+	secret := has.state == present
 
 	if strings.Contains(holder, "/") {
 		return s.deleteRepoCreds(holder, vars, secret)

@@ -114,12 +114,14 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	}
 
 	if o.isOrg {
-		vars, err := s.variables(o.owner)
-		if err != nil {
-			return nil, s.orgCallError(err, "reading "+o.owner+"'s variables")
+		vars := s.variables(o.owner)
+		switch vars.state {
+		case unknown, absent:
+			return nil, s.orgCallError(vars.why, "reading "+o.owner+"'s variables")
+		case present:
 		}
 
-		src, err := varSource(o.owner+"'s variables", vars)
+		src, err := varSource(o.owner+"'s variables", vars.value)
 		if err != nil {
 			return nil, err
 		}
@@ -130,12 +132,14 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	}
 
 	if o.repo != "" {
-		vars, err := s.variables(o.repo)
-		if err != nil {
-			return nil, err
+		vars := s.variables(o.repo)
+		switch vars.state {
+		case unknown, absent:
+			return nil, vars.why
+		case present:
 		}
 
-		src, err := varSource(o.repo+"'s variables", vars)
+		src, err := varSource(o.repo+"'s variables", vars.value)
 		if err != nil {
 			return nil, err
 		}
@@ -219,8 +223,14 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	if o.isOrg {
 		app.OwnerType = ghapp.OwnerOrganization
 
-		if has, err := s.hasSecret(o.owner); err == nil && has {
+		switch has := s.hasSecret(o.owner); has.state {
+		case unknown:
+			s.warnf("can't read whether %s has a %s, so taking it that it does: %v", o.owner, secretKey, has.why)
+
 			app.KeyStore = ghapp.StoreOrg
+		case present:
+			app.KeyStore = ghapp.StoreOrg
+		case absent:
 		}
 	}
 
@@ -260,24 +270,26 @@ func varSource(from string, vars map[string]string) (appSource, error) {
 // installedApp is the one app installed in org whose slug starts
 // checkmuxer, if exactly one is.
 func (s *appSession) installedApp(org string) (appSource, error) {
-	insts, err := s.orgInstallations(org)
-	if err != nil {
-		return appSource{}, err
+	insts := s.orgInstallations(org)
+	switch insts.state {
+	case unknown, absent:
+		return appSource{}, insts.why
+	case present:
 	}
 
-	var found []orgInstallation
+	var ours []orgInstallation
 
-	for _, in := range insts {
+	for _, in := range insts.value {
 		if strings.HasPrefix(in.AppSlug, "checkmuxer") {
-			found = append(found, in)
+			ours = append(ours, in)
 		}
 	}
 
-	if len(found) != 1 {
+	if len(ours) != 1 {
 		return appSource{}, nil
 	}
 
-	return appSource{from: org + "'s installations", id: found[0].AppID, slug: found[0].AppSlug, clientID: found[0].ClientID}, nil
+	return appSource{from: org + "'s installations", id: ours[0].AppID, slug: ours[0].AppSlug, clientID: ours[0].ClientID}, nil
 }
 
 // mergeSources fills in each field from the first source that has it, and
