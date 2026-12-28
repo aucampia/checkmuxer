@@ -96,7 +96,23 @@ func TestFixture(t *testing.T) {
 	unevaluated(nil)
 	loops(0)
 
+	taglessDefault(true)
+	taglessDefault(false)
+	emptySwitches(1)
+	compoundLoop(true, 2)
+	compoundLoop(false, 2)
+	jumpedIntoBody(2)
+	jumpedIntoBody(0)
+	literalArrays(true, false)
+
+	answers := make(chan bool, 2)
+	answers <- true
+	answers <- false
+	receives(answers)
+	receives(answers)
+
 	_ = debug
+	_ = blocksForever
 	generated(true, true)
 
 	// A panic or runtime.Caller names the original file and line.
