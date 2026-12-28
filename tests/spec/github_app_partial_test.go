@@ -415,6 +415,8 @@ func TestGitHubAppKeyRotateCountsAHolderWhoseSecretTookTheNewKey(t *testing.T) {
 		wantExit(t, res, tt.code)
 		wantContains(t, "stderr", res.Stderr, "octo-user/tools's secret holds the new key "+fp2, "set it to "+fp2)
 
+		wantContains(t, "stderr", res.Stderr, "keep the new key's file")
+
 		// The holder's variable still names the old key, so the new key's
 		// file stays until it is set.
 		if _, err := os.Stat(newKey); err != nil {

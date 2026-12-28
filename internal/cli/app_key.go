@@ -629,8 +629,8 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 	}
 
 	if len(staleFP) > 0 && r.key.Path != "" {
-		s.warnf("the new key's file %s is kept, since %s's %s still names the old key; delete it once that is set to %s",
-			r.key.Path, joinNames(staleFP), varFingerprint, r.key.Fingerprint)
+		s.warnf("keep the new key's file %s: finishing the rotation reads it, and sets %s's %s",
+			r.key.Path, joinNames(staleFP), varFingerprint)
 	}
 
 	// One that can never be written would otherwise stop every run.
