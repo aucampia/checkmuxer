@@ -71,7 +71,12 @@ func buildCheckmuxer() error {
 	// minutes in CI.
 	args := []string{"build", "-o", binary}
 	if coverDir != "" {
-		args = append(args, "-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./...", "-toolexec="+os.Getenv(toolExecVar))
+		args = append(args, "-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./...")
+
+		// Unset, one in GOFLAGS stays.
+		if toolExec := os.Getenv(toolExecVar); toolExec != "" {
+			args = append(args, "-toolexec="+toolExec)
+		}
 	}
 
 	return goBuild(append(args, ".")...)
