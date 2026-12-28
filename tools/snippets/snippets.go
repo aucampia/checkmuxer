@@ -14,6 +14,7 @@ import (
 var (
 	pageBegin  = regexp.MustCompile(`^<!-- snippet: (\S+) -->$`)
 	pageEnd    = regexp.MustCompile(`^<!-- endSnippet -->$`)
+	pageLoose  = regexp.MustCompile(`^\s*<!--\s*(?:snippet|endSnippet)\b`)
 	fenceOpen  = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
 	fenceClose = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})[ \t]*$")
 
@@ -135,6 +136,14 @@ func (e *embedder) page(name string, check bool) (pageResult, error) {
 
 		m := pageBegin.FindStringSubmatch(line)
 		if m == nil {
+			if pageEnd.MatchString(line) {
+				return result, &locError{rel, i + 1, "<!-- endSnippet --> with no <!-- snippet: --> before it"}
+			}
+
+			if pageLoose.MatchString(line) {
+				return result, &locError{rel, i + 1, "malformed snippet marker, which has to be exactly <!-- snippet: PATH[#NAME] -->"}
+			}
+
 			continue
 		}
 

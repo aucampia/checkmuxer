@@ -42,9 +42,10 @@ run_checks() {
 ```
 <!-- endSnippet -->
 
-`set -e` is switched back on inside the subshell, since bash ignores `-e` in
-a function called as `f || status=1`, so a failing command wouldn't stop the
-check. The functions below are run the same way.
+`run_checks` turns `-e` off around the subshell so that it can read the
+subshell's `$?`, and the subshell turns it on again. Calling the check as
+`f || status=1` instead would make bash ignore `-e` in `f`, so a failing
+command wouldn't stop the check. The functions below are run the same way.
 
 ### Bracketing commands
 

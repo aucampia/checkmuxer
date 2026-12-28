@@ -3,7 +3,8 @@
 # through. It prints something like the real tool would, and fails when its
 # name is in the comma-separated CHECKMUXER_EXAMPLE_FAIL. It takes a minute
 # when named in CHECKMUXER_EXAMPLE_SLOW, to show a cancelled run.
-# `uv run` goes to the real uv, which runs the Python example's script.
+# `uv run` goes to the real uv, which runs the Python example's script, and
+# so is exempt from both lists.
 set -Eeuo pipefail
 name="$(basename "$0")"
 

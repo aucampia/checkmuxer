@@ -172,6 +172,7 @@ docs_fifo() {
 <!-- endSnippet -->
 
 `begin --fifo --eval NAME` prints that `exec` and those traps as shell code,
+with the trap closing fds 3 and 4 as well,
 so `eval` does the setup in one line. It sets no shell options, so `set -e`
 stops the script at its first failure, whose exit code the trap passes on:
 
