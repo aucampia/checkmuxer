@@ -630,25 +630,42 @@ func (s *appSession) planUninstallFromOrg(app *ghapp.App, org string) (func() er
 }
 
 // listOwnCreds lists the repositories that keep credentials of their own,
-// with the command that takes them away.
+// with the command that takes them away, and apart from them those the scan
+// kept only because their variables can't be tied to the app or another.
 func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) {
 	if len(scan.unreadable) > 0 {
 		s.warnf("can't read %s, which may keep credentials of the app", scan.reasons(scan.unreadable))
 	}
 
-	// Not appHolders: an app known only in part may match none of the
-	// variables of a holder the scan kept.
-	own := slices.AppendSeq(scan.recordedSecretOnly(app), maps.Keys(scan.vars))
-	slices.SortFunc(own, holderOrder)
-	own = slices.DeleteFunc(slices.Compact(own), func(h string) bool { return strings.EqualFold(h, org) })
+	fps := make([]string, 0, len(app.Keys))
+	for _, k := range app.Keys {
+		fps = append(fps, k.Fingerprint)
+	}
 
-	if len(own) == 0 {
+	isOrg := func(h string) bool { return strings.EqualFold(h, org) }
+
+	own := append(scan.appHolders(app, fps), scan.recordedSecretOnly(app)...)
+	slices.SortFunc(own, holderOrder)
+	own = slices.DeleteFunc(slices.Compact(own), isOrg)
+
+	untied := slices.DeleteFunc(slices.SortedFunc(maps.Keys(scan.vars), holderOrder), func(h string) bool {
+		return isOrg(h) || slices.Contains(own, h)
+	})
+
+	s.suggestUninstall("These repositories keep credentials of their own; take them away with uninstall --repo:", own)
+	s.suggestUninstall("Check these first: their variables can't be tied to the app, and may be another's:", untied)
+}
+
+// suggestUninstall prints, under heading, the command that takes each of
+// repos' credentials away.
+func (s *appSession) suggestUninstall(heading string, repos []string) {
+	if len(repos) == 0 {
 		return
 	}
 
-	s.sayf("These repositories keep credentials of their own; take them away with uninstall --repo:\n")
+	s.sayf("%s\n", heading)
 
-	for _, r := range own {
+	for _, r := range repos {
 		s.sayf("  %s", s.notice(s.cmd("uninstall --repo "+r+" --apply")))
 	}
 }

@@ -3,6 +3,7 @@ package spec_test
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/tests/support/spec"
@@ -182,6 +183,28 @@ func TestGitHubAppUninstallForAWholeOrganization(t *testing.T) {
 		spec.AppServer+"/organizations/acme/settings/apps/"+spec.OrgAppSlug+"/key_pairs")
 
 	wantContains(t, "stdout", res.Stdout, "checkmuxer github app uninstall --repo acme/web --apply")
+}
+
+func TestGitHubAppUninstallForAnOrganizationListsUntiedRepositoriesApart(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.SetRepoCreds(t, spec.OrgSite, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[3])
+	// A variable that names no app.
+	w.Fake.SetRepoVariable(spec.OrgRepo, "CHECKMUXER_APP_ID", "")
+
+	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 0)
+
+	own, untied, found := strings.Cut(res.Stdout, "Check these first")
+	if !found {
+		t.Fatalf("stdout = %q, want the untied repositories apart", res.Stdout)
+	}
+
+	wantContains(t, "the tied ones", own, "uninstall --repo "+spec.OrgSite+" --apply")
+	wantLacks(t, "the tied ones", own, "uninstall --repo "+spec.OrgRepo+" ")
+	wantContains(t, "the untied ones", untied, "uninstall --repo "+spec.OrgRepo+" --apply")
 }
 
 func TestGitHubAppDeleteListsHoldersAndRemovesThemWithRemoveCredentials(t *testing.T) {

@@ -525,7 +525,8 @@ A repository with no credentials, or an app not installed there, skips that
 step and says so. With `--org` or `--current-org` it deletes the
 organization's secret and variables, uninstalls the app from the
 organization, and lists repositories that hold credentials of their own, with
-the `uninstall --repo` command for each.
+the `uninstall --repo` command for each. Repositories whose variables can't be
+tied to the app, or to another, are listed apart, to check first.
 
 - **`--forget-key`**: drops an orphaned key from the record at once, rather
   than tracking it. Its page is still opened.
