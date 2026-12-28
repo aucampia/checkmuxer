@@ -422,14 +422,20 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 
 	// Running it again, the command the output names or the same one,
 	// from outside any repository, finishes the job, on the same host.
+	// The command the output names is run as it is printed, with nothing
+	// in the environment to tell it the host or the data directory.
 	next, named := c.suggestedArgs(res)
+
+	var again Result
+
 	if named {
 		problems = append(problems, tagged("B14", sameServer(w, next))...)
+		again = c.run(t, w.Bare(t), next)
+		problems = append(problems, tagged("B14", bareHomeUntouched(t, w))...)
 	} else {
-		next = args
+		again = c.run(t, w.Elsewhere(t), args)
 	}
 
-	again := c.run(t, w.Elsewhere(t), next)
 	end := w.snapshot(t)
 
 	problems = append(problems, tagged("B14", onTheHost(t, w, ran))...)
@@ -703,6 +709,28 @@ func onTheHost(t *testing.T, w *AppWorld, from int) []string {
 		if host != AppHost {
 			problems = append(problems, fmt.Sprintf("%s ran against %q, not %s", r.Line(), host, AppHost))
 		}
+	}
+
+	return problems
+}
+
+// bareHomeUntouched checks that a command run with nothing but its own
+// words to go by left the HOME it was given empty, and so didn't act on the
+// default data directory instead of the world's.
+func bareHomeUntouched(t *testing.T, w *AppWorld) []string {
+	t.Helper()
+
+	var problems []string
+
+	err := filepath.WalkDir(w.BareHome(), func(path string, _ fs.DirEntry, err error) error {
+		if err == nil && path != w.BareHome() {
+			problems = append(problems, fmt.Sprintf("running the suggested command as printed wrote %s, outside the world's data directory", path))
+		}
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	return problems

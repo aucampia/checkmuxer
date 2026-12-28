@@ -190,6 +190,34 @@ func (w *AppWorld) Elsewhere(t *testing.T) *AppWorld {
 	return w.In(dir)
 }
 
+// Bare is the world as a command printed for the operator finds it: run
+// from a directory outside any repository, with nothing in the environment
+// that names the host or the data directory, HOME an empty directory, and
+// gh logged in to github.com too. Only what the command itself says,
+// then, selects the host and the App record.
+func (w *AppWorld) Bare(t *testing.T) *AppWorld {
+	t.Helper()
+
+	e := w.Elsewhere(t)
+
+	if err := os.MkdirAll(w.BareHome(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	e.Env = e.Env.With(
+		homeVar, w.BareHome(),
+		"GH_HOST", "",
+		"XDG_DATA_HOME", "",
+		"CHECKMUXER_DATA_DIR", "",
+		"CHECKMUXER_SPEC_GH_HOSTS", "github.com,"+AppHost,
+	)
+
+	return e
+}
+
+// BareHome is the HOME of the world's Bare commands.
+func (w *AppWorld) BareHome() string { return filepath.Join(w.dir, "bare-home") }
+
 // In is the world with commands run in dir.
 func (w *AppWorld) In(dir string) *AppWorld {
 	e := *w
