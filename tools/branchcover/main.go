@@ -102,6 +102,10 @@ func report(root string, args []string, out io.Writer) error {
 		return err
 	}
 
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+
 	excluded, err := readExclusions(*config)
 	if err != nil {
 		return err

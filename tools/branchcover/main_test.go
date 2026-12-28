@@ -336,3 +336,10 @@ func TestMarkVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnexpectedArgumentFails(t *testing.T) {
+	root, profile := module(t)
+	if err := report(root, []string{"--profile", profile, "extra", "--threshold", "99"}, &bytes.Buffer{}); err == nil {
+		t.Error("the threshold after an unexpected argument was ignored")
+	}
+}
