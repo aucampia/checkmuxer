@@ -312,6 +312,24 @@ func TestGitHubAppUninstallFromARepositoryOfADeletedOrganizationAppNeedsNoAdminO
 	wantContains(t, "stdout", res.Stdout, "is already gone on GitHub")
 }
 
+func TestGitHubAppInstallDoesNotAskForTheBrowserAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.SetRepoSecret(spec.UserRepo, spec.SecretKey, w.Keys[0].KeyPEM)
+	w.Fake.SetRepoVariable(spec.UserRepo, spec.VarFingerprint, spec.Fingerprint(t, w.Keys[0]))
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/app", Times: 1, Status: http.StatusForbidden,
+		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+	})
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "rate limit")
+	wantLacks(t, "stderr", res.Stderr, "no key at hand")
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {

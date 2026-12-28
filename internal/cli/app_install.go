@@ -287,6 +287,9 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		p.pollKey = in.key
 	case p.app.KeyStore == ghapp.StoreFile || p.app.KeyStore == ghapp.StoreKeyring:
 		p.pollKey = s.keyAtHand(p.app)
+		if err := s.limits.Err(); err != nil {
+			return nil, err
+		}
 	}
 
 	return p, s.checkInstalled(p, owner, full, isOrg)
@@ -906,6 +909,9 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	pollKey := key
 	if pollKey == nil && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
 		pollKey = s.keyAtHand(app)
+		if err := s.limits.Err(); err != nil {
+			return err
+		}
 	}
 
 	var (
