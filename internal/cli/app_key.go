@@ -66,6 +66,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 	if len(fps) == 0 {
 		s.sayf("The app %s has no keys checkmuxer knows of. GitHub lists them on %s", s.bold(app.Slug), s.notice(settings))
+		s.warnUnreadable(scan)
 
 		return
 	}
@@ -128,15 +129,19 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 		s.sayf("  %s%s, %s", s.bold(fp), where, held)
 	}
 
-	if len(scan.unreadable) > 0 {
-		s.warnf("can't read %s, which may hold any of these keys", scan.reasons(scan.unreadable))
-	}
+	s.warnUnreadable(scan)
 
 	s.sayf("\nGitHub lists the app's keys by the same fingerprint on %s; one listed there and not here is held by nothing checkmuxer knows of.", s.notice(settings))
 
 	for _, fp := range orphans {
 		s.warnf("the key %s is orphaned: held by nothing, it still signs as the app until it is deleted on %s; "+
 			"then drop it with `%s`", fp, settings, s.cmd("key forget --owner "+app.Owner+" --key "+fp+" --apply"))
+	}
+}
+
+func (s *appSession) warnUnreadable(scan *holderScan) {
+	if len(scan.unreadable) > 0 {
+		s.warnf("can't read %s, which may hold a key of the app", scan.reasons(scan.unreadable))
 	}
 }
 

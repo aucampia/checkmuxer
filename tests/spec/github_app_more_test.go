@@ -386,6 +386,19 @@ func TestGitHubAppInstallRefusesADeletedApp(t *testing.T) {
 	wantNoChanges(t, w)
 }
 
+func TestGitHubAppKeyListOfAnAppWithNoKeysNamesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", ""))
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "has no keys checkmuxer knows of")
+	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403")
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {
