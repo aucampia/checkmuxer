@@ -173,16 +173,19 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 
 		last = resp
+		cause := &responseError{resp: resp, wait: wait}
 
 		if wait > t.maxWait() {
-			return nil, backoff.Permanent(&responseError{resp: resp, wait: wait})
+			return nil, backoff.Permanent(cause)
 		}
 
 		if wait > 0 {
-			return nil, backoff.RetryAfter(int((wait + time.Second - 1) / time.Second))
+			// In whole seconds, rounded up, so as not to be back before the
+			// limit lifts.
+			return nil, backoff.RetryAfter((wait + time.Second - 1).Truncate(time.Second), cause)
 		}
 
-		return nil, &responseError{resp: resp}
+		return nil, cause
 	}
 
 	exp := backoff.NewExponentialBackOff()

@@ -165,13 +165,14 @@ func TestPrimaryRateLimitWaitsForReset(t *testing.T) {
 	fake := newFake(t)
 	fake.Fail(githubfake.Failure{PathPrefix: "/repos/", Times: 1, Status: http.StatusForbidden, Header: map[string]string{
 		"X-RateLimit-Remaining": "0",
-		"X-RateLimit-Reset":     strconv.FormatInt(now.Unix()+1, 10),
+		"X-RateLimit-Reset":     strconv.FormatInt(now.Unix()+2, 10),
 	}})
 
 	var waits []time.Duration
 
 	client := newClient(t, fake, github.RetryTransport{
-		Now:    func() time.Time { return now },
+		// Half a second short of the reset, which is rounded up.
+		Now:    func() time.Time { return now.Add(time.Second / 2) },
 		Notify: func(_ error, d time.Duration) { waits = append(waits, d) },
 	})
 
@@ -179,8 +180,8 @@ func TestPrimaryRateLimitWaitsForReset(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(waits) != 1 || waits[0] != time.Second {
-		t.Errorf("waits = %v, want [1s]", waits)
+	if len(waits) != 1 || waits[0] != 2*time.Second {
+		t.Errorf("waits = %v, want [2s]", waits)
 	}
 }
 

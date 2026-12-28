@@ -115,9 +115,9 @@ then.
 - **GitHub App tokens**: `golang-jwt/jwt` (74) signs the JWT, and go-github
   swaps it for an installation token. `bradleyfalzon/ghinstallation` (67,
   three committers) was set aside, since it saves only that much code.
-- **Retries**: `cenkalti/backoff` v6 (68, scored on the v5 module path; v6.0.1
-  came out 2026-06-16), under a transport of checkmuxer's own that reads
-  GitHub's `Retry-After` and `X-RateLimit-*` headers. Set aside:
+- **Retries**: `cenkalti/backoff` v7 (68, scored on the v5 module path, when
+  v6.0.1, of 2026-06-16, was the latest), under a transport of checkmuxer's own
+  that reads GitHub's `Retry-After` and `X-RateLimit-*` headers. Set aside:
   `hashicorp/go-retryablehttp` (42) and `gofri/go-github-ratelimit` (8, no
   commits in a year).
 - **No library**: the environment is read by a plain function, and SARIF and
