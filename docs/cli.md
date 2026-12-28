@@ -205,24 +205,28 @@ with `gh`'s login, and share these rules:
   names the fingerprint it replaces. A downloaded key always ends up in the
   keys directory, mode `0600`, under a name no other file there has.
 - A rate limit stops it at once, without retrying. The call that hits one,
-  with `gh`'s token or signed as the app, is the last made to
-  GitHub, and no change
-  goes through after it, on GitHub or on this computer, but for writing a key
-  that would otherwise be lost to a file, which it names, and saving the
+  with `gh`'s token or signed as the app, is the last made to GitHub, and no
+  change goes through after it, on GitHub or on this computer, but for writing
+  a key that would otherwise be lost to a file, which it names, and saving the
   [App record](#the-app-record) with what the changes that went through made
-  it hold, such as an app GitHub registered and its key, never with anything
-  a read decided. So `create` and `setup` record an app they registered, and
+  it hold, such as an app GitHub registered and its key, never with anything a
+  read decided. So `create` and `setup` record an app they registered, and
   running them again doesn't register a second. It exits 1 with the rate
   limit's message, which names the call that hit it and, when GitHub says,
   when it resets, and lists what was done and what wasn't, whatever the step
-  that hit it would have made of the error. The one call that waits out a
-  rate limit of up to a minute is the one that gets a newly registered app's
-  id and key, since its code works only once; on a longer one, the command
-  says GitHub may have registered the app, and where to delete it. An interrupt
-  during that call doesn't stop it: the command says it is waiting for the key,
-  and goes on to keep it as after any interrupt that comes once the app is
-  registered. A second interrupt, half a second or more after the first,
-  aborts the call, and the command says the same as on a longer rate limit.
+  that hit it would have made of the error. The one call that waits out a rate
+  limit of up to a minute is the one that gets a newly registered app's id and
+  key, since its code works only once; on a longer one, the command says
+  GitHub may have registered the app, and where to delete it.
+- Ctrl-C, `SIGTERM` and closing the terminal, which sends `SIGHUP`, interrupt
+  it rather than kill it, so it can still keep a new app's key. A `SIGHUP`
+  that is ignored, as under `nohup`, stays ignored. An interrupt during the
+  call that gets a newly registered app's id and key doesn't stop that call:
+  the command says it is waiting for the key, and goes on to keep it as after
+  any interrupt that comes once the app is registered. A second interrupt,
+  half a second or more after the first, aborts the call, and the command says
+  the same as on a longer rate limit. Closing the terminal never aborts it,
+  however often `SIGHUP` comes, nor counts as the first interrupt of two.
 
 Every `github app` command takes these, beside `--color`:
 

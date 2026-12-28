@@ -101,7 +101,7 @@ const browserGrace = 2 * time.Second
 // when it stops part way. A rate limit that any call hit is in what it
 // returns, whatever fn returned.
 func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession) error) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), interrupts()...)
 	defer stop()
 
 	ctx, limits := github.NewRateLimits(ctx)
@@ -174,14 +174,27 @@ func (s *appSession) keepRateLimit(err error) {
 	}
 }
 
+// interrupts are the signals a `github app` command stops on rather than
+// dies of: Ctrl-C, SIGTERM and the SIGHUP of a closed terminal. A SIGHUP
+// ignored, as under nohup, stays ignored, since catching it would undo that.
+func interrupts() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+
+	return signals
+}
+
 // samePress is how soon after an interrupt another is taken for the same
 // press of Ctrl-C: under `go tool`, it arrives both from the terminal and
 // forwarded by go.
 const samePress = 500 * time.Millisecond
 
 // holdInterrupts covers a call that an interrupt mustn't cut short: the
-// first one only says so, and the next one aborts the call. done ends the
-// cover.
+// first one only says so, and the next one aborts the call. A SIGHUP never
+// aborts it, nor counts as the first: a closing terminal can send several,
+// and leaves nobody to have meant it. done ends the cover.
 func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
 	return s.holdInterruptsFor(samePress, abort)
 }
@@ -190,27 +203,39 @@ func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
 // the first for the same press.
 func (s *appSession) holdInterruptsFor(window time.Duration, abort context.CancelFunc) (done func()) {
 	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(signals, interrupts()...)
 
 	stop := make(chan struct{})
 
 	var watching sync.WaitGroup
 
 	watching.Go(func() {
+		// When the first interrupt that someone meant came.
+		var first time.Time
+
+		more := "again"
+
 		select {
-		case <-signals:
+		case sig := <-signals:
+			if sig == syscall.SIGHUP {
+				more = "twice"
+			} else {
+				first = time.Now()
+			}
 		case <-stop:
 			return
 		}
 
-		first := time.Now()
-
-		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt again to abort.")
+		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt %s to abort.", more)
 
 		for {
 			select {
-			case <-signals:
-				if time.Since(first) >= window {
+			case sig := <-signals:
+				switch {
+				case sig == syscall.SIGHUP:
+				case first.IsZero():
+					first = time.Now()
+				case time.Since(first) >= window:
 					abort()
 					return
 				}
@@ -580,6 +605,11 @@ func (s *appSession) waitEnter(prompt string) error {
 
 	select {
 	case err := <-line:
+		// A closing terminal ends the read as it hangs up.
+		if err != nil && s.ctx.Err() != nil {
+			return s.ctx.Err()
+		}
+
 		return err
 	case <-s.ctx.Done():
 		return s.ctx.Err()

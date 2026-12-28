@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	gogh "github.com/google/go-github/v93/github"
+	"golang.org/x/sys/unix"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
@@ -242,4 +244,14 @@ func cutOffMessage(s session, name string) {
 	_ = errors.New("give --force to write over it")
 	_ = fmt.Errorf("there is nothing to give %s to", name)
 	_ = errors.New("give --key-file or --key-source new")
+}
+
+func hangup(ctx context.Context, c chan os.Signal, interrupts []os.Signal) {
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM) // want `catch SIGHUP wherever Ctrl-C is caught`
+	signal.Notify(c, syscall.SIGINT)                // want `catch SIGHUP wherever Ctrl-C is caught`
+	_, _ = signal.NotifyContext(ctx, os.Interrupt)  // want `catch SIGHUP wherever Ctrl-C is caught`
+	signal.Notify(c, unix.SIGINT)                   // want `catch SIGHUP wherever Ctrl-C is caught`
+	signal.Notify(c, syscall.SIGINT, syscall.SIGHUP)
+	signal.Notify(c, syscall.SIGTERM)
+	signal.Notify(c, interrupts...)
 }

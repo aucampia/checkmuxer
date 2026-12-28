@@ -12,10 +12,12 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -35,6 +37,12 @@ var sourcesRead sync.Once
 // Build builds checkmuxer into a temporary directory, for TestMain, and
 // returns a function that removes it.
 func Build() (func() error, error) {
+	// Commands inherit an ignored SIGHUP, as under nohup, which would leave
+	// Process.HangUp nothing to interrupt. A caught one is reset in them.
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
+	}
+
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		return nil, errors.New("can't find the spec helpers' source")

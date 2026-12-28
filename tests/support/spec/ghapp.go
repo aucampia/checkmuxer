@@ -286,6 +286,13 @@ func (w *AppWorld) StartApp(t *testing.T, args ...string) *Process {
 	return Start(t, w.Options(), w.argv(args)...)
 }
 
+// StartAppIgnoringHangups is StartApp with SIGHUP ignored, as under nohup.
+func (w *AppWorld) StartAppIgnoringHangups(t *testing.T, args ...string) *Process {
+	t.Helper()
+
+	return Start(t, w.Options(), append([]string{"sh", "-c", `trap '' HUP; exec "$0" "$@"`}, w.argv(args)...)...)
+}
+
 func (w *AppWorld) argv(args []string) []string {
 	return append([]string{cmp.Or(w.arg0, binary), githubCmd, "app"}, args...)
 }

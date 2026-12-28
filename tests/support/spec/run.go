@@ -3,6 +3,7 @@ package spec
 import (
 	"bytes"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -110,13 +111,19 @@ func Start(t *testing.T, opts Options, argv ...string) *Process {
 
 // lockedBuffer is a bytes.Buffer that can be read while the command writes.
 type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	gone bool
 }
 
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
+	// Makes exec close the pipe, so the command's next writes fail.
+	if b.gone {
+		return 0, io.ErrClosedPipe
+	}
 
 	return b.buf.Write(p)
 }
@@ -202,6 +209,18 @@ func (p *Process) SignalGroup(sig syscall.Signal) error {
 	return syscall.Kill(-p.cmd.Process.Pid, sig)
 }
 
+// HangUp closes the terminal the command runs in: its output goes nowhere,
+// and its process group gets SIGHUP.
+func (p *Process) HangUp() error {
+	for _, b := range []*lockedBuffer{&p.stdout, &p.stderr} {
+		b.mu.Lock()
+		b.gone = true
+		b.mu.Unlock()
+	}
+
+	return p.SignalGroup(syscall.SIGHUP)
+}
+
 // KillSession kills every process in the command's session, as a cancelled
 // job's runner does. A session that has ended already is no error.
 func (p *Process) KillSession() {
@@ -226,7 +245,8 @@ func (p *Process) Wait() Result {
 	}
 
 	var exitErr *exec.ExitError
-	if err != nil && !errors.As(err, &exitErr) && !errors.Is(err, exec.ErrWaitDelay) && !res.TimedOut {
+	if err != nil && !errors.As(err, &exitErr) && !errors.Is(err, exec.ErrWaitDelay) &&
+		!errors.Is(err, io.ErrClosedPipe) && !res.TimedOut {
 		res.Stderr += "\n[spec: " + err.Error() + "]"
 	}
 
