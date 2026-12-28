@@ -283,6 +283,12 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 			if reg.held = fp != "" && ghapp.CheckKeyFile(reg.keyFile, fp) == nil; !reg.held {
 				return fmt.Errorf("the key file %s is there already, and a key file is never written over", reg.keyFile)
 			}
+
+			// A key file is mode 0600; one others can read isn't taken as
+			// the key's place, which would leave the key readable.
+			if info, err := os.Stat(reg.keyFile); err != nil || info.Mode().Perm()&0o077 != 0 {
+				return fmt.Errorf("the key file %s holds the app's key, but others can read it; run `chmod 600 %s`, then this again", reg.keyFile, shellWord(reg.keyFile))
+			}
 		}
 	case ghapp.StoreKeyring:
 		// A create stopped after putting the key there leaves the

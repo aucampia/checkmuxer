@@ -340,26 +340,26 @@ an organization's app `--org=` and `--current-org`. Without `--apply` it prints
 the manifest, the owner, the store, and what it would set there.
 
 It stops before registering anything when the owner has an app in the record
-already, naming the `delete` command, when the App record can't be written,
-when `--owner` is a personal account, when the store can't take the key (`org`
-for a personal account, without `admin:org`, or when the organization holds an
-app's secret or variables already, naming `install --org`, `keyring` without a
-working keyring or with a key for the owner there already, or a `--key-file`
-that is there already, since a key file is never written over), and it ignores
-a return from GitHub with another `state`. It checks the store again as it puts
-the key there, since the browser flow gives something else time to fill it.
-When storing the key fails, or the command is interrupted, after the app is
-registered, it writes the key to the default `file` path, or that path with `.1`
-and on added when it is taken, records the app with store `file` and as
-`unfinished`, names the `create` command that finishes the job, and exits 1,
-so the key is never lost. Run again for an owner whose app is `unfinished`,
-`create` registers nothing: it puts the key from that file in the store, as it
-would a new app's key, writing over the variables that name the app, and the
-organization's secret when the record names the organization as holding the
-app's key, or takes the key file or keyring entry there already when it holds
-the app's key, or the organization's secret and variables, as visible as they
-are, when it holds them all, whichever store the app was unfinished in, records
-the app with the store, and deletes the file.
+already, naming the `delete` command, when the App record can't be written, when
+`--owner` is a personal account, when the store can't take the key (`org` for a
+personal account, without `admin:org`, or when the organization holds an app's
+secret or variables already, naming `install --org`, `keyring` without a working
+keyring or with a key for the owner there already, or a `--key-file` that is
+there already, since a key file is never written over), and it ignores a return
+from GitHub with another `state`. It checks the store again as it puts the key
+there, since the browser flow gives something else time to fill it. When storing
+the key fails, or the command is interrupted, after the app is registered, it
+writes the key to the default `file` path, or that path with `.1` and on added
+when it is taken, records the app with store `file` and as `unfinished`, names
+the `create` command that finishes the job, and exits 1, so the key is never
+lost. Run again for an owner whose app is `unfinished`, `create` registers
+nothing: it puts the key from that file in the store, as it would a new app's
+key, writing over the variables that name the app, and the organization's secret
+when the record names the organization as holding the app's key, or takes the
+key file there, when only its owner can read it, or the keyring entry, already
+when it holds the app's key, or the organization's secret and variables, as
+visible as they are, when it holds them all, whichever store the app was
+unfinished in, records the app with the store, and deletes the file.
 
 - **`--owner ORG`**: registers the app for the organization ORG rather than
   for the user.

@@ -513,11 +513,15 @@ func TestGitHubAppCreateRunAgainTakesTheKeyFileItWrote(t *testing.T) {
 		// fifo makes the key file a FIFO with no writer, which a read
 		// would wait on for ever.
 		fifo bool
-		exit int
+		// readable makes the key file readable by others.
+		readable bool
+		exit     int
+		refusal  string
 	}{
-		{"the app's key", 0, false, 0},
-		{"another key", 1, false, 1},
-		{"a FIFO", 0, true, 1},
+		{"the app's key", 0, false, false, 0, ""},
+		{"another key", 1, false, false, 1, "is never written over"},
+		{"a FIFO", 0, true, false, 1, "is never written over"},
+		{"the app's key, readable by others", 0, false, true, 1, "others can read it"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -542,6 +546,12 @@ func TestGitHubAppCreateRunAgainTakesTheKeyFileItWrote(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			if tt.readable {
+				if err := os.Chmod(keyFile, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
 			record := spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "file", fallback,
 				spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true},
 				spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[2]), Orphaned: true})
@@ -551,7 +561,11 @@ func TestGitHubAppCreateRunAgainTakesTheKeyFileItWrote(t *testing.T) {
 			wantExit(t, res, tt.exit)
 
 			if tt.exit != 0 {
-				wantContains(t, "stderr", res.Stderr, "is never written over")
+				wantContains(t, "stderr", res.Stderr, tt.refusal)
+
+				if _, err := os.Stat(fallback); err != nil {
+					t.Errorf("the fallback key file is gone: %v", err)
+				}
 
 				return
 			}
