@@ -277,7 +277,7 @@ func TestGitHubAppDataDirOutOfAMissingDirectoryIsRefused(t *testing.T) {
 
 // A data directory whose path goes out of a directory the system won't
 // search is refused, as the system refuses it, rather than taken to name
-// the directory beside it.
+// the directory beside it: not by its own path, nor through a symlink.
 func TestGitHubAppDataDirOutOfAnUnsearchableDirectoryIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -292,6 +292,14 @@ func TestGitHubAppDataDirOutOfAnUnsearchableDirectoryIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := os.Mkdir(filepath.Join(w.WorkDir(), "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(locked+"/../data", filepath.Join(w.WorkDir(), "link")); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := os.Chmod(locked, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +311,8 @@ func TestGitHubAppDataDirOutOfAnUnsearchableDirectoryIsRefused(t *testing.T) {
 	})
 
 	for name, dir := range map[string]string{
-		"by its path": locked + "/../data",
+		"by its path":       locked + "/../data",
+		"through a symlink": filepath.Join(w.WorkDir(), "link"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", dir)

@@ -671,8 +671,9 @@ func physicalPath(dir string) (string, error) {
 		}
 
 		// The system goes through nothing but a directory, so a ".." after
-		// a file names no directory at all.
-		if info, err := os.Stat(r); err != nil {
+		// a file names no directory at all. It is asked about the path
+		// as it is, since r can name what a symlink doesn't lead to.
+		if info, err := os.Stat(resolved); err != nil {
 			return "", err
 		} else if !info.IsDir() {
 			return "", fmt.Errorf("%s isn't a directory", r)
