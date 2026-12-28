@@ -80,9 +80,21 @@ func version(ctx context.Context, tool string, args []string) error {
 		return err
 	}
 
-	_, err = fmt.Printf("%s branchcover=%x\n", strings.TrimSpace(out.String()), sha256.Sum256(data))
+	_, err = fmt.Println(markVersion(out.String(), fmt.Sprintf("%x", sha256.Sum256(data))))
 
 	return err
+}
+
+// markVersion adds hash to a tool's version line. The go command keys on the
+// whole line of a release, but on the content ID of a development version's
+// buildID, which must stay the last field and ends with it.
+func markVersion(line, hash string) string {
+	line = strings.TrimSpace(line)
+	if last := line[strings.LastIndex(line, " ")+1:]; strings.HasPrefix(last, "buildID=") {
+		return line + "-branchcover-" + hash
+	}
+
+	return line + " branchcover=" + hash
 }
 
 // rewriteArgs writes a rewritten copy of each source file cover was given

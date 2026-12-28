@@ -316,3 +316,14 @@ func TestAChangedSourceIsRefused(t *testing.T) {
 		t.Error("a profile of an earlier source was measured")
 	}
 }
+
+func TestMarkVersion(t *testing.T) {
+	for line, want := range map[string]string{
+		"cover version go1.27.5\n":                       "cover version go1.27.5 branchcover=h",
+		"cover version devel go1.28-abc buildID=aa/bb\n": "cover version devel go1.28-abc buildID=aa/bb-branchcover-h",
+	} {
+		if got := markVersion(line, "h"); got != want {
+			t.Errorf("%q: got %q, want %q", line, got, want)
+		}
+	}
+}
