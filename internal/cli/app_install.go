@@ -978,7 +978,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		case sec != nil && !holdsStored(app, org):
 			keep := ""
 			if app.KeyStore == ghapp.StoreOrg {
-				keep = ", or --key-source org to keep the secret as it is"
+				keep = ", or --key-source org to keep the secret as it is, which leaves " + varFingerprint + " unset"
 			}
 
 			return fmt.Errorf("%s has no %s, and the App record says its secret holds the key %s, which isn't the stored one: give --key-file with it%s",
