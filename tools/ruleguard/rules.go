@@ -273,3 +273,16 @@ func hangup(m dsl.Matcher) {
 		Where(m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIG(INT|HUP))\b`)).
 		Report(`leave an ignored Ctrl-C or SIGHUP ignored: catch it with internal/signals' Notify`)
 }
+
+// identityByHand refuses comparing a variable with the app's id, client id
+// or slug by hand: an app known only in part has "" for one, which a variable
+// that isn't set equals.
+func identityByHand(m dsl.Matcher) {
+	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
+
+	m.Match(`$m[$k] == $app.ClientID`, `$m[$k] != $app.ClientID`, `$app.ClientID == $m[$k]`, `$app.ClientID != $m[$k]`,
+		`$m[$k] == $app.Slug`, `$m[$k] != $app.Slug`, `$app.Slug == $m[$k]`, `$app.Slug != $m[$k]`,
+		`$m[$k] == idText($app.ID)`, `$m[$k] != idText($app.ID)`, `idText($app.ID) == $m[$k]`, `idText($app.ID) != $m[$k]`).
+		Where(m["app"].Type.Is("*ghapp.App") && m["m"].Type.Is("map[string]string")).
+		Report(`compare identities with matchIdentity: an unknown field equals an unset variable`)
+}

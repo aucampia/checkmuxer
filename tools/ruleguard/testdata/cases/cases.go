@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -280,3 +281,14 @@ func readNotFound(err error, status int) {
 	case http.StatusConflict:
 	}
 }
+
+func identityByHand(vars map[string]string, app *ghapp.App, names []string) bool {
+	a := vars["id"] == app.ClientID // want `compare identities with matchIdentity`
+	b := app.Slug != vars["slug"]   // want `compare identities with matchIdentity`
+
+	d := vars["app"] == idText(app.ID) // want `compare identities with matchIdentity`
+
+	return a || b || d || names[0] == app.Slug || vars["slug"] == "x"
+}
+
+func idText(id int64) string { return strconv.FormatInt(id, 10) }

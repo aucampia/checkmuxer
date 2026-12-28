@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -570,7 +571,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 
 	// Only now, so that a failed run doesn't name these as what to run next.
 	if scan != nil {
-		s.listOwnCreds(scan, org, app)
+		s.listOwnCreds(scan, org, app, keys)
 	}
 
 	return nil
@@ -629,28 +630,44 @@ func (s *appSession) planUninstallFromOrg(app *ghapp.App, org string) (func() er
 }
 
 // listOwnCreds lists the repositories that keep credentials of their own,
-// with the command that takes them away.
-func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) {
+// with the command that takes them away, and apart from them those the scan
+// kept only because their variables can't be tied to the app or another.
+func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App, keys []string) {
 	if len(scan.unreadable) > 0 {
 		s.warnf("can't read %s, which may keep credentials of the app", scan.reasons(scan.unreadable))
 	}
 
-	var own []string
-
-	for holder, vars := range scan.vars {
-		if holder != org && (vars[varClientID] == app.ClientID || vars[varSlug] == app.Slug) {
-			own = append(own, holder)
-		}
+	// keys has the one the organization's variable named, which the record
+	// may lack.
+	fps := slices.Clone(keys)
+	for _, k := range app.Keys {
+		fps = append(fps, k.Fingerprint)
 	}
 
-	if len(own) == 0 {
+	isOrg := func(h string) bool { return strings.EqualFold(h, org) }
+
+	own := append(scan.appHolders(app, fps), scan.recordedSecretOnly(app)...)
+	slices.SortFunc(own, holderOrder)
+	own = slices.DeleteFunc(slices.Compact(own), isOrg)
+
+	untied := slices.DeleteFunc(slices.SortedFunc(maps.Keys(scan.vars), holderOrder), func(h string) bool {
+		return isOrg(h) || slices.Contains(own, h)
+	})
+
+	s.suggestUninstall("These repositories keep credentials of their own; take them away with uninstall --repo:", own)
+	s.suggestUninstall("Check these first: their variables can't be tied to the app, and may be another's:", untied)
+}
+
+// suggestUninstall prints, under heading, the command that takes each of
+// repos' credentials away.
+func (s *appSession) suggestUninstall(heading string, repos []string) {
+	if len(repos) == 0 {
 		return
 	}
 
-	slices.Sort(own)
-	s.sayf("These repositories keep credentials of their own; take them away with uninstall --repo:\n")
+	s.sayf("%s\n", heading)
 
-	for _, r := range own {
+	for _, r := range repos {
 		s.sayf("  %s", s.notice(s.cmd("uninstall --repo "+r+" --apply")))
 	}
 }

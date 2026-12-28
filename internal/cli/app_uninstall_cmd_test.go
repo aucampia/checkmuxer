@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -398,4 +400,61 @@ func TestAppRefusesARepositoryOrAccountItCannotRead(t *testing.T) {
 			stderr: []string{"can't read " + spec.AppOrg + "'s plan, which needs an owner"}, unchanged: true,
 		},
 	})
+}
+
+func TestAppUninstallOrgListsEveryRepositoryKeepingCredentials(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name string
+		set  func(w *spec.AppWorld)
+	}{
+		{name: "the secret alone", set: func(w *spec.AppWorld) { w.Fake.SetRepoSecret(spec.OrgSite, spec.SecretKey, w.Keys[1].KeyPEM) }},
+		{name: "the app id alone", set: func(w *spec.AppWorld) {
+			w.Fake.SetRepoVariable(spec.OrgSite, spec.VarID, strconv.FormatInt(spec.OrgAppID, 10))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", "",
+				spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.AppOrg, spec.OrgSite}}))
+			// The organization has the secret alone too, and isn't listed.
+			w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
+			c.set(w)
+
+			res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply", "--no-browser")
+			wantExit(t, res, 0)
+			wantContains(t, "stdout", res.Stdout, "uninstall --repo "+spec.OrgSite+" --apply")
+
+			if strings.Contains(res.Stdout, "uninstall --repo "+spec.AppOrg+" ") {
+				t.Errorf("stdout = %q, want no command for the organization", res.Stdout)
+			}
+		})
+	}
+}
+
+func TestAppUninstallOrgListsRepositoriesWhenTheAppIsKnownInPart(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarClientID, githubfake.OrgItem{Value: spec.OrgAppClientID, Visibility: "all"})
+	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarFingerprint, githubfake.OrgItem{Value: spec.Fingerprint(t, w.Keys[1]), Visibility: "all"})
+	// Tied to the app by the organization's key alone.
+	w.Fake.SetRepoVariable(spec.OrgRepo, spec.VarFingerprint, spec.Fingerprint(t, w.Keys[1]))
+	// Another app's, which nothing known of this one can show.
+	w.Fake.SetRepoVariable(spec.OrgSite, spec.VarID, "999")
+	w.Fake.SetRepoVariable(spec.OrgSite, spec.VarSlug, "other")
+
+	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply", "--no-browser")
+	wantExit(t, res, 0)
+
+	own, untied, _ := strings.Cut(res.Stdout, "Check these first")
+	wantContains(t, "the tied ones", own, "uninstall --repo "+spec.OrgRepo+" --apply")
+	wantContains(t, "the untied ones", untied, "uninstall --repo "+spec.OrgSite+" --apply")
+
+	if strings.Contains(own, "uninstall --repo "+spec.OrgSite+" ") {
+		t.Errorf("stdout = %q, want %s only among the untied", res.Stdout, spec.OrgSite)
+	}
 }
