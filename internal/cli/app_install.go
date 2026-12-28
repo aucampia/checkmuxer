@@ -258,7 +258,7 @@ func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in install
 		args += " --app-id " + strconv.FormatInt(in.ids.AppID, 10)
 	}
 
-	s.warnf("finish with `%s`, rather than running this again, which would ask for another key", s.cmd(args+" --apply"))
+	s.warnf("finish with `%s`, also where the error below says to run this again, which would ask for another key", s.cmd(args+" --apply"))
 }
 
 // keyFileStep deletes the key file of key, when only the holders are to

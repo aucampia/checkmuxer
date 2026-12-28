@@ -204,9 +204,9 @@ type keyHolders struct {
 	unreadable []string
 }
 
-// holdersOf is who holds app's key fingerprint, or may, each list with the
-// organization first, then repositories by name. It is what every decision
-// about who holds a key reads.
+// holdersOf is who holds app's key fingerprint, or may: named and unnamed
+// with the organization first, then repositories by name, and unreadable as
+// the scan found them. It is what every decision about who holds a key reads.
 func (h *holderScan) holdersOf(app *ghapp.App, fingerprint string) keyHolders {
 	out := keyHolders{unnamed: h.unnamed(app, fingerprint), unreadable: slices.Clone(h.unreadable)}
 
