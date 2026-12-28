@@ -416,7 +416,7 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 				return err
 			}
 
-			return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", key.Fingerprint, p.repo.FullName, p.app.Slug, err)
+			return fmt.Errorf("the stored key, which would go in %s's secret, doesn't work as the app: %w", p.repo.FullName, err)
 		}
 
 		p.key = key
