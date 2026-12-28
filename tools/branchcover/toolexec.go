@@ -165,6 +165,8 @@ func finish(args []string, originals map[string]string) error {
 		return err
 	}
 
+	finished := 0
+
 	for path := range strings.Lines(string(list)) {
 		path = strings.TrimSpace(path)
 
@@ -180,7 +182,14 @@ func finish(args []string, originals map[string]string) error {
 			if err := atomicfile.WriteFile(path, []byte("//line "+original+":1:1\n"+finishMarkers(rest))); err != nil {
 				return err
 			}
+
+			finished++
 		}
+	}
+
+	// Else their loops, types and defaults would look never taken.
+	if finished != len(originals) {
+		return fmt.Errorf("completed %d of %d files, so what cover writes has changed", finished, len(originals))
 	}
 
 	return nil

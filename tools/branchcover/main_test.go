@@ -455,3 +455,18 @@ func TestAKilledToolIsReported(t *testing.T) {
 		t.Errorf("got %v, want an error that says the tool was killed", err)
 	}
 }
+
+func TestAnotherLineDirectiveFails(t *testing.T) {
+	dir := t.TempDir()
+	list, out := filepath.Join(dir, "list"), filepath.Join(dir, "p.cover.go")
+
+	for path, content := range map[string]string{list: out + "\n", out: "//line copy/p.go:1\npackage p\n"} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := finish([]string{"-outfilelist", list}, map[string]string{"copy/p.go": "p.go"}); err == nil {
+		t.Error("a file that wasn't completed went unnoticed")
+	}
+}
