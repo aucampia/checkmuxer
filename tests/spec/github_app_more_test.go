@@ -432,7 +432,7 @@ func TestGitHubAppInstallOfADeletedAppTheRecordLacksDoesNotSayToDeleteIt(t *test
 
 	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "app.pem", w.Keys[0]), "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "isn't in the App record, is deleted on GitHub", "create --owner "+spec.AppUser)
+	wantContains(t, "stderr", res.Stderr, "isn't in the App record, is deleted on GitHub", "github app create --apply")
 	wantLacks(t, "stderr", res.Stderr, "delete --owner")
 	wantNoChanges(t, w)
 }
