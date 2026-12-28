@@ -638,6 +638,9 @@ func TestOneLine(t *testing.T) {
 		"struct {\n\ta int // First.\n\tb, c int\n}":        "struct { a int; b, c int }",
 		"x.f(\n\ta,\n\tb,\n)":                               "x.f( a, b, )",
 		"struct{ a int `*/` }":                              `struct{ a int "*\x2f" }`,
+		"eq(s, `a\nb`)":                                     `eq(s, "a\nb")`,
+		"func() bool { a(); return b }":                     "func() bool { a(); return b }",
+		"func() {\n\tvar (\n\t\ta int\n\t)\n}":              "func() { var ( a int ) }",
 		"a /* b */ + c":                                     "a + c",
 	} {
 		if got := oneLine(source); got != want {

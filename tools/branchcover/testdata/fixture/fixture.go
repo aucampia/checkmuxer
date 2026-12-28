@@ -594,3 +594,76 @@ func predeclaredShadowed(v interface{}) {
 
 	_ = true
 }
+
+func taglessDefault(a bool) {
+	switch {
+	case a: // want: cond-true=1 cond-false=1
+	default: // want: case=1
+	}
+}
+
+func emptySwitches(v any) {
+	switch { // want: implicit-default=1
+	}
+
+	switch v { // want: implicit-default=1
+	}
+
+	switch v.(type) { // want: implicit-default=1
+	}
+}
+
+// Nothing can come back from calling it.
+func blocksForever() { select {} }
+
+func compoundLoop(a bool, n int) {
+	for a && n > 0 { // want: loop-entered=2 loop-skipped=1 cond-true=3 cond-false=1 cond-true=2 cond-false=1
+		n--
+	}
+}
+
+func jumpedIntoBody(n int) {
+	i := 0
+again:
+	for i < n { // want: cond-true=2 cond-false=1 loop-skipped=1
+		i++
+		for { // want: loop-entered=2
+			break
+		}
+
+		if i == 1 { // want: cond-true=1 cond-false=1
+			goto next
+		}
+
+		break again
+	next:
+		continue
+	}
+
+	if i > n { // want: cond-true=0 cond-false=2
+		goto again
+	}
+}
+
+// literalArrays ranges over arrays Go only takes the length of, having no
+// call in them, and one it evaluates.
+func literalArrays(a, b bool) {
+	for range [1]func() bool{func() bool { // want: loop-entered=1
+		panics()
+
+		return a && b
+	}} {
+	}
+
+	for range [1]int{len([1]bool{a && b})} { // want: loop-entered=1
+	}
+
+	for range [2]bool{second(nil, a && b), second(nil, b)} { // want: loop-entered=2 cond-true=1 cond-false=0 cond-true=0 cond-false=1
+	}
+}
+
+func receives(ch chan bool) {
+	if <-ch { // want: cond-true=1 cond-false=1
+		return
+	}
+}
