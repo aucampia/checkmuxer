@@ -1,26 +1,18 @@
 package cli
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/mod/modfile"
 )
 
-const modulePath = "github.com/aucampia/checkmuxer"
-
-// InvokedAs is how to run checkmuxer again the way it was run, from any
-// directory, for the commands it suggests: "go -C ROOT run ." for a binary
-// go run built in a checkout whose module root is ROOT, arg0 as an absolute
-// path for a path such as ./checkmuxer, and arg0 as typed otherwise, such as
-// checkmuxer from PATH. goCache is $GOCACHE, if set.
+// InvokedAs is how to run checkmuxer again the way it was run, for the
+// commands it suggests: "go run ." for a binary go run built, which only
+// runs from the checkout since "go -C" would change the working directory
+// checkmuxer runs in, arg0 as an absolute path for a path such as
+// ./checkmuxer, and arg0 as typed otherwise, such as checkmuxer from PATH.
+// goCache is $GOCACHE, if set.
 func InvokedAs(arg0, exe, goCache string) string {
 	if builtByGoRun(exe, goCache) {
-		if root := moduleRoot(); root != "" {
-			return "go -C " + shellWord(root) + " run ."
-		}
-
 		return "go run ."
 	}
 
@@ -58,32 +50,4 @@ func builtByGoRun(exe, goCache string) bool {
 	}
 
 	return false
-}
-
-// moduleRoot is the directory of the go.mod nearest the working directory,
-// if it is checkmuxer's, where go run ran: go run doesn't say what it was
-// given, and checkmuxer's main package is its module root.
-func moduleRoot() string {
-	dir, err := physicalPath(".")
-	if err != nil {
-		return ""
-	}
-
-	for {
-		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil {
-			if modfile.ModulePath(data) == modulePath {
-				return dir
-			}
-
-			return ""
-		}
-
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-
-		dir = parent
-	}
 }

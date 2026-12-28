@@ -153,9 +153,9 @@ with `gh`'s login, and share these rules:
 - A command it suggests acts on the same host and App record as the command
   that printed it, from whichever directory it runs. It starts the way
   checkmuxer was run: `checkmuxer` from `PATH`, a path such as `./checkmuxer`
-  as an absolute path, or `go -C ROOT run .` for a binary that `go run`
-  built, `ROOT` being the root of the checkmuxer module that `go run` ran
-  in, or `go run .` when it ran outside one. It ends with
+  as an absolute path, or `go run .` for a binary that `go run` built, which
+  still runs only from the checkout, since `go -C` would run checkmuxer in
+  another working directory than the caller's. It ends with
   `--hostname HOST`, wherever the host came from, and with
   `--data-dir DIR`, the data directory as an absolute path, unless that is
   the default, `~/.local/share/checkmuxer` under an absolute `HOME` that
@@ -679,7 +679,7 @@ The environment the commands read, beside what reporting reads, which
 - **`PATH`**: `github fake run` puts checkmuxer first on the command's.
 - **`GOCACHE`**: Go's build cache, so a binary `go run` built there is known
   as one, and a command a `github app` command suggests starts
-  `go -C ROOT run .`.
+  `go run .`.
 - **`GH_HOST`**, **`GITHUB_SERVER_URL`**, **`GITHUB_API_URL`**: the
   `github app` commands' server and API, as `--hostname` says.
 - **`GH_REPO`**: the repository `--current-repo` takes, as gh does.

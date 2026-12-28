@@ -42,28 +42,16 @@ func TestInvokedAsMakesARelativePathAbsolute(t *testing.T) {
 	}
 }
 
-func TestInvokedAsRunsGoRunInTheModuleRoot(t *testing.T) {
-	root := filepath.Join(physicalTempDir(t), "my src")
-	mkdirs(t, filepath.Join(root, "docs"))
-	writeFile(t, filepath.Join(root, "go.mod"), "module "+modulePath+"\n")
+func TestInvokedAsRunsGoRunAsGoRun(t *testing.T) {
+	t.Parallel()
 
-	other := physicalTempDir(t)
-	writeFile(t, filepath.Join(other, "go.mod"), "module example.com/other\n")
-
-	want := "go -C '" + root + "' run ."
-
-	for _, tt := range []struct{ wd, exe, goCache, want string }{
-		{root, "/tmp/go-build123/b001/exe/checkmuxer", "", want},
-		{filepath.Join(root, "docs"), "/home/u/.cache/go-build/d1/d12d-d/checkmuxer", "", want},
-		{root, "/srv/gocache/d1/d12d-d/checkmuxer", "/srv/gocache", want},
-		// Not in checkmuxer's module, go run was given more than "."; it
-		// runs as before, from where it ran.
-		{other, "/tmp/go-build123/b001/exe/checkmuxer", "", "go run ."},
+	for _, tt := range []struct{ exe, goCache string }{
+		{"/tmp/go-build123/b001/exe/checkmuxer", ""},
+		{"/home/u/.cache/go-build/d1/d12d-d/checkmuxer", ""},
+		{"/srv/gocache/d1/d12d-d/checkmuxer", "/srv/gocache"},
 	} {
-		t.Chdir(tt.wd)
-
-		if got := InvokedAs(tt.exe, tt.exe, tt.goCache); got != tt.want {
-			t.Errorf("in %s, InvokedAs(%q, %q) = %q, want %q", tt.wd, tt.exe, tt.goCache, got, tt.want)
+		if got := InvokedAs(tt.exe, tt.exe, tt.goCache); got != "go run ." {
+			t.Errorf("InvokedAs(%q, %q) = %q, want go run .", tt.exe, tt.goCache, got)
 		}
 	}
 }
@@ -86,13 +74,5 @@ func mkdirs(t *testing.T, dirs ...string) {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }
