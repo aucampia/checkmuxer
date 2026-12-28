@@ -153,7 +153,6 @@ func TestAppCreateFinishingRefusesAKeyFileOthersCanRead(t *testing.T) {
 	t.Parallel()
 
 	w, keyFile := unfinishedUserApp(t)
-	// Readable by others, which is what is refused.
 	if err := os.Chmod(keyFile, 0o644); err != nil { //nolint:gosec // The mode under test.
 		t.Fatal(err)
 	}

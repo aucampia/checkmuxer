@@ -73,7 +73,10 @@ func TestGHReadTracesWhatItRanAndGot(t *testing.T) {
 		var lines []string
 
 		g := &ghRunner{limits: limits, host: "github.example", trace: func(l string) { lines = append(lines, l) }}
-		_, _ = g.read(ctx, shGH(script)) //nolint:errcheck // The trace is what is checked.
+		_, err := g.read(ctx, shGH(script))
+		if (err != nil) != strings.Contains(script, "exit 1") {
+			t.Errorf("%s: error = %v", script, err)
+		}
 
 		if !strings.HasPrefix(lines[0], "$ GH_HOST=github.example sh -c ") {
 			t.Errorf("traced %q", lines)
