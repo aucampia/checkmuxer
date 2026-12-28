@@ -249,17 +249,17 @@ func TestKeyWaitFailures(t *testing.T) {
 		name string
 		data []byte
 		into string
-		want error
+		want string
 	}{
-		{"not a key", []byte("nope"), t.TempDir(), nil},
-		{"nowhere to move it", newPEM(t), notADir, unix.ENOTDIR},
+		{"not a key", []byte("nope"), t.TempDir(), "isn't a private key"},
+		{"nowhere to move it", newPEM(t), notADir, "not a directory"},
 	} {
 		dir := t.TempDir()
 		waiting := begin(t, ghapp.KeyWait{Dir: dir, Into: tt.into})
 		download := put(t, filepath.Join(dir, name), tt.data)
 
 		key, err := waiting.Wait(bounded(t))
-		if err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: Wait = %+v, %v", tt.name, key, err)
 		}
 
