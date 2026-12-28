@@ -16,7 +16,7 @@ vars:
       mise: mise run --continue-on-error all
       npm: npm run -s validate
       bash: ./checks.sh
-      python: python3 checks.py
+      python: uv run --no-project --python 3.14 checks.py
   # The programs each doc example needs, without which doc-examples skips it.
   DOC_EXAMPLE_TOOLS:
     map:
@@ -25,7 +25,7 @@ vars:
       mise: mise bash
       npm: npm node bash
       bash: bash
-      python: python3 bash
+      python: uv bash
   EXAMPLE_FAIL_TOOL: sphinx-build
   EXAMPLE_PATH: '{{.ROOT_DIR}}/examples/bin:{{.ROOT_DIR}}/.cache/bin'
   EXAMPLE_STATE_DIR: '{{.ROOT_DIR}}/.cache/doc-examples/state'

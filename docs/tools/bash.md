@@ -21,7 +21,7 @@ calling it with the names of its checks:
 set -Eeuo pipefail
 
 lint() { checkmuxer run --name lint -- ruff check .; }
-test() { checkmuxer run --name test -- pytest tests; }
+test_() { checkmuxer run --name test -- pytest tests; }
 shellcheck_() {
     checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 }

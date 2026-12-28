@@ -9,7 +9,7 @@
 set -Eeuo pipefail
 
 lint() { checkmuxer run --name lint -- ruff check .; }
-test() { checkmuxer run --name test -- pytest tests; }
+test_() { checkmuxer run --name test -- pytest tests; }
 shellcheck_() {
     checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 }
@@ -66,4 +66,4 @@ docs_eval() {
 }
 # end-snippet
 
-run_checks lint test shellcheck_ docs_tee docs_fifo docs_eval
+run_checks lint test_ shellcheck_ docs_tee docs_fifo docs_eval

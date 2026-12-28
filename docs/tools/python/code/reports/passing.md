@@ -1,6 +1,6 @@
-# Check runs for `python3 checks.py`
+# Check runs for `uv run --no-project --python 3.14 checks.py`
 
-What checkmuxer reported to the fake GitHub API while `python3 checks.py` ran in
+What checkmuxer reported to the fake GitHub API while `uv run --no-project --python 3.14 checks.py` ran in
 `docs/tools/python/code`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 

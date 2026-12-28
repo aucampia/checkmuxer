@@ -24,7 +24,7 @@ The last two build a real Java project, and differ from the others (see
 
 Each example's `validate`, or its script run without arguments, but for Maven's
 and Gradle's, makes the same eight checks, with the same names, running the same
-commands:
+commands, except Python's, which makes seven, without `docs-eval`:
 
 - **`lint`**: `ruff check .`, one command, the simplest case.
 - **`typecheck`**: `mypy src`, likewise.
@@ -32,7 +32,7 @@ commands:
   `pytest tests/integration`, two checks from one task, which shows naming
   each command.
 - **`shellcheck`**: `git ls-files '*.sh' | xargs shellcheck`, a pipeline,
-  which a command prefix can't wrap, so it runs as one check through `sh`.
+  which a command prefix can't wrap, so it runs as one check through `bash`.
 - **`docs`**: `uv sync --group docs`, then a strict Sphinx HTML build, then
   its doctests, three commands as one check, with their output piped into
   `checkmuxer tee`.
@@ -40,13 +40,15 @@ commands:
   into the FIFOs `checkmuxer begin --fifo` opens, which keeps stdout and
   stderr apart and needs no pipe.
 - **`docs-eval`**: the same again, set up in one line with
-  `eval "$(checkmuxer begin --fifo --eval NAME)"`.
+  `eval "$(checkmuxer begin --fifo --eval NAME)"`. Python redirects in
+  process instead, so it has none.
 
 So `reports/passing.md` is the same in every example but for its first
 lines, which name the command run and its exit code, and so is
 `reports/failing.md`, where `sphinx-build` fails and so the three docs checks
-fail. Where a tool can't express something directly, the example does it the
-nearest way it can, such as handing a script to `sh`, and its page in
+fail. Python's also hold the `INFO:root:building the docs` line that its docs
+checks log. Where a tool can't express something directly, the example does it
+the nearest way it can, such as handing a script to `bash`, and its page in
 [`docs/tools/`](../docs/tools/README.md) explains each.
 
 They do no real work. The tools they call, such as `ruff`, `uv` and
