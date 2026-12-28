@@ -44,10 +44,10 @@ Run `task --list` for every task. The everyday ones:
 - `task check`: run every static check without changing files.
 - `task test`: run the tests, writing coverage profiles to
   `.cache/coverage/`: `cover.out` for the code the tests run themselves,
-  `spec.out` for the spec tests' runs of checkmuxer, and `merged.out` for
-  both, with the [branch coverage](#branch-coverage) counts. Extra
-  `go test` arguments go after `--`, as in
-  `task test -- -run TestName ./internal/cli`.
+  `spec.out` for the binaries they run (the spec tests' checkmuxer and
+  `tools/branchcover`'s own), and `merged.out` for both, with the
+  [branch coverage](#branch-coverage) counts. Extra `go test` arguments go
+  after `--`, as in `task test -- -run TestName ./internal/cli`.
 - `task coverage`: run the tests, then report their statement coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
   [`.testcoverage.yml`](.testcoverage.yml) configures, and their branch

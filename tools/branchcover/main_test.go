@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
 const fixture = "testdata/fixture"
@@ -28,12 +30,18 @@ func command(t *testing.T, dir, name string, args ...string) {
 	}
 }
 
-// buildTool builds branchcover, as task test does.
+// buildTool builds branchcover, as task test does, but for coverage too when the
+// spec tests' checkmuxer is, for the runs of it that the test then makes.
 func buildTool(t *testing.T) string {
 	t.Helper()
 
 	tool := filepath.Join(t.TempDir(), "branch cover")
-	command(t, ".", "go", "build", "-o", tool, ".")
+	args := append([]string{"build", "-o", tool}, spec.CoverFlags()...)
+	command(t, filepath.Join("..", ".."), "go", append(args, "./tools/branchcover")...)
+
+	if dir := os.Getenv(spec.CoverDirVar); dir != "" {
+		t.Setenv("GOCOVERDIR", dir)
+	}
 
 	return tool
 }
@@ -124,6 +132,7 @@ func TestEveryBranchKind(t *testing.T) {
 }
 
 func TestStripGivesThePlainProfile(t *testing.T) {
+	// In a new directory, go has no cached build, and so runs the tool.
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)

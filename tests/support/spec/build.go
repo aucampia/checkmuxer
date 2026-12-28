@@ -69,17 +69,27 @@ func buildCheckmuxer() error {
 	// Not with -race even when the tests are: a race-built checkmuxer starts
 	// so slowly that the spec tests, which run it hundreds of times, take
 	// minutes in CI.
-	args := []string{"build", "-o", binary}
-	if coverDir != "" {
-		args = append(args, "-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./...")
-
-		// Unset, one in GOFLAGS stays.
-		if toolExec := os.Getenv(toolExecVar); toolExec != "" {
-			args = append(args, "-toolexec="+toolExec)
-		}
-	}
+	args := append([]string{"build", "-o", binary}, CoverFlags()...)
 
 	return goBuild(append(args, ".")...)
+}
+
+// CoverFlags are the go build flags, from the module's root, for a program
+// whose runs write coverage data, or none when CoverDirVar is unset. The program
+// has to import internal/speccover with the speccover tag.
+func CoverFlags() []string {
+	if os.Getenv(CoverDirVar) == "" {
+		return nil
+	}
+
+	flags := []string{"-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./..."}
+
+	// Unset, one in GOFLAGS stays.
+	if toolExec := os.Getenv(toolExecVar); toolExec != "" {
+		flags = append(flags, "-toolexec="+toolExec)
+	}
+
+	return flags
 }
 
 func goBuild(args ...string) error {
