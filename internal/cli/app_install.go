@@ -175,7 +175,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 
 	plan := changePlan{
 		install: &step{"install the app on " + full, func() error {
-			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID}
+			// setup has no --installed to offer.
+			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID, offerInstalled: in.app == nil}
 
 			if in.installed && p.notInOrg {
 				s.warnf("--installed is left aside: %s's installations don't have the app %s", r.ownerName(), p.app.Slug)
@@ -724,6 +725,8 @@ type installSpot struct {
 	ownerID int64
 	repo    string
 	repoID  int64
+	// offerInstalled says the command takes --installed.
+	offerInstalled bool
 }
 
 // waitForInstall opens the install page and waits until the app is
@@ -771,7 +774,7 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 
 	if key == nil && s.stdinTerminal() == nil {
 		again := "run this again from a terminal, where it can wait for Enter"
-		if repo != "" {
+		if at.offerInstalled {
 			again = "run this again with --installed, or from a terminal, where it can wait for Enter"
 		}
 
