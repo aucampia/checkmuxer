@@ -26,6 +26,9 @@ jobs:
       # validate runs no examples, so CI doesn't install the JDK and Maven
       # the Maven and Gradle examples need.
       MISE_DISABLE_TOOLS: java,maven
+      # Keeps installing the tools from adding to mise.lock what a failed
+      # update left out, which mise:lock:check then couldn't see.
+      MISE_LOCKED: "1"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

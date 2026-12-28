@@ -9,6 +9,10 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `.github/workflows/` — CI, which builds checkmuxer from the commit and runs
   `task validate`, each check reporting as a check run of its own through
   the `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`.
+- `renovate-global.json5` — what [Renovate](https://docs.renovatebot.com/)
+  updates, and how. `.github/workflows/renovate.yml` runs it every day.
+  It can't lock `codespell`, so its update PR fails `validate` until
+  `mise lock pipx:codespell` is run on its branch and committed.
 - `infra/tf/` — the Terraform that manages the GitHub repository, with its
   state in git; see [infra/tf/README.md](./infra/tf/README.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
@@ -48,7 +52,8 @@ changes, and `task validate` on push.
 Run `task --list` for every task. The everyday ones:
 
 - `task fix`: apply the automatic fixes for what `check` reports.
-- `task check`: run every static check without changing files.
+- `task check`: run every static check without changing files. One of them,
+  `renovate:validate`, needs Docker.
 - `task test`: run the tests, writing coverage profiles to
   `.cache/coverage/`: `cover.out` for the code the tests run themselves,
   `spec.out` for the binaries they run (the checkmuxer the spec tests and
@@ -77,6 +82,9 @@ Run `task --list` for every task. The everyday ones:
   `task doc-example:go-task:gha:exec -- task docs-tee` runs one, as
   `example:` does.
 - `task check:slow`: the slow checks, such as external links.
+- `task renovate:dry-run`: log what Renovate would do with the
+  `renovate-global.json5` in the working copy. It reads the dependencies from
+  the default branch on GitHub.
 - `task example:go-task:gha:exec -- task validate`: run an example in
   [`examples/`](examples/) against the fake GitHub API, or with `local` in
   place of `gha`, as outside GitHub Actions; see

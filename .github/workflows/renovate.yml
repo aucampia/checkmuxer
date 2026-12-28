@@ -1,0 +1,84 @@
+name: Renovate
+on:
+  schedule:
+    - cron: 0 10 * * *
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: Only log what Renovate would do
+        type: choice
+        default: disabled
+        options: [disabled, extract, lookup, full]
+      logLevel:
+        description: Log level
+        type: choice
+        default: info
+        options: [info, debug]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+jobs:
+  renovate:
+    name: renovate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      # An `if` can't read secrets.
+      HAS_APP: ${{ vars.RENOVATE_APP_CLIENT_ID != '' && secrets.RENOVATE_APP_PRIVATE_KEY != '' }}
+      HAS_TOKEN: ${{ secrets.RENOVATE_TOKEN != '' }}
+    steps:
+      - name: Check credentials
+        if: env.HAS_APP != 'true' && env.HAS_TOKEN != 'true'
+        run: |
+          echo "::error::No credentials for Renovate. Run: x-renovate app install --repo ${GITHUB_REPOSITORY} --apply"
+          exit 1
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without `owner` or `repositories`, the token only reaches this
+      # repository, although the app may be installed on others too.
+      - name: Make a token for the GitHub App
+        id: app
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          permission-checks: write
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-statuses: write
+          permission-vulnerability-alerts: read
+          permission-workflows: write
+      - name: Run Renovate
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
+        with:
+          configurationFile: renovate-global.json5
+          renovate-version: 45.57.0
+          token: ${{ steps.app.outputs.token || secrets.RENOVATE_TOKEN }}
+          additional-env-list: |
+            LOG_FILE
+            LOG_FILE_LEVEL
+        env:
+          LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
+          LOG_FILE: /tmp/renovate-log.ndjson
+          LOG_FILE_LEVEL: info
+          RENOVATE_DRY_RUN: ${{ inputs.dryRun != 'disabled' && inputs.dryRun || '' }}
+      # Renovate exits with success even when it crashes, and logs "Repository
+      # finished" even when it gave up, with the error as the result. The
+      # extract and lookup dry runs have no result.
+      - name: Check that Renovate finished
+        env:
+          DRY_RUN: ${{ inputs.dryRun }}
+        run: |
+          jq -es --arg dry "${DRY_RUN}" '
+            map(select(.msg == "Repository finished"))
+            | length > 0 and all(
+                .result == "done" or .result == "automerged"
+                or (.result == null and ($dry == "extract" or $dry == "lookup")))
+          ' /tmp/renovate-log.ndjson
