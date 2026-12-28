@@ -92,6 +92,8 @@ It can't tell everything:
 - A type switch's `case` of several types counts as one, not per type.
 - When a statement panics or exits, a type switch after it can look as if it
   matched no case, and a value whose comparison panics as if it matched.
+- A condition within `&&`, `||` or `!` isn't counted in the argument of `len`
+  or `cap`, or in what a `range` is over.
 - A file for another system, such as `scope_darwin.go` on Linux, isn't
   counted.
 - A checkmuxer killed before it exits loses its counts, so what it ran can
