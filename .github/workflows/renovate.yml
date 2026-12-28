@@ -69,6 +69,16 @@ jobs:
           LOG_FILE: /tmp/renovate-log.ndjson
           LOG_FILE_LEVEL: info
           RENOVATE_DRY_RUN: ${{ inputs.dryRun != 'disabled' && inputs.dryRun || '' }}
-      # Renovate exits with success even when it crashes.
+      # Renovate exits with success even when it crashes, and logs "Repository
+      # finished" even when it gave up, with the error as the result. The
+      # extract and lookup dry runs have no result.
       - name: Check that Renovate finished
-        run: grep -q '"msg":"Repository finished"' /tmp/renovate-log.ndjson
+        env:
+          DRY_RUN: ${{ inputs.dryRun }}
+        run: |
+          jq -es --arg dry "${DRY_RUN}" '
+            map(select(.msg == "Repository finished"))
+            | length > 0 and all(
+                .result == "done" or .result == "automerged"
+                or (.result == null and ($dry == "extract" or $dry == "lookup")))
+          ' /tmp/renovate-log.ndjson

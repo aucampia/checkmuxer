@@ -456,8 +456,8 @@ tasks:
       - sh: case {{.LOG_LEVEL | q}} in trace|debug|info) ;; *) exit 1 ;; esac
         msg: LOG_LEVEL must be info, debug or trace, as the run's success is read from an info message
     cmds:
-      # Renovate exits with success even when it crashes, so the output is
-      # checked too.
+      # Renovate exits with success even when it crashes or gives up, so the
+      # result it finished with is checked too.
       - |
         RENOVATE_TOKEN="$(gh auth token)"
         export RENOVATE_TOKEN
@@ -467,4 +467,5 @@ tasks:
           --env RENOVATE_CONFIG_FILE=/config/renovate-global.json5 \
           --env LOG_LEVEL={{.LOG_LEVEL | q}} \
           --volume {{printf "%s/renovate-global.json5:/config/renovate-global.json5:ro" .TASKFILE_DIR | q}} \
-          {{.RENOVATE_IMAGE}} | tee /dev/stderr | grep 'Repository finished' >/dev/null
+          {{.RENOVATE_IMAGE}} | tee /dev/stderr |
+          awk '/Repository finished/ {f = 1} f && /"result": "(done|automerged)"/ {ok = 1} END {exit !ok}'
