@@ -38,13 +38,14 @@ the sha, which can be another workflow's. No personal access token can create
 check runs. So checkmuxer supports a GitHub App of its own, set up with
 `github app setup`, and makes no personal access tokens.
 
-**`GITHUB_TOKEN` on `main`**: this repository's workflow uses the app on pull
-requests only, so pushes to `main`, and `workflow_dispatch` runs, report with
-`GITHUB_TOKEN`. An Actions run's sidebar lists the check runs made with
-`GITHUB_TOKEN`, but not an app's, which don't belong to the run. The accepted
-risk is what the app is for: these check runs can land in another
-`github-actions` suite on the same sha, such as that of the Dependency Graph
-update run on `main`.
+**`GITHUB_TOKEN` on `main`**: this repository's workflow uses the app except on
+`main`, where it reports with `GITHUB_TOKEN`. An Actions run's sidebar lists
+the check runs made with `GITHUB_TOKEN`, but not an app's, which don't belong
+to the run. The accepted risk is what the app is for: these check runs can land
+in another `github-actions` suite on the same sha, such as that of the
+Dependency Graph update run on `main`. `workflow_dispatch` runs on other
+branches keep using the app, so that their check runs replace those of a pull
+request's run on the same sha rather than showing beside them.
 
 **`begin` and `end`**: one check can cover several commands, a pipeline or a
 script, which a command prefix can't. A private port left four tasks

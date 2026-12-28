@@ -89,9 +89,8 @@ app's private key, which lasts until it is revoked, stays out of reach of the
 tools the runner runs. Those get a token for the one repository that expires
 within the hour. Fork PRs get no secrets, so the step is skipped there, and
 checkmuxer reports with `GITHUB_TOKEN`. This repository's own
-[`validate.yml`](../.github/workflows/validate.yml) also skips the step outside
-pull requests, [to list the checks in the run's
-sidebar](decisions.md):
+[`validate.yml`](../.github/workflows/validate.yml) also skips the step on
+`main`, [to list the checks in the run's sidebar](decisions.md):
 
 ```yaml
     env:
