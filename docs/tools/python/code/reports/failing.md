@@ -4,32 +4,7 @@ What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FA
 `docs/tools/python/code`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 1, and made 6 check runs: ✅ 3 success, ❌ 3 failure.
-
-## ❌ docs-eval
-
-- `id`: *set*
-- `name`: `docs-eval`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: failure
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: docs-eval: failure
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 1 after [duration].
-
-`output.text`:
-
-```
-uv sync --group docs: done
-sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
-```
-
+The command exited with code 1, and made 5 check runs: ✅ 3 success, ❌ 2 failure.
 
 ## ❌ docs-fifo
 
@@ -51,6 +26,7 @@ Exit code 1 after [duration].
 `output.text`:
 
 ```
+INFO:root:building the docs
 uv sync --group docs: done
 sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
 ```
@@ -76,6 +52,7 @@ Exit code 1 after [duration].
 `output.text`:
 
 ```
+INFO:root:building the docs
 uv sync --group docs: done
 sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
 ```
@@ -163,6 +140,5 @@ level down.
 - ✅ [lint](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [typecheck](https://github.com/octo/example/runs/[id]): success in [duration]
-- ❌ [docs-eval](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs-fifo](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs-tee](https://github.com/octo/example/runs/[id]): failure in [duration]
