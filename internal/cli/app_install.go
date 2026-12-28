@@ -188,7 +188,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 				err = s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil)
 			}
 
-			if err == nil && in.confirmed != nil {
+			// A wait for Enter doesn't see the installation.
+			if err == nil && in.confirmed != nil && p.pollKey != nil {
 				*in.confirmed = true
 			}
 
