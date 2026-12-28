@@ -275,6 +275,20 @@ func TestSweepFindsTheCommandTheOutputNames(t *testing.T) {
 	}
 }
 
+func TestSweepSeesARetryThatRepeatsTheArguments(t *testing.T) {
+	t.Parallel()
+
+	res := Result{Stderr: "run `checkmuxer github app install --apply` again"}
+
+	if got, ok := (SweepCase{}).suggestedArgs(res); !ok || strings.Join(got, "|") != "install|--apply" {
+		t.Errorf("suggestedArgs = %q, %v, want the command named", got, ok)
+	}
+
+	if got, ok := (SweepCase{}).suggestedArgs(Result{Stderr: "checkmuxer: failed"}); ok {
+		t.Errorf("suggestedArgs = %q, true, want none", got)
+	}
+}
+
 func TestSnapshotTracksFilesByContent(t *testing.T) {
 	t.Parallel()
 

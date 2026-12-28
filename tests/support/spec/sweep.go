@@ -417,9 +417,11 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 
 	// Running it again, the command the output names or the same one,
 	// from outside any repository, finishes the job, on the same host.
-	next := c.nextArgs(res, args)
-	if !slices.Equal(next, args) {
+	next, named := c.suggestedArgs(res)
+	if named {
 		problems = append(problems, tagged("B14", sameServer(w, next))...)
+	} else {
+		next = args
 	}
 
 	again := c.run(t, w.Elsewhere(t), next)
@@ -535,9 +537,20 @@ func (c SweepCase) run(t *testing.T, w *AppWorld, args []string) Result {
 var suggested = regexp.MustCompile("(?:`|^[ \t]+)\\S*checkmuxer github app ([^`\n]*--apply[^`\n]*)")
 
 // nextArgs are the arguments of the command a failed run's output names to
-// finish the job, or else of the same command. A command named for after a
-// required user action isn't one.
+// finish the job, or else of the same command.
 func (c SweepCase) nextArgs(res Result, args []string) []string {
+	if next, ok := c.suggestedArgs(res); ok {
+		return next
+	}
+
+	return args
+}
+
+// suggestedArgs are the arguments of the command a failed run's output
+// names to finish the job, and whether it names one, which it does even
+// when they are those of the run. A command named for after a required
+// user action isn't one.
+func (c SweepCase) suggestedArgs(res Result) ([]string, bool) {
 	for _, out := range []string{res.Stderr, res.Stdout} {
 		afterAction := false
 
@@ -547,14 +560,14 @@ func (c SweepCase) nextArgs(res Result, args []string) []string {
 			}
 
 			if m := suggested.FindStringSubmatch(line); m != nil && !afterAction && !strings.Contains(line, requiredAction) {
-				return shellFields(m[1])
+				return shellFields(m[1]), true
 			}
 
 			afterAction = strings.HasPrefix(line, requiredAction)
 		}
 	}
 
-	return args
+	return nil, false
 }
 
 const requiredAction = "Required user action:"
