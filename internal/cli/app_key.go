@@ -87,7 +87,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 		for _, h := range k.Holders {
 			switch {
-			case slices.Contains(scan.unreadable, h):
+			case slices.ContainsFunc(scan.unreadable, func(u string) bool { return strings.EqualFold(u, h) }):
 				unknown = append(unknown, h)
 			case !slices.ContainsFunc(gh, func(g string) bool { return strings.EqualFold(g, h) }):
 				s.warnf("the App record says %s holds the key %s, but its %s says otherwise; dropping it as a holder", h, fp, varFingerprint)

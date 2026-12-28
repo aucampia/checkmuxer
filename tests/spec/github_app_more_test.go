@@ -249,6 +249,23 @@ func TestGitHubAppUninstallDoesNotSendToTheKeysOfADeletedApp(t *testing.T) {
 	}
 }
 
+func TestGitHubAppKeyListKeepsAnUnreadableHolderRecordedInAnotherCase(t *testing.T) {
+	t.Parallel()
+
+	held := "Octo-User/site"
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, held)
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantLacks(t, "stderr", res.Stderr, "dropping it as a holder")
+
+	if got := w.Record(t)[0].Keys[0].Holders; !slices.Equal(got, []string{held}) {
+		t.Errorf("holders = %v", got)
+	}
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {
