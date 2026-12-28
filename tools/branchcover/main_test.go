@@ -273,3 +273,22 @@ func TestASetProfileIsRefused(t *testing.T) {
 		t.Error("a profile of mode set was measured")
 	}
 }
+
+func TestAChangedSourceIsRefused(t *testing.T) {
+	root, profile := module(t)
+	path := filepath.Join(root, "p", "p.go")
+
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The counts are still as many as the conditions need.
+	if err := os.WriteFile(path, bytes.Replace(source, []byte("\n\n"), []byte("\n"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := measure(root, profile, nil); err == nil {
+		t.Error("a profile of an earlier source was measured")
+	}
+}

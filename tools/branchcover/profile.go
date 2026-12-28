@@ -104,13 +104,16 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 		return sourceFile{}, fmt.Errorf("%s: %w", name, errPlain)
 	}
 
-	if len(helpers) != 2*len(result.conditions) {
-		return sourceFile{}, fmt.Errorf("%s: %d counts for %d conditions: was it built from this source?",
-			name, len(helpers), len(result.conditions))
-	}
-
 	for i, c := range result.conditions {
-		file.conditions = append(file.conditions, conditionCounts{c, helpers[2*i], helpers[2*i+1]})
+		whenTrue, trueOK := helpers[2*i]
+
+		whenFalse, falseOK := helpers[2*i+1]
+		if !trueOK || !falseOK || len(helpers) != 2*len(result.conditions) {
+			return sourceFile{}, fmt.Errorf("%s: the counts aren't where this source's conditions have them: "+
+				"it has changed since the profile was made, so run the tests again", name)
+		}
+
+		file.conditions = append(file.conditions, conditionCounts{c, whenTrue, whenFalse})
 	}
 
 	return file, nil
