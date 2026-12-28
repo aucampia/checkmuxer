@@ -557,7 +557,7 @@ func (s *appSession) openPage(page, action, u string) {
 		if action == "" {
 			s.sayf("  would open %s: %s", page, s.notice(u))
 		} else {
-			s.sayf("  would open %s, for you to %s there: %s", page, action, s.notice(u))
+			s.sayf("  would open %s, for you to %s: %s", page, action, s.notice(u))
 		}
 
 		return
