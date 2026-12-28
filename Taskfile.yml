@@ -30,6 +30,10 @@ vars:
   GOLANGCI_LINT_CACHE:
     sh: echo "${XDG_CACHE_HOME:-$HOME/.cache}/golangci-lint/rules-$(git hash-object tools/ruleguard/rules.go)"
   GOLANGCI_LINT: '{{.GOLANGCI_LINT | default (print "env GOLANGCI_LINT_CACHE=" (shellQuote .GOLANGCI_LINT_CACHE) " " .MISE_EXEC " golangci-lint")}}'
+  # The version the workflow runs, which Renovate keeps up to date.
+  RENOVATE_IMAGE:
+    sh: >-
+      sed -n 's|^ *renovate-version: *|ghcr.io/renovatebot/renovate:|p' .github/workflows/renovate.yml
   # Where test writes its coverage profiles, which .testcoverage.yml and CI's
   # coverage-badge job read: cover.out for the code the tests run themselves,
   # spec.out for the binaries they run: the checkmuxer the spec tests and
@@ -221,6 +225,7 @@ tasks:
     desc: Run the slow checks, which validate leaves out, such as checking external links
     cmds:
       - task: lychee:online
+      - task: renovate:validate
 
   update:
     desc: Raise the declared version ranges to the newest releases, then refresh the pins
@@ -429,3 +434,34 @@ tasks:
     desc: Lint the GitHub Actions workflows
     cmds:
       - '{{.CM}} {{.MISE_EXEC}} actionlint'
+
+  renovate:validate:
+    desc: Check renovate-global.json5 with Renovate's validator, which needs Docker
+    cmds:
+      - docker run --rm --volume {{printf "%s/renovate-global.json5:/config/renovate-global.json5:ro" .TASKFILE_DIR | q}} {{.RENOVATE_IMAGE}} renovate-config-validator --strict /config/renovate-global.json5
+
+  renovate:dry-run:
+    desc: Log what Renovate would do with the local renovate-global.json5, which needs Docker and gh
+    summary: |
+      Log what Renovate would do with the local renovate-global.json5
+
+      Runs Renovate in Docker with the token gh uses, without changing anything
+      on GitHub. The config is the one in the working copy, but the
+      dependencies are read from the repository's default branch on GitHub.
+
+      Set LOG_LEVEL=debug for more detail.
+    vars:
+      LOG_LEVEL: '{{.LOG_LEVEL | default "info"}}'
+    cmds:
+      # Renovate exits with success even when it crashes, so the output is
+      # checked too.
+      - |
+        RENOVATE_TOKEN="$(gh auth token)"
+        export RENOVATE_TOKEN
+        docker run --rm \
+          --env RENOVATE_TOKEN \
+          --env RENOVATE_DRY_RUN=full \
+          --env RENOVATE_CONFIG_FILE=/config/renovate-global.json5 \
+          --env LOG_LEVEL={{.LOG_LEVEL | q}} \
+          --volume {{printf "%s/renovate-global.json5:/config/renovate-global.json5:ro" .TASKFILE_DIR | q}} \
+          {{.RENOVATE_IMAGE}} | tee /dev/stderr | grep 'Repository finished' >/dev/null

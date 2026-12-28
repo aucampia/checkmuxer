@@ -1,0 +1,166 @@
+{
+    // https://docs.renovatebot.com/self-hosted-configuration/
+    "$schema": "https://docs.renovatebot.com/renovate-global-schema.json",
+    "platform": "github",
+    // The repository's config is in this file, under "repositories".
+    "onboarding": false,
+    "requireConfig": "optional",
+    // Docker Hub refuses tag pages from 11 on, and Renovate discards all of an
+    // image's tags when a page fails.
+    "dockerMaxPages": 10,
+    // `allowedUnsafeExecutions` is deliberately unset. Refreshing mise.lock
+    // means running `mise lock`, which can run repository-defined behaviour.
+    // While mise isn't allowed there, Renovate runs it with `MISE_SAFE=1` and
+    // without `mise trust`, which guards against that.
+    "repositories": [
+        {
+            "repository": "aucampia/checkmuxer",
+            // https://docs.renovatebot.com/configuration-options/
+            "extends": [
+                "config:recommended",
+            ],
+            // https://docs.renovatebot.com/modules/manager/
+            "enabledManagers": [
+                "mise",
+                "github-actions",
+                "gomod",
+                "terraform",
+            ],
+            "labels": ["dependencies"],
+            // Leaves time to pull a compromised or broken release before it
+            // merges. Renovate exempts security updates, but the delays the
+            // package managers have of their own don't.
+            "minimumReleaseAge": "3 days",
+            "pinDigests": true,
+            "vulnerabilityAlerts": {
+                "enabled": true,
+            },
+            "osvVulnerabilityAlerts": true,
+            "dependencyDashboard": {
+                "osvVulnerabilitySummary": "unresolved",
+            },
+            "prConcurrentLimit": 5,
+            "lockFileMaintenance": {
+                "enabled": true,
+                "schedule": ["* * * * *"],
+            },
+            // Raises a PR only for a version outside its range, and leaves the
+            // rest to `lockFileMaintenance`. The default for mise, npm, Cargo
+            // and Terraform is "update-lockfile", whose PRs for versions within
+            // a range collide with it in the lockfile.
+            // https://github.com/renovatebot/renovate/discussions/19285
+            "rangeStrategy": "replace",
+            "mise": {
+                // Tools in .mise.toml are pinned to exact versions, which get
+                // PRs of their own. Renovate also can't run `mise lock` for a
+                // pipx tool, since that needs uv installed.
+                "lockFileMaintenance": {
+                    "enabled": false,
+                },
+            },
+            // Without gomodUpdateImportPaths, a major Go module update adds the new
+            // version to go.mod while the imports, and so the build, stay on the old
+            // one, and it automerges.
+            "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
+            "terraform": {
+                // Renovate picks provider versions itself in lockfile
+                // maintenance. This tells it that they are old enough, so the
+                // PR isn't held.
+                "minimumReleaseAgePackageManagerSync": true,
+            },
+            "automerge": true,
+            "automergeStrategy": "squash",
+            "platformAutomerge": true,
+            // Use "behind-base-branch" where a ruleset needs PRs to be up to
+            // date with the default branch.
+            "rebaseWhen": "conflicted",
+            // By default Renovate only posts this check when updating a
+            // lockfile failed, so it couldn't be made a required check.
+            "statusCheckWhen": {
+                "artifactError": "always",
+            },
+            // A project's own rules go last, since conform compares these by
+            // position.
+            "packageRules": [
+                {
+                    // These have no release date, without which an update is
+                    // held for good. Docker Hub images do have one, and are
+                    // still delayed.
+                    "matchDatasources": ["docker", "java-version"],
+                    "minimumReleaseAgeBehaviour": "timestamp-optional",
+                },
+                {
+                    // Renovate gives these no release date either, so their PRs
+                    // would never merge. In lockfile maintenance the package
+                    // manager's own setting delays releases instead, such as
+                    // uv's `exclude-newer`.
+                    "matchUpdateTypes": [
+                        "lockFileMaintenance",
+                        "pin",
+                        "replacement",
+                        "bump",
+                        "lockfileUpdate",
+                        "rollback",
+                    ],
+                    "minimumReleaseAge": null,
+                },
+                {
+                    // Renovate releases several times a day. It can't update
+                    // the version in its workflow once that has a digest.
+                    "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
+                    "pinDigests": false,
+                    "schedule": ["* * * * 1"],
+                },
+                {
+                    // Renovate leaves these alone by default.
+                    "matchManagers": ["gomod"],
+                    "matchDepTypes": ["indirect"],
+                    "enabled": true,
+                    "groupName": "go indirect dependencies",
+                },
+                {
+                    // Raises the minimum Go to a new minor version, but not to
+                    // its patch releases, as `task go:update:ranges` does.
+                    // "replace" would never raise it.
+                    "matchManagers": ["gomod"],
+                    "matchDepTypes": ["golang"],
+                    "rangeStrategy": "bump",
+                    "allowedVersions": "/^\\d+\\.\\d+\\.0$/",
+                },
+                {
+                    // One PR for the go line and the Go that mise installs.
+                    "matchDepNames": ["go"],
+                    "groupName": "go",
+                },
+                {
+                    // Terraform has no such setting of its own.
+                    "matchManagers": ["terraform"],
+                    "matchUpdateTypes": ["lockFileMaintenance"],
+                    "minimumReleaseAge": "3 days",
+                },
+                {
+                    // Their tags start with a v, which Renovate would otherwise
+                    // write into .mise.toml, where the pins have none.
+                    "matchManagers": ["mise"],
+                    "matchDepNames": [
+                        "go:github.com/vladopajic/go-test-coverage/v2",
+                        "go:golang.org/x/tools/cmd/deadcode",
+                        "go:golang.org/x/vuln/cmd/govulncheck",
+                        "github:plumber-cd/terraform-backend-git",
+                        "rumdl",
+                    ],
+                    "extractVersion": "^v(?<version>.+)$",
+                },
+                {
+                    // One PR for go-test-coverage, which .mise.toml and
+                    // validate.yml both pin.
+                    "matchDepNames": [
+                        "go:github.com/vladopajic/go-test-coverage/v2",
+                        "vladopajic/go-test-coverage",
+                    ],
+                    "groupName": "go-test-coverage",
+                },
+            ],
+        },
+    ],
+}
