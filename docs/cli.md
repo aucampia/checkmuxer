@@ -648,7 +648,7 @@ registered, a key of store `none` is written to the default `file` path, and it
 prints the `install` command that finishes the job, which names the app with
 `--app-client-id` when the App record couldn't be saved. With store `org`,
 where that command has no key to check the installation with, it adds
-`--installed` once the install is done. It stops before
+`--installed` once it has found the app installed. It stops before
 registering when the App record can't be written, as `create` does. When storing
 the key fails after the app is registered, it leaves the app `unfinished` as
 `create` does, but names the `setup` command that finishes the job. Run again
