@@ -55,6 +55,7 @@ func TestFixture(t *testing.T) {
 	}
 
 	afterPanic(1, nil)
+	shadowed("")
 	evaluated([]bool{true}, true, true)
 	evaluated([]bool{true}, true, false)
 	sameLabels(1)

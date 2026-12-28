@@ -117,8 +117,8 @@ func TestEveryBranchKind(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d: %s=%d", b.line, b.kind, b.count))
 	}
 
-	// Those in unevaluated.
-	if !slices.Equal(unmeasured, slices.Repeat([]string{"cond"}, 6)) {
+	// Those in unevaluated and shadowed.
+	if !slices.Equal(unmeasured, append(slices.Repeat([]string{"cond"}, 6), "case-type", "case-type")) {
 		t.Errorf("not measured: %q", unmeasured)
 	}
 

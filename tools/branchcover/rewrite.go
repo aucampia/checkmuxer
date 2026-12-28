@@ -359,6 +359,15 @@ func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
 			continue
 		}
 
+		// The clause has the variable, not the type or package of its name.
+		if slices.ContainsFunc(clause.List, func(t ast.Expr) bool { return names(t, bound) }) {
+			for _, t := range clause.List {
+				w.branches = append(w.branches, helperBranch{w.line(t.Pos()), "case-type", w.text(t), -1, -1})
+			}
+
+			continue
+		}
+
 		if bound == "" {
 			bound = "_bcV" + w.id
 			w.wrap(n.Assign.Pos(), w.marker(bound+" := "), n.Assign.Pos(), "")
@@ -374,6 +383,21 @@ func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
 
 		w.wrap(clause.Colon+1, w.marker(fmt.Sprintf("switch any(%s).(type) { %s}; ", bound, &cases)), clause.Colon+1, "")
 	}
+}
+
+// names reports whether e has name in it.
+func names(e ast.Expr, name string) bool {
+	found := false
+
+	ast.Inspect(e, func(node ast.Node) bool {
+		if n, ok := node.(*ast.Ident); ok && n.Name == name {
+			found = true
+		}
+
+		return true
+	})
+
+	return found
 }
 
 // noMatch adds a default to a switch that has none.

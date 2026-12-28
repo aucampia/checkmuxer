@@ -396,3 +396,12 @@ func _(a bool) {
 	for range 3 {
 	}
 }
+
+// shadowed has a variable of the name of a type its clause has, so the types
+// aren't measured.
+func shadowed(v any) {
+	switch flag := v.(type) { // want: implicit-default=0
+	case flag, string:
+		_ = flag
+	}
+}

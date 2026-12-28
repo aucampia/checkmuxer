@@ -30,7 +30,8 @@
 // out of the total: the operands of &&, || and ! in the argument of len or cap,
 // or in what a range is over, when Go might take only the length of an array
 // there, and not evaluate it. Counting them could have it evaluated. The source
-// alone, without types, can't always tell.
+// alone, without types, can't always tell. So are the types of a type switch's
+// case that name what the switch's variable shadows.
 //
 // The toolexec mode adds what counts these to the source as it goes to
 // cmd/cover, in a copy in the build's temporary directory, so the sources are
