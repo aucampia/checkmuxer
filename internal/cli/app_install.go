@@ -216,10 +216,6 @@ func (s *appSession) keyFileStep(key func() (*ghapp.Key, bool)) *step {
 // key given it, or with source repo the one its variable names.
 func (p *repoPlan) recordHolder(full string) {
 	switch {
-	// Its own secret, if it had one, is gone, so the record mustn't say it
-	// holds a key of its own.
-	case p.source == sourceOrg:
-		p.app.RemoveHolder(full)
 	case p.key != nil && p.key.Fingerprint != "":
 		p.app.AddHolder(p.key.Fingerprint, full)
 	case p.source == sourceRepo && p.repoVars[varFingerprint] != "":
