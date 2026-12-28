@@ -259,7 +259,7 @@ func TestAppInstallRepoWithTheOrganizationsKeyStore(t *testing.T) {
 		{
 			name: "record", setup: orgStore("selected"),
 			args:   installRepo(spec.OrgRepo, "--key-source", "record"),
-			stdout: []string{"Would install the app " + spec.OrgAppSlug, "would wait for Enter"}, unchanged: true,
+			stdout: []string{"Would install the app " + spec.OrgAppSlug, "would wait for Enter", "secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories/201"}, unchanged: true,
 		},
 		{
 			name: "installed on all repositories", setup: orgStore("all"),
@@ -629,7 +629,7 @@ func TestAppInstallOrgRefuses(t *testing.T) {
 		{
 			name: "record with the organization's secret", setup: secret("org", "selected", held),
 			args:   []string{"install", "--org", spec.AppOrg, "--no-browser", "--key-source", "record"},
-			stdout: []string{"Would install the app"}, unchanged: true,
+			stdout: []string{"Would install the app", "secrets/CHECKMUXER_APP_PRIVATE_KEY/repositories "}, unchanged: true,
 		},
 	})
 }

@@ -15,17 +15,19 @@ import (
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
-var (
-	waitingForKey          = regexp.MustCompile(`Waiting for the key's download`)
-	waitingForInstallation = regexp.MustCompile(`install the app .* there, on`)
-)
+var waitingForKey = regexp.MustCompile(`Waiting for the key's download`)
 
 // downloadKey saves key as the browser does, under the app slug's name.
 func downloadKey(t *testing.T, w *spec.AppWorld, slug string, key spec.App) string {
 	t.Helper()
 
 	path := filepath.Join(w.Downloads(), slug+".2026-12-19.private-key.pem")
-	if err := os.WriteFile(path, []byte(key.KeyPEM), 0o644); err != nil { //nolint:gosec // As the browser writes it.
+	partial := path + ".part"
+	if err := os.WriteFile(partial, []byte(key.KeyPEM), 0o644); err != nil { //nolint:gosec // As the browser writes it.
+		t.Fatal(err)
+	}
+
+	if err := os.Rename(partial, path); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,6 +115,11 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 				w.UserAppFileStore(t)
 				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
 				failChange(w, http.MethodPost, "/repos/"+spec.UserRepo+"/actions/variables", 3)
+				t.Cleanup(func() {
+					if sec, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); sec != w.Keys[2].KeyPEM {
+						t.Error("the secret doesn't hold the new key")
+					}
+				})
 			},
 			exit:   1,
 			stderr: []string{"finish with `", "install --repo " + spec.UserRepo + " --key-file ", "broken change"},
@@ -295,6 +302,13 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
 			},
 			stderr: []string{"the installation is on selected repositories only", "change it to all repositories"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				if sec, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !ok || sec.Value != w.Keys[1].KeyPEM || sec.Visibility != "all" {
+					t.Errorf("the organization's secret = %v, %v", sec.Visibility, ok)
+				}
+			},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -333,10 +347,17 @@ func TestAppInstallOrgWithItsStoredKeyFile(t *testing.T) {
 		t.Errorf("the stored key: %v", err)
 	}
 
-	// Run again with another key source, nothing is left to do.
+	// Run again with another key source, only the variables are written.
+	changes := len(w.Changes())
 	res = w.App(t, "install", "--org", spec.AppOrg, "--apply", "--no-browser")
 	wantExit(t, res, 0)
 	wantContains(t, "stdout", res.Stdout, "is installed on "+spec.AppOrg+" already", "as a whole")
+
+	for _, r := range w.Changes()[changes:] {
+		if r.Method != http.MethodPatch || !strings.HasPrefix(r.Path, "/orgs/"+spec.AppOrg+"/actions/variables/") {
+			t.Errorf("changed GitHub again: %s %s", r.Method, r.Path)
+		}
+	}
 
 	if sec, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !ok || sec.Visibility != "all" {
 		t.Errorf("the organization's secret = %v, %v", sec.Visibility, ok)
@@ -453,7 +474,7 @@ func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 	})
 
 	proc := w.StartApp(t, "install", "--repo", spec.OrgRepo, "--key-source", "record", "--apply", "--no-browser")
-	proc.WaitForStdout(t, waitingForInstallation)
+	proc.WaitForStdout(t, installMsg)
 
 	// The check before the wait, then the first poll.
 	polls := func() (n int) {

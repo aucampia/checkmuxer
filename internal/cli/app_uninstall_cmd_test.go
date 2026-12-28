@@ -117,6 +117,10 @@ func TestAppUninstallRepo(t *testing.T) {
 				if keys := w.Record(t)[0].Keys; len(keys) != 1 || keys[0].Fingerprint != spec.Fingerprint(t, w.Keys[0]) {
 					t.Errorf("keys = %+v", keys)
 				}
+
+				if _, ok := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); ok || len(w.Fake.RepoVariables(spec.UserRepo)) != 0 {
+					t.Error("the repository still has the credentials")
+				}
 			},
 		},
 		{
@@ -129,6 +133,13 @@ func TestAppUninstallRepo(t *testing.T) {
 				return nil
 			},
 			args: apply, stderr: []string{"so its key can't be traced"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				if _, ok := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); ok {
+					t.Error("the repository still has the secret")
+				}
+			},
 		},
 		{
 			name: "no app found, in a dry run", args: uninstall("--repo", spec.UserRepo),
@@ -178,7 +189,7 @@ func TestAppUninstallRepoFromTheOrganization(t *testing.T) {
 		{name: "visible to private repositories", setup: store("private"), args: apply, stderr: stays, unchanged: true},
 		{
 			name: "visible to private repositories, from a public one", setup: store("private"),
-			args: uninstall("--repo", spec.OrgSite, "--apply"), stdout: []string{spec.OrgSite + " holds no credentials"}, lacks: stays,
+			args: uninstall("--repo", spec.OrgSite, "--apply"), stdout: []string{spec.OrgSite + " holds no credentials"}, lacks: []string{"are visible to all its repositories"},
 		},
 		{
 			name: "without admin:org, not installed",

@@ -421,6 +421,13 @@ func TestAppKeyRotateOfTheOrganizationsSecret(t *testing.T) {
 		},
 		args: args, exit: 1,
 		stderr: []string{"holds the new key", "still names the old key", "keep the new key's file", "Finish rotating the key with"},
+		check: func(t *testing.T, w *spec.AppWorld) {
+			t.Helper()
+
+			if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); sec.Value != w.Keys[3].KeyPEM {
+				t.Error("the organization's secret doesn't hold the new key")
+			}
+		},
 	}, cmdCase{
 		name: "a secret that can't be set",
 		setup: func(t *testing.T, w *spec.AppWorld) []string {
@@ -485,6 +492,11 @@ func TestAppKeyRotateThatNotEveryHolderTakes(t *testing.T) {
 			args:  args, exit: 1, stderr: []string{"not every holder of the key"}, lacks: []string{"can't be written at all"},
 			check: func(t *testing.T, w *spec.AppWorld) {
 				t.Helper()
+
+				if sec, _ := w.Fake.RepoSecret(spec.UserSite, spec.SecretKey); sec != w.Keys[2].KeyPEM {
+					t.Error(spec.UserSite + " doesn't hold the new key")
+				}
+
 				wantHolders(t, w, spec.Fingerprint(t, w.Keys[0]), spec.UserRepo, spec.UserSite)
 			},
 		},
