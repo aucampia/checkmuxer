@@ -424,3 +424,25 @@ func TestHelpAndAMissingProfile(t *testing.T) {
 		t.Errorf("without a profile: got %v", err)
 	}
 }
+
+func TestAFailedStripChangesNothing(t *testing.T) {
+	root, profile := module(t)
+
+	before, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := strip(root, []string{profile, filepath.Join(root, "missing")}); err == nil {
+		t.Error("a missing profile was stripped")
+	}
+
+	after, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(before, after) {
+		t.Error("the first profile was stripped though the second couldn't be")
+	}
+}

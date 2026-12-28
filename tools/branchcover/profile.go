@@ -140,11 +140,14 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 }
 
 // strip rewrites each profile as a build without toolexec would give it, and
-// leaves one of such a build as it is.
+// leaves one of such a build as it is. It writes none before it has read all, as
+// task test runs it again on the same profiles when it fails.
 func strip(root string, paths []string) error {
 	if len(paths) == 0 {
 		return errors.New("strip: no profile given")
 	}
+
+	stripped := map[string][]byte{}
 
 	for _, profilePath := range paths {
 		p, err := readProfile(root, profilePath)
@@ -167,7 +170,11 @@ func strip(root string, paths []string) error {
 			}
 		}
 
-		if err := atomicfile.WriteFile(profilePath, out.Bytes()); err != nil {
+		stripped[profilePath] = out.Bytes()
+	}
+
+	for profilePath, data := range stripped {
+		if err := atomicfile.WriteFile(profilePath, data); err != nil {
 			return err
 		}
 	}
