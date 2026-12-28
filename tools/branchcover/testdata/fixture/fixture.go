@@ -423,3 +423,10 @@ func anyShadowed(v interface{}, any int) int {
 
 	return 0
 }
+
+func notShadowed(v any) {
+	switch x := v.(type) { // want: implicit-default=0
+	case error, interface{ x(x int) }, struct{ x int }: // want: case-type=0 case-type=0 case-type=1
+		_ = x
+	}
+}

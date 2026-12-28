@@ -415,14 +415,29 @@ func boundName(n *ast.TypeSwitchStmt) string {
 func namesBound(n *ast.TypeSwitchStmt, clause *ast.CaseClause) bool {
 	bound, found := boundName(n), false
 
-	for _, t := range clause.List {
-		ast.Inspect(t, func(node ast.Node) bool {
-			if name, ok := node.(*ast.Ident); ok && name.Name == bound {
-				found = true
-			}
+	var visit func(ast.Node) bool
 
-			return true
-		})
+	visit = func(node ast.Node) bool {
+		switch x := node.(type) {
+		case *ast.Ident:
+			found = found || x.Name == bound
+		case *ast.SelectorExpr:
+			// What it selects isn't looked up by its name alone.
+			ast.Inspect(x.X, visit)
+
+			return false
+		case *ast.Field:
+			// Nor is the name of a field, a method or a parameter.
+			ast.Inspect(x.Type, visit)
+
+			return false
+		}
+
+		return true
+	}
+
+	for _, t := range clause.List {
+		ast.Inspect(t, visit)
 	}
 
 	return found
