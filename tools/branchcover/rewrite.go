@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/exp/typeparams"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -263,13 +264,17 @@ func (w *rewriter) taglessCases(n *ast.SwitchStmt) {
 			continue
 		}
 
-		fallenInto := fallsOn
-		fallsOn = fallsThrough(clause.Body)
-
 		isConstant := func(value ast.Expr) bool { return w.constant(value) != nil }
+		isTrue := func(value ast.Expr) bool { return isConstant(value) && constant.BoolVal(w.constant(value)) }
 
-		// Its values' counts say whether it was taken, if they are all counted.
-		if len(clause.List) == 0 || fallenInto || slices.ContainsFunc(clause.List, isConstant) {
+		fallenInto := fallsOn
+		// Nothing gets to a clause whose values are all false as it is built.
+		reachable := len(clause.List) == 0 || fallenInto ||
+			slices.ContainsFunc(clause.List, func(value ast.Expr) bool { return !isConstant(value) || isTrue(value) })
+		fallsOn = reachable && fallsThrough(clause.Body)
+
+		// Its other values' counts say whether it was taken.
+		if len(clause.List) == 0 || fallenInto || slices.ContainsFunc(clause.List, isTrue) {
 			w.block(clause.Pos(), "case", clause.Colon, clause.End())
 		}
 
@@ -454,6 +459,15 @@ func (w *rewriter) isEmpty(e ast.Expr) (empty, known bool) {
 
 	if array := arrayOf(w.info.TypeOf(e)); array != nil {
 		return array.Len() == 0, true
+	}
+
+	// Of a type parameter, Go has all the types be over the same.
+	if param, ok := types.Unalias(w.info.TypeOf(e)).(*types.TypeParam); ok {
+		if terms, err := typeparams.NormalTerms(param); err == nil && len(terms) > 0 {
+			if array := arrayOf(terms[0].Type()); array != nil {
+				return array.Len() == 0, true
+			}
+		}
 	}
 
 	if literal, ok := ast.Unparen(e).(*ast.CompositeLit); ok {

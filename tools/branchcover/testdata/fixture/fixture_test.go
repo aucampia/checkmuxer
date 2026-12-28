@@ -70,6 +70,7 @@ func TestFixture(t *testing.T) {
 	}
 
 	constants(true)
+	arrays([2]int{}, &[2]int{}, [0]int{}, []int(nil), true)
 	sizeOf(new(int), nil)
 	evaluated([]bool{true}, true, true)
 	evaluated([]bool{true}, true, false)

@@ -459,6 +459,24 @@ func sizeOf[T any](p *T, a *bool) uintptr {
 	}())
 }
 
+// arrays ranges over what is an array whatever the types are, and Go evaluates.
+func arrays[A ~[2]int, P interface{ *[2]int }, E [0]int, S []int](a A, p P, e E, s S, b bool) {
+	for range a { // want: loop-entered=2
+	}
+
+	for range p { // want: loop-entered=2
+	}
+
+	for range e {
+	}
+
+	for range s { // want: loop-entered=0 loop-skipped=1
+	}
+
+	for range map[bool]A{true: a}[b && true] { // want: loop-entered=2 cond-true=1 cond-false=0
+	}
+}
+
 func constants(x bool) {
 	if debug {
 	}
@@ -472,6 +490,17 @@ func constants(x bool) {
 
 	switch {
 	case debug: // want: case=1
+	}
+
+	switch {
+	case !debug:
+		fallthrough
+	case false, length > 3:
+		panics()
+	case !debug, !x: // want: cond-true=1 cond-false=0
+		fallthrough
+	case !debug: // want: case=0
+	case x: // want: cond-true=1 cond-false=0
 	}
 
 	for debug { // want: loop-entered=1
