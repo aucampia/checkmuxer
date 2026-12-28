@@ -19,7 +19,7 @@ and how it is built is in [SPEC.md](./SPEC.md).
   broken on purpose takes a `//nolint:gocritic` that says why.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in
-  `tests/support/spec/`.
+  `tests/support/spec/`, which `internal/cli`'s command tests use too.
 - `tests/integration/` — the integration tests, against real GitHub, with
   their helpers in `tests/support/integration/`.
 - `examples/` — runnable examples for each supported runner, with their
@@ -51,7 +51,8 @@ Run `task --list` for every task. The everyday ones:
 - `task check`: run every static check without changing files.
 - `task test`: run the tests, writing coverage profiles to
   `.cache/coverage/`: `cover.out` for the code the tests run themselves,
-  `spec.out` for the binaries they run (the spec tests' checkmuxer and
+  `spec.out` for the binaries they run (the checkmuxer the spec tests and
+  `internal/cli`'s command tests build, and
   `tools/branchcover`'s own), and `merged.out` for both, with the
   [branch coverage](#branch-coverage) counts. Extra `go test` arguments go
   after `--`, as in `task test -- -run TestName ./internal/cli`.

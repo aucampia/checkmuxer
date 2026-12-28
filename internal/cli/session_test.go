@@ -3,6 +3,7 @@ package cli_test
 import (
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -260,7 +261,8 @@ func TestEndWarnsOfACollectorItCantStop(t *testing.T) {
 			warned: []string{"could not stop the collector: operation not permitted", "exited without recording"},
 		},
 		"one that stays": {
-			pid:    `sh -c 'trap "" TERM; exec sleep 30' >/dev/null 2>&1 & pid=$!; sleep 0.5`,
+			pid: `sh -c 'trap "" TERM; touch "$HOME/ready"; exec sleep 30' >/dev/null 2>&1 & pid=$!
+				until [ -e "$HOME/ready" ]; do sleep 0.05; done`,
 			warned: []string{"the collector didn't stop, so some output may be missing"},
 		},
 	} {
@@ -297,16 +299,33 @@ func TestEndWarnsOfACollectorItCantStop(t *testing.T) {
 func TestBeginEvalNamesCheckmuxerByPathUnlessPATHFindsIt(t *testing.T) {
 	t.Parallel()
 
-	for name, path := range map[string]string{"not on PATH": "/usr/bin:/bin", "another on PATH": ""} {
+	// The path as checkmuxer finds its own, with symlinks resolved.
+	binary, err := filepath.EvalSymlinks(spec.Binary())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tt := range map[string]struct {
+		// path is PATH; empty keeps the tests', which finds checkmuxer.
+		path  string
+		other bool
+		want  string
+	}{
+		"on PATH":         {want: "; checkmuxer end d "},
+		"not on PATH":     {path: "/usr/bin:/bin", want: binary},
+		"another on PATH": {other: true, want: binary},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			env := spec.ActionsEnv(t, spec.Fake(t))
 			opts := spec.Options{Env: env}
 
-			if path != "" {
-				opts.Env = env.With("PATH", path)
-			} else {
+			if tt.path != "" {
+				opts.Env = env.With("PATH", tt.path)
+			}
+
+			if tt.other {
 				opts.Path = []string{otherCheckmuxer(t)}
 			}
 
@@ -314,7 +333,7 @@ func TestBeginEvalNamesCheckmuxerByPathUnlessPATHFindsIt(t *testing.T) {
 			waitForCollectors(t, env)
 
 			wantExit(t, res, 0)
-			wantContains(t, "stdout", res.Stdout, spec.Binary())
+			wantContains(t, "stdout", res.Stdout, tt.want)
 		})
 	}
 }
