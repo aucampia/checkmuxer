@@ -159,4 +159,4 @@ tasks:
     cmds:
       - >-
         PATH="$({{.MISE_PATH}})" &&
-        {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name docs/tools/{{.TOOL}}/code {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .COPY "/node_modules/.bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
+        {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name docs/tools/{{.TOOL}}/code {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .COPY "/node_modules/.bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}{{if .REPORT}} || { cat {{.REPORT | q}} >&2; exit 1; }{{end}}
