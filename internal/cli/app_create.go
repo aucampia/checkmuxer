@@ -180,7 +180,7 @@ func (s *appSession) finishCmd(app *ghapp.App, keyFile string) string {
 // of it.
 func (s *appSession) recordWritable(rec *appRecord) error {
 	if err := rec.locked.CheckWritable(); err != nil {
-		return fmt.Errorf("can't write the App record %s, so registering the app would leave no record of it: %w", rec.Path, err)
+		return fmt.Errorf("can't write the App record %s, so what this changes would go unrecorded: %w", rec.Path, err)
 	}
 
 	return nil
@@ -674,6 +674,8 @@ func (s *appSession) finishCreate(reg *registration, rec *appRecord) error {
 	verb := "Finishing"
 	if !s.apply {
 		verb = "Would finish"
+	} else if err := s.recordWritable(rec); err != nil {
+		return err
 	}
 
 	s.sayf("%s creating the GitHub App %s for %s on %s: it is registered, and its key %s is in %s, for key store %s.",

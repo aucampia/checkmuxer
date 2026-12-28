@@ -704,3 +704,53 @@ func TestGitHubAppCreateRunAgainTwiceFinishes(t *testing.T) {
 		})
 	}
 }
+
+// B4: create run again for an unfinished app stops before it changes
+// anything when the App record can't be written, rather than set the
+// organization's secret and lose the record of it.
+func TestGitHubAppCreateRunAgainStopsWhenTheRecordCantBeWritten(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in a read-only directory")
+	}
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
+
+	if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(fallback, []byte(w.Keys[1].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true})
+	w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: org\n    keys:\n", 1))
+
+	// The lock file is there, so the record's write fails rather than
+	// taking its lock.
+	if err := os.WriteFile(w.RecordPath()+".lock", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(w.DataDir(), 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := os.Chmod(w.DataDir(), 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+
+	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "can't write the App record")
+
+	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
+		t.Errorf("%s's secret was set", spec.AppOrg)
+	}
+}
