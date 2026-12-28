@@ -467,5 +467,5 @@ tasks:
           --env RENOVATE_CONFIG_FILE=/config/renovate-global.json5 \
           --env LOG_LEVEL={{.LOG_LEVEL | q}} \
           --volume {{printf "%s/renovate-global.json5:/config/renovate-global.json5:ro" .TASKFILE_DIR | q}} \
-          {{.RENOVATE_IMAGE}} | tee /dev/stderr |
-          awk '/Repository finished/ {f = 1} f && /"result": "(done|automerged)"/ {ok = 1} END {exit !ok}'
+          {{.RENOVATE_IMAGE}} |
+          awk '{print} /Repository finished/ {f = 1} f && /"result": "(done|automerged)"/ {ok = 1} END {exit !ok}'
