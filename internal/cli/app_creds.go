@@ -68,6 +68,13 @@ func (s *appSession) fingerprintArg(key *ghapp.Key) string {
 	return key.Fingerprint
 }
 
+// unnamedKeyError says which key a secret may still hold, when setting it
+// failed after the variable naming that key was deleted.
+func unnamedKeyError(holder, was string, err error) error {
+	return fmt.Errorf("setting %s's secret failed after deleting its %s, so nothing says it may still hold the key %s; run this again: %w",
+		holder, varFingerprint, was, err)
+}
+
 // setRepoCreds gives a repository the app's variables and key, and says
 // whether its secret got the key. The fingerprint variable is set last, once
 // the secret holds the key it names, and one there that names another key,
@@ -81,13 +88,18 @@ func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key, w
 		}
 	}
 
-	if was != "" && was != key.Fingerprint {
+	stale := was != "" && was != key.Fingerprint
+	if stale {
 		if err := s.apiChange(deleteVariable(repo, varFingerprint)); err != nil {
 			return false, err
 		}
 	}
 
 	if err := s.apiChange(setRepoSecret(repo, key)); err != nil {
+		if stale {
+			err = unnamedKeyError(repo, was, err)
+		}
+
 		return false, err
 	}
 

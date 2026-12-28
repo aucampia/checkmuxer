@@ -1126,7 +1126,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 func (s *appSession) giveOrgKey(rec *appRecord, org string, app *ghapp.App, key *ghapp.Key, orgVars map[string]string) error {
 	existing := maps.Clone(orgVars)
 
-	if was := existing[varFingerprint]; was != "" && was != key.Fingerprint {
+	was := existing[varFingerprint]
+	stale := was != "" && was != key.Fingerprint
+
+	if stale {
 		if err := s.apiChange(deleteVariable(org, varFingerprint)); err != nil {
 			return s.orgCallError(err, "deleting "+org+"'s variables")
 		}
@@ -1135,6 +1138,10 @@ func (s *appSession) giveOrgKey(rec *appRecord, org string, app *ghapp.App, key 
 	}
 
 	if err := s.setOrgSecret(org, key, visibilityAll); err != nil {
+		if stale {
+			err = unnamedKeyError(org, was, err)
+		}
+
 		return err
 	}
 
