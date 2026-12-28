@@ -420,6 +420,22 @@ func cleanWorldCommands() []sweepCommand {
 	}
 }
 
+// orgCredsVisibleToAll makes the organization's credentials visible to all
+// its repositories, so giving one to a repository changes no selection.
+var orgCredsVisibleToAll = sweepWorld{name: "the credentials are visible to all repositories", setUp: func(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+
+	sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
+	sec.Visibility = "all"
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, sec)
+
+	for _, name := range spec.AppVars() {
+		v, _ := w.Fake.OrgVariable(spec.AppOrg, name)
+		v.Visibility = "all"
+		w.Fake.SetOrgVariable(spec.AppOrg, name, v)
+	}
+}}
+
 // downloads waits for the key's download, and saves Keys[key] there as the
 // browser does for app's slug.
 func downloads(app spec.AppIdentity, key int) *spec.Wait {
@@ -454,7 +470,7 @@ func waitingCommands() []sweepCommand {
 
 				return []string{"install", "--repo", spec.OrgRepo, "--key-source", "org", "--no-browser", "--apply"}
 			},
-			worlds: []sweepWorld{cleanWorld},
+			worlds: []sweepWorld{cleanWorld, orgCredsVisibleToAll},
 			app:    spec.OrgApp, given: []string{spec.OrgRepo},
 			waits: installs(spec.OrgApp, spec.AppOrg, "selected", spec.OrgRepo),
 		},
