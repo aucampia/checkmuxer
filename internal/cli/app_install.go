@@ -570,9 +570,9 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 			p.pollKey = nil
 		} else {
 			p.installed = inst
-		}
 
-		return nil
+			return nil
+		}
 	}
 
 	if isOrg {

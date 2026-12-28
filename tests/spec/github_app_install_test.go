@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
@@ -404,6 +406,23 @@ func TestGitHubAppInstallDoesNotTakeInstalledOverTheOrganizationsInstallations(t
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "from a terminal", "Stopped before changing anything")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallReadsTheInstallationsWhenTheCheckAsTheAppFails(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	orgAppFileStore(t, w)
+	w.SetOrgCreds(t)
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/repos/" + spec.OrgRepo + "/installation", Times: 1,
+		Status: http.StatusInternalServerError, Body: "Internal Server Error",
+	})
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--installed", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "can't check the installation as the app", "from a terminal")
 	wantNoChanges(t, w)
 }
 
