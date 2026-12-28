@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -299,6 +300,9 @@ type rotation struct {
 type orgSecretVisibility struct {
 	visibility string
 	ids        []int64
+	// unselected are, for each selected variable naming the app, those of
+	// ids it isn't selected for, as after adding one that stopped part way.
+	unselected map[string][]int64
 }
 
 func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotateCmd) error {
@@ -460,12 +464,49 @@ func (s *appSession) readOrgSecrets(r *rotation) error {
 			case present:
 				vis.ids = ids.value
 			}
+
+			var err error
+			if vis.unselected, err = s.unselectedIdentity(h, vis.ids); err != nil {
+				return err
+			}
 		}
 
 		r.orgSecrets[h] = vis
 	}
 
 	return nil
+}
+
+// unselectedIdentity is, for each of the organization's selected variables
+// naming the app, those of ids it isn't selected for.
+func (s *appSession) unselectedIdentity(org string, ids []int64) (map[string][]int64, error) {
+	vis, err := s.orgVarVisibility(org)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string][]int64{}
+
+	for name, v := range vis {
+		if name == varFingerprint || v != visibilitySelected {
+			continue
+		}
+
+		selected := s.orgSelectedRepos(org, kindVariables, name)
+		switch selected.state {
+		case unknown, absent:
+			return nil, selected.why
+		case present:
+		}
+
+		for _, id := range ids {
+			if !slices.Contains(selected.value, id) {
+				out[name] = append(out[name], id)
+			}
+		}
+	}
+
+	return out, nil
 }
 
 // newRotationKey gets the new key, from the browser unless --key-file gave
@@ -609,6 +650,14 @@ func (s *appSession) restoreIdentity(r *rotation, holder string) error {
 
 		for _, id := range sec.ids {
 			if err := s.orgSelection(holder, true, id, map[string]string{kv[0]: visibilitySelected}, false); err != nil {
+				return err
+			}
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(sec.unselected)) {
+		for _, id := range sec.unselected[name] {
+			if err := s.orgSelection(holder, true, id, map[string]string{name: visibilitySelected}, false); err != nil {
 				return err
 			}
 		}

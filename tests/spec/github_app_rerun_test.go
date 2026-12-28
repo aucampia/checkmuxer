@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -153,4 +154,24 @@ func TestGitHubAppKeyRotateFinishesAfterForgettingTheOldKey(t *testing.T) {
 
 	wantExit(t, w.App(t, "key", "rotate", "--key", "SHA256:forgotten", "--forget-key",
 		"--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"), 0)
+}
+
+// A variable added to only some of the selected repositories is added to the
+// rest by running key rotate again.
+func TestGitHubAppKeyRotateSelectsAVariableForEveryRepositoryOfTheSecret(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey,
+		githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected", Repos: []int64{201, 202}})
+	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarSlug,
+		githubfake.OrgItem{Value: spec.OrgAppSlug, Visibility: "selected", Repos: []int64{201}})
+
+	wantExit(t, w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"), 0)
+
+	if v, _ := w.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); !slices.Contains(v.Repos, 202) {
+		t.Errorf("slug variable is selected for %v", v.Repos)
+	}
 }
