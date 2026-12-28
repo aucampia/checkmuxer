@@ -340,6 +340,20 @@ func plural(n int, one, many string) string {
 	return many
 }
 
+// at names where a finding is, leaving out what it doesn't say.
+func at(path string, line int) string {
+	switch {
+	case path == "" && line == 0:
+		return ""
+	case path == "":
+		return fmt.Sprintf(" at line %d", line)
+	case line == 0:
+		return fmt.Sprintf(" at `%s`", path)
+	default:
+		return fmt.Sprintf(" at `%s` line %d", path, line)
+	}
+}
+
 func (r *fakeReport) markdown() string {
 	var b strings.Builder
 
@@ -382,7 +396,7 @@ func (r *fakeReport) markdown() string {
 		}
 
 		for _, a := range cr.Output.Annotations {
-			field("output.annotations[]", fmt.Sprintf("%s at `%s` line %d: %s", a.AnnotationLevel, a.Path, a.StartLine, a.Message))
+			field("output.annotations[]", fmt.Sprintf("%s%s: %s", a.AnnotationLevel, at(a.Path, a.StartLine), a.Message))
 		}
 
 		for _, part := range []struct{ name, value string }{{"output.summary", cr.Output.Summary}, {"output.text", cr.Output.Text}} {
@@ -410,7 +424,7 @@ func (r *fakeReport) markdown() string {
 		}
 
 		for _, res := range up.Results {
-			field("results[]", fmt.Sprintf("%s `%s` at `%s` line %d: %s", res.Level, res.RuleID, res.Path, res.StartLine, res.Message))
+			field("results[]", fmt.Sprintf("%s `%s`%s: %s", res.Level, res.RuleID, at(res.Path, res.StartLine), res.Message))
 		}
 	}
 
