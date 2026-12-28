@@ -128,6 +128,8 @@ func fileBranches(file sourceFile) ([]branch, error) {
 
 	ast.Inspect(parsed, func(node ast.Node) bool {
 		switch n := node.(type) {
+		case *ast.FuncDecl:
+			return !isBlank(n)
 		case *ast.SwitchStmt:
 			// Any other switch's helpers count when nothing matched.
 			canSkip := !hasDefault(n.Body) && !probesNoMatch(n) && (n.Tag != nil || len(n.Body.List) == 0)

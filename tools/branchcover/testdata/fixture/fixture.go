@@ -303,3 +303,13 @@ func caller(a bool) (string, int) {
 
 	return "", 0
 }
+
+// Nothing can call it, so cover leaves it out.
+func _(a bool) {
+	if a {
+		println()
+	}
+
+	for range 3 {
+	}
+}

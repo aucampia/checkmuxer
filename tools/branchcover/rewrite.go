@@ -179,6 +179,8 @@ func (w *rewriter) visit(node ast.Node) bool {
 	}
 
 	switch n := node.(type) {
+	case *ast.FuncDecl:
+		return !isBlank(n)
 	case *ast.GenDecl:
 		// A call isn't allowed in a constant.
 		return n.Tok != token.CONST
@@ -412,6 +414,10 @@ func onlyNil(n *ast.SwitchStmt) bool {
 
 	return ok && only.Name == "nil"
 }
+
+// isBlank reports whether n is named _, so that nothing can call it, and cover
+// leaves it out.
+func isBlank(n *ast.FuncDecl) bool { return n.Name.Name == "_" }
 
 func hasDefault(body *ast.BlockStmt) bool {
 	return slices.ContainsFunc(body.List, func(stmt ast.Stmt) bool {
