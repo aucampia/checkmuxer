@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -233,7 +234,13 @@ func TestGitHubAppKeyRotateKeepsAnUnreadableHolderOfTheNewKey(t *testing.T) {
 	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 	w.Unreadable(spec.UserSite)
 
-	wantExit(t, w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 0)
+	res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply")
+	wantExit(t, res, 0)
+
+	// The unreadable one has the new key, so nothing keeps the old.
+	if strings.Contains(res.Stderr, "isn't orphaned") {
+		t.Errorf("stderr:\n%s", res.Stderr)
+	}
 
 	for _, k := range w.Record(t)[0].Keys {
 		if k.Fingerprint == newFP && !slices.Contains(k.Holders, spec.UserSite) {
