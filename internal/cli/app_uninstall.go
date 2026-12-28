@@ -118,7 +118,7 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 				// Its credentials are gone, so the record says so.
 				app.RemoveHolder(full)
 
-				return errors.Join(err, s.saveRecord(rec))
+				return s.saveRecordAfter(rec, err)
 			}
 		}
 	}
@@ -464,7 +464,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 				// Its credentials are gone, so the record says so.
 				app.RemoveHolder(org)
 
-				return errors.Join(err, s.saveRecord(rec))
+				return s.saveRecordAfter(rec, err)
 			}
 		}
 	}

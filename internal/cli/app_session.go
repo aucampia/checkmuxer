@@ -985,6 +985,17 @@ func (s *appSession) saveRecord(rec *appRecord) error {
 	return s.writeRecord(rec)
 }
 
+// saveRecordAfter saves the record after err stopped a command, and returns
+// both errors, once when they are the same rate limit.
+func (s *appSession) saveRecordAfter(rec *appRecord, err error) error {
+	saveErr := s.saveRecord(rec)
+	if errors.Is(err, saveErr) {
+		return err
+	}
+
+	return errors.Join(err, saveErr)
+}
+
 // saveRecordOfChanges saves the record with --apply even after a rate limit,
 // for a record that holds only what the changes that went through made it
 // hold, such as an app GitHub registered and its key, and nothing a read

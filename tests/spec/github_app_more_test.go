@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -328,6 +329,25 @@ func TestGitHubAppInstallDoesNotAskForTheBrowserAfterARateLimit(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "rate limit")
 	wantLacks(t, "stderr", res.Stderr, "no key at hand")
+}
+
+func TestGitHubAppUninstallSaysARateLimitOnce(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/repos/" + spec.UserSite + "/actions/variables", Times: 1, Status: http.StatusForbidden,
+		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+	})
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 1)
+
+	if n := strings.Count(res.Stderr, "hit GitHub's rate limit"); n != 1 {
+		t.Errorf("stderr says the rate limit %d times:\n%s", n, res.Stderr)
+	}
 }
 
 // transferredAppWorld records the user's app, with its key in a file, as
