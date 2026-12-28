@@ -108,7 +108,7 @@ func switches(n int, v any) {
 	switch n { // want: implicit-default=2
 	case 1: // want: case=2
 		fallthrough
-	case 9: // want: case=2
+	case 9: // want: case=2 case-value=0
 		n++
 	}
 
@@ -117,7 +117,7 @@ func switches(n int, v any) {
 		goto next
 	next:
 		fallthrough
-	case 9: // want: case=2
+	case 9: // want: case=2 case-value=0
 		n++
 	}
 
@@ -131,6 +131,15 @@ func fallenInto(a, b bool) {
 	case a: // want: cond-true=1 cond-false=0
 		fallthrough
 	case b: // want: case=1 cond-true=0 cond-false=0
+	}
+}
+
+// fallenIntoNil's f compares with nothing but nil.
+func fallenIntoNil(f func()) {
+	switch f {
+	default: // want: case=1
+		fallthrough
+	case nil: // want: case=1
 	}
 }
 

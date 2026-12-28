@@ -260,17 +260,26 @@ func (w *rewriter) taglessCases(n *ast.SwitchStmt) {
 
 func (w *rewriter) tagCases(n *ast.SwitchStmt) {
 	noMatch := probesNoMatch(n)
+	fallsOn := false
 
 	for i, stmt := range n.Body.List {
 		clause, ok := stmt.(*ast.CaseClause)
-		if !ok || len(clause.List) == 0 {
+		if !ok {
+			continue
+		}
+
+		fallenInto := fallsOn
+		fallsOn = fallsThrough(clause.Body)
+
+		if len(clause.List) == 0 {
 			continue
 		}
 
 		values := clause.List
 		last := values[len(values)-1]
 
-		if len(values) > 1 {
+		// The count of a clause of one value is the value's, unless it is fallen into.
+		if len(values) > 1 || fallenInto && !onlyNil(n) {
 			before := w.probe()
 			w.wrap(values[0].Pos(), w.call("P", before)+", ", values[0].Pos(), "")
 
@@ -385,17 +394,23 @@ func caseValues(n *ast.SwitchStmt) []ast.Expr {
 }
 
 // probesNoMatch reports whether a probe after a tagged switch's last value
-// counts how often none matched. One only compared with nil can be of a type
-// that compares with nothing else, such as a func.
+// counts how often none matched.
 func probesNoMatch(n *ast.SwitchStmt) bool {
+	return !hasDefault(n.Body) && len(caseValues(n)) > 0 && !onlyNil(n)
+}
+
+// onlyNil reports whether nil is a tagged switch's only value. What it compares
+// can then be of a type that compares with nothing else, such as a func, so it
+// can't have a probe.
+func onlyNil(n *ast.SwitchStmt) bool {
 	values := caseValues(n)
-	if hasDefault(n.Body) || len(values) == 0 {
+	if len(values) != 1 {
 		return false
 	}
 
 	only, ok := ast.Unparen(values[0]).(*ast.Ident)
 
-	return len(values) > 1 || !ok || only.Name != "nil"
+	return ok && only.Name == "nil"
 }
 
 func hasDefault(body *ast.BlockStmt) bool {

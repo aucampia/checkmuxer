@@ -11,7 +11,8 @@
 //   - cond-true, cond-false: each operand of &&, || and !, each if, for and
 //     tagless case condition that is none of those, and each tagless case value.
 //   - case: each switch, type switch and select clause.
-//   - case-value: each value of a tagged switch's case of several.
+//   - case-value: each value of a tagged switch's case of several, or of one
+//     that the case before falls through to.
 //   - implicit-default: for a tagged switch or a type switch without a default,
 //     matching none of its cases.
 //   - loop-entered, loop-skipped: each for and range loop, for its body having

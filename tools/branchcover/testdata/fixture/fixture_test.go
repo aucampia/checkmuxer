@@ -43,6 +43,7 @@ func TestFixture(t *testing.T) {
 	selects(ch)
 
 	fallenInto(true, false)
+	fallenIntoNil(func() {})
 	jumpedTo(1)
 	sameLabels(1)
 	sameLabels("")
