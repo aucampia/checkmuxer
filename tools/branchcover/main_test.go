@@ -217,8 +217,15 @@ func module(t *testing.T) (root, profile string) {
 
 	files["profile"] = "mode: atomic\n"
 	for _, name := range []string{"p/p.go", "q/q.go"} {
-		// The if's block, as wide as the wrapped condition makes it, its body's, and the helpers' for true and false.
-		files["profile"] += strings.ReplaceAll("F:4.2,4.90 1 2\nF:5.3,5.9 1 2\nF:8.1,8.2 1 2\nF:9.1,9.2 1 0\n", "F", "example.com/m/"+name)
+		result, err := rewrite(name, []byte(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The if's block, as wide as the wrapped condition makes it, its
+		// body's, and the helpers' for true and false and the stamp.
+		stamp := fmt.Sprintf("F:10.%d,10.%d 1 0\n", result.stamp, result.stamp+8)
+		files["profile"] += strings.ReplaceAll("F:4.2,4.90 1 2\nF:5.3,5.9 1 2\nF:8.1,8.2 1 2\nF:9.1,9.2 1 0\n"+stamp, "F", "example.com/m/"+name)
 	}
 
 	for name, content := range files {
@@ -321,13 +328,15 @@ func TestAChangedSourceIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The counts are still as many as the conditions need.
-	if err := os.WriteFile(path, bytes.Replace(source, []byte("\n\n"), []byte("\n"), 1), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Each needs as many counts as before, and the last has as many lines.
+	for _, edit := range [][2]string{{"\n\n", "\n"}, {"if a", "if !a"}} {
+		if err := os.WriteFile(path, bytes.Replace(source, []byte(edit[0]), []byte(edit[1]), 1), 0o600); err != nil {
+			t.Fatal(err)
+		}
 
-	if _, err := measure(root, profile, nil); err == nil {
-		t.Error("a profile of an earlier source was measured")
+		if _, err := measure(root, profile, nil); err == nil {
+			t.Errorf("a profile from before %q became %q was measured", edit[0], edit[1])
+		}
 	}
 }
 

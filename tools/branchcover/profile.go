@@ -81,10 +81,16 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 
 	file := sourceFile{name: name, source: source}
 	helpers := map[int]int{}
+	stamp := 0
 
 	for _, b := range blocks {
 		if b.StartLine > result.lines {
-			helpers[b.StartLine-result.lines-1] = b.Count
+			helper := b.StartLine - result.lines - 1
+
+			helpers[helper] = b.Count
+			if helper == result.helpers-1 {
+				stamp = b.StartCol
+			}
 
 			continue
 		}
@@ -98,11 +104,8 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 		return sourceFile{}, fmt.Errorf("%s: %w", name, errPlain)
 	}
 
-	for i := range result.helpers {
-		if _, ok := helpers[i]; !ok || len(helpers) != result.helpers {
-			return sourceFile{}, fmt.Errorf("%s: the counts aren't where this source has them: "+
-				"it has changed since the profile was made, so run the tests again", name)
-		}
+	if len(helpers) != result.helpers || stamp != result.stamp {
+		return sourceFile{}, fmt.Errorf("%s has changed since the profile was made: run the tests again", name)
 	}
 
 	for _, b := range result.branches {
