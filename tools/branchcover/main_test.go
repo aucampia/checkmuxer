@@ -379,3 +379,26 @@ func TestASyntaxErrorNamesItsFile(t *testing.T) {
 		t.Errorf("got %v, want an error at %s", err, path)
 	}
 }
+
+func TestAPartlyPlainProfileIsRefused(t *testing.T) {
+	root, profile := module(t)
+
+	data, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Leaves q.go without its helpers.
+	kept := slices.DeleteFunc(slices.Collect(strings.Lines(string(data))), func(line string) bool {
+		_, position, _ := strings.Cut(line, "q.go:")
+
+		return strings.HasPrefix(position, "8.") || strings.HasPrefix(position, "9.") || strings.HasPrefix(position, "10.")
+	})
+	if err := os.WriteFile(profile, []byte(strings.Join(kept, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := strip(root, []string{profile}); err == nil || !strings.Contains(err.Error(), "q/q.go") {
+		t.Errorf("got %v, want an error naming q/q.go", err)
+	}
+}

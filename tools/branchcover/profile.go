@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -19,6 +20,8 @@ type sourceFile struct {
 	name   string
 	source []byte
 	blocks []cover.ProfileBlock
+	// counted is whether the file has helpers, as all but generated ones do.
+	counted bool
 	// branches are those the helpers count.
 	branches []branch
 }
@@ -48,6 +51,9 @@ func readProfile(root, profilePath string) (*profile, error) {
 	}
 
 	result := &profile{mode: "atomic"}
+	counted := false
+
+	var plain error
 
 	for _, p := range parsed {
 		name, ok := strings.CutPrefix(p.FileName, module+"/")
@@ -61,16 +67,28 @@ func readProfile(root, profilePath string) (*profile, error) {
 		}
 
 		file, err := newSourceFile(name, source, p.Blocks)
+		if errors.Is(err, errPlain) {
+			plain = cmp.Or(plain, err)
+
+			continue
+		}
+
 		if err != nil {
 			return nil, err
 		}
 
+		counted = counted || file.counted
 		result.mode = p.Mode
 		result.files = append(result.files, file)
 		result.names = append(result.names, p.FileName)
 	}
 
-	return result, nil
+	// Not errPlain, as the profile isn't one of a plain build.
+	if plain != nil && counted {
+		return nil, fmt.Errorf("%s: other files were counted, but %v", profilePath, plain) //nolint:errorlint // Hides errPlain.
+	}
+
+	return result, plain
 }
 
 func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sourceFile, error) {
@@ -79,7 +97,7 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 		return sourceFile{}, err
 	}
 
-	file := sourceFile{name: name, source: source}
+	file := sourceFile{name: name, source: source, counted: result.helpers > 0}
 	helpers := map[int]int{}
 	stamp := 0
 
