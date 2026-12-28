@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,5 +38,30 @@ func TestReportShowsEveryKindOfResult(t *testing.T) {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("report lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestReportHidesBothPathsOfASymlinkedDirectory(t *testing.T) {
+	t.Parallel()
+
+	physical, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(physical, link); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := buildReport(&ranCommand{dir: link}, []githubfake.CheckRun{
+		{Name: "lint", Output: githubfake.Output{Text: physical + "/a " + link + "/b"}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := report.CheckRuns[0].Output.Text; got != "./a ./b" {
+		t.Errorf("output.text = %q, want both paths named .", got)
 	}
 }
