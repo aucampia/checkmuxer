@@ -388,7 +388,7 @@ func TestGitHubAppInstallWithoutAKeyTakesTheOperatorsWordThatItIsInstalled(t *te
 
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
 	wantExit(t, res, 0)
-	wantContains(t, "stdout", res.Stdout, "is installed on "+spec.OrgRepo+" already")
+	wantContains(t, "stdout", res.Stdout, "to be installed on "+spec.OrgRepo+", as --installed says, without checking")
 
 	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !slices.Contains(sec.Repos, 201) {
 		t.Errorf("secret's repositories = %v, want %s among them", sec.Repos, spec.OrgRepo)
