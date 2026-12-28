@@ -448,8 +448,17 @@ func (s *appSession) findSecretOnly(scan *holderScan, app *ghapp.App, owner stri
 
 			vars := s.variables(h)
 			switch vars.state {
-			case unknown, absent:
+			case absent:
 				// Gone, or counted as unreadable above.
+				continue
+			case unknown:
+				if limit := s.limits.Err(); limit != nil {
+					return limit
+				}
+
+				// Read again when the record's case differs.
+				scan.cantRead(h, vars.why)
+
 				continue
 			case present:
 			}
