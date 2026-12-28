@@ -183,7 +183,16 @@ with `gh`'s login, and share these rules:
   as a holder, listed, recorded or changed.
 - Whichever way it gets a key or an app's identity, from a flag, a file, a
   download, a variable or the App record, it refuses one that belongs to
-  another app or another owner.
+  another app or another owner. A stored key it can't check, or that fails the
+  check, is left unused where it would only save browser steps, with a
+  warning.
+- "Couldn't tell" is never "no": a holder or key it can't read, or that GitHub
+  refuses, counts as present. It is never called orphaned or deleted on that
+  account, and the output names it and why it couldn't be read.
+- It adds a repository to, or removes one from, the repositories an
+  organization's secret or variable is selected for one at a time, so one a
+  listing leaves out stays selected. Only `install --org`, making the secret
+  visible to every repository, sets the whole list, keeping those selected.
 - It never writes a key, secret, variable or file over one there already
   that the [App record](#the-app-record) doesn't say is the app's: it
   refuses, naming what it found and how to take it over or remove it, such

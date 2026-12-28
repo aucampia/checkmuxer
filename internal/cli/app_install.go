@@ -402,6 +402,10 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 			return err
 		}
 
+		if err := s.verifyKey(p.app, key); err != nil {
+			return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", key.Fingerprint, p.repo.FullName, p.app.Slug, err)
+		}
+
 		p.key = key
 	default:
 		return fmt.Errorf("the App record keeps no key for %s (key store none): give --key-source new, or --key-file", p.app.Slug)
@@ -865,7 +869,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			return fmt.Errorf("the App record keeps no key for %s (key store %s): give --key-source new, or --key-file", app.Slug, app.KeyStore)
 		}
 
-		if key, err = s.storedKey(app); err != nil {
+		if key, err = s.acceptedStoredKey(app); err != nil {
 			return err
 		}
 	case sourceFile:

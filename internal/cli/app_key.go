@@ -106,6 +106,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 			held = "held by " + joinNames(gh)
 			if len(unknown) > 0 {
 				held += ", maybe by " + joinNames(unknown) + " (can't be read)"
+				s.warnf("can't read %s, which may hold the key %s", scan.reasons(unknown), fp)
 			}
 		}
 
@@ -176,7 +177,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 		}
 
 		if len(scan.unreadable) > 0 {
-			return fmt.Errorf("can't read %s, which may hold the key %s", joinNames(scan.unreadable), c.Key)
+			return fmt.Errorf("can't read %s, which may hold the key %s", scan.reasons(scan.unreadable), c.Key)
 		}
 
 		if err := s.local("drop the key "+c.Key+" from the App record, taking your word that it is deleted on GitHub", func() error {
@@ -276,6 +277,10 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 	// it, since another computer may have given it to a holder since.
 	holders := scan.holders(old)
 	if len(holders) == 0 && !storeHolds {
+		if len(scan.unreadable) > 0 {
+			return fmt.Errorf("can't read %s, which may be all that holds the key %s", scan.reasons(scan.unreadable), old)
+		}
+
 		if entry != nil && entry.Orphaned {
 			return fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `%s`", old, s.cmd("key forget --key "+old))
 		}
@@ -350,7 +355,7 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 	}
 
 	for _, h := range scan.unreadable {
-		s.warnf("can't read %s, which may hold the key %s; it keeps it", h, old)
+		s.warnf("can't read %s, which may hold the key %s; it keeps it", scan.reasons([]string{h}), old)
 		failed = append(failed, h)
 	}
 

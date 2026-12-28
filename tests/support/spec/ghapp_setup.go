@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 )
 
@@ -297,6 +299,48 @@ func (w *AppWorld) SetOrgCreds(t *testing.T) {
 	for name, v := range AppVarValues(t, OrgAppID, OrgAppSlug, OrgAppClientID, w.Keys[1]) {
 		w.Fake.SetOrgVariable(AppOrg, name, githubfake.OrgItem{Value: v, Visibility: "selected"})
 	}
+}
+
+const unreadableBody = "Resource not accessible by personal access token"
+
+// Unreadable makes GitHub refuse to read repo's secrets and variables.
+func (w *AppWorld) Unreadable(repo string) {
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, PathPrefix: "/repos/" + repo + "/actions/", Times: math.MaxInt,
+		Status: http.StatusForbidden, Body: unreadableBody,
+	})
+}
+
+// RecordHolder adds repo to the App record's holders of key.
+func (w *AppWorld) RecordHolder(t *testing.T, key App, repo string) {
+	t.Helper()
+
+	rec, err := ghapp.LockRecord(t.Context(), w.RecordPath(), func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() {
+		if err := rec.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	fp := Fingerprint(t, key)
+
+	for i := range rec.Record.Apps {
+		if a := rec.Record.Apps[i]; a.Key(fp) != nil {
+			a.AddHolder(fp, repo)
+
+			if err := rec.Save(); err != nil {
+				t.Fatal(err)
+			}
+
+			return
+		}
+	}
+
+	t.Fatalf("no app in the record has the key %s", fp)
 }
 
 // SetRepoCreds gives repo the app's variables and a secret with key, as an

@@ -174,6 +174,77 @@ func TestGitHubAppInstallOrgKeepsTheSecretVisibleToARepositoryTheListingLeavesOu
 	}
 }
 
+func TestGitHubAppKeyRotateDoesNotSayNothingHoldsAKeyARepositoryItCannotReadMayHold(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[2]), "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403", "may be all that holds the key")
+	wantNoChanges(t, w)
+}
+
+// transferredAppWorld records the user's app, with its key in a file, as
+// the user's, though GitHub says it now belongs to another account.
+func transferredAppWorld(t *testing.T) *spec.AppWorld {
+	t.Helper()
+
+	const id = 44
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{ExtraApps: []githubfake.App{{
+		ID: id, Slug: "checkmuxer-moved", ClientID: "Iv23moved", Owner: spec.AppOrg, OwnerType: "Organization",
+		Keys: spec.PublicKeys(spec.Keys(t)[3]),
+	}}})
+
+	keyFile := w.UserAppFileStore(t)
+	if err := os.WriteFile(keyFile, []byte(w.Keys[3].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", id, "checkmuxer-moved", "Iv23moved", "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[3]), Stored: true}))
+	w.Fake.Install(id, spec.AppUser, "selected", spec.UserRepo)
+
+	return w
+}
+
+func TestGitHubAppRefusesTheStoredKeyOfAnAppAnotherAccountOwns(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"install", "--repo", spec.UserRepo, "--apply"},
+		{"install", "--repo", spec.UserRepo, "--key-source", "record", "--apply"},
+	} {
+		w := transferredAppWorld(t)
+
+		res := w.App(t, args...)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, "belongs to acme, not octo-user")
+
+		if _, ok := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); ok {
+			t.Errorf("%v set the secret", args)
+		}
+	}
+}
+
+func TestGitHubAppUninstallLeavesTheStoredKeyOfAnAppAnotherAccountOwnsUnused(t *testing.T) {
+	t.Parallel()
+
+	w := transferredAppWorld(t)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "can't use the stored key", "belongs to acme, not octo-user")
+
+	// Signed with that key, the app could have been uninstalled by API.
+	if len(w.Fake.Installations()) != 1 {
+		t.Errorf("installations = %+v", w.Fake.Installations())
+	}
+}
+
 func TestGitHubAppDeleteRemovesTheOrganizationsCredentials(t *testing.T) {
 	t.Parallel()
 

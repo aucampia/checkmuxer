@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -102,8 +103,11 @@ func acceptIdentity(info ghapp.AppInfo, known appIdentity, owner, keyDesc string
 // accepts it as the app known, owned by owner.
 func (s *appSession) appAsKey(issuer string, key *ghapp.Key, known appIdentity, owner, name string) (ghapp.AppInfo, error) {
 	info, err := s.getAppAs(s.ctx, issuer, key)
-	if err != nil {
+	switch {
+	case errors.Is(err, ghapp.ErrKeyRefused), errors.Is(err, ghapp.ErrAppGone):
 		return info, fmt.Errorf("the key %s isn't the app %s's: %w", key.Fingerprint, name, err)
+	case err != nil:
+		return info, fmt.Errorf("can't check whether the key %s is the app %s's: %w", key.Fingerprint, name, err)
 	}
 
 	if err := acceptIdentity(info, known, owner, "the key "+key.Fingerprint); err != nil {

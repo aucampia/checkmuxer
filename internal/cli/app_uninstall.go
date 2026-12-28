@@ -359,7 +359,7 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 
 	unreadable := slices.DeleteFunc(slices.Clone(scan.unreadable), func(h string) bool { return strings.EqualFold(h, holder) })
 	if len(unreadable) > 0 {
-		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", joinNames(unreadable), fingerprint)
+		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", scan.reasons(unreadable), fingerprint)
 
 		return nil
 	}
@@ -459,6 +459,8 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 
 	s.stepDone()
 
+	var left *holderScan
+
 	if app != nil {
 		app.RemoveHolder(org)
 
@@ -467,7 +469,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 		}
 
 		if scan, err := s.scanHolders(app, org, true); err == nil {
-			s.listOwnCreds(scan, org, app)
+			left = scan
 		}
 	}
 
@@ -476,6 +478,11 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 	}
 
 	s.stepDone()
+
+	// Only now, so that a failed run doesn't name these as what to run next.
+	if left != nil {
+		s.listOwnCreds(left, org, app)
+	}
 
 	if !s.apply {
 		s.sayf("\nNothing was changed; run it again with --apply.")
@@ -526,6 +533,10 @@ func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 // listOwnCreds lists the repositories that keep credentials of their own,
 // with the command that takes them away.
 func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) {
+	if len(scan.unreadable) > 0 {
+		s.warnf("can't read %s, which may keep credentials of the app", scan.reasons(scan.unreadable))
+	}
+
 	var own []string
 
 	for holder, vars := range scan.vars {

@@ -43,9 +43,27 @@ type SweepCase struct {
 	// Exit is what the command exits with without a fault: 0, or 1 in a
 	// world it refuses.
 	Exit int
+	// World changes the world the case starts from.
+	World WorldOptions
+	// Unseen is a repository that holds one of the app's keys, and that the
+	// command can't read, or that its owner's listing leaves out.
+	Unseen Unseen
+	// Selected is the id of a repository the organization's secret and
+	// variables are selected for, which the command doesn't name.
+	Selected int64
 	// secondHost says the world's host is reached only by --hostname, as
 	// OnSecondHost makes it.
 	secondHost bool
+}
+
+// Unseen is a repository a command may fail to see.
+type Unseen struct {
+	Repo string
+	// Unreadable says GitHub refuses to read it, so nothing may change it.
+	Unreadable bool
+	// Named says the command decides something its key counts for, so a run
+	// that succeeds names it, and why when it is unreadable.
+	Named bool
 }
 
 // onSecondHost ends the name of a case on the second host.
@@ -251,6 +269,7 @@ func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
 	problems := tagged("B8", otherAppsLeftAlone(t, w, c.App, before, base))
 	problems = append(problems, tagged("B14", onTheHost(t, w, 0))...)
 	problems = append(problems, tagged("B14", hintsOnTheServer(w, res))...)
+	problems = append(problems, c.neverNo(t, w, before, base, res)...)
 	if res.ExitCode == 0 {
 		problems = append(problems, c.succeeded(t, w, before)...)
 	} else {
@@ -387,6 +406,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	problems = append(problems, tagged("B2", fingerprintsHeld(before, after, res))...)
 	problems = append(problems, tagged("B3", keysKept(before, after, base, res))...)
 	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, after))...)
+	problems = append(problems, c.neverNo(t, w, before, after, res)...)
 
 	// It exits 0 when done and 1 when it fails; anything else, such as a
 	// crash, is neither.
@@ -442,6 +462,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 
 	// Running it again mustn't touch another app's credentials either.
 	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, end))...)
+	problems = append(problems, c.neverNo(t, w, before, end, again)...)
 
 	if again.ExitCode != base.exit {
 		return append(problems, fmt.Sprintf("B5: running it again exits %d, not %d as without the fault:\n%s",
@@ -491,6 +512,111 @@ func (c SweepCase) succeeded(t *testing.T, w *AppWorld, before snapshot) []strin
 	return problems
 }
 
+// neverNo checks "Couldn't tell is never no" (B11) and "A selection changes
+// only by the repositories named" (B12) after a run that printed res, from a
+// world that was as before.
+func (c SweepCase) neverNo(t *testing.T, w *AppWorld, before, after snapshot, res Result) []string {
+	t.Helper()
+
+	problems := tagged("B11", heldNotOrphaned(t, w, c.App, after, res))
+
+	if u := c.Unseen; u.Repo != "" {
+		if u.Unreadable && !slices.Equal(credLines(before.fake, u.Repo), credLines(after.fake, u.Repo)) {
+			problems = append(problems, "B11: changed "+u.Repo+", which can't be read")
+		}
+
+		if u.Named && res.ExitCode == 0 && !names(res, u) {
+			problems = append(problems, "B11: doesn't name "+u.Repo+", and why it can't be read:\n"+indent(res.Stdout+res.Stderr))
+		}
+	}
+
+	if c.Selected != 0 {
+		problems = append(problems, tagged("B12", stillSelected(before.fake, after.fake, c.Selected))...)
+	}
+
+	return problems
+}
+
+// names says whether a line of the output names u's repository, with
+// GitHub's refusal when it is unreadable.
+func names(res Result, u Unseen) bool {
+	for line := range strings.Lines(res.Stdout + res.Stderr) {
+		if strings.Contains(line, u.Repo) && (!u.Unreadable || strings.Contains(line, unreadableBody)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// heldNotOrphaned checks no key a secret still holds is recorded as
+// orphaned, or said to be.
+func heldNotOrphaned(t *testing.T, w *AppWorld, app AppIdentity, after snapshot, res Result) []string {
+	t.Helper()
+
+	others := otherAppsHolders(app, after)
+	held := map[string]string{}
+
+	for repo, secrets := range after.fake.RepoSecrets {
+		if fp, ok := PEMFingerprint(secrets[SecretKey]); ok && !others[repo] {
+			held[fp] = repo
+		}
+	}
+
+	for org, secrets := range after.fake.OrgSecrets {
+		if fp, ok := PEMFingerprint(secrets[SecretKey].Value); ok && !others[org] {
+			held[fp] = org
+		}
+	}
+
+	var problems []string
+
+	for fp, holder := range held {
+		if strings.Contains(res.Stderr, "the key "+fp+" is now held by nothing") || strings.Contains(res.Stderr, "the key "+fp+" is orphaned: held by nothing") {
+			problems = append(problems, fmt.Sprintf("says the key %s is held by nothing, but %s holds it", fp, holder))
+		}
+
+		for _, a := range w.Record(t) {
+			for _, k := range a.Keys {
+				if a.ServerURL == AppServer && k.Fingerprint == fp && k.Orphaned {
+					problems = append(problems, fmt.Sprintf("records the key %s as orphaned, but %s holds it", fp, holder))
+				}
+			}
+		}
+	}
+
+	slices.Sort(problems)
+
+	return problems
+}
+
+// stillSelected checks each of the organization's secrets and variables
+// selected for the repository id, and still selected, keeps it.
+func stillSelected(before, after githubfake.State, id int64) []string {
+	var problems []string
+
+	check := func(org, kind string, was, is map[string]githubfake.OrgItem) {
+		for name, b := range was {
+			a, ok := is[name]
+			if ok && a.Visibility == "selected" && slices.Contains(b.Repos, id) && !slices.Contains(a.Repos, id) {
+				problems = append(problems, fmt.Sprintf("took repository %d off %s's %s %s", id, org, kind, name))
+			}
+		}
+	}
+
+	for org, items := range before.OrgSecrets {
+		check(org, "secret", items, after.OrgSecrets[org])
+	}
+
+	for org, items := range before.OrgVars {
+		check(org, "variable", items, after.OrgVars[org])
+	}
+
+	slices.Sort(problems)
+
+	return problems
+}
+
 // world makes a fresh copy of the case's world.
 func (c SweepCase) world(t *testing.T) (*AppWorld, []string) {
 	t.Helper()
@@ -499,7 +625,7 @@ func (c SweepCase) world(t *testing.T) (*AppWorld, []string) {
 	if c.Registers != "" {
 		w = NewRegistrationWorld(t, c.App.Owner, c.Registers)
 	} else {
-		w = NewAppWorld(t, WorldOptions{})
+		w = NewAppWorld(t, c.World)
 	}
 
 	// The keys directory and the record's lock file are there from the
