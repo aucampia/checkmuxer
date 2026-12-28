@@ -466,7 +466,9 @@ func waitingCommands() []sweepCommand {
 				t.Helper()
 				orgAppFileStore(t, w)
 				w.SetOrgCreds(t)
-				selectOrgCreds(t, w, 202)
+				// Selected for none, so the repository another user adds
+				// meanwhile isn't the one the command adds.
+				selectOrgCreds(t, w)
 
 				return []string{"install", "--repo", spec.OrgRepo, "--key-source", "org", "--no-browser", "--apply"}
 			},

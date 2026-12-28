@@ -646,8 +646,9 @@ func (c SweepCase) neverNo(t *testing.T, w *AppWorld, before, after snapshot, re
 	return problems
 }
 
-// orgRepoIDs are the ids of AppOrg's repositories.
-var orgRepoIDs = []int64{201, 202}
+// orgRepoIDs are the ids of AppOrg's repositories, in the order a mid-wait
+// fault picks one that is in no selection.
+var orgRepoIDs = []int64{202, 201}
 
 // names says whether a line of the output names u's repository, with
 // GitHub's refusal when it is unreadable.
