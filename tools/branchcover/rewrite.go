@@ -202,11 +202,9 @@ func (w *rewriter) visit(node ast.Node) bool {
 	case *ast.ArrayType:
 		return false
 	case *ast.CallExpr:
-		if f, ok := n.Fun.(*ast.Ident); ok && (f.Name == "len" || f.Name == "cap") {
-			for _, arg := range n.Args {
-				if !isEvaluated(arg) {
-					markOperators(arg, w.unevaluated)
-				}
+		for _, arg := range n.Args {
+			if isSizeof(n) || isLen(n) && !isEvaluated(arg) {
+				markOperators(arg, w.unevaluated)
 			}
 		}
 	case *ast.BinaryExpr:
@@ -624,6 +622,25 @@ func inspectFunction(body *ast.BlockStmt, visit func(ast.Node)) {
 	})
 }
 
+func isLen(n *ast.CallExpr) bool {
+	f, ok := n.Fun.(*ast.Ident)
+
+	return ok && (f.Name == "len" || f.Name == "cap")
+}
+
+// isSizeof reports whether n is a call of what is in unsafe that never evaluates
+// its argument.
+func isSizeof(n *ast.CallExpr) bool {
+	f, ok := n.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+
+	pkg, ok := f.X.(*ast.Ident)
+
+	return ok && pkg.Name == "unsafe" && slices.Contains([]string{"Sizeof", "Alignof", "Offsetof"}, f.Sel.Name)
+}
+
 // isEvaluated reports whether the source alone shows that Go evaluates e, the
 // argument of a len or cap or what a range is over. It doesn't evaluate an
 // array there, and takes its length as a constant, unless e has a call or a
@@ -674,8 +691,7 @@ func isCall(n *ast.CallExpr) bool {
 	return len(n.Args) != 1 || n.Ellipsis.IsValid()
 }
 
-// markOperators marks the boolean operators of e, which isEvaluated doesn't
-// know to be evaluated: wrapping them adds calls, which could have Go evaluate
+// markOperators marks the boolean operators of e, which Go might not evaluate: wrapping them adds calls, which could have Go evaluate
 // it. The bodies of function literals are no part of that.
 func markOperators(e ast.Expr, marked map[ast.Node]bool) {
 	ast.Inspect(e, func(node ast.Node) bool {

@@ -5,6 +5,7 @@ package fixture
 import (
 	"errors"
 	"runtime"
+	"unsafe"
 )
 
 var errFixture = errors.New("fixture")
@@ -350,7 +351,7 @@ func loops(n int) {
 	}
 }
 
-// unevaluated has arrays Go takes only the length of, so six conditions that
+// unevaluated has arrays Go takes only the length of, so eight conditions that
 // aren't measured.
 func unevaluated(p *bool) int {
 	n := 0
@@ -363,6 +364,7 @@ func unevaluated(p *bool) int {
 		n++
 	}
 
+	n += int(unsafe.Sizeof(*p && second(nil, *p)))
 	n += [...]int{len([1]bool{true && false}): n}[1]
 
 	return [...]int{len([1]flag{flag(true && false)}): n}[1]

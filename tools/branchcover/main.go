@@ -29,7 +29,7 @@
 // A branch that nothing in the profile counts is listed as not measured, and left
 // out of the total: the operands of &&, || and ! in the argument of len or cap,
 // or in what a range is over, when Go might take only the length of an array
-// there, and not evaluate it. Counting them could have it evaluated. The source
+// there, and not evaluate it, and those in unsafe.Sizeof and the like. Counting them could have it evaluated. The source
 // alone, without types, can't always tell. So are the types of a type switch's
 // case that name what the switch's variable shadows.
 //
