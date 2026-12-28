@@ -99,6 +99,7 @@
                     "matchUpdateTypes": [
                         "lockFileMaintenance",
                         "pin",
+                        "pinDigest",
                         "replacement",
                         "bump",
                         "lockfileUpdate",
