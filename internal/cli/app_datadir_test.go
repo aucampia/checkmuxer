@@ -131,7 +131,17 @@ func TestPhysicalPathRefusesProcLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, dir := range []string{"/proc/self/cwd", "/proc/self/cwd/data", root + "/proc", root + "/proc/data"} {
+	// A chain of links, the first by an absolute target, the second by a
+	// relative one, ends at it.
+	for link, to := range map[string]string{"hop1": filepath.Join(root, "hop2"), "hop2": "hop3", "hop3": "/proc/self/cwd"} {
+		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, dir := range []string{
+		"/proc/self/cwd", "/proc/self/cwd/data", root + "/proc", root + "/proc/data", root + "/hop1", root + "/hop1/data", root + "/hop3",
+	} {
 		if got, err := physicalPath(dir); err == nil || !strings.Contains(err.Error(), "a link of /proc") {
 			t.Errorf("physicalPath(%s) = %q, %v, want an error naming the link of /proc", dir, got, err)
 		}

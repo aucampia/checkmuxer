@@ -635,6 +635,33 @@ func (s *appSession) resolveDataDir() error {
 // where it is now, such as /proc/self/cwd, not by a path that holds.
 var procMagicLink = regexp.MustCompile(`^/proc/(self|thread-self|[0-9]+)(/task/[0-9]+)?/(cwd|root|exe|fd(/[0-9]+)?)$`)
 
+// leadsToProcLink is the link of /proc that path is, or that a chain of
+// symlinks from it, of any hop, leads to.
+func leadsToProcLink(path string) (string, bool) {
+	for range 40 {
+		if procMagicLink.MatchString(path) {
+			return path, true
+		}
+
+		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return "", false
+		}
+
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", false
+		}
+
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+
+		path = filepath.Clean(target)
+	}
+
+	return "", false
+}
+
 // physicalPath is dir as the system finds it, as an absolute path with
 // its symlinks resolved: a relative one is taken from the working
 // directory, and each ".." from the directory the part before it resolves
@@ -689,7 +716,7 @@ func physicalPath(dir string) (string, error) {
 			continue
 		}
 
-		info, err := os.Lstat(resolved)
+		_, err := os.Lstat(resolved)
 		if errors.Is(err, os.ErrNotExist) {
 			exists = false
 
@@ -700,14 +727,8 @@ func physicalPath(dir string) (string, error) {
 			return "", err
 		}
 
-		if procMagicLink.MatchString(resolved) {
-			return "", fmt.Errorf("%s is a link of /proc that leads elsewhere when followed from another process or mount", resolved)
-		}
-
-		if info.Mode()&os.ModeSymlink != 0 {
-			if target, err := os.Readlink(resolved); err == nil && procMagicLink.MatchString(target) {
-				return "", fmt.Errorf("%s leads to %s, a link of /proc that leads elsewhere when followed from another process or mount", resolved, target)
-			}
+		if link, ok := leadsToProcLink(resolved); ok {
+			return "", fmt.Errorf("%s leads to %s, a link of /proc that leads elsewhere when followed from another process or mount", resolved, link)
 		}
 
 		r, err := filepath.EvalSymlinks(resolved)
