@@ -11,8 +11,8 @@ import (
 )
 
 // The one change of visibility, from selected repositories to all of them,
-// which is the one place the whole list of repositories an organization
-// secret is visible to is set.
+// which is the one place repositories are added to an organization secret's
+// selection by setting the whole list.
 
 // widenOrgCreds makes the organization's variables visible to all its
 // repositories, and its secret, whose value isn't at hand, to each of its

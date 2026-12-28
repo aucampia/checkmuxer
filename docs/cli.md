@@ -191,8 +191,10 @@ with `gh`'s login, and share these rules:
   account, and the output names it and why it couldn't be read.
 - It adds a repository to, or removes one from, the repositories an
   organization's secret or variable is selected for one at a time, so one a
-  listing leaves out stays selected. Only `install --org`, making the secret
-  visible to every repository, sets the whole list, keeping those selected.
+  listing leaves out stays selected. It sets the whole list only with a
+  secret's value or visibility: `install --org`, making the secret visible to
+  every repository, adds them to those selected, and `key rotate` sends back
+  those selected, since GitHub would otherwise empty the selection.
 - It never writes a key, secret, variable or file over one there already
   that the [App record](#the-app-record) doesn't say is the app's: it
   refuses, naming what it found and how to take it over or remove it, such
