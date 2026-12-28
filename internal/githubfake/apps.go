@@ -1036,6 +1036,14 @@ func (s *Server) Install(appID int64, account, selection string, repos ...string
 	return s.nextInstallation
 }
 
+// Uninstall removes app appID's installations, as its settings page does.
+func (s *Server) Uninstall(appID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	maps.DeleteFunc(s.installations, func(_ int64, in *Installation) bool { return in.AppID == appID })
+}
+
 // Installations returns copies of the installations, in order of id.
 func (s *Server) Installations() []Installation {
 	s.mu.Lock()
@@ -1383,4 +1391,12 @@ func (s *Server) AppKeys(appID int64) []*rsa.PublicKey {
 	}
 
 	return nil
+}
+
+// DeleteOrgSecret removes an organization secret, as the settings page does.
+func (s *Server) DeleteOrgSecret(org, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.orgItems("secrets", org), name)
 }

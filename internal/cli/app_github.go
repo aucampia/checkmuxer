@@ -87,12 +87,12 @@ func (s *appSession) repo(full string) (repoInfo, error) {
 	owner, name := splitRepo(full)
 
 	got, _, err := client.Repositories.Get(s.ctx, owner, name)
-	if err != nil {
-		if isNotFound(err) {
-			return r, fmt.Errorf("%s doesn't exist, or %s can't see it", full, s.login)
-		}
-
-		return r, s.callError(err)
+	switch read := readingOf(got, err); read.state {
+	case absent:
+		return r, fmt.Errorf("%s doesn't exist, or %s can't see it", full, s.login)
+	case unknown:
+		return r, s.callError(read.why)
+	case present:
 	}
 
 	r = repoOf(got)
@@ -123,12 +123,12 @@ func (s *appSession) account(name string) (ghAccount, error) {
 	}
 
 	u, _, err := client.Users.Get(s.ctx, name)
-	if err != nil {
-		if isNotFound(err) {
-			return acct, fmt.Errorf("there is no account %s on %s", name, s.host)
-		}
-
-		return acct, s.callError(err)
+	switch read := readingOf(u, err); read.state {
+	case absent:
+		return acct, fmt.Errorf("there is no account %s on %s", name, s.host)
+	case unknown:
+		return acct, s.callError(read.why)
+	case present:
 	}
 
 	return ghAccount{Type: u.GetType(), ID: u.GetID()}, nil
@@ -163,14 +163,14 @@ func (s *appSession) orgFree(org string) bool {
 
 // variables reads the Actions variables of a repository, OWNER/NAME, or of
 // an organization, ORG, by name.
-func (s *appSession) variables(target string) (map[string]string, error) {
+func (s *appSession) variables(target string) reading[map[string]string] {
 	if vars, ok := s.varCache[target]; ok {
-		return vars, nil
+		return found(vars)
 	}
 
 	client, err := s.client()
 	if err != nil {
-		return nil, err
+		return unread[map[string]string](err)
 	}
 
 	opts := &gogh.ListOptions{PerPage: 30}
@@ -184,7 +184,7 @@ func (s *appSession) variables(target string) (map[string]string, error) {
 
 	for v, err := range list {
 		if err != nil {
-			return nil, s.callError(err)
+			return failed[map[string]string](s.callError(err))
 		}
 
 		vars[v.Name] = v.Value
@@ -196,15 +196,15 @@ func (s *appSession) variables(target string) (map[string]string, error) {
 
 	s.varCache[target] = vars
 
-	return vars, nil
+	return found(vars)
 }
 
 // hasSecret says whether a repository, OWNER/NAME, or an organization has
 // the app's secret, reading its name alone.
-func (s *appSession) hasSecret(target string) (bool, error) {
+func (s *appSession) hasSecret(target string) reading[struct{}] {
 	client, err := s.client()
 	if err != nil {
-		return false, err
+		return unread[struct{}](err)
 	}
 
 	if owner, name, ok := strings.Cut(target, "/"); ok {
@@ -213,11 +213,7 @@ func (s *appSession) hasSecret(target string) (bool, error) {
 		_, _, err = client.Actions.GetOrgSecret(s.ctx, target, secretKey)
 	}
 
-	if isNotFound(err) {
-		return false, nil
-	}
-
-	return err == nil, s.callError(err)
+	return readingOf(struct{}{}, s.callError(err))
 }
 
 // orgSecretInfo is the organization's app secret.
@@ -225,31 +221,27 @@ type orgSecretInfo struct {
 	Visibility string `json:"visibility"`
 }
 
-// orgSecret reads the organization's secret, nil when it isn't set.
-func (s *appSession) orgSecret(org string) (*orgSecretInfo, error) {
+// orgSecret reads the organization's secret.
+func (s *appSession) orgSecret(org string) reading[orgSecretInfo] {
 	client, err := s.client()
 	if err != nil {
-		return nil, err
+		return unread[orgSecretInfo](err)
 	}
 
 	sec, _, err := client.Actions.GetOrgSecret(s.ctx, org, secretKey)
-	if isNotFound(err) {
-		return nil, nil
-	}
-
 	if err != nil {
-		return nil, s.orgCallError(s.callError(err), "reading "+org+"'s secrets")
+		return failed[orgSecretInfo](s.orgCallError(s.callError(err), "reading "+org+"'s secrets"))
 	}
 
-	return &orgSecretInfo{Visibility: sec.Visibility}, nil
+	return found(orgSecretInfo{Visibility: sec.Visibility})
 }
 
 // orgSelectedRepos lists the ids of the repositories an organization
 // secret, or with variable set a variable, is visible to.
-func (s *appSession) orgSelectedRepos(org, kind, name string) ([]int64, error) {
+func (s *appSession) orgSelectedRepos(org, kind, name string) reading[[]int64] {
 	client, err := s.client()
 	if err != nil {
-		return nil, err
+		return unread[[]int64](err)
 	}
 
 	opts := &gogh.ListOptions{PerPage: 100}
@@ -263,13 +255,13 @@ func (s *appSession) orgSelectedRepos(org, kind, name string) ([]int64, error) {
 
 	for r, err := range list {
 		if err != nil {
-			return nil, s.callError(err)
+			return failed[[]int64](s.callError(err))
 		}
 
 		ids = append(ids, r.GetID())
 	}
 
-	return ids, nil
+	return found(ids)
 }
 
 // orgInstallation is one of GET /orgs/ORG/installations.
@@ -282,17 +274,17 @@ type orgInstallation struct {
 }
 
 // orgInstallations lists an organization's app installations.
-func (s *appSession) orgInstallations(org string) ([]orgInstallation, error) {
+func (s *appSession) orgInstallations(org string) reading[[]orgInstallation] {
 	client, err := s.client()
 	if err != nil {
-		return nil, err
+		return unread[[]orgInstallation](err)
 	}
 
 	var all []orgInstallation
 
 	for in, err := range client.Organizations.ListInstallationsIter(s.ctx, org, &gogh.ListOptions{PerPage: 100}) {
 		if err != nil {
-			return nil, s.orgCallError(s.callError(err), "listing "+org+"'s installations")
+			return failed[[]orgInstallation](s.orgCallError(s.callError(err), "listing "+org+"'s installations"))
 		}
 
 		all = append(all, orgInstallation{
@@ -300,7 +292,7 @@ func (s *appSession) orgInstallations(org string) ([]orgInstallation, error) {
 		})
 	}
 
-	return all, nil
+	return found(all)
 }
 
 // ownerRepos lists the repositories of owner, an organization or gh's own
@@ -347,6 +339,9 @@ type holderScan struct {
 	// count as possible holders, and why, by holder.
 	unreadable []string
 	why        map[string]error
+	// secretOnly are, in lower case, the holders the App record names that
+	// have the app's secret and no variable saying which key it holds.
+	secretOnly map[string]bool
 }
 
 func (h *holderScan) cantRead(holder string, err error) {
@@ -369,18 +364,23 @@ func (h *holderScan) reasons(holders []string) string {
 // another app than app are left out, so another app's credentials are
 // never taken for app's.
 func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*holderScan, error) {
-	scan := &holderScan{owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}, why: map[string]error{}}
+	scan := &holderScan{
+		owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}, why: map[string]error{},
+		secretOnly: map[string]bool{},
+	}
 
 	if isOrg {
-		vars, err := s.variables(owner)
-		if err != nil {
-			if needsAdminOrg(err) {
+		switch vars := s.variables(owner); vars.state {
+		case unknown, absent:
+			if needsAdminOrg(vars.why) {
 				return nil, s.adminOrgError("reading " + owner + "'s variables")
 			}
 
-			scan.cantRead(owner, err)
-		} else if own := appOnly(vars); len(own) > 0 && s.namesApp(owner, own, app) {
-			scan.vars[owner] = own
+			scan.cantRead(owner, vars.why)
+		case present:
+			if own := appOnly(vars.value); len(own) > 0 && s.namesApp(owner, own, app) {
+				scan.vars[owner] = own
+			}
 		}
 	}
 
@@ -411,30 +411,69 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	}
 
 	for _, name := range names {
-		vars, err := s.variables(name)
-		if err != nil {
+		switch vars := s.variables(name); vars.state {
+		case unknown, absent:
 			// The rest would only be refused the same way.
 			if limit := s.limits.Err(); limit != nil {
 				return nil, limit
 			}
 
-			if isNotFound(err) && recorded[strings.ToLower(name)] {
+			if vars.state == absent && recorded[strings.ToLower(name)] {
 				s.trace(name + " isn't there; left out")
 
 				continue
 			}
 
-			scan.cantRead(name, err)
-
-			continue
-		}
-
-		if own := appOnly(vars); len(own) > 0 && s.namesApp(name, own, app) {
-			scan.vars[name] = own
+			scan.cantRead(name, vars.why)
+		case present:
+			if own := appOnly(vars.value); len(own) > 0 && s.namesApp(name, own, app) {
+				scan.vars[name] = own
+			}
 		}
 	}
 
-	return scan, nil
+	return scan, s.findSecretOnly(scan, app, owner)
+}
+
+// findSecretOnly reads, for each holder the App record names that no
+// fingerprint variable speaks for, whether it has the secret, as after
+// setting one failed once the variable naming its key was deleted.
+func (s *appSession) findSecretOnly(scan *holderScan, app *ghapp.App, owner string) error {
+	for _, k := range app.Keys {
+		for _, h := range k.Holders {
+			if !strings.EqualFold(ownerOf(h), owner) && !strings.EqualFold(h, owner) ||
+				scan.secretOnly[strings.ToLower(h)] || slices.ContainsFunc(scan.unreadable, func(u string) bool { return strings.EqualFold(u, h) }) {
+				continue
+			}
+
+			vars := s.variables(h)
+			switch vars.state {
+			case unknown, absent:
+				// Gone, or counted as unreadable above.
+				continue
+			case present:
+			}
+
+			own := appOnly(vars.value)
+			if own[varFingerprint] != "" || len(own) > 0 && !s.namesApp(h, own, app) {
+				continue
+			}
+
+			switch has := s.hasSecret(h); has.state {
+			case present:
+				scan.secretOnly[strings.ToLower(h)] = true
+			case unknown:
+				if limit := s.limits.Err(); limit != nil {
+					return limit
+				}
+
+				scan.cantRead(h, has.why)
+			case absent:
+			}
+		}
+	}
+
+	return nil
 }
 
 func ownerOf(full string) string {
@@ -492,6 +531,27 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 
 	for holder, vars := range h.vars {
 		if matchIdentity(identityOf(app), identityOfVars(vars)) == identitySame || slices.Contains(fingerprints, vars[varFingerprint]) {
+			out = append(out, holder)
+		}
+	}
+
+	slices.SortFunc(out, holderOrder)
+
+	return out
+}
+
+// unnamed lists those the App record says hold fingerprint, which have the
+// secret but no variable naming its key.
+func (h *holderScan) unnamed(app *ghapp.App, fingerprint string) []string {
+	k := app.Key(fingerprint)
+	if k == nil {
+		return nil
+	}
+
+	var out []string
+
+	for _, holder := range k.Holders {
+		if h.secretOnly[strings.ToLower(holder)] {
 			out = append(out, holder)
 		}
 	}

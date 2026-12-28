@@ -68,27 +68,54 @@ func (s *appSession) fingerprintArg(key *ghapp.Key) string {
 	return key.Fingerprint
 }
 
-// setRepoCreds gives a repository the app's variables and key. The
-// fingerprint variable is set last, once the secret holds the key it names,
-// so a failure never leaves it naming a key the secret doesn't hold.
-func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key) error {
+// unnamedKeyError is a failure to set a secret after the variable naming its key
+// was deleted, so the secret there, if any, may still hold that key.
+type unnamedKeyError struct {
+	holder, was string
+	err         error
+}
+
+func (e *unnamedKeyError) Error() string {
+	return fmt.Sprintf("setting %s's secret failed after deleting its %s: a secret there may still hold the key %s, "+
+		"which no variable names now; run this again: %v", e.holder, varFingerprint, e.was, e.err)
+}
+
+func (e *unnamedKeyError) Unwrap() error { return e.err }
+
+// setRepoCreds gives a repository the app's variables and key, and says
+// whether its secret got the key. The fingerprint variable is set last, once
+// the secret holds the key it names, and one there that names another key,
+// was, goes before the secret is set, so a failure never leaves it naming a
+// key the secret doesn't hold.
+func (s *appSession) setRepoCreds(repo string, app *ghapp.App, key *ghapp.Key, was string) (held bool, err error) {
 	vals := s.shownVarValues(app, key)
 	for _, kv := range vals[:len(vals)-1] {
 		if err := s.apiChange(setRepoVariable(repo, kv[0], kv[1])); err != nil {
-			return err
+			return false, err
+		}
+	}
+
+	stale := was != "" && was != key.Fingerprint
+	if stale {
+		if err := s.apiChange(deleteVariable(repo, varFingerprint)); err != nil {
+			return false, err
 		}
 	}
 
 	if err := s.apiChange(setRepoSecret(repo, key)); err != nil {
-		return err
+		if stale {
+			err = &unnamedKeyError{holder: repo, was: was, err: err}
+		}
+
+		return false, err
 	}
 
 	if err := s.apiChange(setRepoVariable(repo, varFingerprint, s.fingerprintArg(key))); err != nil {
-		return fmt.Errorf("%s's secret holds the key %s, but setting its %s failed, so it may name another key; run this again: %w",
+		return true, fmt.Errorf("%s's secret holds the key %s, but setting its %s failed, so nothing says which key it holds; run this again: %w",
 			repo, key.Fingerprint, varFingerprint, err)
 	}
 
-	return nil
+	return true, nil
 }
 
 // deleteRepoCreds takes the app's variables and secret away from a
@@ -201,15 +228,13 @@ func (s *appSession) orgVarVisibility(org string) (map[string]string, error) {
 
 	for _, name := range appVars {
 		v, _, err := client.Actions.GetOrgVariable(s.ctx, org, name)
-		if isNotFound(err) {
-			continue
+		switch read := readingOf(v, err); read.state {
+		case absent:
+		case unknown:
+			return nil, s.orgCallError(s.callError(read.why), "reading "+org+"'s variables")
+		case present:
+			out[name] = v.GetVisibility()
 		}
-
-		if err != nil {
-			return nil, s.orgCallError(s.callError(err), "reading "+org+"'s variables")
-		}
-
-		out[name] = v.GetVisibility()
 	}
 
 	return out, nil

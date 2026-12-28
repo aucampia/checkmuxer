@@ -331,18 +331,25 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, full bool, err error) {
 	owner := reg.owner
 
-	vars, err = s.variables(owner)
-	if err != nil {
-		return nil, false, s.orgCallError(err, "--key-store org")
+	read := s.variables(owner)
+	switch read.state {
+	case unknown, absent:
+		return nil, false, s.orgCallError(read.why, "--key-store org")
+	case present:
 	}
 
-	sec, err := s.orgSecret(owner)
-	if err != nil {
-		return nil, false, s.orgCallError(err, "--key-store org")
+	sec := s.orgSecret(owner)
+	switch sec.state {
+	case unknown:
+		return nil, false, s.orgCallError(sec.why, "--key-store org")
+	case present, absent:
 	}
+
+	vars = read.value
+	has := sec.state == present
 
 	own := appOnly(vars)
-	if (len(own) > 0 || sec != nil) && !reg.finishesOrgCreds(own, sec != nil) {
+	if (len(own) > 0 || has) && !reg.finishesOrgCreds(own, has) {
 		which := "an app's credentials"
 		if slug := own[varSlug]; slug != "" {
 			which = "the app " + slug + "'s credentials"
@@ -353,7 +360,7 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 			owner, which, s.cmd("install --org "+owner))
 	}
 
-	return vars, sec != nil && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil
+	return vars, has && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil
 }
 
 // finishesOrgCreds says whether the organization's app variables there

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -102,7 +103,20 @@ type repoPlan struct {
 	maybeInstall bool
 	// deleteKey says key is a file only the secret is to hold.
 	deleteKey bool
-	orgSec    *orgSecretInfo
+	// orgSec is the organization's secret, when it was read and is there.
+	orgSec *orgSecretInfo
+	// selection is how the organization's credentials come to reach the
+	// repository, with source org.
+	selection orgSelectionPlan
+}
+
+// orgSelectionPlan is how a repository comes to see the organization's
+// secret and variables: those to add it to the selection of, and the
+// variables that name the app to make, selected, first.
+type orgSelectionPlan struct {
+	secret bool
+	vars   map[string]string
+	create [][2]string
 }
 
 func (s *appSession) installRepo(full string, in installOpts) error {
@@ -129,72 +143,73 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		s.warnf("the installation is on all of %s's repositories, rather than selected ones; change it on %s", r.ownerName(), s.installationURL(p.app, p.installed.ID))
 	}
 
-	if p.source == sourceRepo && !p.maybeInstall && p.installed != nil && len(missingIdentity(p.app, p.repoVars)) == 0 {
+	// The app may have been found elsewhere than the record just now, so the
+	// record is saved even with nothing else to change.
+	record := &step{"record " + full + " as a holder", func() error {
+		p.recordHolder(full)
+
+		return s.saveRecord(rec)
+	}}
+
+	if p.setUpAlready() {
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
 			full, p.app.Slug, orDash(p.repoVars[varFingerprint]), p.installed.ID)
 
-		p.recordHolder(full)
-
-		// The app may have been found elsewhere than the record just now.
-		return s.saveRecord(rec)
+		return s.applyPlan(changePlan{record: record})
 	}
 
 	if !s.apply {
 		s.sayf("Would install the app %s on %s:", s.bold(p.app.Slug), s.bold(full))
-	} else {
-		s.planInstall(p.source == sourceNew, full)
 	}
 
-	if err := s.newKeyIfAsked(p, in); err != nil {
-		return err
+	plan := changePlan{
+		install: &step{"install the app on " + full, func() error {
+			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID}
+
+			err := s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil)
+			if err != nil && p.key != nil && p.deleteKey && s.apply {
+				s.warnf("the key %s is still on disk", p.key.Describe())
+			}
+
+			return err
+		}},
+		give: &step{"give " + full + " the app's credentials", func() error {
+			return s.giveRepoCreds(rec, p, in)
+		}},
+		record:  record,
+		cleanup: s.keyFileStep(func() (*ghapp.Key, bool) { return p.key, p.deleteKey }),
 	}
 
 	if p.source == sourceNew {
-		s.stepDone()
+		plan.key = &step{"get a new key", func() error { return s.newKeyIfAsked(p, in) }}
 	}
 
-	spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID}
-	if err := s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil); err != nil {
-		if p.key != nil && p.deleteKey && s.apply {
-			s.warnf("the key %s is still on disk", p.key.Describe())
-		}
-
+	if err := s.applyPlan(plan); err != nil {
 		return err
 	}
 
-	s.stepDone()
-
-	if err := s.giveRepoCreds(p, in); err != nil {
-		return err
+	if s.apply {
+		s.sayf("Installed the app %s on %s, with the key from source %s%s.", s.bold(p.app.Slug), s.bold(full), p.source, keySuffix(p.key))
 	}
-
-	s.stepDone()
-
-	if p.deleteKey {
-		if err := s.deleteKeyFile(p.key); err != nil {
-			return err
-		}
-	}
-
-	s.stepDone()
-
-	p.recordHolder(full)
-
-	if err := s.saveRecord(rec); err != nil {
-		return err
-	}
-
-	s.stepDone()
-
-	if !s.apply {
-		s.sayf("\nNothing was changed; run it again with --apply.")
-
-		return nil
-	}
-
-	s.sayf("Installed the app %s on %s, with the key from source %s%s.", s.bold(p.app.Slug), s.bold(full), p.source, keySuffix(p.key))
 
 	return nil
+}
+
+// setUpAlready says there is nothing to install or to give the repository.
+func (p *repoPlan) setUpAlready() bool {
+	return p.source == sourceRepo && !p.maybeInstall && p.installed != nil && len(missingIdentity(p.app, p.repoVars)) == 0
+}
+
+// keyFileStep deletes the key file of key, when only the holders are to
+// keep it.
+func (s *appSession) keyFileStep(key func() (*ghapp.Key, bool)) *step {
+	return &step{"delete the key file", func() error {
+		if k, remove := key(); remove {
+			return s.deleteKeyFile(k)
+		}
+
+		return nil
+	}}
 }
 
 // recordHolder records full as a holder of the key its secret holds: the
@@ -206,16 +221,6 @@ func (p *repoPlan) recordHolder(full string) {
 	case p.source == sourceRepo && p.repoVars[varFingerprint] != "":
 		p.app.AddHolder(p.repoVars[varFingerprint], full)
 	}
-}
-
-// planInstall names install's steps, for the report when it stops.
-func (s *appSession) planInstall(newKey bool, target string) {
-	steps := []string{"install the app on " + target, "give " + target + " the app's credentials", "delete the key file", "record " + target + " as a holder"}
-	if newKey {
-		steps = append([]string{"get a new key"}, steps...)
-	}
-
-	s.plan(steps...)
 }
 
 func keySuffix(key *ghapp.Key) string {
@@ -254,15 +259,21 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		p.app = found.app
 	}
 
-	vars, err := s.variables(full)
-	if err != nil {
-		return nil, err
+	vars := s.variables(full)
+	switch vars.state {
+	case unknown, absent:
+		return nil, vars.why
+	case present:
 	}
 
-	p.repoVars = appOnly(vars)
+	p.repoVars = appOnly(vars.value)
 
-	if p.repoSecret, err = s.hasSecret(full); err != nil {
-		return nil, err
+	switch has := s.hasSecret(full); has.state {
+	case unknown:
+		return nil, has.why
+	case present:
+		p.repoSecret = true
+	case absent:
 	}
 
 	freePrivate := isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) &&
@@ -286,7 +297,12 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 	case in.key != nil:
 		p.pollKey = in.key
 	case p.app.KeyStore == ghapp.StoreFile || p.app.KeyStore == ghapp.StoreKeyring:
-		p.pollKey = s.keyAtHand(p.app)
+		switch key := s.keyAtHand(p.app); key.state {
+		case present:
+			p.pollKey = key.value
+		case absent, unknown:
+		}
+
 		if err := s.cantInstall(p.app); err != nil {
 			return nil, err
 		}
@@ -294,6 +310,12 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 
 	if err := s.checkInstalled(p, owner, full, isOrg); err != nil {
 		return p, err
+	}
+
+	if p.source == sourceOrg {
+		if err := s.planSelection(p); err != nil {
+			return nil, err
+		}
 	}
 
 	// Without a usable stored one, the new key still to be made is what
@@ -319,10 +341,18 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 			return false, err
 		}
 
-		sec, err := s.orgSecret(owner)
-		p.orgSec = sec
+		switch sec := s.orgSecret(owner); sec.state {
+		case present:
+			p.orgSec = &sec.value
 
-		return sec != nil, err
+			return true, nil
+		case absent:
+			return false, nil
+		case unknown:
+			return false, sec.why
+		}
+
+		return false, nil
 	}
 
 	switch p.source {
@@ -366,6 +396,15 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 			break
 		}
 
+		// A secret with no fingerprint beside it, which the record says
+		// holds the stored key, is what a failed install left.
+		// The failed install had set the variables that name the app.
+		if p.repoSecret && holdsStored(p.app, full) && len(missingIdentity(p.app, p.repoVars)) == 0 {
+			p.source = sourceRecord
+
+			return s.recordSource(p, orgHas)
+		}
+
 		switch has, err := orgHas(); {
 		case err != nil:
 			return err
@@ -381,7 +420,10 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 		}
 	}
 
-	if p.repoSecret && !in.force {
+	// The secret is the one a failed run set, when the record says so.
+	ours := repoFP == "" && p.key != nil && holds(p.app, p.key.Fingerprint, full) && len(missingIdentity(p.app, p.repoVars)) == 0
+
+	if p.repoSecret && !in.force && !ours {
 		switch {
 		case p.source == sourceOrg:
 			return fmt.Errorf("%s has its own %s, with the key %s, which would shadow the organization's; give --force to delete it",
@@ -518,35 +560,36 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	return nil
 }
 
-// orgAppInstallation is the app's installation in org, from gh's token: nil
-// when it isn't installed, and an error when the installations can't be
-// listed.
-func (s *appSession) orgAppInstallation(org string, app *ghapp.App) (*orgInstallation, error) {
-	insts, err := s.orgInstallations(org)
-	if err != nil {
-		return nil, fmt.Errorf("listing %s's installations: %w", org, err)
+// orgAppInstallation is the app's installation in org, from gh's token.
+func (s *appSession) orgAppInstallation(org string, app *ghapp.App) reading[orgInstallation] {
+	insts := s.orgInstallations(org)
+	switch insts.state {
+	case unknown, absent:
+		return unread[orgInstallation](fmt.Errorf("listing %s's installations: %w", org, insts.why))
+	case present:
 	}
 
-	for _, in := range insts {
+	for _, in := range insts.value {
 		if (app.ID != 0 && in.AppID == app.ID) || (app.Slug != "" && in.AppSlug == app.Slug) {
-			return &in, nil
+			return found(in)
 		}
 	}
 
-	return nil, nil
+	return missing[orgInstallation]()
 }
 
 // orgAppInstallationIfKnown is orgAppInstallation where a listing that
 // fails only means it isn't known to be installed.
 func (s *appSession) orgAppInstallationIfKnown(org string, app *ghapp.App) *orgInstallation {
-	inst, err := s.orgAppInstallation(org, app)
-	if err != nil {
-		s.trace("can't list " + org + "'s installations: " + err.Error())
-
-		return nil
+	switch inst := s.orgAppInstallation(org, app); inst.state {
+	case present:
+		return &inst.value
+	case unknown:
+		s.trace("can't list " + org + "'s installations: " + inst.why.Error())
+	case absent:
 	}
 
-	return inst
+	return nil
 }
 
 // newKeyIfAsked gets the key for --key-source new from the browser, as B16
@@ -758,7 +801,7 @@ func (s *appSession) pollInstallation(app *ghapp.App, key *ghapp.Key, owner, rep
 
 // giveRepoCreds sets the repository's variables and secret, or makes the
 // organization's visible to it.
-func (s *appSession) giveRepoCreds(p *repoPlan, in installOpts) error {
+func (s *appSession) giveRepoCreds(rec *appRecord, p *repoPlan, in installOpts) error {
 	full := p.repo.FullName
 	owner := p.repo.ownerName()
 
@@ -776,7 +819,22 @@ func (s *appSession) giveRepoCreds(p *repoPlan, in installOpts) error {
 	case sourceOrg:
 		// The repository's own credentials go only once the organization's
 		// reach it, so a refusal keeps the key it has.
-		if err := s.selectRepoInOrg(owner, p); err != nil {
+		// Read again: the organization's may have changed while waiting for
+		// the install.
+		switch sec := s.orgSecret(owner); sec.state {
+		case unknown:
+			return sec.why
+		case present:
+			p.orgSec = &sec.value
+		case absent:
+			return fmt.Errorf("%s's %s was deleted while waiting for the install; run this again", owner, secretKey)
+		}
+
+		if err := s.planSelection(p); err != nil {
+			return err
+		}
+
+		if err := s.selectRepoInOrg(owner, p.repo, p.selection); err != nil {
 			return err
 		}
 
@@ -789,13 +847,24 @@ func (s *appSession) giveRepoCreds(p *repoPlan, in installOpts) error {
 		return nil
 	}
 
-	return s.setRepoCreds(full, p.app, p.key)
+	held, err := s.setRepoCreds(full, p.app, p.key, p.repoVars[varFingerprint])
+	if err != nil && held {
+		if p.source == sourceNew {
+			s.warnf("finish with `%s`", s.cmd("install --repo "+full+" --key-file "+shellWord(string(p.key.Path))+" --apply"))
+		}
+
+		return s.recordHeld(rec, p.app, p.key.Fingerprint, full, err)
+	}
+
+	return s.recordUnnamed(rec, p.app, p.repoSecret, err)
 }
 
-// selectRepoInOrg makes the organization's secret and variables visible to
-// the repository, leaving alone those visible to all or private
-// repositories already.
-func (s *appSession) selectRepoInOrg(org string, p *repoPlan) error {
+// planSelection works out how the repository comes to see the
+// organization's secret and variables, leaving alone those visible to all or
+// private repositories already, and refuses those that can't reach it.
+func (s *appSession) planSelection(p *repoPlan) error {
+	org := p.repo.ownerName()
+
 	vis, err := s.orgVarVisibility(org)
 	if err != nil {
 		return err
@@ -828,21 +897,32 @@ func (s *appSession) selectRepoInOrg(org string, p *repoPlan) error {
 	}
 
 	// Workflows need every variable that names the app.
-	for _, kv := range missingIdentity(p.app, vis) {
-		if err := s.setOrgVariable(org, kv[0], kv[1], visibilitySelected, false); err != nil {
-			return err
-		}
-
+	create := missingIdentity(p.app, vis)
+	for _, kv := range create {
 		vars[kv[0]] = visibilitySelected
 	}
 
-	if !secret && len(vars) == 0 {
-		s.sayf("%s's secret and variables are visible to %s already.", org, p.repo.FullName)
+	p.selection = orgSelectionPlan{secret: secret, vars: vars, create: create}
+
+	return nil
+}
+
+// selectRepoInOrg makes the organization's secret and variables visible to
+// the repository, as sel works out.
+func (s *appSession) selectRepoInOrg(org string, r repoInfo, sel orgSelectionPlan) error {
+	for _, kv := range sel.create {
+		if err := s.setOrgVariable(org, kv[0], kv[1], visibilitySelected, false); err != nil {
+			return err
+		}
+	}
+
+	if !sel.secret && len(sel.vars) == 0 {
+		s.sayf("%s's secret and variables are visible to %s already.", org, r.FullName)
 
 		return nil
 	}
 
-	return s.orgSelection(org, true, p.repo.ID, vars, secret)
+	return s.orgSelection(org, true, r.ID, sel.vars, sel.secret)
 }
 
 // installOrg installs the app on the organization as a whole, as B20 says.
@@ -883,23 +963,41 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	app := found.app
 
-	orgVars, err := s.variables(org)
-	if err != nil {
-		return s.orgCallError(err, "reading "+org+"'s variables")
+	vars := s.variables(org)
+	switch vars.state {
+	case unknown, absent:
+		return s.orgCallError(vars.why, "reading "+org+"'s variables")
+	case present:
 	}
 
-	sec, err := s.orgSecret(org)
-	if err != nil {
-		return err
+	var sec *orgSecretInfo
+
+	switch read := s.orgSecret(org); read.state {
+	case unknown:
+		return read.why
+	case present:
+		sec = &read.value
+	case absent:
 	}
 
+	orgVars := vars.value
 	orgFP := orgVars[varFingerprint]
 
 	switch in.source {
 	case sourceAuto:
 		switch {
-		case sec != nil:
+		// A secret with no fingerprint beside it, which the record says
+		// holds the stored key, is what a failed install left.
+		case sec != nil && (orgFP != "" || len(heldKeys(app, org, "")) == 0):
 			in.source = sourceOrg
+		case sec != nil && !holdsStored(app, org):
+			give := "give --key-file with it"
+			if app.KeyStore == ghapp.StoreOrg {
+				give = "give --key-source org to keep the secret as it is, which leaves " + varFingerprint + " unset, or --key-file with that key"
+			}
+
+			return fmt.Errorf("%s has no %s, and the App record says its secret holds the key %s, which isn't the stored one: %s",
+				org, varFingerprint, joinNames(heldKeys(app, org, "")), give)
 		case app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring:
 			in.source = sourceRecord
 		default:
@@ -938,7 +1036,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		key, deleteKey = &ghapp.Key{}, true
 	}
 
-	if sec != nil && in.source != sourceOrg && !in.force && (key.Fingerprint == "" || key.Fingerprint != orgFP) {
+	// The secret is the one a failed run set, when the record says so.
+	ours := orgFP == "" && key != nil && holds(app, key.Fingerprint, org)
+
+	if sec != nil && in.source != sourceOrg && !in.force && !ours && (key.Fingerprint == "" || key.Fingerprint != orgFP) {
 		return fmt.Errorf("%s has the app's secret already, with the key %s, which this would write over; give --force to write over it", org, orDash(orgFP))
 	}
 
@@ -964,8 +1065,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		}
 
 		// Without one, a new key still to be made is what polls.
-		if stored != nil {
-			pollKey = stored
+		switch stored.state {
+		case present:
+			pollKey = stored.value
+		case absent, unknown:
 		}
 	}
 
@@ -991,72 +1094,99 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	if !s.apply {
 		s.sayf("Would install the app %s on %s as a whole:", s.bold(app.Slug), s.bold(org))
-	} else {
-		s.planInstall(in.source == sourceNew, org)
+	}
+
+	plan := changePlan{
+		install: &step{"install the app on " + org, func() error {
+			return s.waitForInstall(app, pollKey, installSpot{owner: org, ownerID: orgID}, installed)
+		}},
+		give: &step{"give " + org + " the app's credentials", func() error {
+			if in.source == sourceOrg {
+				return s.widenOrgCreds(org, app, orgVars)
+			}
+
+			held, err := s.giveOrgKey(org, app, key, orgVars)
+			if err == nil {
+				return nil
+			}
+
+			if !held {
+				return s.recordUnnamed(rec, app, sec != nil, err)
+			}
+
+			// Run again, the command would get another new key.
+			if in.source == sourceNew {
+				s.warnf("finish with `%s`", s.cmd("install --org "+org+" --key-file "+shellWord(string(key.Path))+" --apply"))
+			}
+
+			err = fmt.Errorf("%s's secret holds the key %s, but setting its variables failed; run this again: %w", org, key.Fingerprint, err)
+
+			return s.recordHeld(rec, app, key.Fingerprint, org, err)
+		}},
+		record: &step{"record " + org + " as a holder", func() error {
+			switch {
+			case key != nil && key.Fingerprint != "":
+				app.AddHolder(key.Fingerprint, org)
+			case in.source == sourceOrg && orgFP != "":
+				app.AddHolder(orgFP, org)
+			}
+
+			return s.saveRecord(rec)
+		}},
+		cleanup: s.keyFileStep(func() (*ghapp.Key, bool) { return key, deleteKey }),
 	}
 
 	if in.source == sourceNew {
-		if key, err = s.generateKey(app); err != nil {
-			return err
-		}
-
-		if s.apply {
-			if err := s.verifyKey(app, key); err != nil {
+		plan.key = &step{"get a new key", func() error {
+			if key, err = s.generateKey(app); err != nil || !s.apply {
 				return err
 			}
 
 			pollKey = key
-		}
 
-		s.stepDone()
+			return s.verifyKey(app, key)
+		}}
 	}
 
-	if err := s.waitForInstall(app, pollKey, installSpot{owner: org, ownerID: orgID}, installed); err != nil {
+	if err := s.applyPlan(plan); err != nil {
 		return err
 	}
 
-	s.stepDone()
-
-	if in.source == sourceOrg {
-		err = s.widenOrgCreds(org, app, orgVars)
-	} else {
-		err = s.setOrgCreds(org, app, key, visibilityAll, orgVars)
+	if s.apply {
+		s.sayf("Installed the app %s on %s as a whole. Repositories with their own %s keep it, since it wins over the organization's.",
+			s.bold(app.Slug), s.bold(org), secretKey)
 	}
-
-	if err != nil {
-		return err
-	}
-
-	s.stepDone()
-
-	if deleteKey {
-		if err := s.deleteKeyFile(key); err != nil {
-			return err
-		}
-	}
-
-	s.stepDone()
-
-	if key != nil && key.Fingerprint != "" {
-		app.AddHolder(key.Fingerprint, org)
-	}
-
-	if err := s.saveRecord(rec); err != nil {
-		return err
-	}
-
-	s.stepDone()
-
-	if !s.apply {
-		s.sayf("\nNothing was changed; run it again with --apply.")
-
-		return nil
-	}
-
-	s.sayf("Installed the app %s on %s as a whole. Repositories with their own %s keep it, since it wins over the organization's.",
-		s.bold(app.Slug), s.bold(org), secretKey)
 
 	return nil
+}
+
+// giveOrgKey sets the organization's secret to key, and its variables,
+// visible to all its repositories, and says whether the secret got the key.
+// A fingerprint variable there that names
+// another key goes first, so it never names a key the secret doesn't hold.
+func (s *appSession) giveOrgKey(org string, app *ghapp.App, key *ghapp.Key, orgVars map[string]string) (bool, error) {
+	existing := maps.Clone(orgVars)
+
+	was := existing[varFingerprint]
+	stale := was != "" && was != key.Fingerprint
+
+	if stale {
+		if err := s.apiChange(deleteVariable(org, varFingerprint)); err != nil {
+			return false, s.orgCallError(err, "deleting "+org+"'s variables")
+		}
+
+		delete(existing, varFingerprint)
+	}
+
+	if err := s.setOrgSecret(org, key, visibilityAll); err != nil {
+		if stale {
+			err = &unnamedKeyError{holder: org, was: was, err: err}
+		}
+
+		return false, err
+	}
+
+	return true, s.setOrgVars(org, app, key, visibilityAll, existing)
 }
 
 // warnFreeOrg warns that a Free organization's credentials don't reach its

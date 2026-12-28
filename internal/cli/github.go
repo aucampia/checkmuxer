@@ -210,22 +210,23 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 			reg.owner, repo, r.Visibility)
 	}
 
-	has, err := s.hasSecret(repo)
-	if err != nil {
-		return err
+	switch has := s.hasSecret(repo); has.state {
+	case unknown:
+		return has.why
+	case absent:
+		return nil
+	case present:
 	}
 
-	if has {
-		vars, err := s.variables(repo)
-		if err != nil {
-			return err
-		}
-
-		return fmt.Errorf("%s has its own %s already, with the key %s; setup won't write over it: run create, then install --force",
-			repo, secretKey, orDash(vars[varFingerprint]))
+	vars := s.variables(repo)
+	switch vars.state {
+	case unknown, absent:
+		return vars.why
+	case present:
 	}
 
-	return nil
+	return fmt.Errorf("%s has its own %s already, with the key %s; setup won't write over it: run create, then install --force",
+		repo, secretKey, orDash(vars.value[varFingerprint]))
 }
 
 // setupInstallFailed keeps the key when the install fails after the app is

@@ -57,11 +57,6 @@ func (e *ghError) Error() string {
 // "MESSAGE (HTTP 403)".
 var httpStatus = regexp.MustCompile(`\bHTTP (\d{3})\b`)
 
-// isStatus says whether err is a call GitHub answered with status.
-func isStatus(err error, status int) bool { return github.Status(err) == status }
-
-func isNotFound(err error) bool { return isStatus(err, 404) }
-
 // needsAdminOrg says whether err is GitHub refusing a call for want of the
 // admin:org scope.
 func needsAdminOrg(err error) bool { return github.NeedsScope(err, "admin:org") }

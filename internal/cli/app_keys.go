@@ -68,39 +68,40 @@ func (s *appSession) acceptedStoredKey(app *ghapp.App) (*ghapp.Key, error) {
 	return key, nil
 }
 
-// keyAtHand is acceptedStoredKey, warning rather than failing when the key
-// can't be read or checked, since it only saves browser steps.
-func (s *appSession) keyAtHand(app *ghapp.App) *ghapp.Key {
+// keyAtHand is the stored key that signs as app: absent with no stored key
+// or with the app gone, and unknown when it can't be read or checked, which
+// it warns of rather than failing, since the key only saves browser steps.
+func (s *appSession) keyAtHand(app *ghapp.App) reading[*ghapp.Key] {
 	key, err := s.storedKey(app)
 	if err != nil {
 		s.warnf("can't read the stored key, so the steps that need it are done in the browser: %v", err)
 
-		return nil
+		return unread[*ghapp.Key](err)
 	}
 
 	if key == nil {
-		return nil
+		return missing[*ghapp.Key]()
 	}
 
 	if err := s.verifyKey(app, key); err != nil {
 		// A rate limit stops the command, which says so itself.
 		if s.limits.Err() != nil {
-			return nil
+			return unread[*ghapp.Key](err)
 		}
 
 		// The caller says the app is gone.
 		if errors.Is(err, ghapp.ErrAppGone) {
 			s.appGone = true
 
-			return nil
+			return missing[*ghapp.Key]()
 		}
 
 		s.warnf("can't use the stored key, so the steps that need it are done in the browser: %v", err)
 
-		return nil
+		return unread[*ghapp.Key](err)
 	}
 
-	return key
+	return found(key)
 }
 
 // issuer is what signs as app: its client id, or its id.

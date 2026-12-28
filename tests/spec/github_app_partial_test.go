@@ -147,7 +147,7 @@ func TestGitHubAppUninstallForAWholeOrganizationLeavesTheRecordOnARateLimit(t *t
 	t.Parallel()
 
 	// The organization holds the secret alone, with no variable naming its
-	// key, so the scan that follows the uninstall is the first.
+	// key, so only the record says which key it held.
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
 	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "org", "",
 		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.AppOrg}}))
@@ -161,11 +161,12 @@ func TestGitHubAppUninstallForAWholeOrganizationLeavesTheRecordOnARateLimit(t *t
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "rate limit")
 
-	// The organization's credentials are gone, but nothing is written after
-	// a rate limit, so the record says what it did before; the next command
-	// that scans the holders puts it right.
-	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
-		t.Error("the organization's secret is still there")
+	// The scan is read before anything changes, so the rate limit leaves the
+	// organization's credentials, and the record, as they were.
+	wantNoChanges(t, w)
+
+	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !ok {
+		t.Error("the organization's secret is gone")
 	}
 
 	if after := readFile(t, w.RecordPath()); after != before {
@@ -399,7 +400,7 @@ func TestGitHubAppKeyRotateCountsAHolderWhoseSecretTookTheNewKey(t *testing.T) {
 		code int
 	}{
 		{"failure", githubfake.Failure{Method: http.MethodPatch, Path: "/repos/octo-user/tools/actions/variables/" + spec.VarFingerprint, Times: 1,
-			Status: http.StatusInternalServerError}, 0},
+			Status: http.StatusInternalServerError}, 1},
 		{"rate limit", rateLimit(http.MethodPatch, "/repos/octo-user/tools/actions/variables/"+spec.VarFingerprint), 1},
 	} {
 		w := spec.NewAppWorld(t, spec.WorldOptions{})
@@ -414,6 +415,8 @@ func TestGitHubAppKeyRotateCountsAHolderWhoseSecretTookTheNewKey(t *testing.T) {
 		wantExit(t, res, tt.code)
 		wantContains(t, "stderr", res.Stderr, "octo-user/tools's secret holds the new key "+fp2, "set it to "+fp2)
 
+		wantContains(t, "stderr", res.Stderr, "keep the new key's file")
+
 		// The holder's variable still names the old key, so the new key's
 		// file stays until it is set.
 		if _, err := os.Stat(newKey); err != nil {
@@ -424,7 +427,8 @@ func TestGitHubAppKeyRotateCountsAHolderWhoseSecretTookTheNewKey(t *testing.T) {
 			t.Errorf("%s: the repository's secret isn't the new key", tt.name)
 		}
 
-		if tt.code != 0 {
+		// Nothing is recorded after a rate limit.
+		if tt.name == "rate limit" {
 			continue
 		}
 
@@ -1074,4 +1078,20 @@ func TestGitHubAppCreateSaysTheAppIsRegisteredWhenGitHubsAnswerIsUnusable(t *tes
 			wantContains(t, "stderr", res.Stderr, "Stopped part way.\nPartly done:\n  - register the app\nNot done:\n  - store its key\n  - record the app\n")
 		})
 	}
+}
+
+// A --key that names no key of the app isn't taken for a rotation to finish.
+func TestGitHubAppKeyRotateRefusesAMistypedOldKeyWithForgetKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo, spec.UserSite)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[1])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	newKey := w.WriteKey(t, "new.pem", w.Keys[1])
+
+	res := w.App(t, "key", "rotate", "--key", "SHA256:mistyped", "--forget-key", "--key-file", newKey, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistyped")
+	wantNoChanges(t, w)
 }
