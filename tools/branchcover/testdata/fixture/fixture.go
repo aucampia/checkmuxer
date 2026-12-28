@@ -121,6 +121,12 @@ func switches(n int, v any) {
 	}
 }
 
+func anyCase(v any) {
+	switch {
+	case v: // want: cond-true=1 cond-false=2
+	}
+}
+
 func selects(ch chan int) {
 	select {
 	case <-ch: // want: case=1

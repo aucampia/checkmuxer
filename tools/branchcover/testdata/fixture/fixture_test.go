@@ -41,6 +41,10 @@ func TestFixture(t *testing.T) {
 	<-ch
 	selects(ch)
 
+	anyCase(true)
+	anyCase(false)
+	anyCase("true")
+
 	loops(3)
 	unevaluated(nil)
 	loops(0)

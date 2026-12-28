@@ -43,7 +43,12 @@ type rewritten struct {
 //	((cond) && _bcT() == 0 || _bcF() != 0)
 //
 // The comparisons are untyped booleans, so the result keeps cond's type, and
-// no type checking is needed. Lines stay where they are.
+// no type checking is needed. A tagless switch's case can be of another type
+// that compares with true, such as any, so it is compared, as the switch does:
+//
+//	((cond) == true && _bcT() == 0 || _bcF() != 0)
+//
+// Lines stay where they are.
 func rewrite(name string, source []byte) (*rewritten, error) {
 	fset := token.NewFileSet()
 
@@ -66,7 +71,7 @@ func rewrite(name string, source []byte) (*rewritten, error) {
 		return result, nil
 	}
 
-	operands := findConditions(file)
+	operands, cases := findConditions(file)
 	if len(operands) == 0 {
 		return result, nil
 	}
@@ -90,7 +95,12 @@ func rewrite(name string, source []byte) (*rewritten, error) {
 
 		// An outer condition opens before, and closes after, an inner one.
 		add(operand.Pos(), i, "((")
-		add(operand.End(), -i, fmt.Sprintf(") && _bcT%s_%d() == 0 || _bcF%s_%d() != 0)", id, i, id, i))
+		compare := ""
+		if cases[operand] {
+			compare = " == true"
+		}
+
+		add(operand.End(), -i, fmt.Sprintf(")%s && _bcT%s_%d() == 0 || _bcF%s_%d() != 0)", compare, id, i, id, i))
 
 		for _, outcome := range []string{"T", "F"} {
 			fmt.Fprintf(&helpers, "func _bc%s%s_%d() (z int) { return }\n", outcome, id, i)
@@ -136,9 +146,12 @@ func (r *rewritten) originalColumn(line, col int) int {
 	return col - added
 }
 
-// findConditions returns the conditions to wrap, outer before inner.
-func findConditions(file *ast.File) []ast.Expr {
+// findConditions returns the conditions to wrap, outer before inner, and which
+// of them are a tagless switch's cases.
+func findConditions(file *ast.File) ([]ast.Expr, map[ast.Expr]bool) {
 	var found []ast.Expr
+
+	cases := map[ast.Expr]bool{}
 
 	add := func(exprs ...ast.Expr) {
 		for _, e := range exprs {
@@ -190,6 +203,8 @@ func findConditions(file *ast.File) []ast.Expr {
 				// A case of several is left to its clause's count.
 				if clause, ok := stmt.(*ast.CaseClause); ok && len(clause.List) == 1 {
 					add(clause.List[0])
+
+					cases[clause.List[0]] = true
 				}
 			}
 		}
@@ -203,7 +218,7 @@ func findConditions(file *ast.File) []ast.Expr {
 		return cmp.Or(cmp.Compare(a.Pos(), b.Pos()), cmp.Compare(b.End(), a.End()))
 	})
 
-	return found
+	return found, cases
 }
 
 // markOperators marks the boolean operators of e, the argument of a len or cap
