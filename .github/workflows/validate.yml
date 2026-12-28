@@ -62,11 +62,12 @@ jobs:
           echo "${RUNNER_TEMP}/checkmuxer-bin" >> "${GITHUB_PATH}"
       # The app's key stays in this step, out of reach of the tools that
       # validate runs, which get a token for this repository that expires
-      # within the hour. Without the key, checkmuxer reports with
-      # GITHUB_TOKEN.
+      # within the hour. Only pull requests get one: without the app's token,
+      # as on fork PRs and outside pull requests, checkmuxer reports with
+      # GITHUB_TOKEN, whose check runs show in the run's sidebar.
       - name: Mint a token for checkmuxer's GitHub App
         id: app
-        if: env.CHECKMUXER_APP_KEY_SET == 'true'
+        if: env.CHECKMUXER_APP_KEY_SET == 'true' && github.event_name == 'pull_request'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.CHECKMUXER_APP_CLIENT_ID }}
