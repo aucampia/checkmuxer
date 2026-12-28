@@ -107,7 +107,9 @@ var errKeyUnchecked = errors.New("can't check whether")
 func (s *appSession) appAsKey(issuer string, key *ghapp.Key, known appIdentity, owner, name string) (ghapp.AppInfo, error) {
 	info, err := s.getAppAs(s.ctx, issuer, key)
 	switch {
-	case errors.Is(err, ghapp.ErrKeyRefused), errors.Is(err, ghapp.ErrAppGone):
+	case errors.Is(err, ghapp.ErrAppGone):
+		return info, fmt.Errorf("can't use the key %s for the app %s: %w", key.Fingerprint, name, err)
+	case errors.Is(err, ghapp.ErrKeyRefused):
 		return info, fmt.Errorf("the key %s isn't the app %s's: %w", key.Fingerprint, name, err)
 	case err != nil:
 		return info, fmt.Errorf("%w the key %s is the app %s's: %w", errKeyUnchecked, key.Fingerprint, name, err)
