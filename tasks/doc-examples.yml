@@ -91,7 +91,7 @@ tasks:
         status=0;
         for tool in {{.DOC_EXAMPLES | join " "}}; do
         [ -d docs/tools/"${tool}"/code/reports ] || continue;
-        diff -ruN -x '*.part.*' {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
+        diff -ruN {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
         { echo "docs/tools/${tool}/code/reports changed: check the change, and commit it if it is right" >&2; status=1; };
         done;
         exit "${status}"

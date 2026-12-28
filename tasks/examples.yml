@@ -102,7 +102,7 @@ tasks:
       - >-
         status=0;
         for example in {{.EXAMPLES | join " "}}; do
-        diff -ru -x '*.part.*' {{print .RUN_DIR "/before" | q}}/"${example}" examples/"${example}"/reports ||
+        diff -ru {{print .RUN_DIR "/before" | q}}/"${example}" examples/"${example}"/reports ||
         { echo "examples/${example}/reports changed: check the change, and commit it if it is right" >&2; status=1; };
         done;
         exit "${status}"
@@ -184,11 +184,12 @@ tasks:
 
   # Gradle says how long a failed build took, which sed takes out, as
   # checkmuxer does with its own durations. Renamed into place, so a run at
-  # the same time never sees part of a report.
+  # the same time never sees part of a report, from .cache/, so none copies the
+  # part file.
   _publish:
     internal: true
     vars:
-      PART: '{{.TO}}.part'
+      PART: .cache/report.part
     cmds:
       - mkdir -p "$(dirname {{.TO | q}})"
       - >-
