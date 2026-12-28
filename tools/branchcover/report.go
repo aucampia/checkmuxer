@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -249,8 +248,7 @@ func writeReport(out io.Writer, branches []branch) summary {
 	for _, b := range branches {
 		detail := ""
 		if b.detail != "" {
-			// On one line, however many the source has it on.
-			detail = " (" + strings.Join(strings.Fields(b.detail), " ") + ")"
+			detail = " (" + oneLine(b.detail) + ")"
 		}
 
 		if b.unmeasured {

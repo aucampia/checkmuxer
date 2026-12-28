@@ -512,3 +512,18 @@ func TestTheStampIsOfMostOfTheHash(t *testing.T) {
 		seen[result.stamp] = i
 	}
 }
+
+func TestOneLine(t *testing.T) {
+	for source, want := range map[string]string{
+		`s == "a  b"`: `s == "a  b"`,
+		"eq(s, func() bool { // Only then.\n\treturn b\n})": "eq(s, func() bool { return b })",
+		"struct {\n\ta int // First.\n\tb, c int\n}":        "struct { a int; b, c int }",
+		"x.f(\n\ta,\n\tb,\n)":                               "x.f( a, b, )",
+		"struct{ a int `*/` }":                              `struct{ a int "*\x2f" }`,
+		"a /* b */ + c":                                     "a + c",
+	} {
+		if got := oneLine(source); got != want {
+			t.Errorf("%q: got %q, want %q", source, got, want)
+		}
+	}
+}

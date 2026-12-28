@@ -525,35 +525,59 @@ var markers = regexp.MustCompile(`/\*_bc[0-9a-f]{8}:(.*?)\*/`)
 
 func finishMarkers(source string) string { return markers.ReplaceAllString(source, "$1") }
 
-// oneLine returns the source of an expression without its line breaks and
-// comments, to go in a marker.
+// oneLine returns source, that of an expression, without its line breaks and
+// comments, to go in a marker or the report.
 func oneLine(source string) string {
 	var (
 		s   scanner.Scanner
-		out []string
+		out strings.Builder
 	)
 
-	s.Init(token.NewFileSet().AddFile("", -1, len(source)), []byte(source), nil, 0)
+	file := token.NewFileSet().AddFile("", -1, len(source))
+	s.Init(file, []byte(source), nil, 0)
+
+	end, lineEnded := 0, false
 
 	for {
-		_, tok, literal := s.Scan()
+		pos, tok, literal := s.Scan()
+		if tok == token.EOF {
+			return out.String()
+		}
 
-		switch {
-		case tok == token.EOF:
-			// The scanner ends the last line with a semicolon.
-			return strings.TrimSuffix(strings.Join(out, " "), " ;")
-		case tok == token.SEMICOLON:
-			literal = ";"
-		case tok == token.STRING:
-			// The tag of a struct's field.
-			if value, err := strconv.Unquote(literal); err == nil {
-				literal = strings.ReplaceAll(strconv.Quote(value), "*/", `*\x2f`)
-			}
-		case literal == "":
+		start := file.Offset(pos)
+
+		// One the scanner adds at the end of a line.
+		if tok == token.SEMICOLON && literal == "\n" {
+			lineEnded = true
+
+			continue
+		}
+
+		if lineEnded && tok != token.RBRACE && tok != token.RPAREN {
+			out.WriteString(";")
+		}
+
+		lineEnded = false
+
+		if gap := source[end:start]; strings.Trim(gap, " \t") == "" {
+			out.WriteString(gap)
+		} else {
+			out.WriteString(" ")
+		}
+
+		if literal == "" {
 			literal = tok.String()
 		}
 
-		out = append(out, literal)
+		end = start + len(literal)
+
+		if tok == token.STRING && (strings.Contains(literal, "\n") || strings.Contains(literal, "*/")) {
+			if value, err := strconv.Unquote(literal); err == nil {
+				literal = strings.ReplaceAll(strconv.Quote(value), "*/", `*\x2f`)
+			}
+		}
+
+		out.WriteString(literal)
 	}
 }
 
