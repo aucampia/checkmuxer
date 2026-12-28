@@ -25,7 +25,7 @@ const (
 	NewAppID       = 33
 	NewAppSlug     = "checkmuxer-new"
 	NewAppClientID = "Iv23new"
-	manifestCode   = "manifest-code"
+	ManifestCode   = "manifest-code"
 )
 
 // The App's credentials, as a repository or organization holds them.
@@ -110,7 +110,7 @@ func NewRegistrationWorldWith(t *testing.T, owner, ownerType string, edit func(*
 	t.Helper()
 
 	key := Keys(t)[3]
-	m := &githubfake.ManifestApp{Code: manifestCode, ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, PEM: key.KeyPEM}
+	m := &githubfake.ManifestApp{Code: ManifestCode, ID: NewAppID, Slug: NewAppSlug, ClientID: NewAppClientID, PEM: key.KeyPEM}
 	if edit != nil {
 		edit(m)
 	}
@@ -182,7 +182,7 @@ func (reg *Registration) ReturnFromGitHub(t *testing.T, state string) int {
 		t.Fatal(err)
 	}
 
-	redirect.RawQuery = url.Values{"code": {manifestCode}, "state": {state}}.Encode()
+	redirect.RawQuery = url.Values{"code": {ManifestCode}, "state": {state}}.Encode()
 	_, status := get(t, redirect.String())
 
 	return status

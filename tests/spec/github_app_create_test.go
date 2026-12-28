@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1043,12 +1044,28 @@ func interruptTheExchange(t *testing.T, wait string, args ...string) (*spec.Regi
 		OnFail: func() { close(limited) },
 	})
 
+	callback := reg.Manifest.RedirectURL + "?" + url.Values{"code": {spec.ManifestCode}, "state": {reg.Action.Query().Get("state")}}.Encode()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, callback, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	answered := make(chan struct{})
 
+	// Not ReturnFromGitHub, which can stop the test, as only its own
+	// goroutine may.
 	go func() {
 		defer close(answered)
 
-		reg.ReturnFromGitHub(t, reg.Action.Query().Get("state"))
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			err = resp.Body.Close()
+		}
+
+		if err != nil {
+			t.Errorf("the callback: %v", err)
+		}
 	}()
 
 	select {

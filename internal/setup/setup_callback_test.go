@@ -37,27 +37,29 @@ func (l *listener) Accept() (net.Conn, error) {
 		return nil, err
 	}
 
-	seen := &conn{Conn: c, read: make(chan struct{}), gone: make(chan struct{})}
+	seen := &conn{Conn: c, serving: make(chan struct{}), gone: make(chan struct{})}
 	l.accepted <- seen
 
 	return seen, nil
 }
 
-// conn closes read once the server has read from it, and gone once a read
+// conn closes serving once the server calls the handler, and gone once a read
 // fails, as when the browser disconnects.
 type conn struct {
 	net.Conn
 
-	read, gone         chan struct{}
-	readOnce, goneOnce sync.Once
+	serving, gone         chan struct{}
+	servingOnce, goneOnce sync.Once
 }
 
 func (c *conn) Read(b []byte) (int, error) {
-	n, err := c.Conn.Read(b)
-	if n > 0 {
-		c.readOnce.Do(func() { close(c.read) })
+	// net/http reads a single byte, to see the browser leave, as it calls the
+	// handler; a request read before that is dropped if the server stops.
+	if len(b) == 1 {
+		c.servingOnce.Do(func() { close(c.serving) })
 	}
 
+	n, err := c.Conn.Read(b)
 	if err != nil {
 		c.goneOnce.Do(func() { close(c.gone) })
 	}
@@ -252,7 +254,7 @@ func TestAReloadedTabKeepsTheAppsKey(t *testing.T) {
 		reloaded <- page{body, err}
 	}()
 
-	await(t, await(t, reg.accepted, "the reload's connection").read, "the reload's request")
+	await(t, await(t, reg.accepted, "the reload's connection").serving, "the reload's request")
 	close(reg.release)
 	reg.wantApp(t)
 
