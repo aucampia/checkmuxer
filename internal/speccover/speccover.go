@@ -1,6 +1,6 @@
-// Package speccover gives each run of a checkmuxer built for the spec tests'
-// coverage a GOCOVERDIR of its own. main imports it only with the speccover
-// build tag, which tests/support/spec builds with.
+// Package speccover gives each process of a checkmuxer built for the spec
+// tests' coverage a GOCOVERDIR of its own. main imports it only with the
+// speccover build tag, which tests/support/spec builds with.
 //
 // A coverage-built program writes its meta-data file on every run, as Go's
 // check for an existing one never matches, through a temporary file named
@@ -10,44 +10,50 @@
 // to stderr, which the spec tests see.
 //
 // Go writes the meta-data file from main's init, after the init of every
-// package main imports, so this init can still move a run elsewhere: when
-// GOCOVERDIR is the directory the spec tests gave, it makes a directory
-// under it and runs checkmuxer again, in place, with that one. The spec
-// helpers move the files back into the tests' directory once they are done.
+// package main imports, so this init can still move a process elsewhere: it
+// makes a directory beside the GOCOVERDIR it was given, or under it when that
+// isn't one of these, and runs checkmuxer again, in place, with that one. A
+// marker holding the process id tells the process that has been moved from
+// its descendants, which inherit both the marker and the new GOCOVERDIR, or
+// have the marker removed, and so get a directory of their own too. The
+// directories are named RunDirPrefix and a number, which the spec helpers
+// look for to gather the files once the tests are done.
 package speccover
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 )
 
-// CoverDirVar names the directory the spec tests give checkmuxer as
-// GOCOVERDIR, an absolute path.
-const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
-
-// RunDirPrefix starts the name of each run's directory.
+// RunDirPrefix starts the name of each process's directory.
 const RunDirPrefix = "run-"
 
+const markerVar = "CHECKMUXER_SPEC_COVER_PID"
+
 func init() {
-	base := os.Getenv(CoverDirVar)
-	if base == "" || os.Getenv("GOCOVERDIR") != base {
+	dir := os.Getenv("GOCOVERDIR")
+	if dir == "" || os.Getenv(markerVar) == strconv.Itoa(os.Getpid()) {
 		return
 	}
 
-	if err := reexec(base); err != nil {
+	if err := reexec(dir); err != nil {
 		fmt.Fprintf(os.Stderr, "speccover: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func reexec(base string) error {
-	dir, err := os.MkdirTemp(base, RunDirPrefix)
-	if err != nil {
-		return err
+func reexec(dir string) error {
+	if strings.HasPrefix(filepath.Base(dir), RunDirPrefix) {
+		dir = filepath.Dir(dir)
 	}
 
-	if err := os.Setenv("GOCOVERDIR", dir); err != nil {
+	own, err := os.MkdirTemp(dir, RunDirPrefix)
+	if err != nil {
 		return err
 	}
 
@@ -56,5 +62,12 @@ func reexec(base string) error {
 		return err
 	}
 
-	return syscall.Exec(exe, os.Args, os.Environ())
+	// Not appended to the environment as it is: a variable that is in it
+	// twice reads as its first value.
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "GOCOVERDIR=") || strings.HasPrefix(kv, markerVar+"=")
+	})
+	env = append(env, "GOCOVERDIR="+own, markerVar+"="+strconv.Itoa(os.Getpid()))
+
+	return syscall.Exec(exe, os.Args, env)
 }

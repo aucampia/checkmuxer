@@ -24,6 +24,11 @@ import (
 
 var binary, ghStubDir, repoRoot, coverDir string
 
+// CoverDirVar names the directory, an absolute path, that a checkmuxer built
+// for coverage writes its coverage data to; unset, it isn't built for
+// coverage.
+const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
+
 var sourcesRead sync.Once
 
 // Build builds checkmuxer into a temporary directory, for TestMain, and
@@ -42,7 +47,7 @@ func Build() (func() error, error) {
 	}
 
 	binary = filepath.Join(dir, "checkmuxer")
-	coverDir = os.Getenv(speccover.CoverDirVar)
+	coverDir = os.Getenv(CoverDirVar)
 
 	if err := buildCheckmuxer(); err != nil {
 		return nil, errors.Join(err, os.RemoveAll(dir))
