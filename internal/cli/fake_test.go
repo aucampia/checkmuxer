@@ -145,7 +145,7 @@ func TestFakeRunPassesOnOnlySIGTERM(t *testing.T) {
 	// The terminal gives the command its own SIGINT. run holds one signal at a
 	// time, so the SIGTERM is sent until it arrives.
 	code, stderr := fakeMain(&stdout, "run", "--no-finalize", "--no-report", "--", "sh", "-c",
-		`trap 'echo term; exit 7' TERM; trap 'exit 8' INT; kill -INT $PPID; while :; do kill -TERM $PPID; /bin/sleep 0.01; done`)
+		`trap 'echo term; exit 7' TERM; trap 'exit 8' INT; kill -INT $PPID; i=0; while [ $i -lt 3000 ] && kill -TERM $PPID; do /bin/sleep 0.01; i=$((i+1)); done; exit 9`)
 	if code != 7 || stdout.String() != "term\n" {
 		t.Errorf("exit %d, stdout %q:\n%s", code, stdout.String(), stderr)
 	}
