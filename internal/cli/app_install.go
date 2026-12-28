@@ -292,12 +292,17 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		}
 	}
 
-	// Without a stored one, the new key still to be made is what polls.
+	if err := s.checkInstalled(p, owner, full, isOrg); err != nil {
+		return p, err
+	}
+
+	// Without a usable stored one, the new key still to be made is what
+	// polls.
 	if p.pollKey == nil && p.source == sourceNew {
 		p.pollKey = p.key
 	}
 
-	return p, s.checkInstalled(p, owner, full, isOrg)
+	return p, nil
 }
 
 // pickRepoKey picks the key source, as B14 and B15 say.
