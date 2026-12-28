@@ -255,3 +255,21 @@ func TestAnEmptyProfileFails(t *testing.T) {
 		t.Error("a profile with no branches passed")
 	}
 }
+
+func TestASetProfileIsRefused(t *testing.T) {
+	root, profile := module(t)
+
+	data, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	set := bytes.Replace(data, []byte("mode: atomic"), []byte("mode: set"), 1)
+	if err := os.WriteFile(profile, set, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := measure(root, profile, nil); err == nil {
+		t.Error("a profile of mode set was measured")
+	}
+}

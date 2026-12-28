@@ -69,6 +69,11 @@ func measure(root, profilePath string, excluded []*regexp.Regexp) ([]branch, err
 		return nil, err
 	}
 
+	// Which way an if went is told from how often its blocks ran.
+	if p.mode == "set" {
+		return nil, fmt.Errorf("%s: mode set doesn't count: build with -covermode=atomic", profilePath)
+	}
+
 	var branches []branch
 
 	for _, file := range p.files {

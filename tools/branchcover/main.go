@@ -1,7 +1,7 @@
 // Command branchcover measures branch coverage from Go coverage profiles of a
 // build made with its toolexec mode:
 //
-//	go test -toolexec '<branchcover> toolexec' -cover ...
+//	go test -toolexec '<branchcover> toolexec' -covermode=atomic ...
 //	branchcover strip cover.out   # back to the profile of a plain build
 //	branchcover --profile merged.out --config .testcoverage.yml --threshold 70
 //
