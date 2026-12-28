@@ -59,7 +59,7 @@ func TestRulesNameNoMajorVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, path := range regexp.MustCompile("[\"`]\\*?[\\w-]+(\\.[\\w-]+)+(/[\\w.-]+)*/v\\d+(/[\\w.-]+)*[\"`]").FindAll(src, -1) {
+	for _, path := range regexp.MustCompile("[\"`][*\\[\\]]*[\\w-]+(\\.[\\w-]+)+(/[\\w.-]+)*/v\\d+([./][\\w./-]*)?[\"`]").FindAll(src, -1) {
 		t.Errorf("rules.go names %s: match any major version, as isGitHubClient does", path)
 	}
 }
