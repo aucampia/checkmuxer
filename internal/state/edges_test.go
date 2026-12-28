@@ -1,7 +1,9 @@
 package state_test
 
 import (
+	"errors"
 	"os"
+	"syscall"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/state"
@@ -100,8 +102,8 @@ func TestAppendReportsAFullDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := j.Append(state.Record{Event: state.EventStart, Key: "k"}); err == nil {
-		t.Error("appended to a full disk")
+	if err := j.Append(state.Record{Event: state.EventStart, Key: "k"}); !errors.Is(err, syscall.ENOSPC) {
+		t.Errorf("Append to a full disk = %v", err)
 	}
 }
 
