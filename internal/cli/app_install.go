@@ -982,13 +982,13 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		case sec != nil && (orgFP != "" || len(heldKeys(app, org, "")) == 0):
 			in.source = sourceOrg
 		case sec != nil && !holdsStored(app, org):
-			keep := ""
+			give := "give --key-file with it"
 			if app.KeyStore == ghapp.StoreOrg {
-				keep = ", or --key-source org to keep the secret as it is, which leaves " + varFingerprint + " unset"
+				give = "give --key-source org to keep the secret as it is, which leaves " + varFingerprint + " unset, or --key-file with that key"
 			}
 
-			return fmt.Errorf("%s has no %s, and the App record says its secret holds the key %s, which isn't the stored one: give --key-file with it%s",
-				org, varFingerprint, joinNames(heldKeys(app, org, "")), keep)
+			return fmt.Errorf("%s has no %s, and the App record says its secret holds the key %s, which isn't the stored one: %s",
+				org, varFingerprint, joinNames(heldKeys(app, org, "")), give)
 		case app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring:
 			in.source = sourceRecord
 		default:
@@ -1105,6 +1105,8 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			if in.source == sourceNew {
 				s.warnf("finish with `%s`", s.cmd("install --org "+org+" --key-file "+shellWord(string(key.Path))+" --apply"))
 			}
+
+			err = fmt.Errorf("%s's secret holds the key %s, but setting its variables failed; run this again: %w", org, key.Fingerprint, err)
 
 			return s.recordHeld(rec, app, key.Fingerprint, org, err)
 		}},

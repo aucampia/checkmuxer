@@ -71,7 +71,7 @@ func (s *appSession) fingerprintArg(key *ghapp.Key) string {
 // unnamedKeyError says which key a secret may still hold, when setting it
 // failed after the variable naming that key was deleted.
 func unnamedKeyError(holder, was string, err error) error {
-	return fmt.Errorf("setting %s's secret failed after deleting its %s: the secret may still hold the key %s, which no variable there names now; run this again: %w",
+	return fmt.Errorf("setting %s's secret failed after deleting its %s: a secret there may still hold the key %s, which no variable names now; run this again: %w",
 		holder, varFingerprint, was, err)
 }
 
