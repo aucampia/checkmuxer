@@ -1,9 +1,12 @@
 package cli_test
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/internal/state"
@@ -16,8 +19,11 @@ func shell(t *testing.T, script string, set ...string) (spec.Result, *githubfake
 	t.Helper()
 
 	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With(set...)
+	res := spec.Shell(t, spec.Options{Env: env}, script)
+	waitForCollectors(t, env)
 
-	return spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake).With(set...)}, script), fake
+	return res, fake
 }
 
 const jobDir = `job=$(echo "$CHECKMUXER_STATE_DIR"/*); `
@@ -43,7 +49,7 @@ func TestEndWarnsOfEachJournalLineItCantRead(t *testing.T) {
 	wantExit(t, res, 0)
 
 	if n := strings.Count(res.Stderr, "journal.jsonl line "); n != 2 {
-		t.Errorf("stdout = %q, want end to warn of both lines", res.Stdout)
+		t.Errorf("stderr = %q, want end to warn of both lines", res.Stderr)
 	}
 }
 
@@ -198,7 +204,8 @@ func TestFifoAfterTheCollectorDiedSendsOutputToTheJobLog(t *testing.T) {
 				checkmuxer begin --fifo d
 				`+jobDir+`pid=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$job/journal.jsonl")
 				kill -`+tt.signal+` "$pid"
-				while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done
+				# A zombie, not yet reaped, has exited too.
+				while ps -o stat= -p "$pid" | grep -qv "^Z"; do sleep 0.05; done
 				checkmuxer fifo d stdout
 				checkmuxer begin --fifo --eval d
 				checkmuxer end d 0
@@ -207,7 +214,8 @@ func TestFifoAfterTheCollectorDiedSendsOutputToTheJobLog(t *testing.T) {
 
 			wantContains(t, "stdout", res.Stdout, "/dev/stdout\n", "trap ")
 			wantContains(t, "stderr", res.Stderr, "only goes to the job log")
-			wantLacks(t, "stdout", res.Stdout, "exec 3>&1", "didn't stop")
+			wantLacks(t, "stdout", res.Stdout, "exec 3>&1")
+			wantLacks(t, "stderr", res.Stderr, "didn't stop")
 
 			if tt.warned != "" {
 				wantContains(t, "stderr", res.Stderr, tt.warned)
@@ -263,7 +271,10 @@ func TestEndWarnsOfACollectorItCantStop(t *testing.T) {
 			t.Parallel()
 
 			if name == "one it may not signal" {
-				skipAsRoot(t)
+				// Else end, and the kill below, would signal it.
+				if !errors.Is(unix.Kill(1, 0), unix.EPERM) {
+					t.Skip("process 1 may be signalled here")
+				}
 			}
 
 			res, fake := shell(t, `
@@ -301,6 +312,7 @@ func TestBeginEvalNamesCheckmuxerByPathUnlessPATHFindsIt(t *testing.T) {
 			}
 
 			res := spec.Run(t, opts, spec.Binary(), "begin", "--fifo", "--eval", "--job-log", "at-end", "d")
+			waitForCollectors(t, env)
 
 			wantExit(t, res, 0)
 			wantContains(t, "stdout", res.Stdout, spec.Binary())

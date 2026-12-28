@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/internal/state"
@@ -58,6 +59,25 @@ func skipAsRoot(t *testing.T) {
 
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores file modes")
+	}
+}
+
+// waitForCollectors waits for the collectors the journal under env names
+// to exit, so none writes into a directory the test is removing.
+func waitForCollectors(t *testing.T, env spec.Env) {
+	t.Helper()
+
+	records, _ := spec.Journal(t, env)
+	deadline := time.Now().Add(spec.DefaultTimeout)
+
+	for _, r := range records {
+		for r.Event == state.EventCollector && r.PID > 1 && r.Host == state.Hostname() && state.ProcessRuns(r.PID) {
+			if time.Now().After(deadline) {
+				t.Fatalf("collector %d still runs", r.PID)
+			}
+
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 }
 

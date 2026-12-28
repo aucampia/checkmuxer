@@ -26,7 +26,9 @@ func TestSetupStopsBeforeRegistering(t *testing.T) {
 	for name, tt := range map[string]struct {
 		args []string
 		env  []string
-		fail *githubfake.Failure
+		// repoCreds gives the repository an app's secret and variables.
+		repoCreds bool
+		fail      *githubfake.Failure
 		// record is the App record to start from.
 		record string
 		want   []string
@@ -62,20 +64,20 @@ func TestSetupStopsBeforeRegistering(t *testing.T) {
 			want: []string{"403"},
 		},
 		"variables that can't be listed": {
-			args: []string{"--repo", spec.UserRepo},
-			env:  []string{"secret", "set"},
-			fail: &githubfake.Failure{Method: http.MethodGet, PathPrefix: "/repos/" + spec.UserRepo + "/actions/variables", Status: http.StatusForbidden},
-			want: []string{"403"},
+			args:      []string{"--repo", spec.UserRepo},
+			repoCreds: true,
+			fail:      &githubfake.Failure{Method: http.MethodGet, PathPrefix: "/repos/" + spec.UserRepo + "/actions/variables", Status: http.StatusForbidden},
+			want:      []string{"403"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			w := spec.NewAppWorld(t, spec.WorldOptions{})
-			if len(tt.env) > 0 && tt.env[0] == "secret" {
+			w.Env = w.Env.With(tt.env...)
+
+			if tt.repoCreds {
 				w.SetRepoCreds(t, spec.UserRepo, 9, "other", "Iv23other", w.Keys[2])
-			} else {
-				w.Env = w.Env.With(tt.env...)
 			}
 
 			if tt.record != "" {
@@ -194,12 +196,12 @@ func TestSetupSaysTheKeyIsLostWhenItCantWriteItAfterAFailedInstall(t *testing.T)
 	reg.Register(t)
 	reg.Proc.WaitForStdout(t, installMsg)
 
-	if err := os.Chmod(w.DataDir(), 0o500); err != nil { //nolint:gosec // A directory, read-only.
+	if err := os.Chmod(w.DataDir(), 0o500); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		if err := os.Chmod(w.DataDir(), 0o700); err != nil { //nolint:gosec // A directory again.
+		if err := os.Chmod(w.DataDir(), 0o700); err != nil {
 			t.Error(err)
 		}
 	})
