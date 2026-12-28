@@ -73,6 +73,11 @@
             "automerge": true,
             "automergeStrategy": "squash",
             "platformAutomerge": true,
+            // Without a body of its own, GitHub gives an automerged commit the PR
+            // description, release notes and all, as it still does when Renovate
+            // merges a PR itself. Lock file maintenance has no depName, pinning a
+            // digest no displayFrom, and a line repeating the one before it is dropped.
+            "commitBody": "{{#each upgrades}}{{#if depName}}{{#unless (and (equals depName (lookup (lookup ../upgrades (add @index -1)) 'depName')) (equals displayFrom (lookup (lookup ../upgrades (add @index -1)) 'displayFrom')) (equals displayTo (lookup (lookup ../upgrades (add @index -1)) 'displayTo')))}}{{{depName}}}: {{#if displayFrom}}{{{displayFrom}}} -> {{/if}}{{#if isReplacement}}{{{newName}}} {{/if}}{{{displayTo}}}\n{{/unless}}{{else}}lock file maintenance: {{{packageFile}}}\n{{/if}}{{/each}}",
             // Use "behind-base-branch" where a ruleset needs PRs to be up to
             // date with the default branch.
             "rebaseWhen": "conflicted",
