@@ -69,10 +69,56 @@ func TestHoldInterruptsTellsARepeatFromTheSamePress(t *testing.T) {
 	}
 }
 
+// A hangup counts for neither of the two interrupts that abort: it takes one
+// to be the first and another to abort.
+func TestHoldInterruptsDoesNotCountAHangup(t *testing.T) {
+	// Keeps a signal that comes late from killing the tests.
+	late := make(chan os.Signal, 8)
+	signal.Notify(late, os.Interrupt, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(late) })
+
+	stderr := make(written, 8)
+	s := &appSession{env: &Env{Stderr: stderr}}
+	aborted := make(chan struct{})
+	done := s.holdInterruptsFor(0, func() { close(aborted) })
+
+	defer done()
+
+	send(t, syscall.SIGHUP)
+
+	select {
+	case <-stderr:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no warning on the hangup")
+	}
+
+	send(t, syscall.SIGINT)
+
+	select {
+	case <-aborted:
+		t.Fatal("aborted on the first interrupt after a hangup")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	send(t, syscall.SIGINT)
+
+	select {
+	case <-aborted:
+	case <-time.After(10 * time.Second):
+		t.Error("didn't abort on a second interrupt")
+	}
+}
+
 func interrupt(t *testing.T) {
 	t.Helper()
 
-	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+	send(t, syscall.SIGINT)
+}
+
+func send(t *testing.T, sig syscall.Signal) {
+	t.Helper()
+
+	if err := syscall.Kill(os.Getpid(), sig); err != nil {
 		t.Fatal(err)
 	}
 }

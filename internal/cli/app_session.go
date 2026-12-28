@@ -193,8 +193,8 @@ const samePress = 500 * time.Millisecond
 
 // holdInterrupts covers a call that an interrupt mustn't cut short: the
 // first one only says so, and the next one aborts the call. A SIGHUP never
-// aborts it: a closing terminal can send several, and leaves nobody to have
-// meant it. done ends the cover.
+// aborts it, nor counts as the first: a closing terminal can send several,
+// and leaves nobody to have meant it. done ends the cover.
 func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
 	return s.holdInterruptsFor(samePress, abort)
 }
@@ -210,20 +210,28 @@ func (s *appSession) holdInterruptsFor(window time.Duration, abort context.Cance
 	var watching sync.WaitGroup
 
 	watching.Go(func() {
+		// When the first interrupt that someone meant came.
+		var first time.Time
+
 		select {
-		case <-signals:
+		case sig := <-signals:
+			if sig != syscall.SIGHUP {
+				first = time.Now()
+			}
 		case <-stop:
 			return
 		}
-
-		first := time.Now()
 
 		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt again to abort.")
 
 		for {
 			select {
 			case sig := <-signals:
-				if sig != syscall.SIGHUP && time.Since(first) >= window {
+				switch {
+				case sig == syscall.SIGHUP:
+				case first.IsZero():
+					first = time.Now()
+				case time.Since(first) >= window:
 					abort()
 					return
 				}
