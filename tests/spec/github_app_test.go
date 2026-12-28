@@ -430,7 +430,7 @@ func TestGitHubAppEmptyDataDirIsRefused(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "--data-dir is empty")
 }
 
-// A default data directory that goes through a symlink is named in the
+// A default data directory that goes through a symlink, or has a "..", is named in the
 // suggested commands, since the link can lead elsewhere from another
 // directory, as /proc/self/cwd does from each.
 func TestGitHubAppDefaultThroughASymlinkIsNamed(t *testing.T) {
@@ -442,6 +442,7 @@ func TestGitHubAppDefaultThroughASymlinkIsNamed(t *testing.T) {
 		want string // the data directory, relative to the working directory
 	}{
 		{"a symlink", func(work string) string { return filepath.Join(work, "link") }, "target/.local/share/checkmuxer"},
+		{"a .. after a symlink", func(work string) string { return work + "/link/../home" }, "home/.local/share/checkmuxer"},
 		{"the working directory", func(string) string { return "/proc/self/cwd" }, ".local/share/checkmuxer"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

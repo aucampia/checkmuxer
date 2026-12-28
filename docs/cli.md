@@ -158,8 +158,8 @@ with `gh`'s login, and share these rules:
   `--hostname HOST`, wherever the host came from, and with
   `--data-dir DIR`, the data directory as an absolute path, unless that is
   the default, `~/.local/share/checkmuxer` under an absolute `HOME` that
-  isn't, nor goes through, a symlink, and neither `CHECKMUXER_DATA_DIR` nor
-  `XDG_DATA_HOME` is set.
+  isn't, nor goes through, a symlink, and has no `..`, and neither
+  `CHECKMUXER_DATA_DIR` nor `XDG_DATA_HOME` is set.
   A `gh` command it suggests names the host with `--hostname HOST` too.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says

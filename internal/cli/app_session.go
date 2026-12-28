@@ -620,8 +620,11 @@ func (s *appSession) resolveDataDir() error {
 		// Nor is one that goes through a symlink, which can lead
 		// somewhere else when followed from another directory, as
 		// /proc/self/cwd does.
+		// Nor one with a "..", which cleaning away can hide the symlink
+		// before.
 		physDef, err := physicalPath(def)
-		s.dataDirArg = err != nil || abs != physDef || physDef != filepath.Clean(def)
+		s.dataDirArg = err != nil || abs != physDef || physDef != filepath.Clean(def) ||
+			slices.Contains(strings.Split(def, sep), "..")
 	}
 
 	return nil
