@@ -150,15 +150,19 @@ func TestReportFails(t *testing.T) {
 		return path
 	}
 
-	for want, args := range map[string][]string{
-		"no-plan":         {"--plan", filepath.Join(dir, "no-plan"), "--profile", profile},
-		"bad-plan":        {"--plan", written("bad-plan", "{"), "--profile", profile},
-		"bad-yaml":        {"--plan", planPath, "--profile", profile, "--config", written("bad-yaml", "{")},
-		"bad-regexp":      {"--plan", planPath, "--profile", profile, "--config", written("bad-regexp", "exclude:\n  paths: ['(']\n")},
-		"no-profile":      {"--plan", planPath, "--profile", filepath.Join(dir, "no-profile")},
-		"not a directory": {"--plan", planPath, "--profile", profile, "--config", config, "--summary-json", file + "/sum"},
+	for name, tt := range map[string]struct {
+		args  []string
+		cause string
+	}{
+		"no-plan":     {[]string{"--plan", filepath.Join(dir, "no-plan"), "--profile", profile}, "no such file"},
+		"bad-plan":    {[]string{"--plan", written("bad-plan", "{"), "--profile", profile}, "unexpected end of JSON input"},
+		"bad-yaml":    {[]string{"--plan", planPath, "--profile", profile, "--config", written("bad-yaml", "{")}, "yaml:"},
+		"bad-regexp":  {[]string{"--plan", planPath, "--profile", profile, "--config", written("bad-regexp", "exclude:\n  paths: ['(']\n")}, "error parsing regexp"},
+		"no-profile":  {[]string{"--plan", planPath, "--profile", filepath.Join(dir, "no-profile")}, "no such file"},
+		file + "/sum": {[]string{"--plan", planPath, "--profile", profile, "--config", config, "--summary-json", file + "/sum"}, "not a directory"},
 	} {
-		wantError(t, report(args, io.Discard), want)
+		// The summary's error names the file in its way, not the summary.
+		wantError(t, report(tt.args, io.Discard), strings.TrimSuffix(name, "/sum"), tt.cause)
 	}
 
 	// A config that excludes nothing leaves every file in.
