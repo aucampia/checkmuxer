@@ -273,7 +273,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 	}
 
 	if p.key != nil && p.key.Fingerprint != "" && (p.source == sourceFile) {
-		if err := s.verifyKey(p.app, p.key); err != nil {
+		if err := s.verifyInstallKey(p.app, p.key); err != nil {
 			return nil, err
 		}
 
@@ -405,14 +405,8 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 			return err
 		}
 
-		if err := s.verifyKey(p.app, key); err != nil {
-			if errors.Is(err, ghapp.ErrAppGone) {
-				s.appGone = true
-
-				return s.cantInstall(p.app)
-			}
-
-			if errors.Is(err, errKeyUnchecked) {
+		if err := s.verifyInstallKey(p.app, key); err != nil {
+			if s.appGone || errors.Is(err, errKeyUnchecked) {
 				return err
 			}
 
@@ -453,6 +447,19 @@ func (s *appSession) cantInstall(app *ghapp.App) error {
 	}
 
 	return nil
+}
+
+// verifyInstallKey is verifyKey for install, which says what to run when
+// the app is deleted.
+func (s *appSession) verifyInstallKey(app *ghapp.App, key *ghapp.Key) error {
+	err := s.verifyKey(app, key)
+	if errors.Is(err, ghapp.ErrAppGone) {
+		s.appGone = true
+
+		return s.cantInstall(app)
+	}
+
+	return err
 }
 
 // checkInstalled finds whether the app is installed on the repository: as
@@ -901,7 +908,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			return err
 		}
 	case sourceFile:
-		if err := s.verifyKey(app, key); err != nil {
+		if err := s.verifyInstallKey(app, key); err != nil {
 			return err
 		}
 

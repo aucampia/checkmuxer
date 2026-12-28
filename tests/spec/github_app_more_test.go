@@ -385,9 +385,14 @@ func TestGitHubAppInstallRefusesADeletedApp(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --apply")
 	wantNoChanges(t, w)
 
-	res = w.App(t, "install", "--repo", spec.UserSite, "--key-source", "record", "--apply")
-	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --apply")
+	for _, args := range [][]string{
+		{"--key-source", "record"},
+		{"--key-file", w.WriteKey(t, "app.pem", w.Keys[2])},
+	} {
+		res = w.App(t, append([]string{"install", "--repo", spec.UserSite, "--apply"}, args...)...)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --apply")
+	}
 }
 
 func TestGitHubAppKeyListOfAnAppWithNoKeysNamesWhatItCannotRead(t *testing.T) {
