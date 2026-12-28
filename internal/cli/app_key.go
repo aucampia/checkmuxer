@@ -203,7 +203,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 		}
 
 		if unnamed := scan.unnamed(app, c.Key); len(unnamed) > 0 {
-			return fmt.Errorf("the App record says %s holds the key %s, and no %s there says otherwise; run install there again first",
+			return fmt.Errorf("the App record says %s holds the key %s, and no %s there says otherwise; give it a key there first, with install --force and --key-file or --key-source",
 				joinNames(unnamed), c.Key, varFingerprint)
 		}
 
@@ -443,7 +443,7 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 
 		if unnamed := r.scan.unnamed(app, old); len(unnamed) > 0 {
 			return nil, fmt.Errorf("the App record says %s holds the key %s, but no %s there names it, so there is nothing to give a new key to; "+
-				"run install there with the new key", joinNames(unnamed), old, varFingerprint)
+				"give it the new key there, with install --key-file and --force", joinNames(unnamed), old, varFingerprint)
 		}
 
 		return nil, fmt.Errorf("nothing holds the key %s, so there is nothing to give a new key to", old)
