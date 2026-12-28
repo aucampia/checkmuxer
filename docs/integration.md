@@ -27,7 +27,9 @@ All three give the same for both goals:
   findings from SARIF or GitLab Code Quality as annotations when wrapping a
   command.
 
-## Wrapping a command
+## Methods
+
+### Wrapping a command
 
 `checkmuxer run --name NAME -- COMMAND...` runs the command as a check of its
 own. Under GitHub Actions it reports the check when the command starts and
@@ -50,7 +52,7 @@ stdin, under one `run`:
 checkmuxer run --name shellcheck -- bash -Eeuo pipefail -c 'git ls-files "*.sh" | xargs shellcheck --severity=error'
 ```
 
-### Findings
+#### Findings
 
 A tool that writes SARIF to stdout, as zizmor does, is run with
 `--findings-format sarif`. Its findings become annotations on the lines they
@@ -71,14 +73,14 @@ SARIF to code scanning, which needs `security-events: write`, and on a private
 repository GitHub Code Security; without it, the annotations still show in the
 pull request.
 
-### Nesting
+#### Nesting
 
 `run` inside another `run`, such as a `validate` task wrapped in a check that
 calls wrapped subtasks, reports both: the outer check covers the whole run,
 and each inner one its own step. Only the leaves are usually wanted, so only
 the leaves should be wrapped.
 
-### Benefits and drawbacks
+#### Benefits and drawbacks
 
 - **Benefits**: the simplest method, one prefix per command, which can be
   made conditional on `GITHUB_ACTIONS`; the check's name can come from the
@@ -87,7 +89,7 @@ the leaves should be wrapped.
   shell of its own, and several commands as one check need one of the other
   methods; a wrapped command that calls wrapped commands reports both.
 
-## Bracketing commands
+### Bracketing commands
 
 `checkmuxer begin NAME` and `checkmuxer end NAME EXIT_CODE` bracket any
 number of commands as one check. The `end` has to run after a failing command
@@ -150,7 +152,7 @@ output instead. `--job-log live` or `--job-log at-end` chooses either.
   a subshell, so variables it sets are lost; through the FIFOs, stdout and
   stderr keep their order only as checkmuxer reads them.
 
-## Redirecting a script
+### Redirecting a script
 
 A script that is one check can point its own stdout and stderr at the FIFOs
 once, for the rest of the script, rather than on each command. After
