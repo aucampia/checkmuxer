@@ -101,13 +101,18 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 			where = ", stored in key store " + app.KeyStore
 		}
 
-		held := "held by nothing"
-		if len(k.Holders) > 0 {
+		// A repository that can't be read may hold it, recorded or not.
+		var held string
+
+		switch {
+		case len(scan.unreadable) == 0 && len(gh) == 0:
+			held = "held by nothing"
+		case len(scan.unreadable) == 0:
 			held = "held by " + joinNames(gh)
-			if len(unknown) > 0 {
-				held += ", maybe by " + joinNames(unknown) + " (can't be read)"
-				s.warnf("can't read %s, which may hold the key %s", scan.reasons(unknown), fp)
-			}
+		case len(gh) == 0:
+			held = "maybe held by " + joinNames(scan.unreadable) + " (can't be read)"
+		default:
+			held = "held by " + joinNames(gh) + ", maybe by " + joinNames(scan.unreadable) + " (can't be read)"
 		}
 
 		// Recomputed from this scan, so a key GitHub shows held again is no
@@ -121,6 +126,10 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 		}
 
 		s.sayf("  %s%s, %s", s.bold(fp), where, held)
+	}
+
+	if len(scan.unreadable) > 0 {
+		s.warnf("can't read %s, which may hold any of these keys", scan.reasons(scan.unreadable))
 	}
 
 	s.sayf("\nGitHub lists the app's keys by the same fingerprint on %s; one listed there and not here is held by nothing checkmuxer knows of.", s.notice(settings))

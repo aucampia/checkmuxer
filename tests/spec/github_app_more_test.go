@@ -187,6 +187,20 @@ func TestGitHubAppKeyRotateDoesNotSayNothingHoldsAKeyARepositoryItCannotReadMayH
 	wantNoChanges(t, w)
 }
 
+func TestGitHubAppKeyListDoesNotSayNothingHoldsAKeyARepositoryItCannotReadMayHold(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "maybe held by "+spec.UserSite)
+	wantLacks(t, "stdout", res.Stdout, "held by nothing,")
+	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403")
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {
