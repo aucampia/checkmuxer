@@ -219,3 +219,25 @@ func TestGitHubAppDoesntOrphanAKeyARecordedHolderMayStillHave(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.UserSite)
 }
+
+// An unreadable holder that the record gives the new key keeps it there.
+func TestGitHubAppKeyRotateKeepsAnUnreadableHolderOfTheNewKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo, spec.UserSite)
+	newFP := spec.Fingerprint(t, w.Keys[2])
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "file", w.UserKeyFile(),
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true, Holders: []string{spec.UserRepo}},
+		spec.KeyRecord{FP: newFP, Holders: []string{spec.UserSite}}))
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Unreadable(spec.UserSite)
+
+	wantExit(t, w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 0)
+
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == newFP && !slices.Contains(k.Holders, spec.UserSite) {
+			t.Errorf("the new key's holders are %v", k.Holders)
+		}
+	}
+}

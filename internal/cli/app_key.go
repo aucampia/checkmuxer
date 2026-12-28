@@ -645,14 +645,26 @@ func (s *appSession) recordRotation(r *rotation, stored bool) {
 	holders := slices.Concat(r.done, r.given)
 	slices.SortFunc(holders, holderOrder)
 
+	keep := r.keep
+
 	if r.key.Fingerprint != "" {
 		nk := app.EnsureKey(r.key.Fingerprint)
+
+		// One that can't be read now keeps the new key the record gave it.
+		for _, h := range r.scan.unreadable {
+			if holds(app, r.key.Fingerprint, h) {
+				holders = append(holders, h)
+				keep = slices.DeleteFunc(slices.Clone(keep), func(k string) bool { return strings.EqualFold(k, h) })
+			}
+		}
+
+		slices.SortFunc(holders, holderOrder)
 		nk.Holders = holders
 		// The new key may be the stored one already.
 		nk.Stored = nk.Stored || stored
 	}
 
-	app.EnsureKey(r.old).Holders = r.keep
+	app.EnsureKey(r.old).Holders = keep
 }
 
 // restoreIdentity gives a holder the variables naming the app that it
