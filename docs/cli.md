@@ -456,6 +456,10 @@ that is the stored one. A repository also needs the variables naming the app
 for this. For an organization's secret that the record says holds another
 key, `auto` stops and asks for `--key-file`.
 
+With `--key-source new`, a failure after the key is downloaded prints the
+command that finishes with it, with `--key-file`, since running the same
+command again would ask for another key.
+
 `--force` isn't needed for a key the repository holds already, by
 fingerprint. With the organization's secret, a secret or variable visible to
 all repositories, or to private ones for a private repository, is left as it

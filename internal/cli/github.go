@@ -228,7 +228,7 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 	}
 
 	return fmt.Errorf("%s has its own %s already, with the key %s; setup won't write over it: run create, then install --force",
-		repo, secretKey, orDash(vars.value[varFingerprint]))
+		repo, secretKey, orDash(namedKey(vars.value)))
 }
 
 // setupInstallFailed keeps the key when the install fails after the app is
