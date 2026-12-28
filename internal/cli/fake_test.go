@@ -161,25 +161,25 @@ func (w *signalOnWrite) Write(p []byte) (int, error) {
 	return w.Builder.Write(p)
 }
 
-// catchSignals keeps the signals a test sends from killing the tests when the
-// code under test doesn't catch them.
-func catchSignals(t *testing.T) {
+// catchSIGTERM keeps the SIGTERM a test sends from killing the tests when the
+// code under test doesn't catch it.
+func catchSIGTERM(t *testing.T) {
 	t.Helper()
 
 	absorbed := make(chan os.Signal, 1)
-	signal.Notify(absorbed, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(absorbed, syscall.SIGTERM)
 	t.Cleanup(func() { signal.Stop(absorbed) })
 }
 
 // It sends signals to the test process, so it doesn't run in parallel.
 func TestFakeRunPassesOnOnlySIGTERM(t *testing.T) {
-	catchSignals(t)
+	catchSIGTERM(t)
 
 	var stdout strings.Builder
 
-	// The terminal gives the command its own SIGINT.
+	// The terminal gives the command its own SIGINT and SIGHUP.
 	code, stderr := fakeMain(&stdout, "run", "--no-finalize", "--no-report", "--", "sh", "-c",
-		`trap 'echo term; exit 7' TERM; trap 'exit 8' INT; kill -INT $PPID; kill -TERM $PPID; i=0; while [ $i -lt 3000 ]; do /bin/sleep 0.01; i=$((i+1)); done; exit 9`)
+		`trap 'echo term; exit 7' TERM; trap 'exit 8' INT HUP; kill -INT $PPID; kill -HUP $PPID; kill -TERM $PPID; i=0; while [ $i -lt 3000 ]; do /bin/sleep 0.01; i=$((i+1)); done; exit 9`)
 	if code != 7 || stdout.String() != "term\n" {
 		t.Errorf("exit %d, stdout %q:\n%s", code, stdout.String(), stderr)
 	}
@@ -187,7 +187,7 @@ func TestFakeRunPassesOnOnlySIGTERM(t *testing.T) {
 
 // It sends signals to the test process, so it doesn't run in parallel.
 func TestFakeRunKeepsASIGTERMThatFollowsASIGINT(t *testing.T) {
-	catchSignals(t)
+	catchSIGTERM(t)
 
 	// Under Actions, run writes to stdout once it catches signals and before
 	// it starts the command, so neither signal has been taken off yet.
@@ -242,7 +242,7 @@ func TestFakeServeStopsOnAnEnvFileItCannotWrite(t *testing.T) {
 
 // It sends signals to the test process, so it doesn't run in parallel.
 func TestFakeServeWithoutAnEnvFile(t *testing.T) {
-	catchSignals(t)
+	catchSIGTERM(t)
 
 	// The SIGTERM arrives as soon as serve prints the environment.
 	stdout := &signalOnWrite{t: t, signals: []syscall.Signal{syscall.SIGTERM}}
