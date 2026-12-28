@@ -635,19 +635,12 @@ func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) 
 		s.warnf("can't read %s, which may keep credentials of the app", scan.reasons(scan.unreadable))
 	}
 
-	var own []string
-
-	for holder, vars := range scan.vars {
-		if holder != org && (vars[varClientID] == app.ClientID || vars[varSlug] == app.Slug) {
-			own = append(own, holder)
-		}
-	}
+	own := slices.DeleteFunc(scan.allHolders(app), func(h string) bool { return strings.EqualFold(h, org) })
 
 	if len(own) == 0 {
 		return
 	}
 
-	slices.Sort(own)
 	s.sayf("These repositories keep credentials of their own; take them away with uninstall --repo:\n")
 
 	for _, r := range own {

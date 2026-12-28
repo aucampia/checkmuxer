@@ -542,6 +542,28 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 	return out
 }
 
+// allHolders lists those appHolders and recordedSecretOnly find for the app
+// and its recorded keys.
+func (h *holderScan) allHolders(app *ghapp.App) []string {
+	fps := make([]string, 0, len(app.Keys))
+	for _, k := range app.Keys {
+		fps = append(fps, k.Fingerprint)
+	}
+
+	out := h.appHolders(app, fps)
+
+	// One with the secret and only some of the variables is in both.
+	for _, holder := range h.recordedSecretOnly(app) {
+		if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, holder) }) {
+			out = append(out, holder)
+		}
+	}
+
+	slices.SortFunc(out, holderOrder)
+
+	return out
+}
+
 // recordedSecretOnly lists those in secretOnly, named as vars names them,
 // or else as the App record does, which may differ in case.
 func (h *holderScan) recordedSecretOnly(app *ghapp.App) []string {
