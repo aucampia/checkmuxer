@@ -649,7 +649,11 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 	}
 
 	err := fmt.Errorf("not every holder of the key %s has the new key %s, so the old key stays in use", r.old, r.key.Fingerprint)
-	if len(failed) == 0 && len(staleFP) == 0 {
+	switch {
+	case len(failed) > 0:
+	case len(staleFP) > 0:
+		err = fmt.Errorf("%s's %s still names the old key %s, so the rotation isn't finished", joinNames(staleFP), varFingerprint, r.old)
+	default:
 		err = fmt.Errorf("%s still lacks a variable naming the app, so the rotation isn't finished", joinNames(unrestored))
 	}
 
