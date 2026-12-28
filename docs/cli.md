@@ -16,10 +16,10 @@ and subcommands, and exit 0. Every command takes `-h` or `--help`, and
   `never` win over the environment. [`output.md`](output.md) says what is
   coloured.
 
-[`usage.md`](usage.md) shows how checkmuxer is wired into a workflow and into
-go-task, make, mise tasks, npm scripts, shell scripts, Python, and Maven and
-Gradle builds. When it reports to GitHub, and the environment it reads, is in
-[`reporting.md`](reporting.md).
+[`integration.md`](integration.md) has how a tool's steps reach
+checkmuxer, and [`tools/`](tools/README.md) how to use it with each tool.
+When it reports to GitHub, the environment it reads, and how it is wired into
+a workflow, is in [`reporting.md`](reporting.md).
 
 ## run
 

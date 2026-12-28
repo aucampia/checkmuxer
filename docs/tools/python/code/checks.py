@@ -1,0 +1,171 @@
+# The code docs/tools/python.md shows, between its snippet markers. See
+# tasks/doc-examples.yml to run it.
+# begin-snippet: wrap
+import subprocess
+
+type Command = list[str]
+
+CHECKS: dict[str, Command] = {
+    "lint": ["ruff", "check", "."],
+    "typecheck": ["mypy", "src"],
+    "test": ["pytest", "tests"],
+}
+
+
+def run_check(name: str, command: Command) -> int:
+    return subprocess.run(["checkmuxer", "run", "--name", name, "--", *command], check=False).returncode
+
+
+def run_checks() -> bool:
+    failed = False
+    for name, command in CHECKS.items():
+        failed |= run_check(name, command) != 0
+    return failed
+# end-snippet
+
+
+# begin-snippet: bracket-helpers
+import contextlib
+import functools
+import logging
+import os
+import signal
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
+from types import FrameType
+
+type Check[**P] = Callable[[Callable[P, None]], Callable[P, int]]
+
+
+@contextlib.contextmanager
+def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
+    """Point file descriptors 1 and 2 at the given ones, so the output of the
+    function and of the commands it runs goes there, logging included."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved = os.dup(1), os.dup(2)
+    os.dup2(stdout, 1)
+    os.dup2(stderr, 2)
+    try:
+        yield
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.dup2(saved[0], 1)
+        os.dup2(saved[1], 2)
+        for fd in saved:
+            os.close(fd)
+
+
+@contextlib.contextmanager
+def exiting_on_signals() -> Iterator[None]:
+    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, as the bash
+    examples' traps do, so a cancelled run ends the check."""
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        raise SystemExit(128 + signum)
+
+    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, original in previous.items():
+            signal.signal(number, original)
+
+
+def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractContextManager[None]]) -> Check[P]:
+    """Run the function as a check: `begin` it, run it with its output in
+    `streams`, and `end` it with the exit code the function ended with."""
+
+    def decorator(func: Callable[P, None]) -> Callable[P, int]:
+        @functools.wraps(func)
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> int:
+            subprocess.run(["checkmuxer", *begin, name], check=True)
+            exit_code = 1
+            try:
+                with exiting_on_signals(), streams(name):
+                    try:
+                        func(*args, **kwargs)
+                        exit_code = 0
+                    except subprocess.CalledProcessError as error:
+                        exit_code = error.returncode if error.returncode > 0 else 128 - error.returncode
+                    except Exception:
+                        logging.exception("%s failed", name)
+            except KeyboardInterrupt:
+                exit_code = 130
+                raise
+            except SystemExit as error:
+                exit_code = 0 if error.code is None else error.code % 256 if isinstance(error.code, int) else 1
+                raise
+            finally:
+                subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
+            return exit_code
+
+        return wrapper
+
+    return decorator
+# end-snippet
+
+
+# begin-snippet: bracket-tee
+@contextlib.contextmanager
+def tee_streams(name: str) -> Iterator[None]:
+    with subprocess.Popen(["checkmuxer", "tee", name], stdin=subprocess.PIPE) as tee:
+        if tee.stdin is None:
+            raise RuntimeError("checkmuxer tee has no stdin")
+        with tee.stdin, redirected_fds(tee.stdin.fileno(), tee.stdin.fileno()):
+            yield
+
+
+def bracketed[**P](name: str) -> Check[P]:
+    return checked(name, ["begin"], tee_streams)
+
+
+@bracketed("docs-tee")
+def docs_tee() -> None:
+    logging.info("building the docs")
+    subprocess.run(["uv", "sync", "--group", "docs"], check=True)
+    subprocess.run(["sphinx-build", "-W", "-b", "html", "docs", "build/html"], check=True)
+# end-snippet
+
+
+# begin-snippet: redirect
+from pathlib import Path
+
+
+def fifo_path(name: str, stream: str) -> Path:
+    result = subprocess.run(["checkmuxer", "fifo", name, stream], check=True, capture_output=True, text=True)
+    return Path(result.stdout.strip())
+
+
+@contextlib.contextmanager
+def fifo_streams(name: str) -> Iterator[None]:
+    with fifo_path(name, "stdout").open("a") as stdout, fifo_path(name, "stderr").open("a") as stderr:
+        with redirected_fds(stdout.fileno(), stderr.fileno()):
+            yield
+
+
+def redirected[**P](name: str) -> Check[P]:
+    return checked(name, ["begin", "--fifo"], fifo_streams)
+
+
+@redirected("docs-fifo")
+def docs_fifo() -> None:
+    logging.info("building the docs")
+    subprocess.run(["uv", "sync", "--group", "docs"], check=True)
+    subprocess.run(["sphinx-build", "-W", "-b", "html", "docs", "build/html"], check=True)
+# end-snippet
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+    failed = run_checks()
+    failed |= docs_tee() != 0
+    failed |= docs_fifo() != 0
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

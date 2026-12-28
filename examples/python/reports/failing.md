@@ -1,10 +1,10 @@
-# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build python3 checks.py`
+# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build ./checks.py`
 
-What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build python3 checks.py` ran in
+What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build ./checks.py` ran in
 `examples/python`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 1, and made 8 check runs: ✅ 5 success, ❌ 3 failure.
+The command exited with code 1, and made 7 check runs: ✅ 5 success, ❌ 2 failure.
 
 ## ❌ docs
 
@@ -26,31 +26,7 @@ Exit code 1 after [duration].
 `output.text`:
 
 ```
-uv sync --group docs: done
-sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
-```
-
-
-## ❌ docs-eval
-
-- `id`: *set*
-- `name`: `docs-eval`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: failure
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: docs-eval: failure
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 1 after [duration].
-
-`output.text`:
-
-```
+INFO:root:building the docs
 uv sync --group docs: done
 sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
 ```
@@ -76,6 +52,7 @@ Exit code 1 after [duration].
 `output.text`:
 
 ```
+INFO:root:building the docs
 uv sync --group docs: done
 sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
 ```
@@ -213,6 +190,5 @@ level down.
 - ✅ [test-integration](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test-unit](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [typecheck](https://github.com/octo/example/runs/[id]): success in [duration]
-- ❌ [docs-eval](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs-fifo](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs](https://github.com/octo/example/runs/[id]): failure in [duration]

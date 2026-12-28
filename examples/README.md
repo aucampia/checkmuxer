@@ -9,9 +9,10 @@ each holds:
 - [`make/`](make/): `Makefile`, for GNU make
 - [`mise/`](mise/): `mise.toml`
 - [`npm/`](npm/): `package.json`, with `npm-run-all2` to run every script
-- [`shell/`](shell/): `checks.sh`, a POSIX shell script with a function for
-  each check
-- [`python/`](python/): `checks.py`, a Python runner
+- [`bash/`](bash/): `checks.sh`, a bash script with a function for each
+  check
+- [`python/`](python/): `checks.py`, a Python runner that uv runs as a
+  script
 
 The last two build a real Java project, and differ from the others (see
 [Maven and Gradle](#maven-and-gradle)):
@@ -23,7 +24,7 @@ The last two build a real Java project, and differ from the others (see
 
 Each example's `validate`, or its script run without arguments, but for Maven's
 and Gradle's, makes the same eight checks, with the same names, running the same
-commands:
+commands, except Python's, which makes seven, without `docs-eval`:
 
 - **`lint`**: `ruff check .`, one command, the simplest case.
 - **`typecheck`**: `mypy src`, likewise.
@@ -31,7 +32,7 @@ commands:
   `pytest tests/integration`, two checks from one task, which shows naming
   each command.
 - **`shellcheck`**: `git ls-files '*.sh' | xargs shellcheck`, a pipeline,
-  which a command prefix can't wrap, so it runs as one check through `sh`.
+  which a command prefix can't wrap, so it runs as one check through `bash`.
 - **`docs`**: `uv sync --group docs`, then a strict Sphinx HTML build, then
   its doctests, three commands as one check, with their output piped into
   `checkmuxer tee`.
@@ -39,18 +40,21 @@ commands:
   into the FIFOs `checkmuxer begin --fifo` opens, which keeps stdout and
   stderr apart and needs no pipe.
 - **`docs-eval`**: the same again, set up in one line with
-  `eval "$(checkmuxer begin --fifo --eval NAME)"`.
+  `eval "$(checkmuxer begin --fifo --eval NAME)"`. Python redirects in
+  process instead, so it has none.
 
 So `reports/passing.md` is the same in every example but for its first
 lines, which name the command run and its exit code, and so is
-`reports/failing.md`, where `sphinx-build` fails and so the three docs checks
-fail. Where a tool can't express something directly, the example does it the
-nearest way it can, such as handing a script to `sh`, and
-[`docs/usage.md`](../docs/usage.md) explains each.
+`reports/failing.md`, where `sphinx-build` fails and so the docs checks
+fail. Python's also hold the `INFO:root:building the docs` line that its docs
+checks log. Where a tool can't express something directly, the example does it
+the nearest way it can, such as handing a script to `bash`, and its page in
+[`docs/tools/`](../docs/tools/README.md) explains each.
 
 They do no real work. The tools they call, such as `ruff`, `uv` and
 `sphinx-build`, are the fake script [`bin/fake-tool`](bin/fake-tool), linked
-under each tool's name, which prints something like the real tool would.
+under each tool's name, which prints something like the real tool would;
+only `uv run`, which runs the Python example, goes to the real uv.
 Naming tools in `CHECKMUXER_EXAMPLE_FAIL`, separated by commas, makes them
 fail, to show failing checks, and naming them in `CHECKMUXER_EXAMPLE_SLOW`
 makes them take a minute, to show a cancelled run. `task examples` runs
@@ -137,8 +141,9 @@ runs then show on that commit.
 ## Each example
 
 Each runs the same way with `local` in place of `gha`, and
-`CHECKMUXER_EXAMPLE_FAIL=sphinx-build` fails the three docs checks, apart
-from Maven and Gradle, which `failing.patch` breaks instead.
+`CHECKMUXER_EXAMPLE_FAIL=sphinx-build` fails the docs checks, apart
+from Maven and Gradle, which `failing.patch` breaks instead. Each tool's page
+in [`docs/tools/`](../docs/tools/README.md) says how its example works.
 
 go-task, all checks in parallel, then one at a time, then one task:
 
@@ -171,18 +176,18 @@ task example:npm:gha:exec -- npm test -s
 task example:npm:gha:exec -- npm run -s docs-eval
 ```
 
-shell, with every check a function in `checks.sh`, which runs them all or
+bash, with every check a function in `checks.sh`, which runs them all or
 those named:
 
 ```sh
-task example:shell:gha:exec -- ./checks.sh
-task example:shell:gha:exec -- ./checks.sh lint docs-fifo
+task example:bash:gha:exec -- ./checks.sh
+task example:bash:gha:exec -- ./checks.sh lint docs-fifo
 ```
 
-Python:
+Python, through uv, which the fake `uv` hands `uv run` to:
 
 ```sh
-task example:python:gha:exec -- python3 checks.py
+task example:python:gha:exec -- ./checks.py
 ```
 
 Maven and Gradle, all the steps or those named:

@@ -1,0 +1,46 @@
+# The code docs/tools/mise.md shows, between its snippet markers. See
+# tasks/doc-examples.yml to run it.
+
+[tasks.all]
+description = "Run every task here, in parallel"
+depends = ["validate", "docs-tee", "docs-eval"]
+
+# begin-snippet: wrap
+[tasks.validate]
+depends = ["lint", "test"]
+
+[tasks.lint]
+run = "checkmuxer run -- ruff check ."
+
+[tasks.test]
+run = [
+  "checkmuxer run --name test-unit -- pytest tests/unit",
+  "checkmuxer run --name test-integration -- pytest tests/integration",
+]
+# end-snippet
+
+# begin-snippet: bracket-tee
+[tasks.docs-tee]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+checkmuxer begin docs-tee
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'checkmuxer end docs-tee "$?"' EXIT
+uv sync --group docs 2>&1 | checkmuxer tee docs-tee
+sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee
+"""
+# end-snippet
+
+# begin-snippet: redirect
+[tasks.docs-eval]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+eval "$(checkmuxer begin --fifo --eval docs-eval)"
+uv sync --group docs
+sphinx-build -W -b html docs build/html
+"""
+# end-snippet

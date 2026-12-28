@@ -1,0 +1,83 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+# The code docs/tools/go-task.md shows, between its snippet markers. See
+# tasks/doc-examples.yml to run it.
+# begin-snippet: wrap
+version: '3'
+
+set: [errexit, nounset, pipefail]
+
+vars:
+  CM: checkmuxer run --name {{shellQuote .TASK}} --
+
+tasks:
+  validate:
+    desc: Run the checks in parallel
+    deps: [lint, test]
+  lint:
+    desc: Lint
+    cmds:
+      - '{{.CM}} ruff check .'
+  test:
+    desc: Run the unit and integration tests, as a check each
+    cmds:
+      - checkmuxer run --name test-unit -- pytest tests/unit
+      - checkmuxer run --name test-integration -- pytest tests/integration
+  # end-snippet
+
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  all:
+    desc: Run every task here, in parallel
+    deps: [validate, shellcheck, docs-tee, docs-fifo, docs-eval]
+
+  # begin-snippet: pipeline
+  shellcheck:
+    desc: Check the shell scripts, a pipeline as one check
+    cmds:
+      - |
+        {{.CM}} bash <<'SCRIPT'
+        set -Eeuo pipefail
+        git ls-files '*.sh' | xargs shellcheck --severity=error
+        SCRIPT
+  # end-snippet
+
+  # begin-snippet: bracket-tee
+  docs-tee:
+    desc: Build the docs, the commands piped into checkmuxer tee
+    vars:
+      TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
+    cmds:
+      - checkmuxer begin {{shellQuote .TASK}}
+      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+      - uv sync --group docs {{.TEE}}
+      - sphinx-build -W -b html docs build/html {{.TEE}}
+  # end-snippet
+
+  # begin-snippet: bracket-fifo
+  docs-fifo:
+    desc: Build the docs, each command redirected into the FIFOs
+    vars:
+      IO: >-
+        >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
+    cmds:
+      - checkmuxer begin --fifo {{shellQuote .TASK}}
+      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+      - uv sync --group docs {{.IO}}
+      - sphinx-build -W -b html docs build/html {{.IO}}
+  # end-snippet
+
+  # begin-snippet: redirect
+  docs-eval:
+    desc: Build the docs, the whole script redirected into the FIFOs
+    cmds:
+      - |
+        bash <<'SCRIPT'
+        set -Eeuo pipefail
+        eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
+        uv sync --group docs
+        sphinx-build -W -b html docs build/html
+        SCRIPT
+  # end-snippet

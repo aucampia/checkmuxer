@@ -1,10 +1,10 @@
-# Check runs for `python3 checks.py`
+# Check runs for `./checks.py`
 
-What checkmuxer reported to the fake GitHub API while `python3 checks.py` ran in
+What checkmuxer reported to the fake GitHub API while `./checks.py` ran in
 `examples/python`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 0, and made 8 check runs: ✅ 8 success.
+The command exited with code 0, and made 7 check runs: ✅ 7 success.
 
 ## ✅ docs
 
@@ -26,32 +26,7 @@ Exit code 0 after [duration].
 `output.text`:
 
 ```
-uv sync --group docs: done
-sphinx-build -W -b html docs build/html: all checks passed
-sphinx-build -b doctest docs build/doctest: all checks passed
-```
-
-
-## ✅ docs-eval
-
-- `id`: *set*
-- `name`: `docs-eval`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: success
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: docs-eval: success
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 0 after [duration].
-
-`output.text`:
-
-```
+INFO:root:building the docs
 uv sync --group docs: done
 sphinx-build -W -b html docs build/html: all checks passed
 sphinx-build -b doctest docs build/doctest: all checks passed
@@ -78,6 +53,7 @@ Exit code 0 after [duration].
 `output.text`:
 
 ```
+INFO:root:building the docs
 uv sync --group docs: done
 sphinx-build -W -b html docs build/html: all checks passed
 sphinx-build -b doctest docs build/doctest: all checks passed
@@ -211,7 +187,6 @@ level down.
 
 ### Checks
 
-- ✅ [docs-eval](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [docs-fifo](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [docs](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [lint](https://github.com/octo/example/runs/[id]): success in [duration]

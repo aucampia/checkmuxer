@@ -1,17 +1,44 @@
 # checkmuxer
 
-Splits one monolithic CI job into fine-grained GitHub checks: it runs each step
-of a Taskfile, script or other runner as its own check run, uploads SARIF to
-code scanning, and closes out the checks a cancelled job leaves behind.
+Splits one monolithic CI job into fine-grained GitHub checks: it reports each
+step of a Taskfile, a script, a build tool or any other tool that runs steps
+as its own check run, uploads SARIF to code scanning, and closes out the checks
+a cancelled job leaves behind.
 
 ## Why
 
-One job that runs `task validate` is quick to set up and cheap to run, but a
-PR shows it as one check: a failure says only that something failed, and
-branch protection can't require one tool's check without the others. One job
-per tool fixes that at the cost of a runner, a checkout and a tool install
-each. checkmuxer keeps the one job and reports each step inside it as its own
-check run.
+Validation that runs in CI should run locally too, so it is best written in a
+tool that runs anywhere, such as a Taskfile, a makefile, a script or a build
+tool, which CI then runs as it is. But a job that runs `task validate` shows
+on a PR as one check: a failure says only that something failed, without the
+detail each step would have had as a step or job of its own in GitHub
+Actions, and branch protection can't require one tool's check without the
+others. Writing the pipeline in GitHub Actions instead gets that detail, but
+the pipeline then runs only in CI, and one job per tool costs a runner, a
+checkout and a tool install each. checkmuxer keeps the best of both: the
+validation stays in the tool and runs the same locally and in CI, while in CI
+the one job reports each step inside it as its own check run, with as much
+detail as GitHub Actions would have given it.
+
+## Goals
+
+In order, so that a later goal gives way to an earlier one:
+
+- **Each step passes or fails as its own check**: the main goal. A tool's
+  run reports each of its steps as a check of its own, passing or failing as
+  the step did, in parallel runs too.
+- **Each check's details and output**: a secondary goal. Each check also
+  shows its failure's details and its own output. Where a tool makes that
+  possible only roughly, a way of integrating that gets each check's status
+  right is still enough.
+- **The build stays standard**: whatever hooks checkmuxer into a tool is
+  opt-in from the command line, and the build works without checkmuxer.
+- **Generic over tool-specific**: each way of integrating works for any tool
+  that produces its kind of input, and a tool is a preset of it rather than a
+  special case. Flags cover what a preset doesn't, without a config file.
+
+[`docs/integration.md`](docs/integration.md) has how a tool's steps reach
+checkmuxer, and what that gives for the first two goals.
 
 ## Commands
 
@@ -30,13 +57,15 @@ The details are in these docs:
 - [`docs/cli.md`](docs/cli.md): the command line, and what each command does.
 - [`docs/output.md`](docs/output.md): the result line and colour.
 - [`docs/reporting.md`](docs/reporting.md): when checkmuxer reports to GitHub,
-  and the environment it reads.
+  the environment it reads, and wiring it into a workflow.
 - [`docs/state.md`](docs/state.md): the journal, sessions and each command's
   case.
 - [`docs/github-app.md`](docs/github-app.md): what the `github app` commands
   rely on GitHub for, and why they behave as they do.
-- [`docs/usage.md`](docs/usage.md): wiring it into a workflow and into each
-  runner.
+- [`docs/integration.md`](docs/integration.md): how a tool's steps reach
+  checkmuxer.
+- [`docs/tools/README.md`](docs/tools/README.md): how to use it with each
+  tool, and its example.
 - [`docs/decisions.md`](docs/decisions.md): settled design decisions.
 
 ## State

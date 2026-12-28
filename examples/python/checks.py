@@ -1,80 +1,160 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.14"
+# dependencies = []
+# ///
 """Every way of using checkmuxer from a Python runner. See ../README.md."""
 
+import contextlib
+import functools
+import logging
+import os
+import signal
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
+from pathlib import Path
+from types import FrameType
 
-DOCS = [
-    ["uv", "sync", "--group", "docs"],
-    ["sphinx-build", "-W", "-b", "html", "docs", "build/html"],
-    ["sphinx-build", "-b", "doctest", "docs", "build/doctest"],
-]
+type Command = list[str]
+type Check[**P] = Callable[[Callable[P, None]], Callable[P, int]]
 
 
-def checked(name: str, command: list[str]) -> list[str]:
+def checked(name: str, command: Command) -> Command:
     return ["checkmuxer", "run", "--name", name, "--", *command]
 
 
-def docs_check() -> int:
-    name = "docs"
-    subprocess.run(["checkmuxer", "begin", name], check=True)
-    tee = subprocess.Popen(["checkmuxer", "tee", name], stdin=subprocess.PIPE)
-    exit_code = 0
+@contextlib.contextmanager
+def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
+    """Point file descriptors 1 and 2 at the given ones, so the output of the
+    function and of the commands it runs goes there, logging included."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved = os.dup(1), os.dup(2)
+    os.dup2(stdout, 1)
+    os.dup2(stderr, 2)
     try:
-        for command in DOCS:
-            exit_code = subprocess.run(command, stdout=tee.stdin, stderr=subprocess.STDOUT).returncode
-            if exit_code != 0:
-                break
-    except KeyboardInterrupt:
-        exit_code = 130
-        raise
+        yield
     finally:
-        tee.stdin.close()
-        tee.wait()
-        subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
-    return exit_code
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.dup2(saved[0], 1)
+        os.dup2(saved[1], 2)
+        for fd in saved:
+            os.close(fd)
 
 
-def fifo_path(name: str, stream: str) -> str:
-    return subprocess.run(["checkmuxer", "fifo", name, stream], check=True, capture_output=True, text=True).stdout.strip()
+@contextlib.contextmanager
+def exiting_on_signals() -> Iterator[None]:
+    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, as the bash
+    examples' traps do, so a cancelled run ends the check."""
 
+    def handler(signum: int, frame: FrameType | None) -> None:
+        raise SystemExit(128 + signum)
 
-def docs_check_fifo() -> int:
-    name = "docs-fifo"
-    subprocess.run(["checkmuxer", "begin", "--fifo", name], check=True)
-    exit_code = 0
+    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGTERM)}
     try:
-        with open(fifo_path(name, "stdout"), "a") as stdout, open(fifo_path(name, "stderr"), "a") as stderr:
-            for command in DOCS:
-                exit_code = subprocess.run(command, stdout=stdout, stderr=stderr).returncode
-                if exit_code != 0:
-                    break
-    except KeyboardInterrupt:
-        exit_code = 130
-        raise
+        yield
     finally:
-        subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
-    return exit_code
+        for number, original in previous.items():
+            signal.signal(number, original)
 
 
-def docs_check_eval() -> int:
-    script = 'eval "$(checkmuxer begin --fifo --eval docs-eval)"\n'
-    script += "".join(" ".join(command) + "\n" for command in DOCS)
-    return subprocess.run(["sh", "-eu", "-c", script]).returncode
+def check[**P](name: str, begin: list[str], streams: Callable[[str], AbstractContextManager[None]]) -> Check[P]:
+    """Run the function as a check: `begin` it, run it with its output in
+    `streams`, and `end` it with the exit code the function ended with."""
+
+    def decorator(func: Callable[P, None]) -> Callable[P, int]:
+        @functools.wraps(func)
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> int:
+            subprocess.run(["checkmuxer", *begin, name], check=True)
+            exit_code = 1
+            try:
+                with exiting_on_signals(), streams(name):
+                    try:
+                        func(*args, **kwargs)
+                        exit_code = 0
+                    except subprocess.CalledProcessError as error:
+                        exit_code = error.returncode if error.returncode > 0 else 128 - error.returncode
+                    except Exception:
+                        logging.exception("%s failed", name)
+            except KeyboardInterrupt:
+                exit_code = 130
+                raise
+            except SystemExit as error:
+                exit_code = 0 if error.code is None else error.code % 256 if isinstance(error.code, int) else 1
+                raise
+            finally:
+                subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
+            return exit_code
+
+        return wrapper
+
+    return decorator
+
+
+@contextlib.contextmanager
+def tee_streams(name: str) -> Iterator[None]:
+    with subprocess.Popen(["checkmuxer", "tee", name], stdin=subprocess.PIPE) as tee:
+        if tee.stdin is None:
+            raise RuntimeError("checkmuxer tee has no stdin")
+        with tee.stdin, redirected_fds(tee.stdin.fileno(), tee.stdin.fileno()):
+            yield
+
+
+def fifo_path(name: str, stream: str) -> Path:
+    result = subprocess.run(["checkmuxer", "fifo", name, stream], check=True, capture_output=True, text=True)
+    return Path(result.stdout.strip())
+
+
+@contextlib.contextmanager
+def fifo_streams(name: str) -> Iterator[None]:
+    with fifo_path(name, "stdout").open("a") as stdout, fifo_path(name, "stderr").open("a") as stderr:
+        with redirected_fds(stdout.fileno(), stderr.fileno()):
+            yield
+
+
+def bracketed[**P](name: str) -> Check[P]:
+    return check(name, ["begin"], tee_streams)
+
+
+def redirected[**P](name: str) -> Check[P]:
+    return check(name, ["begin", "--fifo"], fifo_streams)
+
+
+def build_docs() -> None:
+    logging.info("building the docs")
+    subprocess.run(["uv", "sync", "--group", "docs"], check=True)
+    subprocess.run(["sphinx-build", "-W", "-b", "html", "docs", "build/html"], check=True)
+    subprocess.run(["sphinx-build", "-b", "doctest", "docs", "build/doctest"], check=True)
+
+
+@bracketed("docs")
+def docs_check() -> None:
+    build_docs()
+
+
+@redirected("docs-fifo")
+def docs_check_fifo() -> None:
+    build_docs()
 
 
 def main() -> int:
-    status = 0
-    for name, command in [
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+    checks: list[tuple[str, Command]] = [
         ("lint", ["ruff", "check", "."]),
         ("typecheck", ["mypy", "src"]),
         ("test-unit", ["pytest", "tests/unit"]),
         ("test-integration", ["pytest", "tests/integration"]),
-        ("shellcheck", ["sh", "-c", "git ls-files '*.sh' | xargs shellcheck --severity=error"]),
-    ]:
-        status |= subprocess.run(checked(name, command)).returncode != 0
-    for check in [docs_check, docs_check_fifo, docs_check_eval]:
-        status |= check() != 0
-    return status
+        ("shellcheck", ["bash", "-Eeuo", "pipefail", "-c", "git ls-files '*.sh' | xargs shellcheck --severity=error"]),
+    ]
+    failed = False
+    for name, command in checks:
+        failed |= subprocess.run(checked(name, command), check=False).returncode != 0
+    for run_check in [docs_check, docs_check_fifo]:
+        failed |= run_check() != 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
