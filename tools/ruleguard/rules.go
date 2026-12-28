@@ -297,3 +297,16 @@ func identityByHand(m dsl.Matcher) {
 		Where(m["app"].Type.Is("*ghapp.App") && m["m"].Type.Is("map[string]string")).
 		Report(`compare identities with matchIdentity: an unknown field equals an unset variable`)
 }
+
+// whoHoldsIsAsked refuses reading the fingerprint variable outside
+// app_holders.go: who holds a key is holderScan.holdersOf's to say, which
+// also counts a holder that has the secret but no variable, or that can't be
+// read. Comparing the variable alone misses them. namedKey is the key one
+// holder's variables name.
+func whoHoldsIsAsked(m dsl.Matcher) {
+	m.Match(`$_[$name]`).
+		Where(m["name"].Text.Matches(`^(varFingerprint|"CHECKMUXER_APP_KEY_FINGERPRINT")$`) &&
+			!(m.File().PkgPath.Matches(`/internal/cli$`) && m.File().Name.Matches(`^app_holders\.go$`)) &&
+			!m.File().Name.Matches(`_test\.go$`)).
+		Report(`ask holdersOf who holds a key, or namedKey what one holder's variables name, both in app_holders.go`)
+}

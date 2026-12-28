@@ -167,7 +167,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 
 	if p.setUpAlready() {
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
-			full, p.app.Slug, orDash(p.repoVars[varFingerprint]), p.installed.ID)
+			full, p.app.Slug, orDash(namedKey(p.repoVars)), p.installed.ID)
 
 		return s.applyPlan(changePlan{record: record})
 	}
@@ -214,6 +214,11 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 
 	if p.source == sourceNew {
 		plan.key = &step{"get a new key", func() error { return s.newKeyIfAsked(p, in) }}
+		plan.failed = func(err error) error {
+			s.finishWithNewKey("install --repo "+full, p.key, in)
+
+			return err
+		}
 	}
 
 	if err := s.applyPlan(plan); err != nil {
@@ -230,6 +235,30 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 // setUpAlready says there is nothing to install or to give the repository.
 func (p *repoPlan) setUpAlready() bool {
 	return p.source == sourceRepo && !p.maybeInstall && p.installed != nil && len(missingIdentity(p.app, p.repoVars)) == 0
+}
+
+// finishWithNewKey names, after a failure, the command that finishes with
+// the key --key-source new got: run again as it was, the command would get
+// another, and leave this one on disk and on GitHub.
+func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in installOpts) {
+	if !s.apply || key == nil || key.Path == "" {
+		return
+	}
+
+	args := command + " --key-file " + shellWord(string(key.Path))
+	if in.force {
+		args += " --force"
+	}
+
+	// The record may not have the app yet.
+	switch {
+	case in.ids.AppClientID != "":
+		args += " --app-client-id " + shellWord(in.ids.AppClientID)
+	case in.ids.AppID != 0:
+		args += " --app-id " + strconv.FormatInt(in.ids.AppID, 10)
+	}
+
+	s.warnf("finish with `%s`, also where the error below says to run this again, which would ask for another key", s.cmd(args+" --apply"))
 }
 
 // keyFileStep deletes the key file of key, when only the holders are to
@@ -250,8 +279,8 @@ func (p *repoPlan) recordHolder(full string) {
 	switch {
 	case p.key != nil && p.key.Fingerprint != "":
 		p.app.AddHolder(p.key.Fingerprint, full)
-	case p.source == sourceRepo && p.repoVars[varFingerprint] != "":
-		p.app.AddHolder(p.repoVars[varFingerprint], full)
+	case p.source == sourceRepo && namedKey(p.repoVars) != "":
+		p.app.AddHolder(namedKey(p.repoVars), full)
 	}
 }
 
@@ -367,7 +396,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 // pickRepoKey picks the key source, as B14 and B15 say.
 func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key, freePrivate bool) error {
 	full, owner, isOrg := p.repo.FullName, p.repo.ownerName(), p.repo.ownerIsOrg()
-	repoFP := p.repoVars[varFingerprint]
+	repoFP := namedKey(p.repoVars)
 
 	orgHas := func() (bool, error) {
 		if !isOrg || freePrivate {
@@ -653,6 +682,11 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 	}
 
 	if err := s.verifyKey(p.app, key); err != nil {
+		// One GitHub didn't get to check may still be the app's.
+		if errors.Is(err, errKeyUnchecked) {
+			p.key = key
+		}
+
 		return err
 	}
 
@@ -888,7 +922,7 @@ func (s *appSession) giveRepoCreds(rec *appRecord, p *repoPlan, in installOpts) 
 			}
 		}
 
-		s.sayf("Keeping %s's own secret, with the key %s.", full, orDash(p.repoVars[varFingerprint]))
+		s.sayf("Keeping %s's own secret, with the key %s.", full, orDash(namedKey(p.repoVars)))
 
 		return nil
 	case sourceOrg:
@@ -922,12 +956,8 @@ func (s *appSession) giveRepoCreds(rec *appRecord, p *repoPlan, in installOpts) 
 		return nil
 	}
 
-	held, err := s.setRepoCreds(full, p.app, p.key, p.repoVars[varFingerprint])
+	held, err := s.setRepoCreds(full, p.app, p.key, namedKey(p.repoVars))
 	if err != nil && held {
-		if p.source == sourceNew {
-			s.warnf("finish with `%s`", s.cmd("install --repo "+full+" --key-file "+shellWord(string(p.key.Path))+" --apply"))
-		}
-
 		return s.recordHeld(rec, p.app, p.key.Fingerprint, full, err)
 	}
 
@@ -1056,7 +1086,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	}
 
 	orgVars := vars.value
-	orgFP := orgVars[varFingerprint]
+	orgFP := namedKey(orgVars)
 
 	switch in.source {
 	case sourceAuto:
@@ -1189,11 +1219,6 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 				return s.recordUnnamed(rec, app, sec != nil, err)
 			}
 
-			// Run again, the command would get another new key.
-			if in.source == sourceNew {
-				s.warnf("finish with `%s`", s.cmd("install --org "+org+" --key-file "+shellWord(string(key.Path))+" --apply"))
-			}
-
 			err = fmt.Errorf("%s's secret holds the key %s, but setting its variables failed; run this again: %w", org, key.Fingerprint, err)
 
 			return s.recordHeld(rec, app, key.Fingerprint, org, err)
@@ -1219,8 +1244,23 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 			pollKey = key
 
-			return s.verifyKey(app, key)
+			err = s.verifyKey(app, key)
+			if err != nil {
+				if !errors.Is(err, errKeyUnchecked) {
+					// Refused, so not one to finish with.
+					key = nil
+				}
+
+				return err
+			}
+
+			return nil
 		}}
+		plan.failed = func(err error) error {
+			s.finishWithNewKey("install --org "+org, key, in)
+
+			return err
+		}
 	}
 
 	if err := s.applyPlan(plan); err != nil {
@@ -1242,7 +1282,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 func (s *appSession) giveOrgKey(org string, app *ghapp.App, key *ghapp.Key, orgVars map[string]string) (bool, error) {
 	existing := maps.Clone(orgVars)
 
-	was := existing[varFingerprint]
+	was := namedKey(existing)
 	stale := was != "" && was != key.Fingerprint
 
 	if stale {

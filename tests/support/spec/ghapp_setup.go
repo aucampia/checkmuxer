@@ -317,6 +317,22 @@ func (w *AppWorld) Unreadable(repo string) {
 	})
 }
 
+// Select adds the repository id to each of org's selected secrets and
+// variables, as another user would.
+func (w *AppWorld) Select(org string, id int64) {
+	if sec, ok := w.Fake.OrgSecret(org, SecretKey); ok && sec.Visibility == "selected" {
+		sec.Repos = append(sec.Repos, id)
+		w.Fake.SetOrgSecret(org, SecretKey, sec)
+	}
+
+	for _, name := range AppVars() {
+		if v, ok := w.Fake.OrgVariable(org, name); ok && v.Visibility == "selected" {
+			v.Repos = append(v.Repos, id)
+			w.Fake.SetOrgVariable(org, name, v)
+		}
+	}
+}
+
 // RecordHolder adds repo to the App record's holders of key.
 func (w *AppWorld) RecordHolder(t *testing.T, key App, repo string) {
 	t.Helper()

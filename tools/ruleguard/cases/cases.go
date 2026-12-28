@@ -292,3 +292,14 @@ func identityByHand(vars map[string]string, app *ghapp.App, names []string) bool
 }
 
 func idText(id int64) string { return strconv.FormatInt(id, 10) }
+
+const varFingerprint = "CHECKMUXER_APP_KEY_FINGERPRINT"
+
+// The whoHoldsIsAsked rule's cases.
+func whoHolds(vars map[string]string, byHolder map[string]map[string]string, fp string) (bool, string) {
+	held := vars[varFingerprint] == fp                       // want `ask holdersOf who holds a key`
+	named := byHolder["a"]["CHECKMUXER_APP_KEY_FINGERPRINT"] // want `ask holdersOf who holds a key`
+	delete(vars, varFingerprint)
+
+	return held, named + vars["CHECKMUXER_APP_ID"]
+}

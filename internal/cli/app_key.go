@@ -78,7 +78,8 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 	for _, fp := range fps {
 		k := app.Key(fp)
-		gh := scan.holders(fp)
+		who := scan.holdersOf(app, fp)
+		gh := who.named
 
 		if k == nil {
 			s.warnf("the key %s is held by %s but isn't in the App record; adding it", fp, joinNames(gh))
@@ -87,7 +88,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 		var unknown []string
 
-		unnamed := scan.unnamed(app, fp)
+		unnamed := who.unnamed
 
 		for _, h := range k.Holders {
 			switch {
@@ -198,13 +199,14 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 			return err
 		}
 
-		if holders := scan.holders(c.Key); len(holders) > 0 {
-			return fmt.Errorf("the key %s is still held by %s", c.Key, joinNames(holders))
+		who := scan.holdersOf(app, c.Key)
+		if len(who.named) > 0 {
+			return fmt.Errorf("the key %s is still held by %s", c.Key, joinNames(who.named))
 		}
 
-		if unnamed := scan.unnamed(app, c.Key); len(unnamed) > 0 {
+		if len(who.unnamed) > 0 {
 			return fmt.Errorf("the App record says %s holds the key %s, and no %s there says otherwise; give it a key there first, with install --force and --key-file or --key-source",
-				joinNames(unnamed), c.Key, varFingerprint)
+				joinNames(who.unnamed), c.Key, varFingerprint)
 		}
 
 		if len(scan.unreadable) > 0 {
@@ -281,7 +283,7 @@ func (s *appSession) oldKey(app *ghapp.App, flag string) (string, error) {
 		case present:
 		}
 
-		if fp := vars.value[varFingerprint]; fp != "" {
+		if fp := namedKey(vars.value); fp != "" {
 			return fp, nil
 		}
 
@@ -421,13 +423,14 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 		}
 
 		if r.key.Fingerprint != old {
-			r.done = r.scan.holders(r.key.Fingerprint)
+			r.done = r.scan.holdersOf(app, r.key.Fingerprint).named
 		}
 	}
 
 	// The scan, not the record's orphaned flag, says whether anything holds
 	// it, since another computer may have given it to a holder since.
-	r.holders = r.scan.holders(old)
+	who := r.scan.holdersOf(app, old)
+	r.holders = who.named
 
 	// Every holder may have the new key already, after a run that stopped.
 	finishing := len(r.done) > 0 && (r.entry != nil || c.ForgetKey && r.forgotten())
@@ -441,9 +444,9 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 			return nil, fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `%s`", old, s.cmd("key forget --key "+old))
 		}
 
-		if unnamed := r.scan.unnamed(app, old); len(unnamed) > 0 {
+		if len(who.unnamed) > 0 {
 			return nil, fmt.Errorf("the App record says %s holds the key %s, but no %s there names it, so there is nothing to give a new key to; "+
-				"give it the new key there, with install --key-file and --force", joinNames(unnamed), old, varFingerprint)
+				"give it the new key there, with install --key-file and --force", joinNames(who.unnamed), old, varFingerprint)
 		}
 
 		return nil, fmt.Errorf("nothing holds the key %s, so there is nothing to give a new key to", old)
@@ -620,7 +623,7 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 
 	r.keep = slices.Clone(failed)
 
-	for _, h := range r.scan.unnamed(r.app, r.old) {
+	for _, h := range r.scan.holdersOf(r.app, r.old).unnamed {
 		s.warnf("the App record says %s holds the key %s, but it has no %s, so it isn't given the new key; check it before deleting the old one",
 			h, r.old, varFingerprint)
 		r.keep = append(r.keep, h)
@@ -712,7 +715,7 @@ func (s *appSession) recordRotation(r *rotation, stored bool) {
 		}
 
 		// So does one that has the secret but no variable naming its key.
-		for _, h := range r.scan.unnamed(app, r.key.Fingerprint) {
+		for _, h := range r.scan.holdersOf(app, r.key.Fingerprint).unnamed {
 			if !slices.ContainsFunc(holders, func(k string) bool { return strings.EqualFold(k, h) }) {
 				holders = append(holders, h)
 			}

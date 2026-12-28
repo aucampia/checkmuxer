@@ -179,6 +179,31 @@ func (p *Process) WaitForStderrOrExit(t *testing.T, re *regexp.Regexp) []string 
 	}
 }
 
+// WaitForStdoutOrExit waits until the command's stdout matches re, and
+// returns whether it did before the command exited.
+func (p *Process) WaitForStdoutOrExit(t *testing.T, re *regexp.Regexp) bool {
+	t.Helper()
+
+	deadline := time.Now().Add(DefaultTimeout)
+	for {
+		if re.MatchString(p.stdout.String()) {
+			return true
+		}
+
+		select {
+		case <-p.exited:
+			return re.MatchString(p.stdout.String())
+		default:
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("stdout never matched %s: %s\nstderr: %s", re, p.stdout.String(), p.stderr.String())
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // WaitForStdout waits until the command's stdout matches re, and returns
 // the submatches.
 func (p *Process) WaitForStdout(t *testing.T, re *regexp.Regexp) []string {

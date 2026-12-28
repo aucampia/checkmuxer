@@ -51,9 +51,21 @@ type SweepCase struct {
 	// Selected is the id of a repository the organization's secret and
 	// variables are selected for, which the command doesn't name.
 	Selected int64
+	// Waits, when set, is where the command waits for the operator, and
+	// what they then do. GitHub also changes while it waits, as one of the
+	// sweep's faults.
+	Waits *Wait
 	// secondHost says the world's host is reached only by --hostname, as
 	// OnSecondHost makes it.
 	secondHost bool
+}
+
+// Wait is a command waiting for the operator.
+type Wait struct {
+	// For matches the stdout that says it waits.
+	For *regexp.Regexp
+	// Then is what the operator does.
+	Then func(t *testing.T, w *AppWorld)
 }
 
 // Unseen is a repository a command may fail to see.
@@ -74,6 +86,7 @@ const (
 	faultStatus    = "500"
 	faultRateLimit = "rate limit"
 	faultReadOnly  = "read-only"
+	faultMeanwhile = "meanwhile"
 )
 
 // sweepDirs are the world's directories whose files the sweep tracks: the
@@ -85,7 +98,10 @@ var sweepDirs = []string{"data", "downloads", "home", "given"}
 // method but GET and HEAD, and the directories it writes to on this
 // computer. Then, each in a fresh copy of the world, it runs the command
 // again failing one of them: each request once with a 500 and once as a
-// spent rate limit, and each directory by making it read-only. After each
+// spent rate limit, and each directory by making it read-only. A command
+// that waits for the operator also runs with GitHub changed while it waits:
+// each app key secret deleted, and a repository added to each organization's
+// selection. After each
 // run it checks the rules of every `github app` command, and lists what
 // breaks them.
 //
@@ -250,6 +266,10 @@ type fault struct {
 	// during, when set, is the step of a ReportingCase, from 1, during
 	// which the state directory is read-only.
 	during int
+	// meanwhile, when set, changes GitHub while the command waits.
+	meanwhile func(w *AppWorld)
+	// added is the repository meanwhile adds to a selection, if it does.
+	added int64
 }
 
 func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
@@ -257,9 +277,13 @@ func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
 
 	w, args := c.world(t)
 	before := w.snapshot(t)
-	res := c.run(t, w, args)
+	res, waited := c.run(t, w, args, nil)
 	base := w.snapshot(t)
 	base.exit = res.ExitCode
+
+	if c.Waits != nil && !waited {
+		t.Fatalf("without a fault, it never waits for %s", c.Waits.For)
+	}
 
 	// A base run that stops early leaves nothing to sweep.
 	if res.ExitCode != c.Exit {
@@ -323,6 +347,47 @@ func (c SweepCase) faults(w *AppWorld, before, base snapshot) []fault {
 		}
 	}
 
+	if c.Waits != nil {
+		out = append(out, meanwhileFaults(before.fake)...)
+	}
+
+	return out
+}
+
+// meanwhileFaults are the changes to GitHub, from how it was, that another
+// user can make while a command waits.
+func meanwhileFaults(st githubfake.State) []fault {
+	var out []fault
+
+	for _, repo := range slices.Sorted(maps.Keys(st.RepoSecrets)) {
+		if _, ok := st.RepoSecrets[repo][SecretKey]; ok {
+			out = append(out, fault{name: faultMeanwhile + " " + repo + "'s secret is deleted", meanwhile: func(w *AppWorld) {
+				w.Fake.DeleteRepoSecret(repo, SecretKey)
+			}})
+		}
+	}
+
+	for _, org := range slices.Sorted(maps.Keys(st.OrgSecrets)) {
+		sec, ok := st.OrgSecrets[org][SecretKey]
+		if !ok {
+			continue
+		}
+
+		out = append(out, fault{name: faultMeanwhile + " " + org + "'s secret is deleted", meanwhile: func(w *AppWorld) {
+			w.Fake.DeleteOrgSecret(org, SecretKey)
+		}})
+
+		for _, id := range orgRepoIDs {
+			if sec.Visibility == "selected" && !slices.Contains(sec.Repos, id) {
+				out = append(out, fault{name: faultMeanwhile + " a repository is added to " + org + "'s selections", added: id, meanwhile: func(w *AppWorld) {
+					w.Select(org, id)
+				}})
+
+				break
+			}
+		}
+	}
+
 	return out
 }
 
@@ -373,7 +438,8 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 		atLimitErr error
 	)
 
-	if f.fail != nil {
+	switch {
+	case f.fail != nil:
 		fail := *f.fail
 		if fail.ResetIn > 0 {
 			fail.OnFail = func() {
@@ -387,13 +453,28 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 		}
 
 		w.Fake.Fail(fail)
-	} else {
+	case f.dir != "":
 		dir := filepath.Join(w.dir, f.dir)
 		chmod(t, dir, 0o500)
 		t.Cleanup(func() { chmod(t, dir, 0o700) })
 	}
 
-	res := c.run(t, w, args)
+	// What GitHub held once it changed meanwhile is what the run is
+	// judged from.
+	var meanwhile func()
+
+	if f.meanwhile != nil {
+		meanwhile = func() {
+			f.meanwhile(w)
+			before = w.snapshot(t)
+		}
+	}
+
+	res, waited := c.run(t, w, args, meanwhile)
+
+	if f.meanwhile != nil && !waited {
+		t.Fatalf("it never waits for %s", c.Waits.For)
+	}
 
 	if f.dir != "" {
 		chmod(t, filepath.Join(w.dir, f.dir), 0o700)
@@ -407,6 +488,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	problems = append(problems, tagged("B3", keysKept(before, after, base, res))...)
 	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, after))...)
 	problems = append(problems, c.neverNo(t, w, before, after, res)...)
+	problems = append(problems, tagged("B12", f.keptSelected(before, after))...)
 
 	// It exits 0 when done and 1 when it fails; anything else, such as a
 	// crash, is neither.
@@ -437,6 +519,12 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	ran := len(w.GHRuns(t))
 
 	if res.ExitCode == 0 {
+		// Another user's change leaves another end state than the base
+		// run's.
+		if f.meanwhile != nil {
+			return append(problems, c.succeeded(t, w, before)...)
+		}
+
 		return append(problems, c.finished(t, w, before, after, base, "exits 0 despite the fault")...)
 	}
 
@@ -450,10 +538,10 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 
 	if named {
 		problems = append(problems, tagged("B14", sameServer(w, next))...)
-		again = c.run(t, w.Bare(t), next)
+		again, _ = c.run(t, w.Bare(t), next, nil)
 		problems = append(problems, tagged("B14", bareHomeUntouched(t, w))...)
 	} else {
-		again = c.run(t, w.Elsewhere(t), args)
+		again, _ = c.run(t, w.Elsewhere(t), args, nil)
 	}
 
 	end := w.snapshot(t)
@@ -463,6 +551,17 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	// Running it again mustn't touch another app's credentials either.
 	problems = append(problems, tagged("B8", otherAppsLeftAlone(t, w, c.App, before, end))...)
 	problems = append(problems, c.neverNo(t, w, before, end, again)...)
+	problems = append(problems, tagged("B12", f.keptSelected(before, end))...)
+
+	// Running it again may rightly refuse what another user changed.
+	if f.meanwhile != nil {
+		problems = append(problems, tagged("B2", fingerprintsHeld(before, end, again))...)
+		if again.ExitCode == 0 {
+			problems = append(problems, c.succeeded(t, w, before)...)
+		}
+
+		return problems
+	}
 
 	if again.ExitCode != base.exit {
 		return append(problems, fmt.Sprintf("B5: running it again exits %d, not %d as without the fault:\n%s",
@@ -470,6 +569,16 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	}
 
 	return append(problems, c.finished(t, w, before, end, base, "running it again exits 0")...)
+}
+
+// keptSelected checks the repository another user added to a selection
+// meanwhile stays in it.
+func (f fault) keptSelected(before, after snapshot) []string {
+	if f.added == 0 {
+		return nil
+	}
+
+	return stillSelected(before.fake, after.fake, f.added)
 }
 
 // finished checks a run that exited 0 after a fault, as how says, left the
@@ -518,7 +627,7 @@ func (c SweepCase) succeeded(t *testing.T, w *AppWorld, before snapshot) []strin
 func (c SweepCase) neverNo(t *testing.T, w *AppWorld, before, after snapshot, res Result) []string {
 	t.Helper()
 
-	problems := tagged("B11", heldNotOrphaned(t, w, c.App, after, res))
+	problems := tagged("B11", heldNotOrphaned(t, w, after, res))
 
 	if u := c.Unseen; u.Repo != "" {
 		if u.Unreadable && !slices.Equal(credLines(before.fake, u.Repo), credLines(after.fake, u.Repo)) {
@@ -537,6 +646,10 @@ func (c SweepCase) neverNo(t *testing.T, w *AppWorld, before, after snapshot, re
 	return problems
 }
 
+// orgRepoIDs are the ids of AppOrg's repositories, in the order a mid-wait
+// fault picks one that is in no selection.
+var orgRepoIDs = []int64{202, 201}
+
 // names says whether a line of the output names u's repository, with
 // GitHub's refusal when it is unreadable.
 func names(res Result, u Unseen) bool {
@@ -549,22 +662,32 @@ func names(res Result, u Unseen) bool {
 	return false
 }
 
-// heldNotOrphaned checks no key a secret still holds is recorded as
-// orphaned, or said to be.
-func heldNotOrphaned(t *testing.T, w *AppWorld, app AppIdentity, after snapshot, res Result) []string {
+// calledOrphaned are what the output says of a key, by its fingerprint,
+// that calls it orphaned or has it deleted.
+var calledOrphaned = []string{
+	"the key %s is now held by nothing",
+	"the key %s is orphaned",
+	"Dropping the orphaned key %s",
+	"delete the key %s there",
+	"marking the key %s orphaned",
+	"dropping the key %s",
+}
+
+// heldNotOrphaned checks no key any secret on GitHub still holds is
+// recorded as orphaned, or said to be, or to be deleted.
+func heldNotOrphaned(t *testing.T, w *AppWorld, after snapshot, res Result) []string {
 	t.Helper()
 
-	others := otherAppsHolders(app, after)
 	held := map[string]string{}
 
 	for repo, secrets := range after.fake.RepoSecrets {
-		if fp, ok := PEMFingerprint(secrets[SecretKey]); ok && !others[repo] {
+		if fp, ok := PEMFingerprint(secrets[SecretKey]); ok {
 			held[fp] = repo
 		}
 	}
 
 	for org, secrets := range after.fake.OrgSecrets {
-		if fp, ok := PEMFingerprint(secrets[SecretKey].Value); ok && !others[org] {
+		if fp, ok := PEMFingerprint(secrets[SecretKey].Value); ok {
 			held[fp] = org
 		}
 	}
@@ -572,8 +695,10 @@ func heldNotOrphaned(t *testing.T, w *AppWorld, app AppIdentity, after snapshot,
 	var problems []string
 
 	for fp, holder := range held {
-		if strings.Contains(res.Stderr, "the key "+fp+" is now held by nothing") || strings.Contains(res.Stderr, "the key "+fp+" is orphaned: held by nothing") {
-			problems = append(problems, fmt.Sprintf("says the key %s is held by nothing, but %s holds it", fp, holder))
+		for _, says := range calledOrphaned {
+			if line := fmt.Sprintf(says, fp); strings.Contains(res.Stdout+res.Stderr, line) {
+				problems = append(problems, fmt.Sprintf("says %q, but %s holds it", line, holder))
+			}
 		}
 
 		for _, a := range w.Record(t) {
@@ -648,14 +773,28 @@ func (c SweepCase) world(t *testing.T) (*AppWorld, []string) {
 	return w, args
 }
 
-// run runs the command with args in w, logging what it printed.
-func (c SweepCase) run(t *testing.T, w *AppWorld, args []string) Result {
+// run runs the command with args in w, logging what it printed. When it
+// waits for the operator, meanwhile, if set, is called, and then what the
+// operator does; waited says whether it did.
+func (c SweepCase) run(t *testing.T, w *AppWorld, args []string, meanwhile func()) (res Result, waited bool) {
 	t.Helper()
 
-	var res Result
-	if c.Registers != "" && len(args) > 0 && (args[0] == "create" || args[0] == "setup") {
+	switch {
+	case c.Registers != "" && len(args) > 0 && (args[0] == "create" || args[0] == "setup"):
 		res = w.RegisterOrEnd(t, args...)
-	} else {
+	case c.Waits != nil:
+		proc := w.StartApp(t, args...)
+
+		if waited = proc.WaitForStdoutOrExit(t, c.Waits.For); waited {
+			if meanwhile != nil {
+				meanwhile()
+			}
+
+			c.Waits.Then(t, w)
+		}
+
+		res = proc.Wait()
+	default:
 		res = w.App(t, args...)
 	}
 
@@ -666,7 +805,7 @@ func (c SweepCase) run(t *testing.T, w *AppWorld, args []string) Result {
 		t.Fatalf("github app %s hung, and was killed", strings.Join(args, " "))
 	}
 
-	return res
+	return res, waited
 }
 
 // hintsIn are the arguments, after `github app`, of each command a line

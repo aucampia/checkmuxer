@@ -3,6 +3,7 @@ package spec_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -184,6 +185,7 @@ type sweepCommand struct {
 	given   []string
 	reg     string
 	forgets bool
+	waits   *spec.Wait
 	// refuses are the names of the worlds the command refuses, exiting 1
 	// without a fault.
 	refuses []string
@@ -196,7 +198,7 @@ func (sc sweepCommand) cases() []spec.SweepCase {
 		out = append(out, spec.SweepCase{
 			Name: sc.name + ", " + world.name, Registers: sc.reg, App: sc.app, Given: sc.given, Forgets: sc.forgets,
 			Exit:  exitIf(slices.Contains(sc.refuses, world.name)),
-			World: world.opts, Unseen: world.unseen, Selected: world.selected,
+			World: world.opts, Unseen: world.unseen, Selected: world.selected, Waits: sc.waits,
 			Setup: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
 
@@ -224,6 +226,10 @@ func exitIf(refuses bool) int {
 // or deleting the app in the browser, are done before it starts, so it
 // doesn't wait for them.
 func sweepCommands() []sweepCommand {
+	return slices.Concat(cleanWorldCommands(), waitingCommands(), forgetKeyCommands(), storeNoneCommands())
+}
+
+func cleanWorldCommands() []sweepCommand {
 	return []sweepCommand{
 		{
 			name: "install --repo on a personal repository, key store file",
@@ -286,7 +292,7 @@ func sweepCommands() []sweepCommand {
 				return []string{"uninstall", "--repo", spec.OrgRepo, "--apply"}
 			},
 			worlds: []sweepWorld{
-				cleanWorld, repoCredsWithout(spec.OrgRepo, spec.OrgApp, 1, spec.VarID),
+				cleanWorld, repoCredsWithout(spec.OrgRepo, spec.OrgApp, 1, spec.VarID), unrecordedHolder(spec.OrgSite, spec.OrgApp, 1),
 				leftoverVars(spec.OrgRepo, spec.OrgApp, 1), otherAppsCreds(spec.OrgSite),
 				// The organization holds the key, whatever else does.
 				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, false), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, false),
@@ -304,7 +310,7 @@ func sweepCommands() []sweepCommand {
 				return []string{"uninstall", "--org", spec.AppOrg, "--apply"}
 			},
 			worlds: []sweepWorld{
-				cleanWorld, installedOn(spec.OrgApp, spec.AppOrg, "selected", spec.OrgRepo, spec.OrgSite), orgVarMissing(spec.VarClientID), otherAppsCreds(spec.OrgSite),
+				cleanWorld, installedOn(spec.OrgApp, spec.AppOrg, "selected", spec.OrgRepo, spec.OrgSite), orgVarMissing(spec.VarClientID), otherAppsCreds(spec.OrgSite), unrecordedHolder(spec.OrgSite, spec.OrgApp, 1),
 				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
 				selectedUnlisted,
 			},
@@ -335,7 +341,7 @@ func sweepCommands() []sweepCommand {
 				return []string{"key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"}
 			},
 			worlds: []sweepWorld{
-				cleanWorld, selectedUnlisted,
+				cleanWorld, selectedUnlisted, unrecordedHolder(spec.OrgSite, spec.OrgApp, 1),
 				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
 			},
 			app: spec.OrgApp, given: []string{spec.OrgRepo},
@@ -372,7 +378,7 @@ func sweepCommands() []sweepCommand {
 				return []string{"delete", "--remove-credentials", "--apply"}
 			},
 			worlds: []sweepWorld{
-				cleanWorld, repoCredsWithout(spec.UserSite, spec.UserApp, 0, spec.VarID),
+				cleanWorld, repoCredsWithout(spec.UserSite, spec.UserApp, 0, spec.VarID), unrecordedHolder(spec.UserRepo, spec.UserApp, 0),
 				otherAppsCreds(spec.UserRepo), storedKeyRefused, storedKeyUnreadable,
 				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), unseenRepo(spec.AppUser, spec.UserApp, 0, false, true),
 			},
@@ -412,6 +418,236 @@ func sweepCommands() []sweepCommand {
 			app:    spec.NewApp(spec.AppOrg), given: []string{spec.OrgRepo},
 		},
 	}
+}
+
+// orgCredsVisibleToAll makes the organization's credentials visible to all
+// its repositories, so giving one to a repository changes no selection.
+var orgCredsVisibleToAll = sweepWorld{name: "the credentials are visible to all repositories", setUp: func(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+
+	sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
+	sec.Visibility = "all"
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, sec)
+
+	for _, name := range spec.AppVars() {
+		v, _ := w.Fake.OrgVariable(spec.AppOrg, name)
+		v.Visibility = "all"
+		w.Fake.SetOrgVariable(spec.AppOrg, name, v)
+	}
+}}
+
+// downloads waits for the key's download, and saves Keys[key] there as the
+// browser does for app's slug.
+func downloads(app spec.AppIdentity, key int) *spec.Wait {
+	return &spec.Wait{For: regexp.MustCompile("Waiting for the key's download"), Then: func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+
+		path := filepath.Join(w.Downloads(), app.Slug+".2026-12-28.private-key.pem")
+		if err := os.WriteFile(path, []byte(w.Keys[key].KeyPEM), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}}
+}
+
+// installs waits for the app to be installed, and installs it on account's
+// repositories, all or selected.
+func installs(app spec.AppIdentity, account, selection string, repos ...string) *spec.Wait {
+	return &spec.Wait{For: installMsg, Then: func(_ *testing.T, w *spec.AppWorld) {
+		w.Fake.Install(app.ID, account, selection, repos...)
+	}}
+}
+
+// waitingCommands wait for the operator, so GitHub can change meanwhile.
+func waitingCommands() []sweepCommand {
+	return []sweepCommand{
+		{
+			name: "install --repo, key source org, waiting for the install",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				orgAppFileStore(t, w)
+				w.SetOrgCreds(t)
+				// Selected for none, so the repository another user adds
+				// meanwhile isn't the one the command adds.
+				selectOrgCreds(t, w)
+
+				return []string{"install", "--repo", spec.OrgRepo, "--key-source", "org", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld, orgCredsVisibleToAll},
+			app:    spec.OrgApp, given: []string{spec.OrgRepo},
+			waits: installs(spec.OrgApp, spec.AppOrg, "selected", spec.OrgRepo),
+		},
+		{
+			name: "install --org, key source org, waiting for the install",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				orgAppFileStore(t, w)
+				w.SetOrgCreds(t)
+				selectOrgCreds(t, w, 201)
+
+				return []string{"install", "--org", spec.AppOrg, "--key-source", "org", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld},
+			app:    spec.OrgApp, given: []string{spec.OrgRepo, spec.OrgSite},
+			waits: installs(spec.OrgApp, spec.AppOrg, "all"),
+		},
+		{
+			name: "key rotate of an organization's secret, waiting for the new key",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.OrgAppOrgStore(t)
+				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+				selectOrgCreds(t, w, 201)
+				w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+
+				return []string{"key", "rotate", "--owner", spec.AppOrg, "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld, unrecordedHolder(spec.OrgSite, spec.OrgApp, 1)},
+			app:    spec.OrgApp, given: []string{spec.OrgRepo},
+			waits: downloads(spec.OrgApp, 3),
+		},
+		{
+			name: "install --repo, key source new",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.UserAppFileStore(t)
+				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+
+				return []string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld, keyFileTaken(spec.AppUser), otherAppsCreds(spec.UserSite)},
+			app:    spec.UserApp, given: []string{spec.UserRepo},
+			waits: downloads(spec.UserApp, 2),
+		},
+		{
+			name: "install --org, key source new",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.OrgAppOrgStore(t)
+				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+				selectOrgCreds(t, w, 201)
+				w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+
+				return []string{"install", "--org", spec.AppOrg, "--key-source", "new", "--force", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld},
+			app:    spec.OrgApp, given: []string{spec.OrgRepo, spec.OrgSite},
+			waits: downloads(spec.OrgApp, 3),
+		},
+	}
+}
+
+// forgetKeyCommands run with --forget-key, which drops a key the record
+// would otherwise track, so calling a held one orphaned loses track of it.
+func forgetKeyCommands() []sweepCommand {
+	return []sweepCommand{
+		{
+			name: "uninstall --repo --forget-key, key store none",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				userAppNoStore(t, w, spec.UserRepo)
+				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo, spec.UserSite)
+
+				return []string{"uninstall", "--repo", spec.UserRepo, "--forget-key", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{
+				cleanWorld, unrecordedHolder(spec.UserSite, spec.UserApp, 0), secretOnlyHolder(spec.UserSite, spec.UserApp, 0),
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, false), unseenRepo(spec.AppUser, spec.UserApp, 0, false, false),
+			},
+			app: spec.UserApp,
+		},
+		{
+			name: "uninstall --org --forget-key",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.OrgAppOrgStore(t)
+				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+				selectOrgCreds(t, w, 201)
+
+				return []string{"uninstall", "--org", spec.AppOrg, "--forget-key", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld, unrecordedHolder(spec.OrgSite, spec.OrgApp, 1), secretOnlyHolder(spec.OrgSite, spec.OrgApp, 1)},
+			app:    spec.OrgApp,
+		},
+		{
+			name: "key rotate --forget-key, key store file",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.UserAppFileStore(t, spec.UserRepo)
+				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo, spec.UserSite)
+				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+				return []string{"key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--forget-key", "--no-browser", "--apply"}
+			},
+			worlds: []sweepWorld{
+				cleanWorld, unrecordedHolder(spec.UserSite, spec.UserApp, 0), secretOnlyHolder(spec.UserSite, spec.UserApp, 0),
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true),
+			},
+			app: spec.UserApp, given: []string{spec.UserRepo},
+		},
+	}
+}
+
+// storeNoneCommands run on an app whose key no store keeps.
+func storeNoneCommands() []sweepCommand {
+	return []sweepCommand{
+		{
+			name: "install --repo --key-file, key store none",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				userAppNoStore(t, w)
+				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+
+				return []string{"install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "key.pem", w.Keys[0]), "--installed", "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld, otherAppsCreds(spec.UserSite), repoCredsWithout(spec.UserRepo, spec.UserApp, 0, spec.VarID)},
+			app:    spec.UserApp, given: []string{spec.UserRepo},
+		},
+		{
+			name: "key rotate --key, key store none",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				userAppNoStore(t, w, spec.UserRepo)
+				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo, spec.UserSite)
+				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+				return []string{
+					"key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]),
+					"--no-browser", "--apply",
+				}
+			},
+			worlds: []sweepWorld{cleanWorld, unrecordedHolder(spec.UserSite, spec.UserApp, 0), secretOnlyHolder(spec.UserSite, spec.UserApp, 0)},
+			app:    spec.UserApp, given: []string{spec.UserRepo},
+		},
+	}
+}
+
+// userAppNoStore records the user's app with key store none, its key
+// Keys[0] held by holders.
+func userAppNoStore(t *testing.T, w *spec.AppWorld, holders ...string) {
+	t.Helper()
+
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", "",
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Holders: holders}))
+}
+
+// unrecordedHolder gives repo app's credentials with key, which the App
+// record doesn't list.
+func unrecordedHolder(repo string, app spec.AppIdentity, key int) sweepWorld {
+	return sweepWorld{name: repo + " holds a key the record doesn't list", setUp: func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		w.SetRepoCreds(t, repo, app.ID, app.Slug, app.ClientID, w.Keys[key])
+	}}
+}
+
+// secretOnlyHolder gives repo app's credentials with key, which the App
+// record lists, but for the variable naming the key.
+func secretOnlyHolder(repo string, app spec.AppIdentity, key int) sweepWorld {
+	return sweepWorld{name: repo + " holds a key no variable names", setUp: func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		w.SetRepoCreds(t, repo, app.ID, app.Slug, app.ClientID, w.Keys[key])
+		w.Fake.DeleteRepoVariable(repo, spec.VarFingerprint)
+		w.RecordHolder(t, w.Keys[key], repo)
+	}}
 }
 
 // alsoSelect makes the organization's credentials visible to the

@@ -80,7 +80,7 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 		return err
 	}
 
-	repoFP := take.vars[varFingerprint]
+	repoFP := namedKey(take.vars)
 
 	uninstall := func() error { return nil }
 
@@ -419,23 +419,22 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 		return
 	}
 
-	holders := slices.DeleteFunc(scan.holders(fingerprint), func(h string) bool { return strings.EqualFold(h, holder) })
-	if len(holders) > 0 {
-		s.sayf("The key %s is still held by %s.", fingerprint, joinNames(holders))
+	who := scan.holdersOf(app, fingerprint).but(holder)
+	if len(who.named) > 0 {
+		s.sayf("The key %s is still held by %s.", fingerprint, joinNames(who.named))
 
 		return
 	}
 
-	if unnamed := slices.DeleteFunc(scan.unnamed(app, fingerprint), func(h string) bool { return strings.EqualFold(h, holder) }); len(unnamed) > 0 {
+	if len(who.unnamed) > 0 {
 		s.warnf("the App record says %s holds the key %s, and no %s there says otherwise, so it isn't called orphaned",
-			joinNames(unnamed), fingerprint, varFingerprint)
+			joinNames(who.unnamed), fingerprint, varFingerprint)
 
 		return
 	}
 
-	unreadable := slices.DeleteFunc(slices.Clone(scan.unreadable), func(h string) bool { return strings.EqualFold(h, holder) })
-	if len(unreadable) > 0 {
-		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", scan.reasons(unreadable), fingerprint)
+	if len(who.unreadable) > 0 {
+		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", scan.reasons(who.unreadable), fingerprint)
 
 		return
 	}
@@ -519,7 +518,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 			return err
 		}
 
-		keys = heldKeys(app, org, orgVars[varFingerprint])
+		keys = heldKeys(app, org, namedKey(orgVars))
 
 		switch read, err := s.scanHolders(app, org, true); {
 		case err == nil:

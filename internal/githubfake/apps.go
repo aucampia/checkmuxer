@@ -1400,3 +1400,11 @@ func (s *Server) DeleteOrgSecret(org, name string) {
 
 	delete(s.orgItems("secrets", org), name)
 }
+
+// DeleteRepoSecret removes a repository's secret, as the settings page does.
+func (s *Server) DeleteRepoSecret(repo, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.repoSecrets[strings.ToLower(repo)], name)
+}
