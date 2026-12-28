@@ -462,7 +462,7 @@ repositories, and makes the organization's variables visible to all of them.
 The organization's secret is set from the key at hand, visible to all of them,
 or, when it is there already and its value isn't at hand, made visible to each
 repository there is now, with a warning that ones made later don't get it. It
-It records the organization as a holder of the key its secret holds. It
+records the organization as a holder of the key its secret holds. It
 stops when the organization's secret holds another key, unless given
 `--force`. On GitHub Free it names the private repositories that won't get
 the credentials.
