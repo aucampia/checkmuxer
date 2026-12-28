@@ -339,6 +339,9 @@ type holderScan struct {
 	// count as possible holders, and why, by holder.
 	unreadable []string
 	why        map[string]error
+	// secretOnly are, in lower case, the holders the App record names that
+	// have the app's secret and no variable saying which key it holds.
+	secretOnly map[string]bool
 }
 
 func (h *holderScan) cantRead(holder string, err error) {
@@ -361,7 +364,10 @@ func (h *holderScan) reasons(holders []string) string {
 // another app than app are left out, so another app's credentials are
 // never taken for app's.
 func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*holderScan, error) {
-	scan := &holderScan{owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}, why: map[string]error{}}
+	scan := &holderScan{
+		owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}, why: map[string]error{},
+		secretOnly: map[string]bool{},
+	}
 
 	if isOrg {
 		switch vars := s.variables(owner); vars.state {
@@ -426,7 +432,48 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 		}
 	}
 
-	return scan, nil
+	return scan, s.findSecretOnly(scan, app, owner)
+}
+
+// findSecretOnly reads, for each holder the App record names that no
+// fingerprint variable speaks for, whether it has the secret, as after
+// setting one failed once the variable naming its key was deleted.
+func (s *appSession) findSecretOnly(scan *holderScan, app *ghapp.App, owner string) error {
+	for _, k := range app.Keys {
+		for _, h := range k.Holders {
+			if !strings.EqualFold(ownerOf(h), owner) && !strings.EqualFold(h, owner) ||
+				scan.secretOnly[strings.ToLower(h)] || slices.ContainsFunc(scan.unreadable, func(u string) bool { return strings.EqualFold(u, h) }) {
+				continue
+			}
+
+			vars := s.variables(h)
+			switch vars.state {
+			case unknown, absent:
+				// Gone, or counted as unreadable above.
+				continue
+			case present:
+			}
+
+			own := appOnly(vars.value)
+			if own[varFingerprint] != "" || len(own) > 0 && !s.namesApp(h, own, app) {
+				continue
+			}
+
+			switch has := s.hasSecret(h); has.state {
+			case present:
+				scan.secretOnly[strings.ToLower(h)] = true
+			case unknown:
+				if limit := s.limits.Err(); limit != nil {
+					return limit
+				}
+
+				scan.cantRead(h, has.why)
+			case absent:
+			}
+		}
+	}
+
+	return nil
 }
 
 func ownerOf(full string) string {
@@ -493,9 +540,8 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 	return out
 }
 
-// unnamed lists those the App record says hold fingerprint, whose variables
-// name the app but no key, as after setting a secret failed once the variable
-// naming its key was deleted.
+// unnamed lists those the App record says hold fingerprint, which have the
+// secret but no variable naming its key.
 func (h *holderScan) unnamed(app *ghapp.App, fingerprint string) []string {
 	k := app.Key(fingerprint)
 	if k == nil {
@@ -504,8 +550,8 @@ func (h *holderScan) unnamed(app *ghapp.App, fingerprint string) []string {
 
 	var out []string
 
-	for holder, vars := range h.vars {
-		if vars[varFingerprint] == "" && holds(app, fingerprint, holder) {
+	for _, holder := range k.Holders {
+		if h.secretOnly[strings.ToLower(holder)] {
 			out = append(out, holder)
 		}
 	}

@@ -87,8 +87,11 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 		var unknown []string
 
+		unnamed := scan.unnamed(app, fp)
+
 		for _, h := range k.Holders {
 			switch {
+			case slices.Contains(unnamed, h):
 			case slices.ContainsFunc(scan.unreadable, func(u string) bool { return strings.EqualFold(u, h) }):
 				unknown = append(unknown, h)
 			case !slices.ContainsFunc(gh, func(g string) bool { return strings.EqualFold(g, h) }):
@@ -96,7 +99,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 			}
 		}
 
-		k.Holders = append(append([]string{}, gh...), unknown...)
+		k.Holders = slices.Concat([]string{}, gh, unknown, unnamed)
 
 		where := ""
 		if k.Stored {
@@ -115,6 +118,14 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 			held = "maybe held by " + joinNames(scan.unreadable) + " (can't be read)"
 		default:
 			held = "held by " + joinNames(gh) + ", maybe by " + joinNames(scan.unreadable) + " (can't be read)"
+		}
+
+		if len(unnamed) > 0 {
+			if len(gh) == 0 && len(scan.unreadable) == 0 {
+				held = "maybe held by " + joinNames(unnamed) + " (no " + varFingerprint + " there)"
+			} else {
+				held += ", maybe by " + joinNames(unnamed) + " (no " + varFingerprint + " there)"
+			}
 		}
 
 		// Recomputed from this scan, so a key GitHub shows held again is no
@@ -591,6 +602,7 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 	for _, h := range r.scan.unnamed(r.app, r.old) {
 		s.warnf("the App record says %s holds the key %s, but it has no %s, so it isn't given the new key; check it before deleting the old one",
 			h, r.old, varFingerprint)
+		r.keep = append(r.keep, h)
 	}
 
 	for _, h := range r.scan.unreadable {

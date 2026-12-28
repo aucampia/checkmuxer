@@ -241,3 +241,23 @@ func TestGitHubAppKeyRotateKeepsAnUnreadableHolderOfTheNewKey(t *testing.T) {
 		}
 	}
 }
+
+// An organization with the secret and no variable yet still counts as the
+// holder the record says it is.
+func TestGitHubAppKeyForgetRefusesAKeyAnOrganizationsSecretMayHold(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	fp := spec.Fingerprint(t, w.Keys[1])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "org", "",
+		spec.KeyRecord{FP: fp, Holders: []string{spec.AppOrg}}))
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
+
+	res := w.App(t, "key", "forget", "--owner", spec.AppOrg, "--key", fp, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "acme holds the key")
+
+	res = w.App(t, "key", "list", "--owner", spec.AppOrg)
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "maybe held by acme")
+}
