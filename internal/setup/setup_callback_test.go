@@ -85,6 +85,7 @@ type registration struct {
 	converting  chan struct{}
 	release     chan struct{}
 	cancel      context.CancelFunc
+	abort       chan context.CancelFunc
 	app         setup.App
 	err         error
 	done        chan struct{}
@@ -98,6 +99,7 @@ func startRegistration(t *testing.T) *registration {
 		converting: make(chan struct{}, 8),
 		release:    make(chan struct{}),
 		done:       make(chan struct{}),
+		abort:      make(chan context.CancelFunc, 1),
 	}
 
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +127,10 @@ func startRegistration(t *testing.T) *registration {
 	t.Cleanup(github.Close)
 
 	flow := &setup.Flow{ServerURL: "https://github.invalid", APIURL: github.URL, Name: "app"}
+	flow.Exchanging = func(abort context.CancelFunc) func() {
+		reg.abort <- abort
+		return func() {}
+	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	t.Cleanup(cancel)
@@ -250,7 +256,28 @@ func TestAReloadedTabKeepsTheAppsKey(t *testing.T) {
 	}
 }
 
-func TestStoppingDuringTheConversionSaysTheAppMayBeRegistered(t *testing.T) {
+func TestTheEndOfWaitsContextLeavesTheConversionRunning(t *testing.T) {
+	t.Parallel()
+
+	reg := startRegistration(t)
+	answered := make(chan error, 1)
+
+	go func() {
+		_, err := fetch(t.Context(), reg.callback)
+		answered <- err
+	}()
+
+	await(t, reg.converting, "the conversion")
+	reg.cancel()
+	close(reg.release)
+	reg.wantApp(t)
+
+	if err := await(t, answered, "the open tab's page"); err != nil {
+		t.Errorf("the open tab: %v", err)
+	}
+}
+
+func TestAbortingTheConversionSaysTheAppMayBeRegistered(t *testing.T) {
 	t.Parallel()
 
 	reg := startRegistration(t)
@@ -263,7 +290,7 @@ func TestStoppingDuringTheConversionSaysTheAppMayBeRegistered(t *testing.T) {
 	}()
 
 	await(t, reg.converting, "the conversion")
-	reg.cancel()
+	await(t, reg.abort, "the exchange")()
 	await(t, reg.done, "Wait to return")
 
 	if err := await(t, answered, "the open tab's page"); err != nil {

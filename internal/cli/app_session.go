@@ -174,6 +174,40 @@ func (s *appSession) keepRateLimit(err error) {
 	}
 }
 
+// holdInterrupts covers a call that an interrupt mustn't cut short: the
+// first one only says so, and the next one aborts the call. done ends the
+// cover.
+func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+
+	stop := make(chan struct{})
+
+	var watching sync.WaitGroup
+
+	watching.Go(func() {
+		select {
+		case <-signals:
+		case <-stop:
+			return
+		}
+
+		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt again to abort.")
+
+		select {
+		case <-signals:
+			abort()
+		case <-stop:
+		}
+	})
+
+	return func() {
+		signal.Stop(signals)
+		close(stop)
+		watching.Wait()
+	}
+}
+
 // openBrowser opens u in the background, so that the command goes on, such
 // as to serve the page the browser loads, while the browser runs. Once a
 // rate limit stopped the session, it opens nothing.

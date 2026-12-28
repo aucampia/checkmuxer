@@ -101,6 +101,10 @@ type Flow struct {
 	// Warnf, when set, is told what went wrong serving the pages, which
 	// doesn't stop the flow.
 	Warnf func(format string, args ...any)
+	// Exchanging, when set, is called as the code's exchange starts, which
+	// the end of Wait's ctx no longer stops: abort does. The function it
+	// returns is called once the exchange ends.
+	Exchanging func(abort context.CancelFunc) (done func())
 
 	listener net.Listener
 	state    string
@@ -149,7 +153,7 @@ var donePage = template.Must(template.New("done").Parse(`<!DOCTYPE html>
 
 // Wait serves the start page and waits for GitHub to send the browser back,
 // then swaps the code for the app's credentials. It gives up when ctx ends,
-// with ErrNoCredentials once GitHub has sent the browser back.
+// unless the swap is under way, which it sees through.
 func (f *Flow) Wait(ctx context.Context) (App, error) {
 	manifest, err := json.Marshal(NewManifest(f.Name, f.base()+callback))
 	if err != nil {
@@ -184,9 +188,7 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 		exchange.Do(func() {
 			defer close(done)
 
-			// Not r's context: a closed or reloaded tab ends it, and the
-			// app's key would be lost.
-			app, appErr = f.convert(ctx, q.Get("code"))
+			app, appErr = f.exchange(ctx, q.Get("code"))
 		})
 
 		msg := "Registered the GitHub App " + app.Slug + ". You can close this page and go back to the terminal."
@@ -220,8 +222,7 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 	case err := <-serveErr:
 		return App{}, err
 	case <-ctx.Done():
-		// Waits for an exchange under way, which ctx ends too, or else keeps
-		// one from starting.
+		// Waits for an exchange under way, or else keeps one from starting.
 		exchange.Do(func() { appErr = fmt.Errorf("waiting for GitHub: %w", ctx.Err()) })
 
 		return app, appErr
@@ -244,6 +245,19 @@ func (f *Flow) formAction() string {
 	}
 
 	return f.ServerURL + path + "?" + url.Values{"state": {f.state}}.Encode()
+}
+
+// exchange converts code, which works once: neither the end of ctx nor that
+// of the browser's request may cut it short, or the app's key would be lost.
+func (f *Flow) exchange(ctx context.Context, code string) (App, error) {
+	ctx, abort := context.WithTimeout(context.WithoutCancel(ctx), conversionTimeout)
+	defer abort()
+
+	if f.Exchanging != nil {
+		defer f.Exchanging(abort)()
+	}
+
+	return f.convert(ctx, code)
 }
 
 func (f *Flow) convert(ctx context.Context, code string) (App, error) {

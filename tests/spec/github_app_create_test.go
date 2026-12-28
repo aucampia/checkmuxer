@@ -1023,3 +1023,80 @@ func TestGitHubAppSetupRunAgainInstallsWhenDeletingTheKeyFileFails(t *testing.T)
 	wantLacks(t, "record", readFile(t, w.RecordPath()), "unfinished")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 }
+
+var waitingForKey = regexp.MustCompile(`Interrupt again to abort`)
+
+// interruptTheExchange registers an app whose key GitHub gives only after a
+// rate limit of wait seconds, interrupts while the command waits it out, and
+// returns once the command says it goes on waiting.
+func interruptTheExchange(t *testing.T, wait string) (*spec.Registration, <-chan struct{}) {
+	t.Helper()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+
+	limited := make(chan struct{})
+	reg.World.Fake.Fail(githubfake.Failure{
+		Method: http.MethodPost, PathPrefix: "/app-manifests/", Times: 1, Status: http.StatusForbidden,
+		Header: map[string]string{"Retry-After": wait}, Body: "You have exceeded a secondary rate limit.",
+		OnFail: func() { close(limited) },
+	})
+
+	answered := make(chan struct{})
+
+	go func() {
+		defer close(answered)
+
+		reg.ReturnFromGitHub(t, reg.Action.Query().Get("state"))
+	}()
+
+	<-limited
+
+	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	reg.Proc.WaitForStderr(t, waitingForKey)
+
+	return reg, answered
+}
+
+func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
+	t.Parallel()
+
+	reg, answered := interruptTheExchange(t, "5")
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "Finish putting the key in key store file with")
+
+	apps := reg.World.Record(t)
+	if len(apps) != 1 || apps[0].ID != spec.NewAppID || apps[0].KeyFile == "" {
+		t.Fatalf("record = %+v", apps)
+	}
+
+	if got := readFile(t, apps[0].KeyFile); got != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", apps[0].KeyFile)
+	}
+}
+
+func TestGitHubAppCreateAbortsOnASecondInterrupt(t *testing.T) {
+	t.Parallel()
+
+	reg, answered := interruptTheExchange(t, "50")
+
+	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "GitHub may have registered the app", "/settings/apps")
+
+	if apps := reg.World.Record(t); len(apps) != 0 {
+		t.Errorf("record = %+v", apps)
+	}
+}

@@ -479,7 +479,7 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 		org = reg.owner
 	}
 
-	flow := &setup.Flow{ServerURL: s.server, APIURL: s.apiURL, Org: org, Name: reg.name, Warnf: s.warnf}
+	flow := &setup.Flow{ServerURL: s.server, APIURL: s.apiURL, Org: org, Name: reg.name, Warnf: s.warnf, Exchanging: s.holdInterrupts}
 
 	start, err := flow.Listen(ctx)
 	if err != nil {
