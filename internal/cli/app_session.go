@@ -213,16 +213,20 @@ func (s *appSession) holdInterruptsFor(window time.Duration, abort context.Cance
 		// When the first interrupt that someone meant came.
 		var first time.Time
 
+		more := "again"
+
 		select {
 		case sig := <-signals:
-			if sig != syscall.SIGHUP {
+			if sig == syscall.SIGHUP {
+				more = "twice"
+			} else {
 				first = time.Now()
 			}
 		case <-stop:
 			return
 		}
 
-		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt again to abort.")
+		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt %s to abort.", more)
 
 		for {
 			select {

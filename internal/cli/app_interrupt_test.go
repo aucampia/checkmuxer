@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -87,9 +88,22 @@ func TestHoldInterruptsDoesNotCountAHangup(t *testing.T) {
 	send(t, syscall.SIGHUP)
 
 	select {
-	case <-stderr:
+	case got := <-stderr:
+		if !strings.Contains(got, "Interrupt twice to abort") {
+			t.Errorf("the warning on a hangup = %q", got)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no warning on the hangup")
+	}
+
+	// A second hangup counts no more than the first. It is given time to be
+	// taken first, since two signals can arrive out of order.
+	send(t, syscall.SIGHUP)
+
+	select {
+	case <-aborted:
+		t.Fatal("aborted on a second hangup")
+	case <-time.After(100 * time.Millisecond):
 	}
 
 	send(t, syscall.SIGINT)
