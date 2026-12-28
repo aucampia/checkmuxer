@@ -40,6 +40,8 @@
 //     value, is what its cases leave of the count of the block it is in. That is
 //     counted as it is entered, so when a statement before the switch panics or
 //     exits, the implicit-default can look taken.
+//   - A case-value is told from how often the values before and after it were
+//     compared, so one whose comparison panics looks matched.
 //   - An operand of &&, || or ! in the argument of len or cap, or in what a
 //     range is over, isn't counted, as wrapping it could have Go evaluate an
 //     array it otherwise only takes the length of.

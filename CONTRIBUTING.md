@@ -17,6 +17,7 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `tools/ruleguard/` — checkmuxer's own lint rules, which golangci-lint's
   `gocritic` runs, with their test cases in `testdata/`; a rule that is
   broken on purpose takes a `//nolint:gocritic` that says why.
+- `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`.
 - `tests/integration/` — the integration tests, against real GitHub, with
@@ -83,13 +84,14 @@ single condition counts once, by its condition.
 `task test` builds with it as Go's `-toolexec`. It adds what counts these to the
 copies of the sources that `go tool cover` reads, and never changes the sources
 themselves. The counts it adds are taken out of `cover.out` and `spec.out`, so
-statement coverage is as without it.
+statement coverage is as without it. The percentages `go test` itself prints
+have them in, and so are lower.
 
 It can't tell everything:
 
 - A type switch's `case` of several types counts as one, not per type.
 - When a statement panics or exits, a type switch after it can look as if it
-  matched no case.
+  matched no case, and a value whose comparison panics as if it matched.
 - A file for another system, such as `scope_darwin.go` on Linux, isn't
   counted.
 - A checkmuxer killed before it exits loses its counts, so what it ran can
