@@ -350,6 +350,27 @@ func TestGitHubAppUninstallSaysARateLimitOnce(t *testing.T) {
 	}
 }
 
+func TestGitHubAppUninstallOfAWholeOrganizationSaysARateLimitOnce(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true, Holders: []string{spec.AppOrg}}))
+	w.SetOrgCreds(t)
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/repos/" + spec.OrgSite + "/actions/variables", Times: 1, Status: http.StatusForbidden,
+		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+	})
+
+	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 1)
+
+	if n := strings.Count(res.Stderr, "hit GitHub's rate limit"); n != 1 {
+		t.Errorf("stderr says the rate limit %d times:\n%s", n, res.Stderr)
+	}
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {
