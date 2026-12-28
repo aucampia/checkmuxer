@@ -205,9 +205,8 @@ func TestFakeRunKeepsASIGTERMThatFollowsASIGINT(t *testing.T) {
 	}
 }
 
+// It needs its port to stay free, so it doesn't run in parallel.
 func TestFakeServeStopsOnAnEnvFileItCannotWrite(t *testing.T) {
-	t.Parallel()
-
 	listen := func(addr string) net.Listener {
 		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", addr)
 		if err != nil {
