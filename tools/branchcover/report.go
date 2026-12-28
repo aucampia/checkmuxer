@@ -200,6 +200,7 @@ func (m *measurer) switchStmt(n *ast.SwitchStmt) {
 func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool, counted func(ast.Stmt) bool) {
 	total, measured := m.holding(keyword)
 	sum := 0
+	fallenInto := false
 
 	for _, stmt := range body.List {
 		var (
@@ -217,9 +218,13 @@ func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool,
 			colon, statements = c.Colon, c.Body
 		}
 
+		// A clause fallen into is entered without its condition.
+		covered := counted(stmt) && !fallenInto
+
 		// An execution can then enter two clauses, so what is left of the
 		// total doesn't say how often none was.
-		if fallsThrough(statements) {
+		fallenInto = fallsThrough(statements)
+		if fallenInto {
 			canSkip = false
 		}
 
@@ -227,7 +232,7 @@ func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool,
 		measured = measured && ok
 		sum += count
 
-		if !counted(stmt) {
+		if !covered {
 			m.add(stmt.Pos(), "case", count, ok)
 		}
 	}

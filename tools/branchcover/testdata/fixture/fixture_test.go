@@ -41,6 +41,7 @@ func TestFixture(t *testing.T) {
 	<-ch
 	selects(ch)
 
+	fallenInto(true, false)
 	anyCase(true)
 	anyCase(false)
 	anyCase("true")

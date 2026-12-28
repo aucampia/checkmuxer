@@ -121,6 +121,14 @@ func switches(n int, v any) {
 	}
 }
 
+func fallenInto(a, b bool) {
+	switch {
+	case a: // want: cond-true=1 cond-false=0
+		fallthrough
+	case b: // want: case=1 cond-true=0 cond-false=0
+	}
+}
+
 func anyCase(v any) {
 	switch {
 	case v: // want: cond-true=1 cond-false=2

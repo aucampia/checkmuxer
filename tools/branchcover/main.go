@@ -16,7 +16,8 @@
 //
 // An if, for or tagless case of a single condition, negated or not, has only
 // its cond branches, which already say which way it went, and a switch whose
-// last case is one has no implicit-default.
+// last case is one has no implicit-default. A case that a fallthrough enters has
+// its case branch too, as it can be entered without its condition.
 //
 // A branch that no block of the profile gives a count for is listed as not
 // measured, and left out of the total.
