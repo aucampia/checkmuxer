@@ -292,6 +292,11 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		}
 	}
 
+	// Without a stored one, the new key still to be made is what polls.
+	if p.pollKey == nil && p.source == sourceNew {
+		p.pollKey = p.key
+	}
+
 	return p, s.checkInstalled(p, owner, full, isOrg)
 }
 

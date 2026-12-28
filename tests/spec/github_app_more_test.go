@@ -437,6 +437,17 @@ func TestGitHubAppInstallOfADeletedAppTheRecordLacksDoesNotSayToDeleteIt(t *test
 	wantNoChanges(t, w)
 }
 
+func TestGitHubAppInstallDryRunWithANewKeyPromisesNoEnterStep(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", ""))
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "new", "--no-browser")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, "wait for Enter")
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {
