@@ -683,7 +683,7 @@ func (s *appSession) generateKey(app *ghapp.App) (*ghapp.Key, error) {
 
 	dir := ghapp.DownloadDir(s.env.Lookup)
 	if !s.apply {
-		s.openPage("the app's private keys", "generate a private key", page)
+		s.openPage("the app's private keys", "generate a private key there", page)
 		s.sayf("  would wait for the key's download in %s, and move it to %s", dir, s.keysDir())
 
 		return &ghapp.Key{}, nil
@@ -787,7 +787,7 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 	}
 
 	if !s.apply {
-		s.openPage("the app's install page", "install it on "+what, page)
+		s.openPage("the app's install page", "install it there, on "+what, page)
 
 		if key == nil {
 			s.sayf("  would wait for Enter once it is installed")
