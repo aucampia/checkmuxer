@@ -18,7 +18,7 @@
 //     matching none of its cases.
 //   - loop-entered, loop-skipped: each for and range loop, for its body having
 //     run, and for it having ended without. A for without a condition can't be
-//     skipped.
+//     skipped, nor can a range over a literal that isn't empty.
 //
 // What already says which way a statement went isn't counted twice: an if or for
 // of a single condition, negated or not, has no if or loop-entered branches, and
@@ -44,6 +44,8 @@
 //   - A case-value is told from how often the values before and after it were
 //     compared, so one whose comparison panics looks matched.
 //   - A file with a line directive, as some generators write, fails the build.
+//   - A loop that always runs for another reason, such as one over a named
+//     constant, is listed as never skipped.
 //   - A run killed before it exits loses its counts, so its branches can
 //     look missed.
 //   - A file built into nothing the tests ran, such as another system's, isn't

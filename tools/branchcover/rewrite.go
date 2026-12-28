@@ -268,7 +268,9 @@ func (w *rewriter) visit(node ast.Node) bool {
 			markOperators(n.X, w.unevaluated)
 		}
 
-		w.loop(n, n.For, n.Body)
+		if !neverEmpty(n.X) {
+			w.loop(n, n.For, n.Body)
+		}
 	case *ast.SwitchStmt:
 		if n.Tag == nil {
 			w.taglessCases(n)
@@ -483,6 +485,19 @@ func (w *rewriter) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt) {
 
 	w.wrap(start, w.marker(before), n.End(), w.marker(fmt.Sprintf("; if !%s { %s } }", entered, w.call("H", skipped))))
 	w.wrap(body.Lbrace+1, w.marker(entered+" = true; "), body.Lbrace+1, "")
+}
+
+// neverEmpty reports whether e, what a range is over, is a literal that has
+// something in it, so that the loop can't be skipped.
+func neverEmpty(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.CompositeLit:
+		return len(x.Elts) > 0
+	case *ast.BasicLit:
+		return !slices.Contains([]string{"0", `""`, "``"}, x.Value)
+	}
+
+	return false
 }
 
 func (w *rewriter) labelSuffix() string { return "_bcL" + w.id }

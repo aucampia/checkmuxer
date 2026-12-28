@@ -182,7 +182,7 @@ func jumpedIntoLoop(n int) {
 	goto loop
 loop:
 	for i := range n { // want: loop-entered=2 loop-skipped=1
-		for range 2 { // want: loop-entered=2 loop-skipped=0
+		for range 2 { // want: loop-entered=2
 			if i == 1 { // want: cond-true=1 cond-false=1
 				break loop
 			}
@@ -243,7 +243,7 @@ func panics() { panic(errFixture) }
 func evaluated(xs []bool, a, b bool) int {
 	n := 0
 
-	for _, x := range [1]bool{a && b} { // want: loop-entered=2 loop-skipped=0 cond-true=2 cond-false=0 cond-true=1 cond-false=1
+	for _, x := range [1]bool{a && b} { // want: loop-entered=2 cond-true=2 cond-false=0 cond-true=1 cond-false=1
 		if x { // want: cond-true=1 cond-false=1
 			n++
 		}
@@ -266,7 +266,7 @@ types:
 
 	func() {
 	loop:
-		for range 2 { // want: loop-entered=2 loop-skipped=0
+		for range 2 { // want: loop-entered=2
 			break loop
 		}
 	}()
@@ -348,6 +348,15 @@ func selects(ch chan int) {
 }
 
 func loops(n int) {
+	for range "ab" { // want: loop-entered=4
+	}
+
+	for range 0 { // want: loop-entered=0 loop-skipped=2
+	}
+
+	for range []int{} { // want: loop-entered=0 loop-skipped=2
+	}
+
 	for range n { // want: loop-entered=3 loop-skipped=1
 		func() {}()
 	}
@@ -362,7 +371,7 @@ func loops(n int) {
 func unevaluated(p *bool) int {
 	n := 0
 
-	for range [1]bool{*p && true} { // want: loop-entered=1 loop-skipped=0
+	for range [1]bool{*p && true} { // want: loop-entered=1
 		n++
 	}
 
