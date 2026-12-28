@@ -108,8 +108,8 @@ func TestEveryBranchKind(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d: %s=%d", b.line, b.kind, b.count))
 	}
 
-	// The switch a goto jumps to.
-	if !slices.Equal(unmeasured, []string{"implicit-default"}) {
+	// The type switch and the loop a goto jumps to.
+	if !slices.Equal(unmeasured, []string{implicitDefault, loopSkipped}) {
 		t.Errorf("not measured: %q", unmeasured)
 	}
 

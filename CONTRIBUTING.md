@@ -76,23 +76,20 @@ Run `task --list` for every task. The everyday ones:
 
 [`tools/branchcover`](tools/branchcover) measures it, over the unit and the
 spec tests together: whether each `if`, `switch`, `select` and loop went
-each way, and whether each condition, those within `&&`, `||` and `!`
-included, was both true and false. An `if` of a single condition counts once,
-by its condition.
+each way, whether each condition, those within `&&`, `||` and `!` included, was
+both true and false, and whether each value of a `case` matched. An `if` of a
+single condition counts once, by its condition.
 
-`task test` builds with it as Go's `-toolexec`. It wraps the conditions in
-the copies of the sources that `go tool cover` reads, so that they are counted
-too, and never changes the sources themselves. The counts it adds are taken
-out of `cover.out` and `spec.out`, so statement coverage is as without it.
+`task test` builds with it as Go's `-toolexec`. It adds what counts these to the
+copies of the sources that `go tool cover` reads, and never changes the sources
+themselves. The counts it adds are taken out of `cover.out` and `spec.out`, so
+statement coverage is as without it.
 
 It can't tell everything:
 
-- A `case` of several values counts as one, not per value.
-- A loop counts as covered once its body has run, whether or not it was ever
-  skipped.
-- When a statement panics or exits, the false path of an `if` of several
-  conditions after it, or a `switch` after it matching no case, can look
-  taken.
+- A type switch's `case` of several types counts as one, not per type.
+- When a statement panics or exits, a type switch after it can look as if it
+  matched no case.
 - A file for another system, such as `scope_darwin.go` on Linux, isn't
   counted.
 - A checkmuxer killed before it exits loses its counts, so what it ran can

@@ -8,33 +8,38 @@
 // A branch is covered when it was taken at least once:
 //
 //   - if-true, if-false: each if of several conditions, else if included.
-//   - case, implicit-default: each switch, type switch and select clause, and
-//     for a switch without a default, matching none of its cases.
-//   - loop-entered: each for and range body.
-//   - cond-true, cond-false: each operand of &&, || and !, and each if, for
-//     and tagless case condition that is none of those.
+//   - cond-true, cond-false: each operand of &&, || and !, each if, for and
+//     tagless case condition that is none of those, and each tagless case value.
+//   - case: each switch, type switch and select clause.
+//   - case-value: each value of a tagged switch's case of several.
+//   - implicit-default: for a tagged switch or a type switch without a default,
+//     matching none of its cases.
+//   - loop-entered, loop-skipped: each for and range loop, for its body having
+//     run, and for it having ended without. A for without a condition can't be
+//     skipped.
 //
-// An if, for or tagless case of a single condition, negated or not, has only
-// its cond branches, which already say which way it went, and a switch whose
-// last case is one has no implicit-default. A case that a fallthrough enters has
-// its case branch too, as it can be entered without its condition.
+// What already says which way a statement went isn't counted twice: an if or for
+// of a single condition, negated or not, has no if or loop-entered branches, and
+// a clause whose values are counted has no case branch, unless a fallthrough
+// enters it. That none of a tagless switch's cases matched is its last value
+// being false.
 //
-// A branch that no block of the profile gives a count for is listed as not
-// measured, and left out of the total.
+// A branch that nothing in the profile counts is listed as not measured, and left
+// out of the total: the loop-skipped of a loop that a goto enters, and the
+// implicit-default of a type switch that one does.
 //
-// The toolexec mode wraps each such condition as it goes to cmd/cover, in a
-// copy in the build's temporary directory, so the sources are never changed:
-// cover then counts how often each was true and false, in two helper
-// functions per condition appended to the file.
+// The toolexec mode adds what counts these to the source as it goes to
+// cmd/cover, in a copy in the build's temporary directory, so the sources are
+// never changed: calls of helper functions appended to the file, which cover
+// counts as it does any other.
 //
 // Limits:
 //
-//   - A case of several values is measured as one clause, not per value.
-//   - Of a loop, only whether its body ran is measured, not whether it was
-//     skipped.
-//   - A block is counted as it is entered, so when a statement panics or
-//     exits, an if-false or implicit-default after it in the same block can
-//     look taken. The cond branches are counted directly.
+//   - A type switch's case of several types is measured as one clause.
+//   - The implicit-default of a type switch, and of a switch with nil as its only
+//     value, is what its cases leave of the count of the block it is in. That is
+//     counted as it is entered, so when a statement before the switch panics or
+//     exits, the implicit-default can look taken.
 //   - An operand of &&, || or ! in the argument of len or cap, or in what a
 //     range is over, isn't counted, as wrapping it could have Go evaluate an
 //     array it otherwise only takes the length of.
@@ -42,8 +47,6 @@
 //     look missed.
 //   - A file built into nothing the tests ran, such as another system's, isn't
 //     in the profile, so its branches aren't counted at all.
-//   - A switch with a fallthrough has no implicit-default branch, and that of
-//     one a goto jumps to is not measured.
 package main
 
 import (

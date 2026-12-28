@@ -2,7 +2,12 @@
 // branches that start on its line, with the counts the test's calls give.
 package fixture
 
-import "runtime"
+import (
+	"errors"
+	"runtime"
+)
+
+var errFixture = errors.New("fixture")
 
 type flag bool
 
@@ -80,7 +85,7 @@ func switches(n int, v any) {
 	switch n { // want: implicit-default=1
 	case 1: // want: case=2
 		// Only a comment.
-	case 2, 3: // want: case=1
+	case 2, 3: // want: case-value=1 case-value=0
 
 		// A comment first.
 		n++
@@ -90,9 +95,9 @@ func switches(n int, v any) {
 	case n == 1: // want: cond-true=2 cond-false=2
 	}
 
-	switch { // want: implicit-default=1
+	switch {
 	case n == 1: // want: cond-true=2 cond-false=2
-	case n == 2, n == 3: // want: case=1
+	case n == 2, n == 3: // want: cond-true=0 cond-false=2 cond-true=1 cond-false=1
 	}
 
 	switch n {
@@ -100,14 +105,14 @@ func switches(n int, v any) {
 	default: // want: case=2
 	}
 
-	switch n {
+	switch n { // want: implicit-default=2
 	case 1: // want: case=2
 		fallthrough
 	case 9: // want: case=2
 		n++
 	}
 
-	switch n {
+	switch n { // want: implicit-default=2
 	case 2: // want: case=2
 		goto next
 	next:
@@ -131,10 +136,27 @@ func fallenInto(a, b bool) {
 
 func jumpedTo(n int) {
 again:
-	switch n { // unmeasured: implicit-default
+	switch n { // want: implicit-default=1
 	case 1: // want: case=1
 		n++
 		goto again
+	}
+
+	var v any = n
+types:
+	switch v.(type) { // not measured: implicit-default
+	case int: // want: case=1
+		v = nil
+		goto types
+	}
+loop:
+	for range n - 2 { // want: loop-entered=0
+	}
+
+	if n == 2 { // want: cond-true=1 cond-false=1
+		n++
+		n -= 3
+		goto loop
 	}
 }
 
@@ -143,6 +165,64 @@ func anyCase(v any) {
 	case v: // want: cond-true=1 cond-false=2
 	}
 }
+
+func values(err error, f func(), a, b bool) {
+	switch err { // want: implicit-default=1
+	case nil, errFixture: // want: case-value=2 case-value=1
+	}
+
+	switch f { // want: implicit-default=1
+	case nil: // want: case=3
+	}
+
+	switch {
+	case a && b, a: // want: cond-true=1 cond-false=3 cond-true=1 cond-false=2 cond-true=2 cond-false=2 cond-true=1 cond-false=1
+	case !b: // want: cond-true=2 cond-false=0
+	}
+
+	switch a && b { // want: cond-true=2 cond-false=2 cond-true=1 cond-false=1
+	case true: // want: case=1
+	default: // want: case=3
+	}
+}
+
+func generic[T comparable](x, y, z T) int {
+	switch x { // want: implicit-default=1
+	case y, // want: case-value=1
+		z: // want: case-value=0
+		return 1
+	}
+
+	return 0
+}
+
+func leaves(xss [][]int) int {
+outer:
+	for i, xs := range xss { // want: loop-entered=4 loop-skipped=2
+		for _, x := range xs { // want: loop-entered=3 loop-skipped=1
+			switch x { // want: implicit-default=0
+			case 1: // want: case=1
+				continue outer
+			case 2: // want: case=1
+				break outer
+			case 3: // want: case=1
+				return i
+			}
+		}
+	}
+
+	for { // want: loop-entered=3
+		break
+	}
+
+	for i := range seq { // want: loop-entered=3 loop-skipped=0
+		return i
+	}
+
+	return 0
+}
+
+func seq(yield func(int) bool) { yield(1) }
 
 func selects(ch chan int) {
 	select {
@@ -156,11 +236,11 @@ func selects(ch chan int) {
 }
 
 func loops(n int) {
-	for range n { // want: loop-entered=3
+	for range n { // want: loop-entered=3 loop-skipped=1
 		func() {}()
 	}
 
-	for i := 0; i < 0; i++ { // want: cond-true=0 cond-false=2
+	for i := 0; i < 0; i++ { // want: cond-true=0 cond-false=2 loop-skipped=2
 		n++
 	}
 }
@@ -169,11 +249,11 @@ func loops(n int) {
 func unevaluated(p *bool) int {
 	n := 0
 
-	for range [1]bool{*p && true} { // want: loop-entered=1
+	for range [1]bool{*p && true} { // want: loop-entered=1 loop-skipped=0
 		n++
 	}
 
-	for range first([]bool{true}, func() bool { return p == nil && n > 0 }()) { // want: loop-entered=1 cond-true=1 cond-false=0 cond-true=1 cond-false=0
+	for range first([]bool{true}, func() bool { return p == nil && n > 0 }()) { // want: loop-entered=1 loop-skipped=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0
 		n++
 	}
 

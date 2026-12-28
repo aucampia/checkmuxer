@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,18 @@ func TestFixture(t *testing.T) {
 
 	fallenInto(true, false)
 	jumpedTo(1)
+
+	values(nil, nil, true, true)
+	values(nil, nil, true, false)
+	values(errFixture, nil, false, true)
+	values(errors.New("other"), func() {}, false, true)
+	generic(1, 1, 2)
+	generic("a", "b", "c")
+
+	leaves(nil)
+	leaves([][]int{{}, {1}, {2}})
+	leaves([][]int{{3}})
+	leaves([][]int{})
 	anyCase(true)
 	anyCase(false)
 	anyCase("true")

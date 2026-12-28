@@ -17,6 +17,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// The kinds that both the helpers and cover's blocks can count.
+const (
+	implicitDefault = "implicit-default"
+	loopSkipped     = "loop-skipped"
+)
+
 type branch struct {
 	file string
 	line int
@@ -69,7 +75,7 @@ func measure(root, profilePath string, excluded []*regexp.Regexp) ([]branch, err
 		return nil, err
 	}
 
-	// Which way an if went is told from how often its blocks ran.
+	// Some branches are told from the difference of two counts.
 	if p.mode == "set" {
 		return nil, fmt.Errorf("%s: mode set doesn't count: build with -covermode=atomic", profilePath)
 	}
@@ -96,23 +102,6 @@ func measure(root, profilePath string, excluded []*regexp.Regexp) ([]branch, err
 	return branches, nil
 }
 
-// gotoLabels returns the names of the labels a goto in file jumps to.
-func gotoLabels(file *ast.File) map[string]bool {
-	labels := map[string]bool{}
-
-	ast.Inspect(file, func(node ast.Node) bool {
-		if n, ok := node.(*ast.BranchStmt); ok && n.Tok == token.GOTO {
-			labels[n.Label.Name] = true
-		}
-
-		return true
-	})
-
-	return labels
-}
-
-func neverCounted(ast.Stmt) bool { return false }
-
 type measurer struct {
 	fset     *token.FileSet
 	file     sourceFile
@@ -122,9 +111,9 @@ type measurer struct {
 }
 
 func fileBranches(file sourceFile) ([]branch, error) {
-	m := &measurer{fset: token.NewFileSet(), file: file, jumped: map[ast.Stmt]bool{}}
+	fset := token.NewFileSet()
 
-	parsed, err := parser.ParseFile(m.fset, file.name, file.source, parser.ParseComments)
+	parsed, err := parser.ParseFile(fset, file.name, file.source, parser.ParseComments)
 	if err != nil {
 		return nil, err
 	}
@@ -134,42 +123,34 @@ func fileBranches(file sourceFile) ([]branch, error) {
 		return nil, nil
 	}
 
-	gotos := gotoLabels(parsed)
+	m := &measurer{fset: fset, file: file, jumped: findJumped(parsed), branches: file.branches}
 
 	ast.Inspect(parsed, func(node ast.Node) bool {
 		switch n := node.(type) {
-		case *ast.LabeledStmt:
-			if gotos[n.Label.Name] || m.jumped[n] {
-				m.jumped[n.Stmt] = true
-			}
-		case *ast.IfStmt:
-			m.ifStmt(n)
 		case *ast.SwitchStmt:
-			m.switchStmt(n)
+			// Any other switch's helpers count when nothing matched.
+			canSkip := !hasDefault(n.Body) && !probesNoMatch(n) && (n.Tag != nil || len(n.Body.List) == 0)
+			m.clauses(n, n.Switch, n.Body, canSkip, func(c *ast.CaseClause) bool {
+				return n.Tag == nil || len(c.List) > 1
+			})
 		case *ast.TypeSwitchStmt:
-			m.clauses(n, n.Switch, n.Body, true, neverCounted)
+			m.clauses(n, n.Switch, n.Body, !hasDefault(n.Body), neverCounted)
 		case *ast.SelectStmt:
 			// Without a default it waits for a case: there is no other way on.
 			m.clauses(n, n.Select, n.Body, false, neverCounted)
 		case *ast.ForStmt:
-			if n.Cond == nil || !isSingle(n.Cond) {
-				m.loop(n.For, n.Body)
-			}
+			m.loop(n, n.For, n.Body, n.Cond != nil, n.Cond != nil && isSingle(n.Cond))
 		case *ast.RangeStmt:
-			m.loop(n.For, n.Body)
+			m.loop(n, n.For, n.Body, true, false)
 		}
 
 		return true
 	})
 
-	for _, c := range file.conditions {
-		m.branches = append(m.branches,
-			branch{file: file.name, line: c.line, kind: "cond-true", detail: c.text, count: c.whenTrue},
-			branch{file: file.name, line: c.line, kind: "cond-false", detail: c.text, count: c.whenFalse})
-	}
-
 	return m.branches, nil
 }
+
+func neverCounted(*ast.CaseClause) bool { return false }
 
 // add records a branch, as not measured when no block gave its count.
 func (m *measurer) add(pos token.Pos, kind string, count int, measured bool) {
@@ -178,49 +159,11 @@ func (m *measurer) add(pos token.Pos, kind string, count int, measured bool) {
 	})
 }
 
-// ifStmt measures an if of several conditions; one condition's counts say
-// which way its if went.
-func (m *measurer) ifStmt(n *ast.IfStmt) {
-	if isSingle(n.Cond) {
-		return
-	}
-
-	body, bodyOK := m.firstIn(n.Body.Lbrace, n.Body.Rbrace)
-	m.add(n.If, "if-true", body, bodyOK)
-
-	switch other := n.Else.(type) {
-	case *ast.BlockStmt:
-		count, ok := m.firstIn(other.Lbrace, other.Rbrace)
-		m.add(n.If, "if-false", count, ok)
-	case *ast.IfStmt:
-		count, ok := m.holding(other.If)
-		m.add(n.If, "if-false", count, ok)
-	default:
-		// From the if, not its condition: a function literal between the two
-		// ends the block.
-		held, ok := m.holding(n.If)
-		m.add(n.If, "if-false", held-body, ok && bodyOK)
-	}
-}
-
-func (m *measurer) switchStmt(n *ast.SwitchStmt) {
-	counted := func(clause ast.Stmt) bool {
-		c, ok := clause.(*ast.CaseClause)
-
-		return ok && n.Tag == nil && len(c.List) == 1 && isSingle(c.List[0])
-	}
-
-	// The cases are tried in order, so none matching is the last one's
-	// condition being false.
-	last := len(n.Body.List) - 1
-	canSkip := last < 0 || !counted(n.Body.List[last])
-
-	m.clauses(n, n.Switch, n.Body, canSkip, counted)
-}
-
-// clauses measures each clause but those counted, whose condition's counts
-// say whether they were taken.
-func (m *measurer) clauses(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, canSkip bool, counted func(ast.Stmt) bool) {
+// clauses measures each clause but those counted, whose values' counts say
+// whether they were taken.
+func (m *measurer) clauses(
+	n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, canSkip bool, counted func(*ast.CaseClause) bool,
+) {
 	total, measured := m.holding(keyword)
 	// cover counts what comes before a switch's label, which a goto skips.
 	measured = measured && !m.jumped[n]
@@ -228,29 +171,18 @@ func (m *measurer) clauses(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, c
 	fallenInto := false
 
 	for _, stmt := range body.List {
-		var (
-			colon      token.Pos
-			statements []ast.Stmt
-		)
+		var colon token.Pos
+
+		covered := false
 
 		switch c := stmt.(type) {
 		case *ast.CaseClause:
-			colon, statements = c.Colon, c.Body
-			if c.List == nil {
-				canSkip = false
-			}
+			colon = c.Colon
+			// A clause fallen into is entered without its values.
+			covered = c.List != nil && counted(c) && !fallenInto
+			fallenInto = fallsThrough(c.Body)
 		case *ast.CommClause:
-			colon, statements = c.Colon, c.Body
-		}
-
-		// A clause fallen into is entered without its condition.
-		covered := counted(stmt) && !fallenInto
-
-		// An execution can then enter two clauses, so what is left of the
-		// total doesn't say how often none was.
-		fallenInto = fallsThrough(statements)
-		if fallenInto {
-			canSkip = false
+			colon = c.Colon
 		}
 
 		count, ok := m.firstIn(colon, stmt.End())
@@ -263,7 +195,7 @@ func (m *measurer) clauses(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, c
 	}
 
 	if canSkip {
-		m.add(keyword, "implicit-default", total-sum, measured)
+		m.add(keyword, implicitDefault, total-sum, measured)
 	}
 }
 
@@ -292,9 +224,17 @@ func fallsThrough(statements []ast.Stmt) bool {
 	return false
 }
 
-func (m *measurer) loop(keyword token.Pos, body *ast.BlockStmt) {
-	count, ok := m.firstIn(body.Lbrace, body.Rbrace)
-	m.add(keyword, "loop-entered", count, ok)
+// loop measures whether a loop's body ran, unless counted, when its condition's
+// counts say so. Its helper counts whether it was skipped.
+func (m *measurer) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, canSkip, counted bool) {
+	if !counted {
+		count, ok := m.firstIn(body.Lbrace, body.Rbrace)
+		m.add(keyword, "loop-entered", count, ok)
+	}
+
+	if canSkip && m.jumped[n] {
+		m.add(keyword, loopSkipped, 0, false)
+	}
 }
 
 type position struct{ line, col int }

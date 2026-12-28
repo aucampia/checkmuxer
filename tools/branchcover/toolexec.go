@@ -46,7 +46,7 @@ func toolexec(ctx context.Context, args []string) error {
 		return err
 	}
 
-	return nameOriginals(args, originals)
+	return finish(args, originals)
 }
 
 func runTool(ctx context.Context, stdout io.Writer, tool string, args []string) error {
@@ -130,7 +130,7 @@ func rewriteArgs(args []string) ([]string, map[string]string, error) {
 			return nil, nil, err
 		}
 
-		if len(result.conditions) == 0 {
+		if result.helpers == 0 {
 			continue
 		}
 
@@ -147,10 +147,10 @@ func rewriteArgs(args []string) ([]string, map[string]string, error) {
 	return out, originals, nil
 }
 
-// nameOriginals has the compiler take each file cover wrote from a copy for the
-// original, so that panics and runtime.Caller name it. cover starts a file with
+// finish completes the loops of each file cover wrote from a copy, and has the
+// compiler take the file for the original, so that panics and runtime.Caller name it. cover starts a file with
 // a line directive naming what it read.
-func nameOriginals(args []string, originals map[string]string) error {
+func finish(args []string, originals map[string]string) error {
 	if len(originals) == 0 {
 		return nil
 	}
@@ -172,7 +172,7 @@ func nameOriginals(args []string, originals map[string]string) error {
 
 		name, ok := strings.CutSuffix(strings.TrimPrefix(directive, "//line "), ":1:1")
 		if original := originals[name]; ok && original != "" {
-			if err := atomicfile.WriteFile(path, []byte("//line "+original+":1:1\n"+rest)); err != nil {
+			if err := atomicfile.WriteFile(path, []byte("//line "+original+":1:1\n"+finishLoops(rest))); err != nil {
 				return err
 			}
 		}

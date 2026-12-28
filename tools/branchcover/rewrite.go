@@ -8,14 +8,20 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"slices"
 	"strings"
 )
 
-// condition is one that rewrite wraps, at its place in the original source.
-type condition struct {
+// helperBranch is a branch counted by helper functions that rewrite adds.
+type helperBranch struct {
 	line int
-	text string
+	kind string
+	// detail is the source of the condition or value.
+	detail string
+	// The branch's count is that of helper less that of minus, or helper's
+	// alone when minus is negative.
+	helper, minus int
 }
 
 // insertion is text rewrite adds to a line, before the byte column col.
@@ -29,26 +35,36 @@ type insertion struct {
 }
 
 type rewritten struct {
-	source []byte
-	// conditions are those wrapped. Condition i is counted by the helpers on
-	// lines lines+1+2i, when true, and lines+2+2i, when false.
-	conditions []condition
+	source   []byte
+	branches []helperBranch
+	// Helper i is on line lines+1+i, past the original's last.
+	helpers    int
 	lines      int
 	insertions map[int][]insertion
 }
 
-// rewrite wraps each condition of the file named name in calls of two helpers
-// of its own, one counting it true and one false:
+// rewrite adds what counts the branches cover doesn't to the file named name.
+// Lines stay where they are, and cover sees no other statements than the
+// source's. No types are needed.
 //
-//	((cond) && _bcT() == 0 || _bcF() != 0)
+// A condition calls one helper when it is true and another when it is false.
+// The comparisons are untyped booleans, so the result keeps cond's type:
 //
-// The comparisons are untyped booleans, so the result keeps cond's type, and
-// no type checking is needed. A tagless switch's case can be of another type
-// that compares with true, such as any, so it is compared, as the switch does:
+//	((cond) && _bcH1() == 0 || _bcH2() == 0)
 //
-//	((cond) == true && _bcT() == 0 || _bcF() != 0)
+// A tagless switch's case can be of another type that compares with true, such
+// as any, so it is compared, as the switch does:
 //
-// Lines stay where they are.
+//	((cond) == true && _bcH1() == 0 || _bcH2() == 0)
+//
+// A switch compares its tag with one value after another until one is equal, so
+// a probe, which none is equal to, counts how often the values before it
+// weren't:
+//
+//	case _bcP1(), 1, _bcP2(), 2, _bcP3():
+//
+// A loop has comments put around it, which finishLoops makes statements of once
+// cover has read the file.
 func rewrite(name string, source []byte) (*rewritten, error) {
 	fset := token.NewFileSet()
 
@@ -61,73 +77,73 @@ func rewrite(name string, source []byte) (*rewritten, error) {
 		source = append(slices.Clip(source), '\n')
 	}
 
-	result := &rewritten{
-		source:     source,
-		lines:      bytes.Count(source, []byte("\n")),
-		insertions: map[int][]insertion{},
+	w := &rewriter{
+		fset:   fset,
+		source: source,
+		// Helpers of one package's files mustn't share names.
+		id:          fmt.Sprintf("%x", sha256.Sum256([]byte(name)))[:8],
+		unevaluated: map[ast.Node]bool{},
+		labels:      map[ast.Stmt]token.Pos{},
+		jumped:      findJumped(file),
 	}
 
-	if ast.IsGenerated(file) {
-		return result, nil
+	if !ast.IsGenerated(file) {
+		ast.Inspect(file, w.visit)
 	}
 
-	operands, cases := findConditions(file)
-	if len(operands) == 0 {
-		return result, nil
-	}
+	return w.result(), nil
+}
 
-	// Helpers of one package's files mustn't share names.
-	id := fmt.Sprintf("%x", sha256.Sum256([]byte(name)))[:8]
+type rewriter struct {
+	fset       *token.FileSet
+	source     []byte
+	id         string
+	branches   []helperBranch
+	insertions []insertion
+	helpers    []string
+	// rank is that of the last wrapping, which grows inwards.
+	rank int
+	// unevaluated are the operators markOperators marked.
+	unevaluated map[ast.Node]bool
+	// labels are where the labels of labelled statements start.
+	labels map[ast.Stmt]token.Pos
+	jumped map[ast.Stmt]bool
+}
 
-	var (
-		insertions []insertion
-		helpers    strings.Builder
-	)
-
-	add := func(pos token.Pos, rank int, text string) {
-		p := fset.PositionFor(pos, false)
-		insertions = append(insertions, insertion{p.Offset, p.Line, p.Column, text, rank})
-	}
-
-	for i, operand := range operands {
-		start, end := fset.PositionFor(operand.Pos(), false), fset.PositionFor(operand.End(), false)
-		result.conditions = append(result.conditions, condition{start.Line, string(source[start.Offset:end.Offset])})
-
-		// An outer condition opens before, and closes after, an inner one.
-		add(operand.Pos(), i, "((")
-		compare := ""
-		if cases[operand] {
-			compare = " == true"
-		}
-
-		add(operand.End(), -i, fmt.Sprintf(")%s && _bcT%s_%d() == 0 || _bcF%s_%d() != 0)", compare, id, i, id, i))
-
-		for _, outcome := range []string{"T", "F"} {
-			fmt.Fprintf(&helpers, "func _bc%s%s_%d() (z int) { return }\n", outcome, id, i)
-		}
-	}
-
-	slices.SortStableFunc(insertions, func(a, b insertion) int {
+func (w *rewriter) result() *rewritten {
+	slices.SortStableFunc(w.insertions, func(a, b insertion) int {
 		return cmp.Or(cmp.Compare(a.offset, b.offset), cmp.Compare(a.rank, b.rank))
 	})
+
+	r := &rewritten{
+		branches:   w.branches,
+		helpers:    len(w.helpers),
+		lines:      bytes.Count(w.source, []byte("\n")),
+		insertions: map[int][]insertion{},
+	}
 
 	var (
 		buf  bytes.Buffer
 		last int
 	)
 
-	for _, ins := range insertions {
-		buf.Write(source[last:ins.offset])
+	for _, ins := range w.insertions {
+		buf.Write(w.source[last:ins.offset])
 		buf.WriteString(ins.text)
 		last = ins.offset
-		result.insertions[ins.line] = append(result.insertions[ins.line], ins)
+		r.insertions[ins.line] = append(r.insertions[ins.line], ins)
 	}
 
-	buf.Write(source[last:])
-	buf.WriteString(helpers.String())
-	result.source = buf.Bytes()
+	buf.Write(w.source[last:])
+	buf.WriteString(strings.Join(w.helpers, ""))
 
-	return result, nil
+	if len(w.helpers) > 0 {
+		fmt.Fprintf(&buf, "type _bcNever%s struct{}\n", w.id)
+	}
+
+	r.source = buf.Bytes()
+
+	return r
 }
 
 // originalColumn maps a column of the rewritten source back to the original.
@@ -146,79 +162,262 @@ func (r *rewritten) originalColumn(line, col int) int {
 	return col - added
 }
 
-// findConditions returns the conditions to wrap, outer before inner, and which
-// of them are a tagless switch's cases.
-func findConditions(file *ast.File) ([]ast.Expr, map[ast.Expr]bool) {
-	var found []ast.Expr
+func (w *rewriter) visit(node ast.Node) bool {
+	if w.unevaluated[node] {
+		return true
+	}
 
-	cases := map[ast.Expr]bool{}
-
-	add := func(exprs ...ast.Expr) {
-		for _, e := range exprs {
-			if e != nil && !isCompound(e) {
-				found = append(found, e)
+	switch n := node.(type) {
+	case *ast.GenDecl:
+		// A call isn't allowed in a constant.
+		return n.Tok != token.CONST
+	case *ast.ArrayType:
+		return false
+	case *ast.CallExpr:
+		if f, ok := n.Fun.(*ast.Ident); ok && (f.Name == "len" || f.Name == "cap") {
+			for _, arg := range n.Args {
+				markOperators(arg, w.unevaluated)
 			}
+		}
+	case *ast.BinaryExpr:
+		if n.Op == token.LAND || n.Op == token.LOR {
+			w.operand(n.X)
+			w.operand(n.Y)
+		}
+	case *ast.UnaryExpr:
+		if n.Op == token.NOT {
+			w.operand(n.X)
+		}
+	case *ast.IfStmt:
+		w.operand(n.Cond)
+
+		if !isSingle(n.Cond) {
+			w.condition(n.Cond, n.If, "if", "", "")
+		}
+	case *ast.LabeledStmt:
+		start, ok := w.labels[n]
+		if !ok {
+			start = n.Pos()
+		}
+
+		w.labels[n.Stmt] = start
+	case *ast.ForStmt:
+		if n.Cond != nil {
+			w.operand(n.Cond)
+			w.loop(n, n.For, n.Body)
+		}
+	case *ast.RangeStmt:
+		markOperators(n.X, w.unevaluated)
+		w.loop(n, n.For, n.Body)
+	case *ast.SwitchStmt:
+		if n.Tag == nil {
+			w.taglessCases(n)
+		} else {
+			w.tagCases(n)
 		}
 	}
 
-	unevaluated := map[ast.Node]bool{}
+	return true
+}
 
-	ast.Inspect(file, func(node ast.Node) bool {
-		if unevaluated[node] {
-			return true
+// operand wraps e, unless its own operands are wrapped.
+func (w *rewriter) operand(e ast.Expr) {
+	if !isCompound(e) {
+		w.condition(e, e.Pos(), "cond", w.text(e), "")
+	}
+}
+
+// condition wraps e to count kind-true and kind-false, at the line of at.
+func (w *rewriter) condition(e ast.Expr, at token.Pos, kind, detail, compare string) {
+	whenTrue, whenFalse := w.helper("H", "int { return 0 }"), w.helper("H", "int { return 1 }")
+	line := w.line(at)
+
+	w.branches = append(w.branches,
+		helperBranch{line, kind + "-true", detail, whenTrue, -1},
+		helperBranch{line, kind + "-false", detail, whenFalse, -1})
+	w.wrap(e.Pos(), "((", e.End(), fmt.Sprintf(")%s && %s == 0 || %s == 0)", compare, w.call("H", whenTrue), w.call("H", whenFalse)))
+}
+
+func (w *rewriter) taglessCases(n *ast.SwitchStmt) {
+	for _, value := range caseValues(n) {
+		// One negated is counted by what it negates.
+		if !isCompound(value) || !isSingle(value) {
+			w.condition(value, value.Pos(), "cond", w.text(value), " == true")
+		}
+	}
+}
+
+func (w *rewriter) tagCases(n *ast.SwitchStmt) {
+	noMatch := probesNoMatch(n)
+
+	for i, stmt := range n.Body.List {
+		clause, ok := stmt.(*ast.CaseClause)
+		if !ok || len(clause.List) == 0 {
+			continue
 		}
 
-		switch n := node.(type) {
-		case *ast.CallExpr:
-			if f, ok := n.Fun.(*ast.Ident); ok && (f.Name == "len" || f.Name == "cap") {
-				for _, arg := range n.Args {
-					markOperators(arg, unevaluated)
-				}
-			}
-		case *ast.RangeStmt:
-			markOperators(n.X, unevaluated)
-		case *ast.GenDecl:
-			// A call isn't allowed in a constant.
-			return n.Tok != token.CONST
-		case *ast.ArrayType:
-			return false
-		case *ast.BinaryExpr:
-			if n.Op == token.LAND || n.Op == token.LOR {
-				add(n.X, n.Y)
-			}
-		case *ast.UnaryExpr:
-			if n.Op == token.NOT {
-				add(n.X)
-			}
-		case *ast.IfStmt:
-			add(n.Cond)
-		case *ast.ForStmt:
-			add(n.Cond)
-		case *ast.SwitchStmt:
-			if n.Tag != nil {
-				break
+		values := clause.List
+		last := values[len(values)-1]
+
+		if len(values) > 1 {
+			before := w.probe()
+			w.wrap(values[0].Pos(), w.call("P", before)+", ", values[0].Pos(), "")
+
+			for _, value := range values {
+				after := w.probe()
+				w.branches = append(w.branches, helperBranch{w.line(value.Pos()), "case-value", w.text(value), before, after})
+				w.wrap(value.Pos(), "", value.End(), ", "+w.call("P", after))
+				before = after
 			}
 
-			for _, stmt := range n.Body.List {
-				// A case of several is left to its clause's count.
-				if clause, ok := stmt.(*ast.CaseClause); ok && len(clause.List) == 1 {
-					add(clause.List[0])
-
-					cases[clause.List[0]] = true
-				}
+			if noMatch && i == len(n.Body.List)-1 {
+				w.branches = append(w.branches, helperBranch{w.line(n.Switch), implicitDefault, "", before, -1})
 			}
+		} else if noMatch && i == len(n.Body.List)-1 {
+			after := w.probe()
+			w.branches = append(w.branches, helperBranch{w.line(n.Switch), implicitDefault, "", after, -1})
+			w.wrap(last.Pos(), "", last.End(), ", "+w.call("P", after))
+		}
+	}
+}
+
+// loop marks a loop that can be skipped, unless a goto enters it, which
+// couldn't enter the block finishLoops puts it in.
+func (w *rewriter) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt) {
+	if w.jumped[n] {
+		return
+	}
+
+	start, ok := w.labels[n]
+	if !ok {
+		start = keyword
+	}
+
+	skipped := w.helper("H", "int { return 0 }")
+	w.branches = append(w.branches, helperBranch{w.line(keyword), loopSkipped, "", skipped, -1})
+	w.wrap(start, w.marker("A", skipped), n.End(), w.marker("C", skipped))
+	w.wrap(body.Lbrace+1, w.marker("B", skipped), body.Lbrace+1, "")
+}
+
+func (w *rewriter) marker(at string, helper int) string {
+	return fmt.Sprintf("/*_bc%s%s_%d*/", at, w.id, helper)
+}
+
+var loopMarker = regexp.MustCompile(`/\*_bc([ABC])([0-9a-f]{8}_\d+)\*/`)
+
+// finishLoops has each loop marked in source, as cover wrote it, call its
+// helper when it ends without its body having run.
+func finishLoops(source string) string {
+	return loopMarker.ReplaceAllStringFunc(source, func(marker string) string {
+		m := loopMarker.FindStringSubmatch(marker)
+
+		switch m[1] {
+		case "A":
+			return "{ _bcEntered" + m[2] + " := false; "
+		case "B":
+			return "_bcEntered" + m[2] + " = true; "
+		default:
+			return "; if !_bcEntered" + m[2] + " { _bcH" + m[2] + "() } }"
+		}
+	})
+}
+
+func (w *rewriter) probe() int {
+	return w.helper("P", fmt.Sprintf("any { return _bcNever%s{} }", w.id))
+}
+
+// helper adds a function, on a line of its own, whose calls cover counts.
+func (w *rewriter) helper(kind, result string) int {
+	i := len(w.helpers)
+	w.helpers = append(w.helpers, fmt.Sprintf("func %s %s\n", w.call(kind, i), result))
+
+	return i
+}
+
+func (w *rewriter) call(kind string, helper int) string {
+	return fmt.Sprintf("_bc%s%s_%d()", kind, w.id, helper)
+}
+
+// wrap adds before at start and after at end. What is wrapped first is outside
+// of what is wrapped later at the same place.
+func (w *rewriter) wrap(start token.Pos, before string, end token.Pos, after string) {
+	w.rank++
+
+	for _, add := range []struct {
+		pos  token.Pos
+		text string
+		rank int
+	}{{start, before, w.rank}, {end, after, -w.rank}} {
+		if add.text != "" {
+			p := w.fset.PositionFor(add.pos, false)
+			w.insertions = append(w.insertions, insertion{p.Offset, p.Line, p.Column, add.text, add.rank})
+		}
+	}
+}
+
+func (w *rewriter) line(pos token.Pos) int { return w.fset.PositionFor(pos, false).Line }
+
+func (w *rewriter) text(e ast.Expr) string {
+	return string(w.source[w.fset.PositionFor(e.Pos(), false).Offset:w.fset.PositionFor(e.End(), false).Offset])
+}
+
+func caseValues(n *ast.SwitchStmt) []ast.Expr {
+	var values []ast.Expr
+
+	for _, stmt := range n.Body.List {
+		if clause, ok := stmt.(*ast.CaseClause); ok {
+			values = append(values, clause.List...)
+		}
+	}
+
+	return values
+}
+
+// probesNoMatch reports whether a probe after a tagged switch's last value
+// counts how often none matched. One only compared with nil can be of a type
+// that compares with nothing else, such as a func.
+func probesNoMatch(n *ast.SwitchStmt) bool {
+	values := caseValues(n)
+	if hasDefault(n.Body) || len(values) == 0 {
+		return false
+	}
+
+	only, ok := ast.Unparen(values[0]).(*ast.Ident)
+
+	return len(values) > 1 || !ok || only.Name != "nil"
+}
+
+func hasDefault(body *ast.BlockStmt) bool {
+	return slices.ContainsFunc(body.List, func(stmt ast.Stmt) bool {
+		clause, ok := stmt.(*ast.CaseClause)
+
+		return ok && clause.List == nil
+	})
+}
+
+// findJumped returns the statements a goto in file enters.
+func findJumped(file *ast.File) map[ast.Stmt]bool {
+	gotos := map[string]bool{}
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		if n, ok := node.(*ast.BranchStmt); ok && n.Tok == token.GOTO {
+			gotos[n.Label.Name] = true
 		}
 
 		return true
 	})
 
-	// Inspect meets a condition's parent first, so sorting by where each
-	// starts, the longer first, puts outer before inner.
-	slices.SortStableFunc(found, func(a, b ast.Expr) int {
-		return cmp.Or(cmp.Compare(a.Pos(), b.Pos()), cmp.Compare(b.End(), a.End()))
+	jumped := map[ast.Stmt]bool{}
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		if n, ok := node.(*ast.LabeledStmt); ok && (gotos[n.Label.Name] || jumped[n]) {
+			jumped[n.Stmt] = true
+		}
+
+		return true
 	})
 
-	return found, cases
+	return jumped
 }
 
 // markOperators marks the boolean operators of e, the argument of a len or cap

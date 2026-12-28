@@ -17,16 +17,11 @@ import (
 // sourceFile is a file of a profile, in the original source's positions.
 type sourceFile struct {
 	// name is the file's path in the module, with slashes.
-	name       string
-	source     []byte
-	rewritten  *rewritten
-	blocks     []cover.ProfileBlock
-	conditions []conditionCounts
-}
-
-type conditionCounts struct {
-	condition
-	whenTrue, whenFalse int
+	name   string
+	source []byte
+	blocks []cover.ProfileBlock
+	// branches are those the helpers count.
+	branches []branch
 }
 
 type profile struct {
@@ -36,7 +31,7 @@ type profile struct {
 	names []string
 }
 
-// errPlain is a file whose conditions weren't counted.
+// errPlain is a file without the helpers' counts.
 var errPlain = errors.New("no condition was counted: was it built with branchcover toolexec?")
 
 // readProfile reads the profile at profilePath, of the module at root, built
@@ -85,7 +80,7 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 		return sourceFile{}, err
 	}
 
-	file := sourceFile{name: name, source: source, rewritten: result}
+	file := sourceFile{name: name, source: source}
 	helpers := map[int]int{}
 
 	for _, b := range blocks {
@@ -100,20 +95,24 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 		file.blocks = append(file.blocks, b)
 	}
 
-	if len(helpers) == 0 && len(result.conditions) > 0 {
+	if len(helpers) == 0 && result.helpers > 0 {
 		return sourceFile{}, fmt.Errorf("%s: %w", name, errPlain)
 	}
 
-	for i, c := range result.conditions {
-		whenTrue, trueOK := helpers[2*i]
-
-		whenFalse, falseOK := helpers[2*i+1]
-		if !trueOK || !falseOK || len(helpers) != 2*len(result.conditions) {
-			return sourceFile{}, fmt.Errorf("%s: the counts aren't where this source's conditions have them: "+
+	for i := range result.helpers {
+		if _, ok := helpers[i]; !ok || len(helpers) != result.helpers {
+			return sourceFile{}, fmt.Errorf("%s: the counts aren't where this source has them: "+
 				"it has changed since the profile was made, so run the tests again", name)
 		}
+	}
 
-		file.conditions = append(file.conditions, conditionCounts{c, whenTrue, whenFalse})
+	for _, b := range result.branches {
+		count := helpers[b.helper]
+		if b.minus >= 0 {
+			count -= helpers[b.minus]
+		}
+
+		file.branches = append(file.branches, branch{file: name, line: b.line, kind: b.kind, detail: b.detail, count: count})
 	}
 
 	return file, nil
