@@ -1,8 +1,5 @@
 name: Renovate
 on:
-  # TEMPORARY, to try the workflow before it is on main. Revert before merging.
-  push:
-    branches: [aucampia/renovate-setup]
   schedule:
     - cron: 0 10 * * *
   workflow_dispatch:
