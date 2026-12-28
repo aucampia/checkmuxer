@@ -439,3 +439,16 @@ func notShadowed(v any) {
 		_ = x
 	}
 }
+
+func predeclaredShadowed(v interface{}) {
+	true, false := v == nil, v != nil
+
+	switch {
+	case false: // want: cond-true=1 cond-false=0
+	}
+
+	for range v.(int) { // want: loop-entered=0 loop-skipped=1
+	}
+
+	_ = true
+}

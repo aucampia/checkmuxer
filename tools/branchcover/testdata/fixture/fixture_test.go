@@ -56,6 +56,7 @@ func TestFixture(t *testing.T) {
 	}
 
 	afterPanic(1, nil)
+	predeclaredShadowed(0)
 	notShadowed(struct{ x int }{})
 	anyShadowed(1, 1)
 	shadowed("")

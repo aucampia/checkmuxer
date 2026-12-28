@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -532,6 +533,40 @@ func TestACommentLikeALineDirectiveIsAccepted(t *testing.T) {
 	for _, comment := range []string{"//line up the values below\n", "/*line up*/\n", "\t//line other.y:100\n"} {
 		if _, err := rewrite("p.go", []byte("package p\n\nfunc f() {\n"+comment+"}\n")); err != nil {
 			t.Errorf("%q: %v", comment, err)
+		}
+	}
+}
+
+func TestTheAddedCodeNamesNothingPredeclared(t *testing.T) {
+	source := `package p
+
+func f(v interface{}, a bool) {
+	switch v {
+	case 1, 2:
+	}
+
+	switch v.(type) {
+	case error, fmt.Stringer:
+	}
+
+	switch {
+	case a && a:
+	}
+
+	for range v {
+	}
+}
+`
+
+	result, err := rewrite("p.go", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	added := finishMarkers(string(result.source))
+	for _, name := range []string{"int", "any", "true", "false", "nil"} {
+		if regexp.MustCompile(`\b` + name + `\b`).MatchString(added) {
+			t.Errorf("%s is named in\n%s", name, added)
 		}
 	}
 }

@@ -59,12 +59,12 @@ type rewritten struct {
 // A condition calls one helper when it is true and another when it is false.
 // The comparisons are untyped booleans, so the result keeps cond's type:
 //
-//	((cond) && _bcH1() == 0 || _bcH2() == 0)
+//	((cond) && _bcH1() == (struct{}{}) || _bcH2() != (struct{}{}))
 //
 // A tagless switch's case can be of another type that compares with true, such
 // as any, so it is compared, as the switch does:
 //
-//	((cond) == true && _bcH1() == 0 || _bcH2() == 0)
+//	((cond) == (0 == 0) && _bcH1() == (struct{}{}) || _bcH2() != (struct{}{}))
 //
 // A switch compares its tag with one value after another until one is equal, so
 // a probe, which none is equal to, counts how often the values before it
@@ -79,7 +79,7 @@ type rewritten struct {
 //
 //	default: _bcH1()
 //	case int, string: switch interface{}(v).(type) { case int: _bcH2(); case string: _bcH3() }
-//	{ entered := false; for cond { entered = true; ... }; if !entered { _bcH4() } }
+//	{ entered := 0 != 0; for cond { entered = 0 == 0; ... }; if !entered { _bcH4() } }
 func rewrite(path string, source []byte) (*rewritten, error) {
 	fset := token.NewFileSet()
 
@@ -112,7 +112,7 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 		ast.Inspect(file, w.visit)
 
 		hash := crc32.ChecksumIEEE(source)
-		w.helper("S", fmt.Sprintf("int {%*sreturn 0%*s}", 1+hash%4096, "", 1+hash>>12%4096, ""))
+		w.helper("S", fmt.Sprintf("struct{} {%*sreturn struct{}{}%*s}", 1+hash%4096, "", 1+hash>>12%4096, ""))
 	}
 
 	return w.result(), nil
@@ -133,6 +133,10 @@ func lineDirective(fset *token.FileSet, file *ast.File) string {
 
 	return ""
 }
+
+// called is the result type and body of a helper that is only counted. The code
+// added names nothing predeclared, as the source can shadow that.
+const called = "struct{} { return struct{}{} }"
 
 type rewriter struct {
 	fset       *token.FileSet
@@ -185,7 +189,7 @@ func (w *rewriter) result() *rewritten {
 
 	if len(w.helpers) > 0 {
 		last := w.helpers[len(w.helpers)-1]
-		r.stamp = [2]int{strings.Index(last, "return") + 1, strings.Index(last, "}") + 2}
+		r.stamp = [2]int{strings.Index(last, "return") + 1, strings.LastIndex(last, "}") + 2}
 		fmt.Fprintf(&buf, "type _bcNever%s struct{}\n", w.id)
 	}
 
@@ -323,20 +327,20 @@ func (w *rewriter) operand(e ast.Expr) {
 
 // condition wraps e to count kind-true and kind-false, at the line of at.
 func (w *rewriter) condition(e ast.Expr, at token.Pos, kind, detail, compare string) {
-	whenTrue, whenFalse := w.helper("H", "int { return 0 }"), w.helper("H", "int { return 1 }")
+	whenTrue, whenFalse := w.helper("H", called), w.helper("H", called)
 	line := w.line(at)
 
 	w.branches = append(w.branches,
 		helperBranch{line, kind + "-true", detail, whenTrue, -1},
 		helperBranch{line, kind + "-false", detail, whenFalse, -1})
-	w.wrap(e.Pos(), "((", e.End(), fmt.Sprintf(")%s && %s == 0 || %s == 0)", compare, w.call("H", whenTrue), w.call("H", whenFalse)))
+	w.wrap(e.Pos(), "((", e.End(), fmt.Sprintf(")%s && %s == (struct{}{}) || %s != (struct{}{}))", compare, w.call("H", whenTrue), w.call("H", whenFalse)))
 }
 
 func (w *rewriter) taglessCases(n *ast.SwitchStmt) {
 	for _, value := range caseValues(n) {
 		// One negated is counted by what it negates.
 		if !isCompound(value) || !isSingle(value) {
-			w.condition(value, value.Pos(), "cond", w.text(value), " == true")
+			w.condition(value, value.Pos(), "cond", w.text(value), " == (0 == 0)")
 		}
 	}
 }
@@ -395,7 +399,7 @@ func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
 		var cases strings.Builder
 
 		for _, t := range clause.List {
-			matched := w.helper("H", "int { return 0 }")
+			matched := w.helper("H", called)
 			w.branches = append(w.branches, helperBranch{w.line(t.Pos()), "case-type", w.text(t), matched, -1})
 			fmt.Fprintf(&cases, "case %s: %s; ", oneLine(w.text(t)), w.call("H", matched))
 		}
@@ -454,7 +458,7 @@ func (w *rewriter) noMatch(keyword token.Pos, body *ast.BlockStmt) {
 		return
 	}
 
-	none := w.helper("H", "int { return 0 }")
+	none := w.helper("H", called)
 	w.branches = append(w.branches, helperBranch{w.line(keyword), "implicit-default", "", none, -1})
 
 	code := "default: " + w.call("H", none) + " "
@@ -475,18 +479,18 @@ func (w *rewriter) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt) {
 		start = keyword
 	}
 
-	skipped := w.helper("H", "int { return 0 }")
+	skipped := w.helper("H", called)
 	w.branches = append(w.branches, helperBranch{w.line(keyword), "loop-skipped", "", skipped, -1})
 
 	entered := fmt.Sprintf("_bcE%s_%d", w.id, skipped)
-	before := "{ " + entered + " := false; "
+	before := "{ " + entered + " := 0 != 0; "
 
 	if label := w.entered[n]; label != "" && w.relabel(body, label) {
 		before += label + w.labelSuffix() + ": "
 	}
 
 	w.wrap(start, w.marker(before), n.End(), w.marker(fmt.Sprintf("; if !%s { %s } }", entered, w.call("H", skipped))))
-	w.wrap(body.Lbrace+1, w.marker(entered+" = true; "), body.Lbrace+1, "")
+	w.wrap(body.Lbrace+1, w.marker(entered+" = 0 == 0; "), body.Lbrace+1, "")
 }
 
 // neverEmpty reports whether e, what a range is over, is a literal that has
