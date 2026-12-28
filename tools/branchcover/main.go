@@ -46,6 +46,8 @@
 //   - A file with a line directive, as some generators write, fails the build.
 //   - A loop that always runs for another reason, such as one over a named
 //     constant, is listed as never skipped.
+//   - The added calls can keep a function from being inlined, so that a test of
+//     how much it allocates fails.
 //   - A run killed before it exits loses its counts, so its branches can
 //     look missed.
 //   - A file built into nothing the tests ran, such as another system's, isn't

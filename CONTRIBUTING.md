@@ -88,6 +88,9 @@ statement coverage is as without it. The percentages `go test` itself prints
 have them in, and so are lower. Taking them out needs the sources as they were
 built, so `task test` fails when one is changed while it runs.
 
+The calls it adds can keep Go from inlining a function, so a test of how much
+one allocates, as with `testing.AllocsPerRun`, can fail under `task test` only.
+
 It can't tell everything:
 
 - A `case` value whose comparison panics looks as if it matched.
