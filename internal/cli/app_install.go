@@ -41,6 +41,7 @@ type GitHubAppInstallCmd struct {
 	KeySource string `default:"auto"                                                                                                                                                                        enum:"auto,repo,org,record,new" help:"Where the key comes from: auto, the default, the first of repo, org and record that has one; repo, the repository's own secret; org, the organization's; record, the App record's key store; new, a key generated for this repository alone." placeholder:"auto|repo|org|record|new"`
 	KeyFile   string `help:"A key to put in the repository's secret, such as one just generated, deleted from disk after."                                                                                  placeholder:"PATH"              type:"path"`
 	Force     bool   `help:"Write over the repository's own secret, or the organization's with --org; with --key-source org, delete the repository's own secret and variables so the organization's apply."`
+	Installed bool   `help:"The app is installed on the repository already, so don't wait for it where there is no key to check with."`
 	NoBrowser bool   `help:"Print the install and settings URLs, without opening a browser."`
 	Apply     bool   `help:"Do it, rather than only saying what it would do."`
 }
@@ -49,6 +50,10 @@ type GitHubAppInstallCmd struct {
 func (c *GitHubAppInstallCmd) Validate() error {
 	if c.KeyFile != "" && c.KeySource != sourceAuto {
 		return errors.New("--key-source and --key-file can't be used together")
+	}
+
+	if c.Installed && (c.Org != "" || c.CurrentOrg) {
+		return errors.New("--installed is for one repository")
 	}
 
 	return c.validate()
@@ -62,7 +67,7 @@ func (c *GitHubAppInstallCmd) Run(env *Env) error {
 			return err
 		}
 
-		in := installOpts{source: c.KeySource, keyFile: c.KeyFile, force: c.Force, ids: c.appIDFlags}
+		in := installOpts{source: c.KeySource, keyFile: c.KeyFile, force: c.Force, ids: c.appIDFlags, installed: c.Installed}
 		if in.source == "" {
 			in.source = sourceAuto
 		}
@@ -86,6 +91,10 @@ type installOpts struct {
 	// app is setup's app, just registered.
 	app *ghapp.App
 	rec *appRecord
+	// installed is --installed.
+	installed bool
+	// confirmed, when set, is told the app is installed.
+	confirmed *bool
 }
 
 // repoPlan is what install decided for one repository.
@@ -101,6 +110,11 @@ type repoPlan struct {
 	repoSecret   bool
 	installed    *ghapp.Installation
 	maybeInstall bool
+	// checkFailed says the check as the app failed, so there is a key to
+	// check with again.
+	checkFailed bool
+	// notInOrg says the organization's installations don't have the app.
+	notInOrg bool
 	// deleteKey says key is a file only the secret is to hold.
 	deleteKey bool
 	// orgSec is the organization's secret, when it was read and is there.
@@ -164,9 +178,27 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 
 	plan := changePlan{
 		install: &step{"install the app on " + full, func() error {
-			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID}
+			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID, again: installAgain(in, p.checkFailed)}
+			if p.checkFailed {
+				spot.why = "it couldn't check the installation as the app"
+			}
 
-			err := s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil)
+			if in.installed && p.notInOrg && p.pollKey == nil && p.installed == nil {
+				s.warnf("--installed is left aside: %s's installations don't have the app %s", r.ownerName(), p.app.Slug)
+			}
+
+			var err error
+			if in.installed && p.pollKey == nil && p.installed == nil && !p.notInOrg {
+				s.sayf("Taking the app %s to be installed on %s, as --installed says, without checking.", p.app.Slug, full)
+			} else {
+				err = s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil)
+			}
+
+			// A wait for Enter doesn't see the installation.
+			if err == nil && in.confirmed != nil && p.pollKey != nil {
+				*in.confirmed = true
+			}
+
 			if err != nil && p.key != nil && p.deleteKey && s.apply {
 				s.warnf("the key %s is still on disk", p.key.Describe())
 			}
@@ -310,6 +342,11 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 
 	if err := s.checkInstalled(p, owner, full, isOrg); err != nil {
 		return p, err
+	}
+
+	// Before anything else can fail, for setup's hint.
+	if p.installed != nil && in.confirmed != nil {
+		*in.confirmed = true
 	}
 
 	if p.source == sourceOrg {
@@ -541,17 +578,24 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 			}
 
 			s.warnf("can't check the installation as the app: %v", err)
-			p.pollKey = nil
+			p.pollKey, p.checkFailed = nil, true
 		} else {
 			p.installed = inst
-		}
 
-		return nil
+			return nil
+		}
 	}
 
 	if isOrg {
-		if inst := s.orgAppInstallationIfKnown(owner, p.app); inst != nil && inst.RepositorySelection == visibilityAll {
-			p.installed = &ghapp.Installation{ID: inst.ID, RepositorySelection: inst.RepositorySelection}
+		switch inst := s.orgAppInstallation(owner, p.app); inst.state {
+		case present:
+			if inst.value.RepositorySelection == visibilityAll {
+				p.installed = &ghapp.Installation{ID: inst.value.ID, RepositorySelection: inst.value.RepositorySelection}
+			}
+		case absent:
+			p.notInOrg = true
+		case unknown:
+			s.trace("can't list " + owner + "'s installations: " + inst.why.Error())
 		}
 	}
 
@@ -687,6 +731,28 @@ type installSpot struct {
 	ownerID int64
 	repo    string
 	repoID  int64
+	// again says what to do once the app is installed, where this command
+	// can't tell that it is.
+	again string
+	// why says why it can't tell, when not for want of a key.
+	why string
+}
+
+// installAgain is installSpot's again for one repository. setup refuses to
+// run again once its app is recorded, so it points at its install command.
+func installAgain(in installOpts, checkFailed bool) string {
+	switch {
+	// The command may not have been printed, and with store org it has no
+	// key to check with.
+	case in.app != nil && in.source == sourceOrg:
+		return "finish with `install --installed`"
+	case in.app != nil:
+		return "finish with `install`"
+	case in.installed, checkFailed:
+		return "run this again"
+	}
+
+	return "run this again with --installed, or from a terminal, where it can wait for Enter"
 }
 
 // waitForInstall opens the install page and waits until the app is
@@ -733,8 +799,17 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 	}
 
 	if key == nil && s.stdinTerminal() == nil {
-		return fmt.Errorf("install the app on %s at %s, then run this again, or run it from a terminal, where it can wait for Enter: "+
-			"with no key at hand, it can't check the installation itself", what, page)
+		again := at.again
+		if again == "" {
+			again = "run this again, or run it from a terminal, where it can wait for Enter"
+		}
+
+		why := at.why
+		if why == "" {
+			why = "with no key at hand, it can't check the installation itself"
+		}
+
+		return fmt.Errorf("install the app on %s at %s, then %s: %s", what, page, again, why)
 	}
 
 	s.openPage("the app's install page", "install the app "+s.bold(app.Slug)+" there, on "+what, page)

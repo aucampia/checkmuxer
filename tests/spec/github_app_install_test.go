@@ -2,6 +2,7 @@ package spec_test
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
@@ -375,7 +377,65 @@ func TestGitHubAppInstallWithoutAKeyNeedsATerminal(t *testing.T) {
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.AppServer+"/apps/"+spec.OrgAppSlug+"/installations/new/permissions?suggested_target_id=20&repository_ids[]=201",
-		"from a terminal", "Stopped before changing anything")
+		"with --installed, or from a terminal", "Stopped before changing anything")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallWithoutAKeyTakesTheOperatorsWordThatItIsInstalled(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "to be installed on "+spec.OrgRepo+", as --installed says, without checking")
+
+	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !slices.Contains(sec.Repos, 201) {
+		t.Errorf("secret's repositories = %v, want %s among them", sec.Repos, spec.OrgRepo)
+	}
+}
+
+func TestGitHubAppInstallDoesNotTakeInstalledOverTheOrganizationsInstallations(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "--installed is left aside", "then run this again:", "Stopped before changing anything")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallReadsTheInstallationsWhenTheCheckAsTheAppFails(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	orgAppFileStore(t, w)
+	w.SetOrgCreds(t)
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/repos/" + spec.OrgRepo + "/installation", Times: 1,
+		Status: http.StatusInternalServerError, Body: "Internal Server Error",
+	})
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--installed", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "can't check the installation as the app",
+		"then run this again: it couldn't check the installation as the app")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallRefusesInstalledForAnOrganization(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--installed", "--apply")
+	wantExit(t, res, 2)
+	wantContains(t, "stderr", res.Stderr, "--installed is for one repository")
 	wantNoChanges(t, w)
 }
 

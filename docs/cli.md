@@ -408,7 +408,8 @@ app with the store, and deletes the file.
 ```console
 checkmuxer github app install (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
   [--key-source auto|repo|org|record|new | --key-file PATH] [--force]
-  [--app-client-id ID | --app-id ID] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
+  [--app-client-id ID | --app-id ID] [--installed] [--no-browser] [--apply]
+  [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Installs the owner's app on a repository and gives the repository its
@@ -424,12 +425,14 @@ credentials:
    checked by signing `GET /app` with it, and refused when it isn't the app's.
    It stops when the repository holds a secret of its own that this would
    write over or shadow, naming its fingerprint, unless given `--force`.
-3. Opens the app's install page, with the owner, "Only select repositories"
-   and the repository picked, unless the app is installed on the repository
-   already, and waits: by polling as the app, every 5 seconds,
-   when the key is at hand, otherwise for Enter. Without a key and without a
-   terminal, it stops, printing the install URL. It warns when the app was
-   installed on all the owner's repositories.
+3. Opens the app's install page, with the owner, "Only select repositories" and
+   the repository picked, unless the app is installed on the repository already,
+   and waits: by polling as the app, every 5 seconds, when the key is at hand,
+   otherwise for Enter. Without a key and without a terminal, it stops, printing
+   the install URL and naming `--installed`. It warns when the app was installed
+   on all the owner's repositories. With `--installed` and no key at hand, it
+   takes the app to be installed, and neither opens the page nor waits,
+   unless the organization's installations don't have the app.
 4. Sets the repository's [variables and secret](#the-apps-variables-and-secret),
    or, with the organization's secret, makes the organization's visible to the
    repository. A fingerprint variable that names another key than the one
@@ -482,6 +485,9 @@ the credentials.
   just generated.
 - **`--force`**: writes over the repository's own secret, or the
   organization's with `--org`.
+- **`--installed`**: the app is installed on the repository already, for when
+  there is no key to check it with. A key at hand is still checked with. Not
+  with `--org` or `--current-org`.
 - **`--app-client-id ID`**, **`--app-id ID`**: the app, for one this computer
   has no record of.
 
@@ -640,7 +646,9 @@ would stop on, such as a repository secret of its own, so no app is made that
 can't be installed. When the install fails or is interrupted after the app is
 registered, a key of store `none` is written to the default `file` path, and it
 prints the `install` command that finishes the job, which names the app with
-`--app-client-id` when the App record couldn't be saved. It stops before
+`--app-client-id` when the App record couldn't be saved. With store `org`,
+where that command has no key to check the installation with, it adds
+`--installed` once it has found the app installed. It stops before
 registering when the App record can't be written, as `create` does. When storing
 the key fails after the app is registered, it leaves the app `unfinished` as
 `create` does, but names the `setup` command that finishes the job. Run again
