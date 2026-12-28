@@ -136,7 +136,7 @@ works and the output goes to the job log, rather than to a FIFO no one
 reads, where the writer would block. A signal that kills it before it
 prints a path leaves the redirect failing with exit code 1, which `end`
 reports as `failure`: a gap go-task's shell shows, as
-[`usage.md`](usage.md#go-task) says.
+[`tools/go-task.md`](tools/go-task.md) says.
 
 **`finalize`**: under the lock, stops any collector still running on this
 host and waits for its `collector_stopped`, so a session left open keeps the
