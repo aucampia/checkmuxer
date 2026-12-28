@@ -405,7 +405,7 @@ func TestGitHubAppInstallDoesNotTakeInstalledOverTheOrganizationsInstallations(t
 
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "from a terminal", "Stopped before changing anything")
+	wantContains(t, "stderr", res.Stderr, "--installed is left aside", "from a terminal", "Stopped before changing anything")
 	wantNoChanges(t, w)
 }
 
