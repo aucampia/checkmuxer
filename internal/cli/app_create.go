@@ -610,7 +610,7 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 	case ghapp.StoreOrg:
 		// Read again, since the browser flow gives another command time to
 		// set the organization's credentials.
-		delete(s.varCache, reg.owner)
+		delete(s.varCache, strings.ToLower(reg.owner))
 
 		vars, _, err := s.orgStoreFree(reg)
 		if err != nil {

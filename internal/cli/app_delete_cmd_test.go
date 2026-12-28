@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -184,5 +185,105 @@ func TestAppDeleteSignsWithTheIDOfAnAppWithNoClientID(t *testing.T) {
 
 	if apps := w.Record(t); len(apps) != 0 {
 		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestAppDeleteFindsHoldersWithTheSecretAlone(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", "",
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.AppOrg, spec.OrgRepo, spec.OrgSite}}))
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
+	w.Fake.SetRepoSecret(spec.OrgSite, spec.SecretKey, w.Keys[1].KeyPEM)
+	// Found both ways: by its variable and by the secret alone.
+	w.Fake.SetRepoSecret(spec.OrgRepo, spec.SecretKey, w.Keys[1].KeyPEM)
+	w.Fake.SetRepoVariable(spec.OrgRepo, spec.VarSlug, spec.OrgAppSlug)
+
+	want := "still hold the app's credentials: " + spec.AppOrg + ", " + spec.OrgRepo + " and " + spec.OrgSite
+
+	res := w.App(t, "delete", "--no-browser")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, want)
+
+	w.Fake.DeleteApp(spec.OrgAppID)
+
+	res = w.App(t, "delete", "--remove-credentials", "--apply", "--no-browser")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, want)
+
+	if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
+		t.Error("the organization's secret is still there")
+	}
+
+	for _, repo := range []string{spec.OrgRepo, spec.OrgSite} {
+		if _, ok := w.Fake.RepoSecret(repo, spec.SecretKey); ok {
+			t.Errorf("%s's secret is still there", repo)
+		}
+	}
+}
+
+func TestAppDeleteMatchesARecordedHolderWhateverItsCase(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", "",
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{strings.ToUpper(spec.OrgSite)}}))
+	w.Fake.SetRepoSecret(spec.OrgSite, spec.SecretKey, w.Keys[1].KeyPEM)
+	// A variable that names no app.
+	w.Fake.SetRepoVariable(spec.OrgSite, spec.VarID, "")
+	w.Fake.DeleteApp(spec.OrgAppID)
+
+	res := w.App(t, "delete", "--remove-credentials", "--apply", "--no-browser")
+	wantExit(t, res, 0)
+
+	if _, ok := w.Fake.RepoSecret(spec.OrgSite, spec.SecretKey); ok {
+		t.Error("the secret is still there")
+	}
+
+	if vars := w.Fake.RepoVariables(spec.OrgSite); len(vars) != 0 {
+		t.Errorf("variables still there: %v", vars)
+	}
+}
+
+func TestAppDeleteReadsAHolderOnceWhateverCaseItIsRecordedIn(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name      string
+		variables map[string]string
+		// named is how the holder is spelled in the warning.
+		named string
+	}{
+		{"the secret alone", nil, strings.ToUpper(spec.OrgSite)},
+		{"variables", map[string]string{spec.VarSlug: spec.OrgAppSlug}, spec.OrgSite},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			recorded := strings.ToUpper(spec.OrgSite)
+			w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", "",
+				spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{recorded}}))
+			w.Fake.SetRepoSecret(spec.OrgSite, spec.SecretKey, w.Keys[1].KeyPEM)
+
+			for name, value := range tt.variables {
+				w.Fake.SetRepoVariable(spec.OrgSite, name, value)
+			}
+
+			// A second read, under the record's spelling, would fail.
+			w.Fake.Fail(githubfake.Failure{
+				Method: http.MethodGet, Path: "/repos/" + recorded + "/actions/variables",
+				Times: 100, Status: http.StatusInternalServerError, Body: "broken variables",
+			})
+
+			res := w.App(t, "delete", "--no-browser")
+			wantExit(t, res, 0)
+			wantContains(t, "stderr", res.Stderr, "still hold the app's credentials: "+tt.named)
+
+			if strings.Contains(res.Stderr, "can't be read") {
+				t.Errorf("stderr: %s", res.Stderr)
+			}
+		})
 	}
 }

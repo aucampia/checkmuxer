@@ -164,7 +164,9 @@ func (s *appSession) orgFree(org string) bool {
 // variables reads the Actions variables of a repository, OWNER/NAME, or of
 // an organization, ORG, by name.
 func (s *appSession) variables(target string) reading[map[string]string] {
-	if vars, ok := s.varCache[target]; ok {
+	// Names on GitHub ignore case.
+	cached := strings.ToLower(target)
+	if vars, ok := s.varCache[cached]; ok {
 		return found(vars)
 	}
 
@@ -194,7 +196,7 @@ func (s *appSession) variables(target string) reading[map[string]string] {
 		s.varCache = map[string]map[string]string{}
 	}
 
-	s.varCache[target] = vars
+	s.varCache[cached] = vars
 
 	return found(vars)
 }
@@ -536,6 +538,28 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 	}
 
 	slices.SortFunc(out, holderOrder)
+
+	return out
+}
+
+// recordedSecretOnly lists those in secretOnly, named as vars names them,
+// or else as the App record does, which may differ in case.
+func (h *holderScan) recordedSecretOnly(app *ghapp.App) []string {
+	var out []string
+
+	for _, k := range app.Keys {
+		for _, holder := range h.unnamed(app, k.Fingerprint) {
+			for listed := range h.vars {
+				if strings.EqualFold(listed, holder) {
+					holder = listed
+				}
+			}
+
+			if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, holder) }) {
+				out = append(out, holder)
+			}
+		}
+	}
 
 	return out
 }

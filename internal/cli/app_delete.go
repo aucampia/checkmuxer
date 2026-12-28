@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,15 @@ func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool)
 	}
 
 	holders := scan.appHolders(app, fps)
+
+	// One with the secret and only some of the variables is in both.
+	for _, h := range scan.recordedSecretOnly(app) {
+		if !slices.ContainsFunc(holders, func(o string) bool { return strings.EqualFold(o, h) }) {
+			holders = append(holders, h)
+		}
+	}
+
+	slices.SortFunc(holders, holderOrder)
 
 	if !s.apply {
 		s.sayf("Would delete the app %s of %s:", s.bold(app.Slug), app.Owner)
