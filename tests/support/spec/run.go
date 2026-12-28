@@ -314,6 +314,22 @@ func WaitForFile(t *testing.T, path string) {
 	t.Fatalf("%s never appeared", path)
 }
 
+// WaitForAFile waits until dir holds a file, or fails the test.
+func WaitForAFile(t *testing.T, dir string) {
+	t.Helper()
+
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+			return
+		}
+
+		time.Sleep(pollInterval)
+	}
+
+	t.Fatalf("no file appeared in %s", dir)
+}
+
 // groupProcesses lists the processes in process group pgid, one a line,
 // as ps shows them.
 func groupProcesses(pgid int) string {

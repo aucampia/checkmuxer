@@ -242,6 +242,12 @@ tasks:
       - sphinx-build -b doctest docs build/doctest {{.IO}}
 ```
 
+A Ctrl-C or a cancelled job's signal that lands in the few milliseconds a
+`$(checkmuxer fifo ...)` runs kills it before it prints a path, and go-task's
+shell, unlike bash, carries on and fails the redirect with exit code 1, so the
+check reports `failure` rather than `cancelled`. The `eval` form below never
+runs `checkmuxer fifo`, so it doesn't have this gap.
+
 The `eval` form, which the Shell scripts section shows, needs a real shell,
 so the commands go to `sh` through a heredoc as one `cmds:` entry:
 

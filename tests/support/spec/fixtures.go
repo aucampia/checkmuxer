@@ -52,6 +52,12 @@ func Slow(tools ...string) []string {
 	return []string{"CHECKMUXER_SPEC_SLOW", strings.Join(tools, ",")}
 }
 
+// SlowStarted is Slow, also making the slow fake tools leave a file in
+// dir as they start, for WaitForAFile.
+func SlowStarted(dir string, tools ...string) []string {
+	return append(Slow(tools...), "CHECKMUXER_SPEC_STARTED", dir)
+}
+
 // WaitForSlow is the environment that makes the slow fake tools leave a
 // file in dir as they start, and the named fake tools wait for n such
 // files before they run, so they fail only once the slow ones have started.

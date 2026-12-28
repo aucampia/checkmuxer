@@ -263,23 +263,17 @@ func (fx fixture) checkInTwoSessions(t *testing.T, argv []string) {
 }
 
 // startSlow starts a session check with its build slowed down, and waits
-// for its check run.
+// for the build to start, so a signal lands in it rather than in begin or
+// a $(checkmuxer fifo ...) before it, which a busy machine can make take
+// hundreds of milliseconds.
 func (fx fixture) startSlow(t *testing.T, fake *githubfake.Server, argv []string) (*spec.Process, spec.Options) {
 	t.Helper()
 
-	opts := fx.options(t, spec.ActionsEnv(t, fake), spec.Slow(failTool))
+	started := t.TempDir()
+	opts := fx.options(t, spec.ActionsEnv(t, fake), spec.SlowStarted(started, failTool))
 	proc := spec.Start(t, opts, argv...)
 
-	deadline := time.Now().Add(15 * time.Second)
-	for len(fake.CheckRuns()) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("no check run was created")
-		}
-
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	time.Sleep(300 * time.Millisecond)
+	spec.WaitForAFile(t, started)
 
 	return proc, opts
 }

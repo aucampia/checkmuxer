@@ -133,7 +133,10 @@ and not inside a container.
 scope and prints the FIFO's path. With none, or when its collector isn't
 running, it prints `/dev/stdout` or `/dev/stderr`, so the redirect still
 works and the output goes to the job log, rather than to a FIFO no one
-reads, where the writer would block.
+reads, where the writer would block. A signal that kills it before it
+prints a path leaves the redirect failing with exit code 1, which `end`
+reports as `failure`: a gap go-task's shell shows, as
+[`usage.md`](usage.md#go-task) says.
 
 **`finalize`**: under the lock, stops any collector still running on this
 host and waits for its `collector_stopped`, so a session left open keeps the
