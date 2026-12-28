@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -444,5 +445,12 @@ func TestAFailedStripChangesNothing(t *testing.T) {
 
 	if !bytes.Equal(before, after) {
 		t.Error("the first profile was stripped though the second couldn't be")
+	}
+}
+
+func TestAKilledToolIsReported(t *testing.T) {
+	err := runTool(t.Context(), io.Discard, "sh", []string{"-c", "kill -KILL $$"})
+	if _, silent := errors.AsType[exitError](err); silent || err == nil || !strings.Contains(err.Error(), "killed") {
+		t.Errorf("got %v, want an error that says the tool was killed", err)
 	}
 }

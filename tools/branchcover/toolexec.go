@@ -55,7 +55,12 @@ func runTool(ctx context.Context, stdout io.Writer, tool string, args []string) 
 
 	err := cmd.Run()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return exitError{exit.ExitCode()}
+		if exit.Exited() {
+			return exitError{exit.ExitCode()}
+		}
+
+		// Killed by a signal, the tool couldn't say why it failed.
+		return fmt.Errorf("%s: %w", tool, err)
 	}
 
 	return err
