@@ -245,7 +245,8 @@ func (p *Process) Wait() Result {
 	}
 
 	var exitErr *exec.ExitError
-	if err != nil && !errors.As(err, &exitErr) && !errors.Is(err, exec.ErrWaitDelay) && !res.TimedOut {
+	if err != nil && !errors.As(err, &exitErr) && !errors.Is(err, exec.ErrWaitDelay) &&
+		!errors.Is(err, io.ErrClosedPipe) && !res.TimedOut {
 		res.Stderr += "\n[spec: " + err.Error() + "]"
 	}
 
