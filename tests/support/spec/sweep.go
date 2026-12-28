@@ -248,6 +248,7 @@ func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
 
 	problems := tagged("B8", otherAppsLeftAlone(t, w, c.App, before, base))
 	problems = append(problems, tagged("B14", onTheHost(t, w, 0))...)
+	problems = append(problems, tagged("B14", hintsOnTheServer(w, res))...)
 	if res.ExitCode == 0 {
 		problems = append(problems, c.succeeded(t, w, before)...)
 	} else {
@@ -410,6 +411,7 @@ func (c SweepCase) sweepFault(t *testing.T, f fault, base snapshot) []string {
 	}
 
 	problems = append(problems, tagged("B14", onTheHost(t, w, 0))...)
+	problems = append(problems, tagged("B14", hintsOnTheServer(w, res))...)
 	ran := len(w.GHRuns(t))
 
 	if res.ExitCode == 0 {
@@ -533,12 +535,11 @@ func (c SweepCase) run(t *testing.T, w *AppWorld, args []string) Result {
 	return res
 }
 
-// suggestedWords are the arguments of a command that makes changes, which
-// a line suggests in backquotes or on a line of its own, as a shell takes
-// them: the executable can be quoted, and so can a path with a backquote.
-func suggestedWords(line string) ([]string, bool) {
+// hintsIn are the arguments, after `github app`, of each command a line
+// prints in backquotes or on a line of its own, as a shell takes them: the
+// executable can be quoted, and so can a path with a backquote.
+func hintsIn(line string) [][]string {
 	line = strings.TrimRight(line, "\r\n")
-
 	starts := []int{}
 
 	if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
@@ -551,12 +552,52 @@ func suggestedWords(line string) ([]string, bool) {
 		}
 	}
 
+	var out [][]string
+
 	for _, start := range starts {
 		words := shellFields(line[start:])
 
-		if len(words) > 3 && path.Base(words[0]) == "checkmuxer" && words[1] == "github" && words[2] == "app" &&
-			slices.Contains(words[3:], "--apply") {
-			return words[3:], true
+		if len(words) > 3 && path.Base(words[0]) == "checkmuxer" && words[1] == "github" && words[2] == "app" {
+			out = append(out, words[3:])
+		}
+	}
+
+	return out
+}
+
+// printedHints are the arguments of every `github app` command the output
+// prints, whether it is to be run or not.
+func printedHints(res Result) [][]string {
+	var out [][]string
+
+	for _, text := range []string{res.Stderr, res.Stdout} {
+		for line := range strings.Lines(text) {
+			out = append(out, hintsIn(line)...)
+		}
+	}
+
+	return out
+}
+
+// hintsOnTheServer checks "Suggested commands act on the same server"
+// (B14) of every command the output prints, not only the one that is run
+// next.
+func hintsOnTheServer(w *AppWorld, res Result) []string {
+	var problems []string
+
+	for _, hint := range printedHints(res) {
+		problems = append(problems, sameServer(w, hint)...)
+	}
+
+	return slices.Compact(slices.Sorted(slices.Values(problems)))
+}
+
+// suggestedWords are the arguments of a command that makes changes, which
+// a line suggests.
+func suggestedWords(line string) ([]string, bool) {
+	for _, hint := range hintsIn(line) {
+		if slices.Contains(hint, "--apply") {
+			return hint, true
 		}
 	}
 
