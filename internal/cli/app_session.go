@@ -183,6 +183,12 @@ const samePress = 500 * time.Millisecond
 // first one only says so, and the next one aborts the call. done ends the
 // cover.
 func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
+	return s.holdInterruptsFor(samePress, abort)
+}
+
+// holdInterruptsFor is holdInterrupts, taking an interrupt within window of
+// the first for the same press.
+func (s *appSession) holdInterruptsFor(window time.Duration, abort context.CancelFunc) (done func()) {
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
@@ -204,7 +210,7 @@ func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
 		for {
 			select {
 			case <-signals:
-				if time.Since(first) >= samePress {
+				if time.Since(first) >= window {
 					abort()
 					return
 				}
