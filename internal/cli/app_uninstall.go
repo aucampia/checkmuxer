@@ -299,6 +299,12 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 		return nil
 	}
 
+	if s.appGone {
+		s.sayf("The app %s is already gone on GitHub.", app.Slug)
+
+		return nil
+	}
+
 	var id int64
 
 	if isOrg {
@@ -314,12 +320,6 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 		}
 
 		id = oi.ID
-	}
-
-	if s.appGone {
-		s.sayf("The app %s is already gone on GitHub.", app.Slug)
-
-		return nil
 	}
 
 	s.openPage("the installation's settings", "remove "+full+" from it there", s.installationURL(app, id))
@@ -526,6 +526,12 @@ func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 		}
 
 		return s.deleteInstallation(client, key, inst.ID)
+	}
+
+	if s.appGone {
+		s.sayf("The app %s is already gone on GitHub.", app.Slug)
+
+		return nil
 	}
 
 	oi, err := s.orgAppInstallation(org, app)

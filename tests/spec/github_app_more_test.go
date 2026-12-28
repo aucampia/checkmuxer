@@ -295,6 +295,23 @@ func TestGitHubAppStopsReadingAtARateLimit(t *testing.T) {
 	wantLacks(t, "stderr", res.Stderr, "can't read")
 }
 
+func TestGitHubAppUninstallFromARepositoryOfADeletedOrganizationAppNeedsNoAdminOrg(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true, Holders: []string{spec.OrgRepo}}))
+	w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+	w.Fake.DeleteApp(spec.OrgAppID)
+	w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = "repo"
+
+	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "is already gone on GitHub")
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {
