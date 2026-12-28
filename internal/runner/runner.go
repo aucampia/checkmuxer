@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+
+	"github.com/aucampia/checkmuxer/internal/signals"
 )
 
 // Exit codes a shell uses when it can't run a command.
@@ -55,7 +57,8 @@ type Options struct {
 // Run runs argv and waits for it. SIGTERM and SIGHUP sent to checkmuxer are
 // passed on to the command. SIGINT is passed on only when the command isn't
 // in checkmuxer's process group: a terminal's Ctrl-C already reaches the
-// whole group, and a second SIGINT makes some tools skip their cleanup.
+// whole group, and a second SIGINT makes some tools skip their cleanup. A
+// SIGINT or SIGHUP that is ignored stays ignored, by the command too.
 func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	if len(argv) == 0 {
 		return Result{}, errors.New("no command given")
@@ -79,7 +82,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	}
 
 	sigs := make(chan os.Signal, 4)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signals.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
 	defer signal.Stop(sigs)
 

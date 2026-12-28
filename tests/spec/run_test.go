@@ -208,6 +208,25 @@ func TestRunPassesSIGTERMOnAndCancelsTheCheck(t *testing.T) {
 	}
 }
 
+// Under nohup, or as a background job, a hangup or Ctrl-C stops nothing.
+func TestRunLeavesIgnoredSignalsIgnored(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.StartIgnoring(t, spec.Options{Env: env}, "run", "--name", "lint", "--",
+		"sh", "-c", "kill -HUP $PPID $$; kill -INT $PPID $$; echo survived").Wait()
+
+	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "survived") {
+		t.Errorf("result = %+v, want the command to run to its end", res)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "success" {
+		t.Errorf("conclusion = %q, want success", run.Conclusion)
+	}
+}
+
 func TestRunPassesStdinOn(t *testing.T) {
 	t.Parallel()
 

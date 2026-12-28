@@ -34,7 +34,9 @@ log as it comes, and its tail, the last 200 lines and at most 60,000 bytes, or
 
 `run` passes `SIGINT`, `SIGTERM` and `SIGHUP` on to the command. A check run so
 interrupted, or whose command one of them kills, completes as `cancelled`.
-`run` then prints [the result line](output.md#the-result-line).
+`run` then prints [the result line](output.md#the-result-line). A `SIGINT` or
+`SIGHUP` that is ignored when `run` starts, as under `nohup` or in a script's
+background job, stays ignored, by `run` and by the command.
 
 With `--findings-format`, stdout is a SARIF or GitLab Code Quality document. It
 is summarised into the check run and turned into annotations. Any finding, or
@@ -674,7 +676,8 @@ Runs the command against a fake GitHub API, which it serves as the
 [fake flags](#fake-flags) say, so checkmuxer can be tried without GitHub. The
 command runs in the environment that points checkmuxer at the fake, without the
 variables of a GitHub Actions job it runs in, and `github fake run` exits with
-the command's exit code.
+the command's exit code. A `SIGINT` or `SIGHUP` that is ignored when it starts
+stays ignored, as for [`run`](#run).
 
 As a workflow that builds checkmuxer does, it runs the command as a job of its
 own:
@@ -709,7 +712,8 @@ checkmuxer github fake serve [FAKE FLAG...] [--env-file FILE]
 
 Serves a fake GitHub API, as the [fake flags](#fake-flags) say, until
 interrupted, printing the environment that points checkmuxer at it as shell
-exports.
+exports. Ctrl-C, `SIGTERM` and `SIGHUP` interrupt it, except that a `SIGINT` or
+`SIGHUP` that is ignored when it starts stays ignored.
 
 - **`--env-file FILE`**: also writes that environment to FILE.
 

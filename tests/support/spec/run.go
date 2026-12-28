@@ -260,6 +260,14 @@ func Run(t *testing.T, opts Options, argv ...string) Result {
 	return Start(t, opts, argv...).Wait()
 }
 
+// StartIgnoring starts checkmuxer with args as Start does, with SIGHUP and
+// SIGINT ignored, as a script's background job under nohup has them.
+func StartIgnoring(t *testing.T, opts Options, args ...string) *Process {
+	t.Helper()
+
+	return Start(t, opts, append([]string{"sh", "-c", `trap '' HUP INT; exec "$0" "$@"`, binary}, args...)...)
+}
+
 // Checkmuxer runs checkmuxer with args.
 func Checkmuxer(t *testing.T, opts Options, args ...string) Result {
 	t.Helper()

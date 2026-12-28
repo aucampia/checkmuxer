@@ -4,13 +4,25 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/runner"
 )
+
+func TestMain(m *testing.M) {
+	// Ignored, as in a script's background job, SIGINT would be left so by
+	// Run and by the command it starts.
+	if signal.Ignored(syscall.SIGINT) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGINT)
+	}
+
+	os.Exit(m.Run())
+}
 
 // These send signals to the test process, so they don't run in parallel.
 func TestSignalsReachTheCommand(t *testing.T) {

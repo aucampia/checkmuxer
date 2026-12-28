@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aucampia/checkmuxer/internal/signals"
 	"io"
 	"net/http"
 	"os"
@@ -248,11 +249,15 @@ func cutOffMessage(s session, name string) {
 }
 
 func hangup(ctx context.Context, c chan os.Signal, interrupts []os.Signal) {
-	signal.Notify(c, os.Interrupt, syscall.SIGTERM) // want `catch SIGHUP wherever Ctrl-C is caught`
-	signal.Notify(c, syscall.SIGINT)                // want `catch SIGHUP wherever Ctrl-C is caught`
-	_, _ = signal.NotifyContext(ctx, os.Interrupt)  // want `catch SIGHUP wherever Ctrl-C is caught`
-	signal.Notify(c, unix.SIGINT)                   // want `catch SIGHUP wherever Ctrl-C is caught`
-	signal.Notify(c, syscall.SIGINT, syscall.SIGHUP)
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM)                // want `catch SIGHUP wherever Ctrl-C is caught`
+	signal.Notify(c, syscall.SIGINT)                               // want `catch SIGHUP wherever Ctrl-C is caught`
+	_, _ = signal.NotifyContext(ctx, os.Interrupt)                 // want `catch SIGHUP wherever Ctrl-C is caught`
+	signal.Notify(c, unix.SIGINT)                                  // want `catch SIGHUP wherever Ctrl-C is caught`
+	signal.Notify(c, syscall.SIGINT, syscall.SIGHUP)               // want `leave an ignored Ctrl-C or SIGHUP ignored`
+	signal.Notify(c, syscall.SIGHUP)                               // want `leave an ignored Ctrl-C or SIGHUP ignored`
+	_, _ = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGHUP) // want `leave an ignored Ctrl-C or SIGHUP ignored`
+	signals.Notify(c, os.Interrupt)                                // want `catch SIGHUP wherever Ctrl-C is caught`
+	signals.Notify(c, syscall.SIGINT, syscall.SIGHUP)
 	signal.Notify(c, syscall.SIGTERM)
 	signal.Notify(c, interrupts...)
 }

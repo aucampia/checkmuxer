@@ -25,6 +25,7 @@ import (
 	"github.com/aucampia/checkmuxer/internal/atomicfile"
 	"github.com/aucampia/checkmuxer/internal/colour"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
+	"github.com/aucampia/checkmuxer/internal/signals"
 )
 
 const (
@@ -331,7 +332,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	// they don't end the fake, and are never read.
 	terms, ignored := make(chan os.Signal, 1), make(chan os.Signal, 1)
 	signal.Notify(terms, syscall.SIGTERM)
-	signal.Notify(ignored, syscall.SIGINT, syscall.SIGHUP)
+	signals.Notify(ignored, syscall.SIGINT, syscall.SIGHUP)
 
 	defer signal.Stop(terms)
 	defer signal.Stop(ignored)
@@ -522,7 +523,7 @@ func (c *GitHubFakeServeCmd) Run(env *Env) error {
 	// Caught before the environment is out, as whoever reads it may
 	// interrupt at once.
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signals.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
 	defer signal.Stop(sigs)
 

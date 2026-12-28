@@ -37,10 +37,13 @@ var sourcesRead sync.Once
 // Build builds checkmuxer into a temporary directory, for TestMain, and
 // returns a function that removes it.
 func Build() (func() error, error) {
-	// Commands inherit an ignored SIGHUP, as under nohup, which would leave
-	// Process.HangUp nothing to interrupt. A caught one is reset in them.
-	if signal.Ignored(syscall.SIGHUP) {
-		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
+	// Commands inherit an ignored SIGHUP, as under nohup, or SIGINT, as in a
+	// script's background job, which would leave the tests that send them
+	// nothing to interrupt. A caught one is reset in the commands.
+	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT} {
+		if signal.Ignored(sig) {
+			signal.Notify(make(chan os.Signal, 1), sig)
+		}
 	}
 
 	_, file, _, ok := runtime.Caller(0)
