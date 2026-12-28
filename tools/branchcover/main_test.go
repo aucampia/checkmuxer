@@ -358,3 +358,15 @@ func TestAMissedBranchIsOneLine(t *testing.T) {
 		t.Errorf("got %q, want it to start with %q", &out, want)
 	}
 }
+
+func TestASyntaxErrorNamesItsFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(path, []byte("package p\n\nfunc f(\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := rewriteArgs([]string{"-outfilelist", filepath.Join(t.TempDir(), "list"), path})
+	if err == nil || !strings.HasPrefix(err.Error(), path+":") {
+		t.Errorf("got %v, want an error at %s", err, path)
+	}
+}

@@ -125,7 +125,7 @@ func rewriteArgs(args []string) ([]string, map[string]string, error) {
 			return nil, nil, err
 		}
 
-		result, err := rewrite(filepath.Base(out[j]), source)
+		result, err := rewrite(out[j], source)
 		if err != nil {
 			return nil, nil, err
 		}

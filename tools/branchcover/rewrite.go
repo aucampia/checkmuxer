@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -43,7 +44,8 @@ type rewritten struct {
 	insertions map[int][]insertion
 }
 
-// rewrite adds what counts the branches cover doesn't to the file named name.
+// rewrite adds what counts the branches cover doesn't to source, the file at
+// path.
 // Lines stay where they are, and cover sees no other statements than the
 // source's. No types are needed.
 //
@@ -65,10 +67,10 @@ type rewritten struct {
 //
 // A loop has comments put around it, which finishLoops makes statements of once
 // cover has read the file.
-func rewrite(name string, source []byte) (*rewritten, error) {
+func rewrite(path string, source []byte) (*rewritten, error) {
 	fset := token.NewFileSet()
 
-	file, err := parser.ParseFile(fset, name, source, parser.ParseComments)
+	file, err := parser.ParseFile(fset, path, source, parser.ParseComments)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +83,7 @@ func rewrite(name string, source []byte) (*rewritten, error) {
 		fset:   fset,
 		source: source,
 		// Helpers of one package's files mustn't share names.
-		id:          fmt.Sprintf("%x", sha256.Sum256([]byte(name)))[:8],
+		id:          fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.Base(path))))[:8],
 		unevaluated: map[ast.Node]bool{},
 		labels:      map[ast.Stmt]token.Pos{},
 		jumped:      findJumped(file),

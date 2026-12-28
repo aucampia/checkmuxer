@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -75,7 +74,7 @@ func readProfile(root, profilePath string) (*profile, error) {
 }
 
 func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sourceFile, error) {
-	result, err := rewrite(path.Base(name), source)
+	result, err := rewrite(name, source)
 	if err != nil {
 		return sourceFile{}, err
 	}
