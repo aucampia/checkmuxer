@@ -145,11 +145,12 @@ What has no API is done in the browser, on the page the command opens or
 prints:
 
 - **Registering** the app: the manifest form, posted from a local page.
-- **Installing** the app, or changing which repositories it is on: the
-  install page, or the installation's settings page. With the key at hand,
-  `install` polls as the app and goes on by itself; without it, it waits for
-  Enter, and without a terminal it stops, printing the URL. `--installed`
-  takes the app to be installed instead, where there is no key to check with.
+- **Installing** the app, or changing which repositories it is on: the install
+  page, or the installation's settings page. With the key at hand, `install`
+  polls as the app and goes on by itself; without it, it waits for Enter, and
+  without a terminal it stops, printing the URL. `--installed` takes the app to
+  be installed instead, where there is no key to check with, unless the
+  organization's installations don't have the app.
 - **Uninstalling** when the repository isn't the installation's only one,
   or no key is at hand: the installation's settings page. With the key and
   the last repository, `DELETE /app/installations/ID` does it.
