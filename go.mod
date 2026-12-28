@@ -17,7 +17,7 @@ require (
 	golang.org/x/exp/typeparams v0.0.0-20261221221335-b60be12c2001
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
-	golang.org/x/tools v0.53.0
+	golang.org/x/tools v0.54.0
 )
 
 require (
