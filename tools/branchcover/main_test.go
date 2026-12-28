@@ -43,12 +43,18 @@ func buildTool(t *testing.T) string {
 func runFixture(t *testing.T, args ...string) string {
 	t.Helper()
 
+	return runModule(t, fixture, args...)
+}
+
+func runModule(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+
 	data := t.TempDir()
 	profile := filepath.Join(t.TempDir(), "cover.out")
 
-	command(t, fixture, "go", slices.Concat(
+	command(t, dir, "go", slices.Concat(
 		[]string{"test", "-count=1", "-cover", "-covermode=atomic"}, args, []string{".", "-args", "-test.gocoverdir=" + data})...)
-	command(t, fixture, "go", "tool", "covdata", "textfmt", "-i="+data, "-o="+profile)
+	command(t, dir, "go", "tool", "covdata", "textfmt", "-i="+data, "-o="+profile)
 
 	return profile
 }
@@ -118,8 +124,19 @@ func TestEveryBranchKind(t *testing.T) {
 }
 
 func TestStripGivesThePlainProfile(t *testing.T) {
-	stripped, plain := runFixture(t, toolExecFlag(buildTool(t))), runFixture(t)
-	if err := strip(fixture, []string{stripped}); err != nil {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Not in the fixture, as gofmt would part them.
+	oneLine := []byte("package fixture; func oneLine(a, b bool) bool { if a && b { return a }; return b }\n")
+	if err := os.WriteFile(filepath.Join(dir, "oneline.go"), oneLine, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stripped, plain := runModule(t, dir, toolExecFlag(buildTool(t))), runModule(t, dir)
+	if err := strip(dir, []string{stripped}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -161,7 +178,7 @@ func TestAPlainBuildIsRefused(t *testing.T) {
 func TestAnotherCoverIsRunAsItIs(t *testing.T) {
 	args := []string{"-new-flag", "x", "a.go"}
 
-	got, err := rewriteArgs(args)
+	got, _, err := rewriteArgs(args)
 	if err != nil || !slices.Equal(got, args) {
 		t.Errorf("got %q, %v; want %q", got, err, args)
 	}

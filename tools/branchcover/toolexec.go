@@ -6,8 +6,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -39,12 +37,16 @@ func toolexec(ctx context.Context, args []string) error {
 		return version(ctx, tool, args)
 	}
 
-	args, err := rewriteArgs(args)
+	args, originals, err := rewriteArgs(args)
 	if err != nil {
 		return err
 	}
 
-	return runTool(ctx, os.Stdout, tool, args)
+	if err := runTool(ctx, os.Stdout, tool, args); err != nil {
+		return err
+	}
+
+	return nameOriginals(args, originals)
 }
 
 func runTool(ctx context.Context, stdout io.Writer, tool string, args []string) error {
@@ -85,20 +87,21 @@ func version(ctx context.Context, tool string, args []string) error {
 
 // rewriteArgs writes a rewritten copy of each source file cover was given
 // into the package's build directory, which the go command removes, and
-// returns args naming the copies.
-func rewriteArgs(args []string) ([]string, error) {
+// returns args naming the copies, and the original of each copy.
+func rewriteArgs(args []string) ([]string, map[string]string, error) {
 	i := slices.Index(args, "-outfilelist")
 	if i < 0 || i+1 >= len(args) {
 		// Another Go release's cover. The tests and statement coverage don't
 		// need the conditions counted, and report fails without them.
 		fmt.Fprintln(os.Stderr, "branchcover: cover was given no -outfilelist, so how go runs it has changed: conditions aren't counted")
 
-		return args, nil
+		return args, nil, nil
 	}
 
 	dir := filepath.Join(filepath.Dir(args[i+1]), "branchcover")
 
 	out := slices.Clone(args)
+	originals := map[string]string{}
 
 	for j := i + 2; j < len(out); j++ {
 		if !strings.HasSuffix(out[j], ".go") {
@@ -107,48 +110,61 @@ func rewriteArgs(args []string) ([]string, error) {
 
 		source, err := os.ReadFile(filepath.Clean(out[j]))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		result, err := rewrite(filepath.Base(out[j]), source)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		if len(result.conditions) == 0 {
 			continue
 		}
 
-		named, err := nameOriginal(result.source, out[j])
-		if err != nil {
-			return nil, err
-		}
-
 		// The same base name, which the profile names the file by.
 		copied := filepath.Join(dir, filepath.Base(out[j]))
-		if err := atomicfile.WriteFile(copied, named); err != nil {
-			return nil, err
+		if err := atomicfile.WriteFile(copied, result.source); err != nil {
+			return nil, nil, err
 		}
 
+		originals[copied] = out[j]
 		out[j] = copied
 	}
 
-	return out, nil
+	return out, originals, nil
 }
 
-// nameOriginal has the compiler take source for the file at path, so that
-// panics and runtime.Caller name it. The directive follows the package
-// clause, which leaves every line where it is; cover ignores it.
-func nameOriginal(source []byte, path string) ([]byte, error) {
-	fset := token.NewFileSet()
-
-	file, err := parser.ParseFile(fset, path, source, parser.PackageClauseOnly)
-	if err != nil {
-		return nil, err
+// nameOriginals has the compiler take each file cover wrote from a copy for the
+// original, so that panics and runtime.Caller name it. cover starts a file with
+// a line directive naming what it read.
+func nameOriginals(args []string, originals map[string]string) error {
+	if len(originals) == 0 {
+		return nil
 	}
 
-	end := fset.PositionFor(file.Name.End(), false)
-	directive := fmt.Sprintf("/*line %s:%d:%d*/", path, end.Line, end.Column)
+	list, err := os.ReadFile(filepath.Clean(args[slices.Index(args, "-outfilelist")+1]))
+	if err != nil {
+		return err
+	}
 
-	return slices.Concat(source[:end.Offset], []byte(directive), source[end.Offset:]), nil
+	for path := range strings.Lines(string(list)) {
+		path = strings.TrimSpace(path)
+
+		data, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			return err
+		}
+
+		directive, rest, _ := strings.Cut(string(data), "\n")
+
+		name, ok := strings.CutSuffix(strings.TrimPrefix(directive, "//line "), ":1:1")
+		if original := originals[name]; ok && original != "" {
+			if err := atomicfile.WriteFile(path, []byte("//line "+original+":1:1\n"+rest)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
