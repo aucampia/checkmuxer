@@ -85,7 +85,7 @@ func readProfile(root, profilePath string) (*profile, error) {
 
 	// Not errPlain, as the profile isn't one of a plain build.
 	if plain != nil && counted {
-		return nil, fmt.Errorf("%s: other files were counted, but %v", profilePath, plain) //nolint:errorlint // Hides errPlain.
+		return nil, fmt.Errorf("%s: other files were counted, but %s", profilePath, plain.Error())
 	}
 
 	return result, plain
