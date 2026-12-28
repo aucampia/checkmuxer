@@ -1090,6 +1090,11 @@ func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
 
 	reg, answered := interruptTheExchange(t, "5", "create", "--key-store", "file", "--apply")
 
+	// At once, as one press of Ctrl-C arrives twice under go tool.
+	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
 	res := reg.Proc.Wait()
 	<-answered
 
@@ -1115,6 +1120,9 @@ func TestGitHubAppCreateAbortsOnASecondInterrupt(t *testing.T) {
 	t.Parallel()
 
 	reg, answered := interruptTheExchange(t, "50", "create", "--key-store", "file", "--apply")
+
+	// A press of its own, not the first one arriving twice.
+	time.Sleep(time.Second)
 
 	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)

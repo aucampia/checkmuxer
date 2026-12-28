@@ -174,6 +174,11 @@ func (s *appSession) keepRateLimit(err error) {
 	}
 }
 
+// samePress is how soon after an interrupt another is taken for the same
+// press of Ctrl-C: under `go tool`, it arrives both from the terminal and
+// forwarded by go.
+const samePress = 500 * time.Millisecond
+
 // holdInterrupts covers a call that an interrupt mustn't cut short: the
 // first one only says so, and the next one aborts the call. done ends the
 // cover.
@@ -192,12 +197,20 @@ func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
 			return
 		}
 
+		first := time.Now()
+
 		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt again to abort.")
 
-		select {
-		case <-signals:
-			abort()
-		case <-stop:
+		for {
+			select {
+			case <-signals:
+				if time.Since(first) >= samePress {
+					abort()
+					return
+				}
+			case <-stop:
+				return
+			}
 		}
 	})
 
