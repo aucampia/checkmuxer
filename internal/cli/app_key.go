@@ -570,6 +570,14 @@ func (s *appSession) newRotationKey(r *rotation) error {
 func (s *appSession) giveRotationKey(r *rotation) error {
 	var failed, staleFP, unrestored []string
 
+	// Read again: getting the key may have taken an hour, and setting a
+	// secret writes its selection back.
+	clear(r.orgSecrets)
+
+	if err := s.readOrgSecrets(r); err != nil {
+		return err
+	}
+
 	for _, h := range r.holders {
 		if err := s.giveHolderKey(r, h); err != nil {
 			if stale, ok := errors.AsType[*staleFingerprintError](err); ok {

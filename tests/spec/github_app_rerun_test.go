@@ -297,3 +297,31 @@ func TestGitHubAppKeyRotateNamesTheFileLeftWhenNothingHoldsTheKey(t *testing.T) 
 		t.Errorf("stderr:\n%s", res.Stderr)
 	}
 }
+
+// A repository added to the organization's secret while key rotate waited for
+// the new key keeps its access.
+func TestGitHubAppKeyRotateKeepsARepositorySelectedWhileItWaited(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+	secret := githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected", Repos: []int64{201}}
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, secret)
+
+	proc := w.StartApp(t, "key", "rotate", "--owner", spec.AppOrg, "--apply")
+	proc.WaitForStdout(t, regexpQuote("Waiting for the key's download"))
+	secret.Repos = []int64{201, 202}
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, secret)
+
+	download := filepath.Join(w.Downloads(), spec.OrgAppSlug+".2026-12-19.private-key.pem")
+	if err := os.WriteFile(download, []byte(w.Keys[3].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wantExit(t, proc.Wait(), 0)
+
+	if v, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !slices.Contains(v.Repos, 202) {
+		t.Errorf("secret is selected for %v", v.Repos)
+	}
+}

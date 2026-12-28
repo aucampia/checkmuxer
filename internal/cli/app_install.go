@@ -819,6 +819,12 @@ func (s *appSession) giveRepoCreds(rec *appRecord, p *repoPlan, in installOpts) 
 	case sourceOrg:
 		// The repository's own credentials go only once the organization's
 		// reach it, so a refusal keeps the key it has.
+		// Read again: the organization's may have changed while waiting for
+		// the install.
+		if err := s.planSelection(p); err != nil {
+			return err
+		}
+
 		if err := s.selectRepoInOrg(owner, p.repo, p.selection); err != nil {
 			return err
 		}
