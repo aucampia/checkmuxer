@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 )
 
 // maxPlainMessage is how much of an error answer that isn't JSON is kept as

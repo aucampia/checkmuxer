@@ -159,7 +159,7 @@ func appIdentity(m dsl.Matcher) {
 // which reads GitHub's 401 as a key it refuses and its 404 as an app that
 // is gone, so no caller takes either for another failure.
 func getAppReadsItsAnswer(m dsl.Matcher) {
-	m.Import("github.com/google/go-github/v93/github")
+	m.Import("github.com/google/go-github/v94/github")
 
 	m.Match(`$c.Apps.Get($*_)`).
 		Where(m["c"].Type.Is("*github.Client") && !m.File().PkgPath.Matches(`/internal/ghapp$`)).

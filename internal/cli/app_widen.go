@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"slices"
 
-	gogh "github.com/google/go-github/v93/github"
+	gogh "github.com/google/go-github/v94/github"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 )

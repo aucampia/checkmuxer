@@ -7,7 +7,7 @@ require (
 	github.com/cenkalti/backoff/v7 v7.1.2
 	github.com/cli/browser v1.3.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/google/go-github/v93 v93.0.0
+	github.com/google/go-github/v94 v94.0.0
 	github.com/mattn/go-shellwords v1.0.18
 	github.com/quasilyte/go-ruleguard v0.4.5
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
@@ -30,5 +30,6 @@ require (
 	github.com/quasilyte/gogrep v0.5.0 // indirect
 	github.com/quasilyte/stdinfo v0.0.0-20220114132959-f7386bf02567 // indirect
 	golang.org/x/mod v0.44.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 )

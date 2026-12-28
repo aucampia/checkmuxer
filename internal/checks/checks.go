@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 )
 
 // Conclusions checkmuxer gives check runs.
@@ -114,7 +114,7 @@ type GitHub struct {
 
 // Create creates an in_progress check run.
 func (g GitHub) Create(ctx context.Context, s Start) (int64, error) {
-	opts := gh.CreateCheckRunOptions{
+	opts := gh.CreateCheckRunRequest{
 		Name:      s.Name,
 		HeadSHA:   g.HeadSHA,
 		Status:    new("in_progress"),
@@ -134,8 +134,8 @@ func (g GitHub) Create(ctx context.Context, s Start) (int64, error) {
 
 // Complete completes a check run.
 func (g GitHub) Complete(ctx context.Context, id int64, c Completion) error {
-	opts := gh.UpdateCheckRunOptions{
-		Name:        c.Name,
+	opts := gh.UpdateCheckRunRequest{
+		Name:        new(c.Name),
 		Status:      new("completed"),
 		Conclusion:  new(c.Conclusion),
 		CompletedAt: &gh.Timestamp{Time: c.CompletedAt},
@@ -158,8 +158,8 @@ func (g GitHub) Complete(ctx context.Context, id int64, c Completion) error {
 	}
 
 	for _, b := range batches[min(1, len(batches)):] {
-		more := gh.UpdateCheckRunOptions{
-			Name:   c.Name,
+		more := gh.UpdateCheckRunRequest{
+			Name:   new(c.Name),
 			Output: &gh.CheckRunOutput{Title: new(c.Title), Summary: new(c.Summary), Annotations: b},
 		}
 		if _, _, err := g.Client.Checks.UpdateCheckRun(ctx, g.Owner, g.Repo, id, more); err != nil {

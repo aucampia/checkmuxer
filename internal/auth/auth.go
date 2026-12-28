@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 
 	"github.com/aucampia/checkmuxer/internal/github"
 )
@@ -52,7 +52,7 @@ func (app App) InstallationToken(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("finding the GitHub App's installation on %s/%s: %w", app.Owner, app.Repo, err)
 	}
 
-	tok, _, err := client.Apps.CreateInstallationToken(ctx, inst.GetID(), &gh.InstallationTokenOptions{
+	tok, _, err := client.Apps.CreateInstallationToken(ctx, inst.GetID(), gh.CreateInstallationTokenRequest{
 		Repositories: []string{app.Repo},
 	})
 	if err != nil {

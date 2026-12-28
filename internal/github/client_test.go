@@ -14,7 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 
 	"github.com/aucampia/checkmuxer/internal/github"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -45,7 +45,7 @@ func newFake(t *testing.T) *githubfake.Server {
 }
 
 func createRun(ctx context.Context, client *gh.Client, name string) (*gh.CheckRun, *gh.Response, error) {
-	return client.Checks.CreateCheckRun(ctx, "o", "r", gh.CreateCheckRunOptions{
+	return client.Checks.CreateCheckRun(ctx, "o", "r", gh.CreateCheckRunRequest{
 		Name:    name,
 		HeadSHA: "abc123",
 		Status:  new("in_progress"),
@@ -64,8 +64,8 @@ func TestCheckRunLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = client.Checks.UpdateCheckRun(ctx, "o", "r", run.GetID(), gh.UpdateCheckRunOptions{
-		Name:       "ruff",
+	_, _, err = client.Checks.UpdateCheckRun(ctx, "o", "r", run.GetID(), gh.UpdateCheckRunRequest{
+		Name:       new("ruff"),
 		Status:     new("completed"),
 		Conclusion: new("failure"),
 		Output: &gh.CheckRunOutput{
@@ -249,7 +249,7 @@ func TestClientErrorsAreNotRetried(t *testing.T) {
 		}
 	}
 
-	_, resp, err := client.Checks.CreateCheckRun(t.Context(), "o", "r", gh.CreateCheckRunOptions{
+	_, resp, err := client.Checks.CreateCheckRun(t.Context(), "o", "r", gh.CreateCheckRunRequest{
 		Name: "x", HeadSHA: "abc123",
 		Output: &gh.CheckRunOutput{Title: new("t"), Summary: new("s"), Annotations: annotations},
 	})
