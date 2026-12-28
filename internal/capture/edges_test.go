@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -172,6 +173,10 @@ func TestCollectorIsNeverReadyWithoutEveryFIFO(t *testing.T) {
 
 func TestCollectorReportsAStreamItCantRead(t *testing.T) {
 	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("elsewhere, a regular file may take a read deadline")
+	}
 
 	// A regular file takes no read deadline, unlike a FIFO.
 	file := filepath.Join(t.TempDir(), "file")
