@@ -333,6 +333,11 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		return p, err
 	}
 
+	// Before anything else can fail, for setup's hint.
+	if p.installed != nil && in.confirmed != nil {
+		*in.confirmed = true
+	}
+
 	if p.source == sourceOrg {
 		if err := s.planSelection(p); err != nil {
 			return nil, err
