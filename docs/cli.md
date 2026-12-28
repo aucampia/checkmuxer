@@ -658,7 +658,8 @@ Without a repository it only creates the app, and `none` is refused.
 ## github fake run
 
 ```console
-checkmuxer github fake run [FAKE FLAG...] [--no-finalize] [-C DIR] [-e VAR=VAL]... [--] COMMAND [ARG...]
+checkmuxer github fake run [FAKE FLAG...] [--no-finalize] [-C DIR] [--report-dir-name NAME]
+  [-e VAR=VAL]... [--] COMMAND [ARG...]
 ```
 
 Runs the command against a fake GitHub API, which it serves as the
@@ -686,6 +687,9 @@ reach it. Besides the [fake flags](#fake-flags):
 
 - **`--no-finalize`**: doesn't run `checkmuxer finalize` after the command.
 - **`-C`, `--dir DIR`**: runs the command in DIR.
+- **`--report-dir-name NAME`**: the report's header, or its `dir` in JSON,
+  names NAME in place of the directory the command ran in, such as the one a
+  temporary copy was made from.
 - **`-e`, `--env VAR=VAL`**: sets VAR for the command, expanding `$VAR` in its
   value. Repeatable.
 

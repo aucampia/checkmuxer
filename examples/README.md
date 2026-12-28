@@ -78,12 +78,8 @@ So they differ from the other examples:
   plugins and dependencies on the first run.
 - **Breaking them**: `CHECKMUXER_EXAMPLE_FAIL` has no fake tool to fail, so
   `failing.patch` adds an empty catch block, which Checkstyle and PMD both
-  reject. `reports/failing.md` is written from a copy with it applied, by
+  reject. `reports/failing.md` is written with it applied, by
   `git apply failing.patch`.
-- **Where they run**: their reports are written from a copy, so their
-  build output, `target/` and `build/`, stays out of `examples/`. The
-  `exec` tasks below run them in place, where `.gitignore` keeps it out of
-  git.
 
 ## Running them
 
@@ -92,7 +88,11 @@ GitHub Actions, against the fake GitHub API, and
 `task example:EXAMPLE:local:exec` runs it as outside GitHub Actions, where
 checkmuxer only runs the commands. Both build checkmuxer into `.cache/bin`,
 put it and the fake tools on `PATH`, and print the commands and environment
-they use. With no command after `--`, they run the example's usual one:
+they use. With no command after `--`, they run the example's usual one.
+
+Every run, `task examples`'s too, is in a temporary copy of the example, so
+runs at the same time share no files, and what a run writes, such as
+`node_modules/`, `target/` or `build/`, is removed with it:
 
 ```sh
 task example:go-task:gha:exec -- task validate
@@ -100,13 +100,13 @@ task example:go-task:local:exec -- task validate
 CHECKMUXER_EXAMPLE_FAIL=sphinx-build task example:go-task:gha:exec
 ```
 
-The `gha` tasks run `checkmuxer github fake run`. It starts the fake, runs
-the command after `--` in the directory `-C` names, with the environment
-that points checkmuxer at the fake and the variables `-e` sets, and logs each
-request the fake gets. It exits with the command's exit code. Run in a
-GitHub Actions job, it wraps the command's output in `::stop-commands::`, so
-the job ignores the workflow commands the command prints for its fake job,
-such as go-task's `::error` when a task fails.
+The `gha` tasks run `checkmuxer github fake run`. It starts the fake, runs the
+command after `--` in the directory `-C` names, here the copy, with the
+environment that points checkmuxer at the fake and the variables `-e` sets, and
+logs each request the fake gets. It exits with the command's exit code. Run in a
+GitHub Actions job, it wraps the command's output in `::stop-commands::`, so the
+job ignores the workflow commands the command prints for its fake job, such as
+go-task's `::error` when a task fails.
 
 ## Reports
 

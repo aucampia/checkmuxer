@@ -1,7 +1,7 @@
 # Check runs for `./checks.sh`
 
 What checkmuxer reported to the fake GitHub API while `./checks.sh` ran in
-`.`, as GitHub would show it. Written by `checkmuxer github fake`;
+`examples/maven`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
 The command exited with code 1, and made 5 check runs: ✅ 3 success, ❌ 2 failure.

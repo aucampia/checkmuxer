@@ -24,5 +24,5 @@ mise.*.local.lock
 
 # checkmuxer state and binaries built for local runs
 .cache/
-# go-task's checksums for sources:, as in tasks/examples.yml.
+# go-task's state, such as its checksums for sources:.
 .task/

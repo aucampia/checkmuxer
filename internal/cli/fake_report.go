@@ -19,6 +19,7 @@ var reportDuration = regexp.MustCompile(`after [0-9][0-9.]*(ns|µs|us|ms|s|m|h)(
 // ranCommand is the command that run ran, which serve has none of.
 type ranCommand struct {
 	dir         string
+	dirName     string
 	argv        []string
 	exitCode    int
 	stepSummary string
@@ -111,8 +112,22 @@ func buildReport(ran *ranCommand, runs []githubfake.CheckRun, uploads []githubfa
 		return nil, err
 	}
 
+	// A command prints the directory's physical path where a symlink leads to
+	// it, as with macOS's TMPDIR.
+	physical, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		physical = abs
+	}
+
+	// Either path can be part of the other, so the longer goes first.
+	paths := []string{physical, abs}
+	slices.SortFunc(paths, func(a, b string) int { return len(b) - len(a) })
+
 	stable := func(s string) string {
-		s = strings.ReplaceAll(s, abs, ".")
+		for _, path := range paths {
+			s = strings.ReplaceAll(s, path, ".")
+		}
+
 		return reportDuration.ReplaceAllString(s, "after [duration]")
 	}
 
@@ -129,6 +144,8 @@ func buildReport(ran *ranCommand, runs []githubfake.CheckRun, uploads []githubfa
 				report.Dir = filepath.ToSlash(rel)
 			}
 		}
+
+		report.Dir = cmp.Or(ran.dirName, report.Dir)
 	}
 
 	for _, cr := range runs {
