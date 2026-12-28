@@ -366,7 +366,11 @@ func TestAppInstallRepoWithItsOwnSecret(t *testing.T) {
 			stdout: []string{"from source repo"},
 			check: func(t *testing.T, w *spec.AppWorld) {
 				t.Helper()
-				wantHolders(t, w, spec.Fingerprint(t, w.Keys[0]))
+
+				keys := w.Record(t)[0].Keys
+				if len(keys) != 1 || keys[0].Fingerprint != spec.Fingerprint(t, w.Keys[0]) || len(keys[0].Holders) != 0 {
+					t.Errorf("keys = %+v", keys)
+				}
 			},
 		},
 		{

@@ -42,6 +42,26 @@ func TestAppUninstallRepo(t *testing.T) {
 		}
 	}
 	apply := uninstall("--repo", spec.UserRepo, "--apply")
+	// removed checks that the repository's credentials are gone, and that
+	// the app is still installed installs times.
+	removed := func(installs int) func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		return func(t *testing.T, w *spec.AppWorld) {
+			t.Helper()
+
+			if _, ok := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); ok {
+				t.Error("the repository still has the secret")
+			}
+
+			if v := w.Fake.RepoVariables(spec.UserRepo); len(v) != 0 {
+				t.Errorf("the repository still has the variables %v", v)
+			}
+
+			if in := w.Fake.Installations(); len(in) != installs {
+				t.Errorf("installations = %v, want %d", in, installs)
+			}
+		}
+	}
 
 	runCmdCases(t, []cmdCase{
 		{
@@ -62,26 +82,20 @@ func TestAppUninstallRepo(t *testing.T) {
 			args:  apply, exit: 1, stderr: []string{"broken read"}, unchanged: true,
 		},
 		{
-			name: "not installed", setup: file(""), args: apply,
+			name: "not installed", setup: file(""), args: apply, check: removed(0),
 			stdout: []string{"The app " + spec.UserAppSlug + " isn't installed on " + spec.UserRepo},
 		},
 		{
-			name: "installed on all repositories", setup: file("all"), args: apply,
+			name: "installed on all repositories", setup: file("all"), args: apply, check: removed(1),
 			stdout: []string{"uninstalling it by API would remove it from every one", "without " + spec.UserRepo},
 		},
 		{
-			name: "one of several repositories", setup: file("selected", spec.UserRepo, spec.UserSite), args: apply,
+			name: "one of several repositories", setup: file("selected", spec.UserRepo, spec.UserSite), args: apply, check: removed(1),
 			stdout: []string{"remove " + spec.UserRepo + " from it there"},
 		},
 		{
 			name: "the installation's only repository", setup: file("selected", spec.UserRepo), args: apply,
-			check: func(t *testing.T, w *spec.AppWorld) {
-				t.Helper()
-
-				if in := w.Fake.Installations(); len(in) != 0 {
-					t.Errorf("installations = %v", in)
-				}
-			},
+			check: removed(0),
 		},
 		{
 			name: "of an app deleted on GitHub",
@@ -183,7 +197,7 @@ func TestAppUninstallRepoFromTheOrganization(t *testing.T) {
 			args: apply, exit: 1, stderr: []string{"listing " + spec.AppOrg + "'s installations", "broken read"}, unchanged: true,
 		},
 		{
-			name: "of a deleted app with no key at hand",
+			name: "installed, with no key at hand",
 			setup: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
 				store("selected")(t, w)

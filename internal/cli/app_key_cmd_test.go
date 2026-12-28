@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -202,6 +204,7 @@ func TestAppKeyForgetRefuses(t *testing.T) {
 			t.Helper()
 			storeApp(t, w, spec.AppUser, "none", "", spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Holders: []string{spec.UserSite}})
 			spoil(t, w)
+			t.Cleanup(func() { wantHolders(t, w, spec.Fingerprint(t, w.Keys[0]), spec.UserSite) })
 
 			return forget(t, w)
 		}
@@ -217,26 +220,26 @@ func TestAppKeyForgetRefuses(t *testing.T) {
 
 				return forget(t, w)
 			},
-			args: args, exit: 1, stderr: []string{"is the one in key store file; rotate it first"},
+			args: args, exit: 1, unchanged: true, stderr: []string{"is the one in key store file; rotate it first"},
 		},
 		{
 			name: "holders that can't be listed",
 			setup: with(func(_ *testing.T, w *spec.AppWorld) {
 				failGet(w, "/user/repos", http.StatusInternalServerError, 0)
 			}),
-			args: args, exit: 1, stderr: []string{"broken read"},
+			args: args, exit: 1, unchanged: true, stderr: []string{"broken read"},
 		},
 		{
 			name: "a holder with no fingerprint",
 			setup: with(func(_ *testing.T, w *spec.AppWorld) {
 				w.Fake.SetRepoSecret(spec.UserSite, spec.SecretKey, w.Keys[0].KeyPEM)
 			}),
-			args: args, exit: 1, stderr: []string{"says " + spec.UserSite + " holds the key", "give it a key there first"},
+			args: args, exit: 1, unchanged: true, stderr: []string{"says " + spec.UserSite + " holds the key", "give it a key there first"},
 		},
 		{
 			name:  "a holder that can't be read",
 			setup: with(func(_ *testing.T, w *spec.AppWorld) { w.Unreadable(spec.UserSite) }),
-			args:  args, exit: 1, stderr: []string{"can't read " + spec.UserSite, "which may hold the key"},
+			args:  args, exit: 1, unchanged: true, stderr: []string{"can't read " + spec.UserSite, "which may hold the key"},
 		},
 	})
 }
@@ -262,9 +265,9 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 	old := []string{"key", "rotate", "--apply", "--no-browser", "--key", "SHA256:old"}
 
 	runCmdCases(t, []cmdCase{
-		{name: "keyring with no stored key", setup: app(spec.AppUser, "keyring"), args: args, exit: 1, stderr: []string{"no stored key", "give --key"}},
-		{name: "no key store", setup: app(spec.AppUser, "none"), args: args, exit: 1, stderr: []string{"keeps no key (key store none)"}},
-		{name: "organization with no fingerprint", setup: app(spec.AppOrg, "org"), args: args, exit: 1, stderr: []string{spec.AppOrg + " has no " + spec.VarFingerprint}},
+		{name: "keyring with no stored key", setup: app(spec.AppUser, "keyring"), args: args, exit: 1, unchanged: true, stderr: []string{"no stored key", "give --key"}},
+		{name: "no key store", setup: app(spec.AppUser, "none"), args: args, exit: 1, unchanged: true, stderr: []string{"keeps no key (key store none)"}},
+		{name: "organization with no fingerprint", setup: app(spec.AppOrg, "org"), args: args, exit: 1, unchanged: true, stderr: []string{spec.AppOrg + " has no " + spec.VarFingerprint}},
 		{
 			name: "organization variables that can't be read",
 			setup: func(t *testing.T, w *spec.AppWorld) []string {
@@ -274,12 +277,12 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 
 				return nil
 			},
-			args: args, exit: 1, stderr: []string{"broken read"},
+			args: args, exit: 1, unchanged: true, stderr: []string{"broken read"},
 		},
-		{name: "a key nothing holds", setup: app(spec.AppUser, "none"), args: old, exit: 1, stderr: []string{"nothing holds the key SHA256:old"}},
+		{name: "a key nothing holds", setup: app(spec.AppUser, "none"), args: old, exit: 1, unchanged: true, stderr: []string{"nothing holds the key SHA256:old"}},
 		{
 			name: "an orphaned key", setup: app(spec.AppUser, "none", spec.KeyRecord{FP: "SHA256:old", Orphaned: true}),
-			args: old, exit: 1, stderr: []string{"is orphaned", "key forget --key SHA256:old"},
+			args: old, exit: 1, unchanged: true, stderr: []string{"is orphaned", "key forget --key SHA256:old"},
 		},
 		{
 			name: "a key only an unreadable holder may hold",
@@ -290,7 +293,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 
 				return nil
 			},
-			args: old, exit: 1, stderr: []string{"can't read " + spec.UserSite, "which may be all that holds the key"},
+			args: old, exit: 1, unchanged: true, stderr: []string{"can't read " + spec.UserSite, "which may be all that holds the key"},
 		},
 		{
 			name: "a holder with no fingerprint",
@@ -301,7 +304,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 
 				return nil
 			},
-			args: old, exit: 1, stderr: []string{"but no " + spec.VarFingerprint + " there names it"},
+			args: old, exit: 1, unchanged: true, stderr: []string{"but no " + spec.VarFingerprint + " there names it"},
 		},
 		{
 			name: "a store that holds another key",
@@ -314,7 +317,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 
 				return newKey(t, w)
 			},
-			args: args, exit: 1, stderr: []string{"replacing it would lose it"}, unchanged: true,
+			args: args, exit: 1, unchanged: true, stderr: []string{"replacing it would lose it"},
 		},
 		{
 			name: "a key file that isn't there",
@@ -324,7 +327,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 
 				return []string{"--key-file", filepath.Join(w.Downloads(), "none.pem")}
 			},
-			args: args, exit: 1, stderr: []string{"none.pem"},
+			args: args, exit: 1, unchanged: true, stderr: []string{"none.pem"},
 		},
 		{
 			name: "holders that can't be listed",
@@ -335,7 +338,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 
 				return nil
 			},
-			args: args, exit: 1, stderr: []string{"broken read"},
+			args: args, exit: 1, unchanged: true, stderr: []string{"broken read"},
 		},
 	})
 }
@@ -571,6 +574,7 @@ func TestAppKeyRotateAgainAfterForgettingTheOldKey(t *testing.T) {
 // no command to finish it is named.
 func TestAppKeyRotateThatCannotDeleteTheKeyFile(t *testing.T) {
 	t.Parallel()
+	skipAsRoot(t)
 
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
 	w.UserAppFileStore(t)
@@ -607,6 +611,15 @@ func TestAppKeyRotateStoppedNamesTheCommandToFinishIt(t *testing.T) {
 	res := runWithKey(t, w, spec.UserAppSlug, w.Keys[2], "key", "rotate", "--forget-key", "--apply", "--no-browser")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "Finish rotating the key with", "--key-file ", "--forget-key")
+
+	named := regexp.MustCompile(`--key-file (\S+)`).FindStringSubmatch(res.Stderr)
+	if named == nil {
+		t.Fatalf("no key file named:\n%s", res.Stderr)
+	}
+
+	if _, err := os.Stat(strings.Trim(named[1], "'`")); err != nil {
+		t.Errorf("the key file named: %v", err)
+	}
 }
 
 // A run after one that stopped part way through adding an organization's
@@ -687,11 +700,21 @@ func TestAppKeyListLeavesOutAnotherAppsVariables(t *testing.T) {
 	t.Parallel()
 
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
-	storeApp(t, w, spec.AppOrg, "none", "", spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.OrgRepo}})
-	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarSlug, githubfake.OrgItem{Value: "another-app", Visibility: "all"})
-	w.Fake.SetRepoVariable(spec.OrgRepo, spec.VarSlug, "another-app")
+	fp := spec.Fingerprint(t, w.Keys[1])
+	storeApp(t, w, spec.AppOrg, "none", "", spec.KeyRecord{FP: fp})
+
+	for name, value := range map[string]string{spec.VarSlug: "another-app", spec.VarFingerprint: fp} {
+		w.Fake.SetOrgVariable(spec.AppOrg, name, githubfake.OrgItem{Value: value, Visibility: "all"})
+		w.Fake.SetRepoVariable(spec.OrgRepo, name, value)
+	}
+
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
+	w.Fake.SetRepoSecret(spec.OrgRepo, spec.SecretKey, w.Keys[1].KeyPEM)
 
 	res := w.App(t, "key", "list", "--verbose")
 	wantExit(t, res, 0)
 	wantContains(t, "stderr", res.Stderr, spec.AppOrg+"'s variables name another app", spec.OrgRepo+"'s variables name another app")
+	wantContains(t, "stdout", res.Stdout, fp)
+	wantLacks(t, "stdout", res.Stdout, spec.OrgRepo)
+	wantHolders(t, w, fp)
 }

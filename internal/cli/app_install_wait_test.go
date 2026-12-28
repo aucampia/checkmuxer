@@ -155,14 +155,35 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 		args           []string
 		exit           int
 		stdout, stderr []string
+		check          func(t *testing.T, w *spec.AppWorld)
 	}{
 		{
 			name: "a secret written over without --force", setup: stale, exit: 1,
 			stderr: []string{"has the app's secret already, with the key SHA256:old", "give --force"},
+			check:  wantNoAppChanges,
 		},
 		{
 			name: "a stale fingerprint goes first", setup: stale, args: []string{"--force"},
 			stdout: []string{"Installed the app " + spec.OrgAppSlug + " on " + spec.AppOrg + " as a whole"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				changes := w.Changes()
+				deleted := slices.IndexFunc(changes, func(r githubfake.Request) bool {
+					return r.Method == http.MethodDelete && r.Path == varPath+"/"+spec.VarFingerprint
+				})
+				put := slices.IndexFunc(changes, func(r githubfake.Request) bool {
+					return r.Method == http.MethodPut && r.Path == secretPath
+				})
+
+				if deleted < 0 || put < deleted {
+					t.Errorf("changes = %+v", changes)
+				}
+
+				if v, ok := w.Fake.OrgVariable(spec.AppOrg, spec.VarFingerprint); !ok || v.Value != spec.Fingerprint(t, w.Keys[1]) {
+					t.Errorf("the fingerprint variable = %q, %v", v.Value, ok)
+				}
+			},
 		},
 		{
 			name: "a stale fingerprint that can't be deleted", args: []string{"--force"}, exit: 1,
@@ -181,6 +202,13 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 				failChange(w, http.MethodPut, secretPath, 0)
 			},
 			stderr: []string{"broken change", "SHA256:old"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				if v, ok := w.Fake.OrgVariable(spec.AppOrg, spec.VarFingerprint); ok {
+					t.Errorf("the fingerprint variable is still %q", v.Value)
+				}
+			},
 		},
 		{
 			name: "a secret set but not its variables", exit: 1,
@@ -217,6 +245,10 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 			_, err := os.Stat(keyFile)
 			if (tt.exit == 0) != os.IsNotExist(err) {
 				t.Errorf("the key file, after exit %d: %v", tt.exit, err)
+			}
+
+			if tt.check != nil {
+				tt.check(t, w)
 			}
 		})
 	}
@@ -261,6 +293,7 @@ func TestAppInstallOrgWithANewKey(t *testing.T) {
 			t.Parallel()
 
 			w, _ := orgFileApp(t)
+			w.Fake.AddAppKey(spec.OrgAppID, &w.Keys[3].Key.PublicKey)
 
 			if tt.fail != "" {
 				method := http.MethodPost
@@ -271,12 +304,17 @@ func TestAppInstallOrgWithANewKey(t *testing.T) {
 				failChange(w, method, tt.fail, 0)
 			}
 
-			res := runWithKey(t, w, spec.OrgAppSlug, w.Keys[1], "install", "--org", spec.AppOrg, "--key-source", "new", "--apply", "--no-browser")
+			res := runWithKey(t, w, spec.OrgAppSlug, w.Keys[3], "install", "--org", spec.AppOrg, "--key-source", "new", "--apply", "--no-browser")
 			wantExit(t, res, tt.exit)
 			wantContains(t, "stderr", res.Stderr, tt.stderr...)
 
-			if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok == (tt.name == "no secret") {
-				t.Errorf("the organization has a secret: %v", ok)
+			sec, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
+			if ok == (tt.name == "no secret") || ok && sec.Value != w.Keys[3].KeyPEM {
+				t.Errorf("the organization has a secret: %v, the new key: %v", ok, sec.Value == w.Keys[3].KeyPEM)
+			}
+
+			if v, ok := w.Fake.OrgVariable(spec.AppOrg, spec.VarFingerprint); tt.exit == 0 && (!ok || v.Value != spec.Fingerprint(t, w.Keys[3])) {
+				t.Errorf("the fingerprint variable = %q, %v", v.Value, ok)
 			}
 		})
 	}
@@ -356,6 +394,9 @@ func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 			t.Fatal("never polled")
 		}
 	}
+
+	// Longer than the five seconds it would wait without the header.
+	time.Sleep(6 * time.Second)
 
 	if err := proc.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
