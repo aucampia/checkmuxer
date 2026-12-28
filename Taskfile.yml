@@ -292,7 +292,7 @@ tasks:
     desc: Check for functions nothing calls, tests included
     cmds:
       # deadcode exits 0 when it finds some. The speccover tag is the one the
-      # spec tests build checkmuxer with, which imports internal/speccover.
+      # tests build checkmuxer with, which imports internal/speccover.
       - >-
         {{.CM}} sh -c 'out=$({{.MISE_EXEC}} deadcode -test -tags speccover ./...) || exit;
         [ -z "$out" ] || { printf "%s\n" "$out" >&2; exit 1; }'

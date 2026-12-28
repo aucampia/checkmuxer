@@ -86,7 +86,7 @@ func TestBeginThatCantMakeItsFIFOsStillReports(t *testing.T) {
 	`)
 
 	wantExit(t, res, 0)
-	wantContains(t, "stderr", res.Stderr, "not a directory", "could not start collecting output, so it only goes to the job log: mkfifo")
+	wantContains(t, "stderr", res.Stderr, "d: mkdir ", "could not start collecting output, so it only goes to the job log: mkfifo")
 
 	if runs := fake.CheckRuns(); len(runs) != 2 {
 		t.Errorf("check runs = %+v, want d reported too", runs)
@@ -213,7 +213,7 @@ func TestFifoAfterTheCollectorDiedSendsOutputToTheJobLog(t *testing.T) {
 				`+jobDir+`pid=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$job/journal.jsonl")
 				kill -`+tt.signal+` "$pid"
 				# A zombie, not yet reaped, has exited too.
-				while ps -o stat= -p "$pid" | grep -qv "^Z"; do sleep 0.05; done
+				while kill -0 "$pid" 2>/dev/null && ! grep -qs ") Z " "/proc/$pid/stat"; do sleep 0.05; done
 				checkmuxer fifo d stdout
 				checkmuxer begin --fifo --eval d
 				checkmuxer end d 0 && checkmuxer end d 0
