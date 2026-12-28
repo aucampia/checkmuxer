@@ -1,14 +1,17 @@
 package spec_test
 
 import (
+	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
@@ -1022,4 +1025,136 @@ func TestGitHubAppSetupRunAgainInstallsWhenDeletingTheKeyFileFails(t *testing.T)
 
 	wantLacks(t, "record", readFile(t, w.RecordPath()), "unfinished")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+}
+
+var waitingForKey = regexp.MustCompile(`Interrupt again to abort`)
+
+// interruptTheExchange registers an app whose key GitHub gives only after a
+// rate limit of wait seconds, interrupts while the command waits it out, and
+// returns once the command says it goes on waiting.
+func interruptTheExchange(t *testing.T, wait string, args ...string) (*spec.Registration, <-chan struct{}) {
+	t.Helper()
+
+	reg := spec.StartRegistration(t, spec.AppUser, "User", args...)
+
+	limited := make(chan struct{})
+	reg.World.Fake.Fail(githubfake.Failure{
+		Method: http.MethodPost, PathPrefix: "/app-manifests/", Times: 1, Status: http.StatusForbidden,
+		Header: map[string]string{"Retry-After": wait}, Body: "You have exceeded a secondary rate limit.",
+		OnFail: func() { close(limited) },
+	})
+
+	callback := reg.Manifest.RedirectURL + "?" + url.Values{"code": {spec.ManifestCode}, "state": {reg.Action.Query().Get("state")}}.Encode()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, callback, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	answered := make(chan struct{})
+
+	// Not ReturnFromGitHub, which can stop the test, as only its own
+	// goroutine may.
+	go func() {
+		defer close(answered)
+
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			err = resp.Body.Close()
+		}
+
+		if err != nil {
+			t.Errorf("the callback: %v", err)
+		}
+	}()
+
+	select {
+	case <-limited:
+	case <-answered:
+		t.Fatal("the callback was answered before the conversion reached GitHub")
+	case <-time.After(spec.DefaultTimeout):
+		t.Fatal("the conversion didn't reach GitHub")
+	}
+
+	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	reg.Proc.WaitForStderr(t, waitingForKey)
+
+	return reg, answered
+}
+
+func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
+	t.Parallel()
+
+	reg, answered := interruptTheExchange(t, "5", "create", "--key-store", "file", "--apply")
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 0)
+	wantLacks(t, "stderr", res.Stderr, "failed", "Finish putting the key")
+
+	keyFile := reg.World.UserKeyFile()
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", keyFile)
+	}
+
+	if _, err := os.Stat(keyFile + ".1"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the key has a second copy: %v", err)
+	}
+
+	apps := reg.World.Record(t)
+	if len(apps) != 1 || apps[0].ID != spec.NewAppID || apps[0].KeyStore != "file" || apps[0].KeyFile != keyFile || apps[0].Unfinished != "" {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppCreateAbortsOnASecondInterrupt(t *testing.T) {
+	t.Parallel()
+
+	reg, answered := interruptTheExchange(t, "50", "create", "--key-store", "file", "--apply")
+
+	// A press of its own, not the first one arriving twice.
+	time.Sleep(time.Second)
+
+	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "GitHub may have registered the app", "/settings/apps")
+
+	if apps := reg.World.Record(t); len(apps) != 0 {
+		t.Errorf("record = %+v", apps)
+	}
+}
+
+func TestGitHubAppSetupStopsBeforeInstallingAfterAnInterruptDuringTheExchange(t *testing.T) {
+	t.Parallel()
+
+	reg, answered := interruptTheExchange(t, "5", "setup", "--repo", spec.UserRepo, "--key-store", "file", "--apply")
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 1)
+
+	keyFile := reg.World.UserKeyFile()
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", keyFile)
+	}
+
+	apps := reg.World.Record(t)
+	if len(apps) != 1 || apps[0].KeyStore != "file" || apps[0].KeyFile != keyFile || apps[0].Unfinished != "" {
+		t.Errorf("record = %+v", apps)
+	}
+
+	wantContains(t, "stderr", res.Stderr, "Not done:\n  - install the app on "+spec.UserRepo,
+		"checkmuxer github app install --repo "+spec.UserRepo+" --apply", "interrupted, so the app isn't installed")
+	wantNoRepoCreds(t, reg.World, spec.UserRepo)
 }

@@ -16,6 +16,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
+	"sync"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
@@ -100,6 +102,10 @@ type Flow struct {
 	// Warnf, when set, is told what went wrong serving the pages, which
 	// doesn't stop the flow.
 	Warnf func(format string, args ...any)
+	// Exchanging, when set, is called as the code's exchange starts, which
+	// the end of Wait's ctx no longer stops: abort does. The function it
+	// returns is called once the exchange ends.
+	Exchanging func(abort context.CancelFunc) (done func())
 
 	listener net.Listener
 	state    string
@@ -147,19 +153,23 @@ var donePage = template.Must(template.New("done").Parse(`<!DOCTYPE html>
 `))
 
 // Wait serves the start page and waits for GitHub to send the browser back,
-// then swaps the code for the app's credentials. It gives up when ctx ends.
+// then swaps the code for the app's credentials. It gives up when ctx ends,
+// unless the swap is under way, which it sees through.
 func (f *Flow) Wait(ctx context.Context) (App, error) {
 	manifest, err := json.Marshal(NewManifest(f.Name, f.base()+callback))
 	if err != nil {
 		return App{}, err
 	}
 
-	type result struct {
-		app App
-		err error
-	}
+	var (
+		// The code works once, so only the first callback exchanges it, and
+		// a reloaded page waits for that one's answer.
+		exchange sync.Once
+		app      App
+		appErr   error
+	)
 
-	done := make(chan result, 1)
+	done := make(chan struct{})
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
@@ -176,21 +186,20 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 			return
 		}
 
-		app, err := f.convert(r.Context(), q.Get("code"))
+		exchange.Do(func() {
+			defer close(done)
+
+			app, appErr = f.exchange(ctx, q.Get("code"))
+		})
 
 		msg := "Registered the GitHub App " + app.Slug + ". You can close this page and go back to the terminal."
-		if err != nil {
+		if appErr != nil {
 			msg = "Registering the GitHub App failed; the terminal says why."
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := donePage.Execute(w, msg); err != nil {
 			f.warnf("the browser didn't get the last page: %v", err)
-		}
-
-		select {
-		case done <- result{app, err}:
-		default:
 		}
 	})
 
@@ -209,12 +218,17 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 	}()
 
 	select {
-	case res := <-done:
-		return res.app, res.err
+	case <-done:
+		return app, appErr
 	case err := <-serveErr:
-		return App{}, err
+		exchange.Do(func() { appErr = err })
+
+		return app, appErr
 	case <-ctx.Done():
-		return App{}, fmt.Errorf("waiting for GitHub: %w", ctx.Err())
+		// Waits for an exchange under way, or else keeps one from starting.
+		exchange.Do(func() { appErr = fmt.Errorf("waiting for GitHub: %w", ctx.Err()) })
+
+		return app, appErr
 	}
 }
 
@@ -234,6 +248,19 @@ func (f *Flow) formAction() string {
 	}
 
 	return f.ServerURL + path + "?" + url.Values{"state": {f.state}}.Encode()
+}
+
+// exchange converts code, which works once: neither the end of ctx nor that
+// of the browser's request may cut it short, or the app's key would be lost.
+func (f *Flow) exchange(ctx context.Context, code string) (App, error) {
+	ctx, abort := context.WithTimeout(context.WithoutCancel(ctx), conversionTimeout)
+	defer abort()
+
+	if f.Exchanging != nil {
+		defer f.Exchanging(abort)()
+	}
+
+	return f.convert(ctx, code)
 }
 
 func (f *Flow) convert(ctx context.Context, code string) (App, error) {
@@ -256,7 +283,9 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 			err = &github.RateLimitError{Call: "POST /app-manifests/CODE/conversions", Until: until}
 		}
 
-		return App{}, fmt.Errorf("%w: %w", ErrNoCredentials, err)
+		// The code may still work, and go-github's errors name the URL it
+		// is in.
+		return App{}, fmt.Errorf("%w: %w", ErrNoCredentials, redactedError{err: err, secret: code})
 	}
 
 	app := App{ID: cfg.GetID(), Slug: cfg.GetSlug(), ClientID: cfg.GetClientID(), PEM: cfg.GetPEM()}
@@ -266,6 +295,16 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 
 	return app, nil
 }
+
+// redactedError is err, with secret left out of what it says.
+type redactedError struct {
+	err    error
+	secret string
+}
+
+func (e redactedError) Error() string { return strings.ReplaceAll(e.err.Error(), e.secret, "CODE") }
+
+func (e redactedError) Unwrap() error { return e.err }
 
 // rateLimited says whether err is GitHub refusing a call on a rate limit,
 // and when it lifts, when GitHub says.

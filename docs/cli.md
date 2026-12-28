@@ -218,7 +218,11 @@ with `gh`'s login, and share these rules:
   that hit it would have made of the error. The one call that waits out a
   rate limit of up to a minute is the one that gets a newly registered app's
   id and key, since its code works only once; on a longer one, the command
-  says GitHub may have registered the app, and where to delete it.
+  says GitHub may have registered the app, and where to delete it. An interrupt
+  during that call doesn't stop it: the command says it is waiting for the key,
+  and goes on to keep it as after any interrupt that comes once the app is
+  registered. A second interrupt, half a second or more after the first,
+  aborts the call, and the command says the same as on a longer rate limit.
 
 Every `github app` command takes these, beside `--color`:
 
@@ -367,12 +371,14 @@ the key fails, or the command is interrupted, after the app is registered, it
 writes the key to the default `file` path, or that path with `.1` and on added
 when it is taken, records the app with store `file` and as `unfinished`, names
 the `create` command that finishes the job, or `setup`'s, and exits 1, so the
-key is never lost. Run again for an owner whose app is `unfinished`, `create`
-registers nothing: it puts the key from that file in the store, which defaults
-to the one it was going to, as it would a new app's key, writing over the
-variables that name the app, and the organization's secret when the record names
-the organization as holding the app's key, or takes the key file there, when
-only its owner can read it, or the keyring entry, already when it holds the
+key is never lost. With store `file` or `keyring`, an interrupt isn't a failure:
+the key is written there as usual, the app is recorded as finished, and `setup`
+stops before installing it. Run again for an owner whose app is `unfinished`,
+`create` registers nothing: it puts the key from that file in the store, which
+defaults to the one it was going to, as it would a new app's key, writing over
+the variables that name the app, and the organization's secret when the record
+names the organization as holding the app's key, or takes the key file there,
+when only its owner can read it, or the keyring entry, already when it holds the
 app's key, or the organization's secret and variables, as visible as they are,
 when it holds them all, whichever store the app was unfinished in, records the
 app with the store, and deletes the file.

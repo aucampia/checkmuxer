@@ -479,7 +479,7 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 		org = reg.owner
 	}
 
-	flow := &setup.Flow{ServerURL: s.server, APIURL: s.apiURL, Org: org, Name: reg.name, Warnf: s.warnf}
+	flow := &setup.Flow{ServerURL: s.server, APIURL: s.apiURL, Org: org, Name: reg.name, Warnf: s.warnf, Exchanging: s.holdInterrupts}
 
 	start, err := flow.Listen(ctx)
 	if err != nil {
@@ -540,15 +540,17 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 var registrationSteps = []string{"register the app", "store its key", "record the app"}
 
 // storeKey puts the new app's key in its store and records the app. When
-// storing fails, or is interrupted, the key goes to the default file path
-// rather than being lost, the app is recorded with store file, and it
-// stops.
+// storing fails, or an interrupt comes with store org, the key goes to the
+// default file path rather than being lost, the app is recorded with store
+// file, and it stops.
 func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key, rec *appRecord) error {
 	err := s.putInStore(reg, app, key)
 
-	// With store none there is nothing to store: the app is recorded, and an
-	// interrupt stops setup's install, which writes the key to a file.
-	if err == nil && s.ctx.Err() != nil && reg.store != ghapp.StoreNone {
+	// With store none there is nothing to store, and with store file or
+	// keyring the key is where it was to go: the app is recorded, and an
+	// interrupt stops setup's install, which with store none writes the key to
+	// a file.
+	if err == nil && s.ctx.Err() != nil && reg.store == ghapp.StoreOrg {
 		err = s.ctx.Err()
 	}
 
