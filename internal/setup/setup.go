@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
@@ -147,19 +148,23 @@ var donePage = template.Must(template.New("done").Parse(`<!DOCTYPE html>
 `))
 
 // Wait serves the start page and waits for GitHub to send the browser back,
-// then swaps the code for the app's credentials. It gives up when ctx ends.
+// then swaps the code for the app's credentials. It gives up when ctx ends,
+// with ErrNoCredentials once GitHub has sent the browser back.
 func (f *Flow) Wait(ctx context.Context) (App, error) {
 	manifest, err := json.Marshal(NewManifest(f.Name, f.base()+callback))
 	if err != nil {
 		return App{}, err
 	}
 
-	type result struct {
-		app App
-		err error
-	}
+	var (
+		// The code works once, so only the first callback exchanges it, and
+		// a reloaded page waits for that one's answer.
+		exchange sync.Once
+		app      App
+		appErr   error
+	)
 
-	done := make(chan result, 1)
+	done := make(chan struct{})
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
@@ -176,21 +181,22 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 			return
 		}
 
-		app, err := f.convert(r.Context(), q.Get("code"))
+		exchange.Do(func() {
+			defer close(done)
+
+			// Not r's context: a closed or reloaded tab ends it, and the
+			// app's key would be lost.
+			app, appErr = f.convert(ctx, q.Get("code"))
+		})
 
 		msg := "Registered the GitHub App " + app.Slug + ". You can close this page and go back to the terminal."
-		if err != nil {
+		if appErr != nil {
 			msg = "Registering the GitHub App failed; the terminal says why."
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := donePage.Execute(w, msg); err != nil {
 			f.warnf("the browser didn't get the last page: %v", err)
-		}
-
-		select {
-		case done <- result{app, err}:
-		default:
 		}
 	})
 
@@ -209,12 +215,16 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 	}()
 
 	select {
-	case res := <-done:
-		return res.app, res.err
+	case <-done:
+		return app, appErr
 	case err := <-serveErr:
 		return App{}, err
 	case <-ctx.Done():
-		return App{}, fmt.Errorf("waiting for GitHub: %w", ctx.Err())
+		// Waits for an exchange under way, which ctx ends too, or else keeps
+		// one from starting.
+		exchange.Do(func() { appErr = fmt.Errorf("waiting for GitHub: %w", ctx.Err()) })
+
+		return app, appErr
 	}
 }
 
