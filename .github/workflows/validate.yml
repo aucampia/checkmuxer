@@ -92,6 +92,10 @@ jobs:
       - name: Check the Renovate config
         if: ${{ !cancelled() }}
         run: task renovate:validate
+      # Catches a major module update whose import paths weren't rewritten.
+      - name: Check that go.mod is tidy
+        if: ${{ !cancelled() }}
+        run: mise exec -- go mod tidy -diff
       - name: Cancel the checks left open and write the summary
         if: always()
         run: checkmuxer finalize
