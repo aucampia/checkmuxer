@@ -746,8 +746,12 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 	}
 
 	if key == nil && s.stdinTerminal() == nil {
-		return fmt.Errorf("install the app on %s at %s, then run this again, or run it from a terminal, where it can wait for Enter: "+
-			"with no key at hand, it can't check the installation itself", what, page)
+		again := "run this again from a terminal, where it can wait for Enter"
+		if repo != "" {
+			again = "run this again with --installed, or from a terminal, where it can wait for Enter"
+		}
+
+		return fmt.Errorf("install the app on %s at %s, then %s: with no key at hand, it can't check the installation itself", what, page, again)
 	}
 
 	s.openPage("the app's install page", "install the app "+s.bold(app.Slug)+" there, on "+what, page)

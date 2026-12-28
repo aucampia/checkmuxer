@@ -375,7 +375,7 @@ func TestGitHubAppInstallWithoutAKeyNeedsATerminal(t *testing.T) {
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.AppServer+"/apps/"+spec.OrgAppSlug+"/installations/new/permissions?suggested_target_id=20&repository_ids[]=201",
-		"from a terminal", "Stopped before changing anything")
+		"with --installed, or from a terminal", "Stopped before changing anything")
 	wantNoChanges(t, w)
 }
 
