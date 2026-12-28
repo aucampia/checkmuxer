@@ -652,7 +652,20 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 			kept = "; the new key is kept in " + string(r.key.Path)
 		}
 
-		return fmt.Errorf("no holder took the new key %s, so the old key %s stays in use%s", r.key.Fingerprint, r.old, kept)
+		err := fmt.Errorf("no holder took the new key %s, so the old key %s stays in use%s", r.key.Fingerprint, r.old, kept)
+
+		// A holder only the scan found would otherwise be lost, once its
+		// variable is deleted as advised. Nothing is recorded after a rate
+		// limit.
+		if len(failed) == 0 || s.limits.Err() != nil {
+			return err
+		}
+
+		for _, h := range failed {
+			r.app.AddHolder(r.old, h)
+		}
+
+		return errors.Join(err, s.saveRecord(r.rec))
 	}
 
 	err := fmt.Errorf("not every holder of the key %s has the new key %s, so the old key stays in use", r.old, r.key.Fingerprint)

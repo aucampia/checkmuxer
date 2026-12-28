@@ -398,3 +398,20 @@ func TestGitHubAppInstallRecordsTheOldKeyWhenSettingTheNewOneFails(t *testing.T)
 
 	t.Errorf("record = %+v", w.Record(t))
 }
+
+// A holder only the scan found is recorded when no holder takes the new key.
+func TestGitHubAppKeyRotateRecordsTheHoldersThatTookNoKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, Path: "/repos/octo-user/tools/actions/secrets/" + spec.SecretKey,
+		Times: 1, Status: http.StatusForbidden})
+
+	wantExit(t, w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 1)
+
+	if k := w.Record(t)[0].Keys[0]; !slices.Equal(k.Holders, []string{spec.UserRepo}) {
+		t.Errorf("holders = %v", k.Holders)
+	}
+}
