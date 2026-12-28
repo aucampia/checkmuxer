@@ -431,7 +431,8 @@ credentials:
    otherwise for Enter. Without a key and without a terminal, it stops, printing
    the install URL and naming `--installed`. It warns when the app was installed
    on all the owner's repositories. With `--installed` and no key at hand, it
-   takes the app to be installed, and neither opens the page nor waits.
+   takes the app to be installed, and neither opens the page nor waits,
+   unless the organization's installations don't have the app.
 4. Sets the repository's [variables and secret](#the-apps-variables-and-secret),
    or, with the organization's secret, makes the organization's visible to the
    repository. A fingerprint variable that names another key than the one

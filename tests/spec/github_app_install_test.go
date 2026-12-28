@@ -395,6 +395,18 @@ func TestGitHubAppInstallWithoutAKeyTakesTheOperatorsWordThatItIsInstalled(t *te
 	}
 }
 
+func TestGitHubAppInstallDoesNotTakeInstalledOverTheOrganizationsInstallations(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "from a terminal", "Stopped before changing anything")
+	wantNoChanges(t, w)
+}
+
 func TestGitHubAppInstallRefusesInstalledForAnOrganization(t *testing.T) {
 	t.Parallel()
 

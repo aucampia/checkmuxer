@@ -110,6 +110,8 @@ type repoPlan struct {
 	repoSecret   bool
 	installed    *ghapp.Installation
 	maybeInstall bool
+	// notInOrg says the organization's installations don't have the app.
+	notInOrg bool
 	// deleteKey says key is a file only the secret is to hold.
 	deleteKey bool
 	// orgSec is the organization's secret, when it was read and is there.
@@ -176,7 +178,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID}
 
 			var err error
-			if in.installed && p.pollKey == nil && p.installed == nil {
+			if in.installed && p.pollKey == nil && p.installed == nil && !p.notInOrg {
 				s.sayf("Taking the app %s to be installed on %s, as --installed says, without checking.", p.app.Slug, full)
 			} else {
 				err = s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil)
@@ -569,8 +571,15 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	}
 
 	if isOrg {
-		if inst := s.orgAppInstallationIfKnown(owner, p.app); inst != nil && inst.RepositorySelection == visibilityAll {
-			p.installed = &ghapp.Installation{ID: inst.ID, RepositorySelection: inst.RepositorySelection}
+		switch inst := s.orgAppInstallation(owner, p.app); inst.state {
+		case present:
+			if inst.value.RepositorySelection == visibilityAll {
+				p.installed = &ghapp.Installation{ID: inst.value.ID, RepositorySelection: inst.value.RepositorySelection}
+			}
+		case absent:
+			p.notInOrg = true
+		case unknown:
+			s.trace("can't list " + owner + "'s installations: " + inst.why.Error())
 		}
 	}
 
