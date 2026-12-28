@@ -198,6 +198,8 @@ func (session) saveRecordOfChanges(*ghapp.LockedRecord) error { return nil }
 func (session) saveRecord(*ghapp.LockedRecord) error          { return nil }
 func (session) sayf(string, ...any)                           {}
 func (session) warnf(string, ...any)                          {}
+func (session) notice(string)                                 {}
+func (session) warning(string)                                {}
 
 func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
 	_ = s.saveRecordOfChanges(rec) // want `only an app GitHub registered is saved after a rate limit`
@@ -215,6 +217,17 @@ func cutOffMessage(s session, name string) {
 	_ = fmt.Errorf("%s has a key, "+"which shadows the", s) // want `the message stops mid-sentence`
 	s.sayf("Would remove %s and", name)                     // want `the message stops mid-sentence`
 	s.warnf("%s has a key or", name)                        // want `the message stops mid-sentence`
+	_ = errors.New(`give --force to`)                       // want `the message stops mid-sentence`
+	_ = errors.New("give --force to\n")                     // want `the message stops mid-sentence`
+	_ = errors.New("%s has a key\nand")                     // want `the message stops mid-sentence`
+	_ = fmt.Sprintf("%s has a key and", name)               // want `the message stops mid-sentence`
+	fmt.Fprint(os.Stderr, "give --force to")                // want `the message stops mid-sentence`
+	fmt.Fprintln(os.Stderr, "give --force to")              // want `the message stops mid-sentence`
+	fmt.Fprintf(os.Stderr, "%s: give --force to\n", name)   // want `the message stops mid-sentence`
+	s.notice("give --force to")                             // want `the message stops mid-sentence`
+	s.warning("give --force to")                            // want `the message stops mid-sentence`
+	_ = errors.New("unknown shell flag -a")
+	_ = errors.New("no such file plan-a")
 	_ = errors.New("give --force to write over it")
 	_ = fmt.Errorf("there is nothing to give %s to", name)
 	_ = errors.New("give --key-file or --key-source new")

@@ -216,7 +216,9 @@ func processAlive(m dsl.Matcher) {
 // conjunction or a flag's "to", as "give --force to" did. A trailing
 // preposition alone is let be: "nothing to give a new key to" ends in one.
 func cutOffMessage(m dsl.Matcher) {
-	m.Match(`errors.New($s)`, `fmt.Errorf($s, $*_)`, `$_.sayf($s, $*_)`, `$_.warnf($s, $*_)`).
-		Where(m["s"].Text.Matches(`(\b(a|an|the|and|or)|--[a-z-]+ to) *"$`)).
+	m.Match(`errors.New($s)`, `fmt.Errorf($s, $*_)`, `fmt.Sprintf($s, $*_)`,
+		`fmt.Fprint($_, $s)`, `fmt.Fprintln($_, $s)`, `fmt.Fprintf($_, $s, $*_)`,
+		`$_.sayf($s, $*_)`, `$_.warnf($s, $*_)`, `$_.notice($s)`, `$_.warning($s)`).
+		Where(m["s"].Text.Matches("(([ \"`]|\\\\n)(a|an|the|and|or)|--[a-z-]+ to)( |\\\\n)*[\"`]$")).
 		Report(`the message stops mid-sentence: finish it`)
 }
