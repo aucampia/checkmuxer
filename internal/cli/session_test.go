@@ -139,7 +139,7 @@ func TestEndCompletesACheckWhoseOutputItCantRead(t *testing.T) {
 
 	for name, spoil := range map[string]string{
 		"no permission": `chmod 000 "$log"`,
-		"a directory":   `rm "$log"; mkdir "$log"`,
+		"a directory":   `rm "$log"; mkdir "$log"; touch "$log/x"`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -299,7 +299,8 @@ func TestEndWarnsOfACollectorItCantStop(t *testing.T) {
 func TestBeginEvalNamesCheckmuxerByPathUnlessPATHFindsIt(t *testing.T) {
 	t.Parallel()
 
-	// The path as checkmuxer finds its own, with symlinks resolved.
+	// checkmuxer prints its own path as the system finds it, which on Linux
+	// has symlinks resolved, and on macOS does when run by the resolved path.
 	binary, err := filepath.EvalSymlinks(spec.Binary())
 	if err != nil {
 		t.Fatal(err)
@@ -329,7 +330,7 @@ func TestBeginEvalNamesCheckmuxerByPathUnlessPATHFindsIt(t *testing.T) {
 				opts.Path = []string{otherCheckmuxer(t)}
 			}
 
-			res := spec.Run(t, opts, spec.Binary(), "begin", "--fifo", "--eval", "--job-log", "at-end", "d")
+			res := spec.Run(t, opts, binary, "begin", "--fifo", "--eval", "--job-log", "at-end", "d")
 			waitForCollectors(t, env)
 
 			wantExit(t, res, 0)
