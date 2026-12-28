@@ -6,9 +6,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
@@ -347,4 +350,48 @@ func TestTimeoutCoversTheWaits(t *testing.T) {
 			t.Errorf("timeout %v: err = %v, want an error: %v", tt.timeout, err, tt.wantErr)
 		}
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestDefaultTimeoutCoversTheWaitsAndCapsEachAttempt(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		base := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			attempts++
+			resp := &http.Response{StatusCode: http.StatusCreated, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: req}
+
+			switch attempts {
+			case 1: // hangs
+				<-req.Context().Done()
+
+				return nil, req.Context().Err()
+			case 2:
+				resp.StatusCode = http.StatusTooManyRequests
+				resp.Header.Set("Retry-After", "60")
+			}
+
+			return resp, nil
+		})
+
+		client, err := github.NewClient(github.Options{APIURL: "http://github.invalid", Retry: github.RetryTransport{Base: base}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		start := time.Now()
+
+		if _, _, err := createRun(t.Context(), client, "x"); err != nil {
+			t.Fatal(err)
+		}
+
+		// A 30 s attempt, a short backoff, then the 60 s wait.
+		if elapsed := time.Since(start); elapsed < 90*time.Second || elapsed > 95*time.Second || attempts != 3 {
+			t.Errorf("took %v in %d attempts, want about 1m30s in 3", elapsed, attempts)
+		}
+	})
 }
