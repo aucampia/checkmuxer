@@ -448,6 +448,20 @@ func TestGitHubAppInstallDryRunWithANewKeyPromisesNoEnterStep(t *testing.T) {
 	wantLacks(t, "stdout", res.Stdout, "wait for Enter")
 }
 
+func TestGitHubAppInstallOrgSaysWhichStoredKeyDoesNotWork(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[3])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[3]), Stored: true}))
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "would go in "+spec.AppOrg+"'s secret, doesn't work as the app")
+	wantNoChanges(t, w)
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {

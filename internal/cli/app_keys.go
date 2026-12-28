@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strconv"
 
@@ -57,7 +58,11 @@ func (s *appSession) acceptedStoredKey(app *ghapp.App) (*ghapp.Key, error) {
 	}
 
 	if err := s.verifyInstallKey(app, key); err != nil {
-		return nil, err
+		if s.appGone || errors.Is(err, errKeyUnchecked) {
+			return nil, err
+		}
+
+		return nil, fmt.Errorf("the stored key, which would go in %s's secret, doesn't work as the app: %w", app.Owner, err)
 	}
 
 	return key, nil
