@@ -1,6 +1,8 @@
 package spec_test
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -8,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -321,4 +324,52 @@ func TestGitHubAppDataDirOutOfAnUnsearchableDirectoryIsRefused(t *testing.T) {
 			wantContains(t, "stderr", res.Stderr, "permission denied")
 		})
 	}
+}
+
+// A data directory whose symlinks add up to more than the system follows
+// in one path is refused, as the system refuses it, though each part is
+// within the limit alone.
+func TestGitHubAppDataDirThroughTooManySymlinksIsRefused(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	work := w.WorkDir()
+
+	chain := func(dir, to string) string {
+		prev := to
+
+		for i := 1; i <= 21; i++ {
+			link := filepath.Join(dir, fmt.Sprintf("l%d", i))
+			if err := os.Symlink(prev, link); err != nil {
+				t.Fatal(err)
+			}
+
+			prev = link
+		}
+
+		return prev
+	}
+
+	dest := filepath.Join(work, "dest")
+	outer := filepath.Join(work, "outer")
+
+	for _, dir := range []string{dest, outer} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Each chain is 21 links, and the path goes through both.
+	inner := chain(outer, dest)
+	outerLink := chain(work, outer)
+	path := filepath.Join(outerLink, filepath.Base(inner))
+
+	if _, err := os.Stat(path); !errors.Is(err, syscall.ELOOP) {
+		t.Fatalf("stat %s = %v, want too many levels of symbolic links", path, err)
+	}
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", path)
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "too many levels of symbolic links")
 }

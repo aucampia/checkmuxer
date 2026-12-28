@@ -630,6 +630,12 @@ func physicalPath(dir string) (string, error) {
 		dir = wd + string(filepath.Separator) + dir
 	}
 
+	// Parts resolved one at a time each get the system's limit on symlinks
+	// to themselves, so it is asked about the whole path as well.
+	if _, err := os.Stat(dir); errors.Is(err, syscall.ELOOP) {
+		return "", err
+	}
+
 	resolved := string(filepath.Separator)
 	exists := true
 
