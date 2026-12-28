@@ -268,3 +268,32 @@ func TestGitHubAppKeyForgetRefusesAKeyAnOrganizationsSecretMayHold(t *testing.T)
 	wantExit(t, res, 0)
 	wantContains(t, "stdout", res.Stdout, "maybe held by acme")
 }
+
+// With no holder to give the new key, a run again would be refused, so it
+// names the file left to delete instead.
+func TestGitHubAppKeyRotateNamesTheFileLeftWhenNothingHoldsTheKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	newKey := w.WriteKey(t, "new.pem", w.Keys[2])
+
+	dir := filepath.Dir(newKey)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+
+	res := w.App(t, "key", "rotate", "--key-file", newKey, "--no-browser", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "the rotation is done but for the new key's file")
+
+	if strings.Contains(res.Stderr, "Finish rotating the key with") {
+		t.Errorf("stderr:\n%s", res.Stderr)
+	}
+}

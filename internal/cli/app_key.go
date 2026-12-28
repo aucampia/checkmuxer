@@ -374,9 +374,10 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 			return nil
 		}},
 		failed: func(err error) error {
-			// The record dropped the old key, and the command to finish
-			// would be refused.
-			if r.recorded && c.ForgetKey && !r.forgotten() {
+			// With the rotation recorded, the command to finish it is
+			// refused when no holder has the new key, or the record dropped
+			// the old one and it can't tell.
+			if r.recorded && (len(r.done)+len(r.given) == 0 || c.ForgetKey && !r.forgotten()) {
 				s.warnf("the rotation is done but for the new key's file, %s: delete it", r.key.Path)
 
 				return err
