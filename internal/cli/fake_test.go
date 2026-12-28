@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -132,69 +133,127 @@ func TestFakeRunFails(t *testing.T) {
 	})
 }
 
+// signalOnWrite is a stdout that sends the test process signals on its first
+// write, returning once each has been delivered to every channel catching it.
+type signalOnWrite struct {
+	t       *testing.T
+	signals []syscall.Signal
+	once    sync.Once
+	strings.Builder
+}
+
+func (w *signalOnWrite) Write(p []byte) (int, error) {
+	w.once.Do(func() {
+		for _, sig := range w.signals {
+			delivered := make(chan os.Signal, 1)
+			signal.Notify(delivered, sig)
+
+			if err := syscall.Kill(os.Getpid(), sig); err != nil {
+				w.t.Error(err)
+			} else {
+				<-delivered
+			}
+
+			signal.Stop(delivered)
+		}
+	})
+
+	return w.Builder.Write(p)
+}
+
+// catchSignals keeps the signals a test sends from killing the tests when the
+// code under test doesn't catch them.
+func catchSignals(t *testing.T) {
+	t.Helper()
+
+	absorbed := make(chan os.Signal, 1)
+	signal.Notify(absorbed, syscall.SIGINT, syscall.SIGTERM)
+	t.Cleanup(func() { signal.Stop(absorbed) })
+}
+
 // It sends signals to the test process, so it doesn't run in parallel.
 func TestFakeRunPassesOnOnlySIGTERM(t *testing.T) {
-	// A SIGTERM still on its way once run stops catching it would kill the test.
-	absorbed := make(chan os.Signal, 1)
-	signal.Notify(absorbed, syscall.SIGTERM)
-
-	defer signal.Stop(absorbed)
+	catchSignals(t)
 
 	var stdout strings.Builder
 
-	// The terminal gives the command its own SIGINT. run holds one signal at a
-	// time, so the SIGTERM is sent until it arrives.
+	// The terminal gives the command its own SIGINT.
 	code, stderr := fakeMain(&stdout, "run", "--no-finalize", "--no-report", "--", "sh", "-c",
-		`trap 'echo term; exit 7' TERM; trap 'exit 8' INT; kill -INT $PPID; i=0; while [ $i -lt 3000 ] && kill -TERM $PPID; do /bin/sleep 0.01; i=$((i+1)); done; exit 9`)
+		`trap 'echo term; exit 7' TERM; trap 'exit 8' INT; kill -INT $PPID; kill -TERM $PPID; i=0; while [ $i -lt 3000 ]; do /bin/sleep 0.01; i=$((i+1)); done; exit 9`)
 	if code != 7 || stdout.String() != "term\n" {
 		t.Errorf("exit %d, stdout %q:\n%s", code, stdout.String(), stderr)
 	}
 }
 
-func TestFakeServeFailsOnAnEnvFileItCannotWrite(t *testing.T) {
+// It sends signals to the test process, so it doesn't run in parallel.
+func TestFakeRunKeepsASIGTERMThatFollowsASIGINT(t *testing.T) {
+	catchSignals(t)
+
+	// Under Actions, run writes to stdout once it catches signals and before
+	// it starts the command, so neither signal has been taken off yet.
+	stdout := &signalOnWrite{t: t, signals: []syscall.Signal{syscall.SIGINT, syscall.SIGTERM}}
+
+	var stderr strings.Builder
+
+	code := Main([]string{"github", "fake", "run", "--no-finalize", "--no-report", "--quiet", "--", "sleep", "5"}, Env{
+		Stdin: strings.NewReader(""), Stdout: stdout, Stderr: &stderr,
+		Lookup:  func(name string) (string, bool) { return "true", name == "GITHUB_ACTIONS" },
+		Environ: os.Environ,
+	})
+	if code != 128+int(syscall.SIGTERM) {
+		t.Errorf("exit %d, want the command killed by SIGTERM:\n%s", code, stderr.String())
+	}
+}
+
+func TestFakeServeStopsOnAnEnvFileItCannotWrite(t *testing.T) {
 	t.Parallel()
 
-	code, stderr := fakeMain(io.Discard, "serve", "--quiet", "--env-file", t.TempDir())
+	listen := func(addr string) net.Listener {
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return l
+	}
+
+	l := listen("127.0.0.1:0")
+	addr := l.Addr().String()
+
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stderr := fakeMain(io.Discard, "serve", "--quiet", "--addr", addr, "--env-file", t.TempDir())
 	if code != 1 || !strings.Contains(stderr, "file exists") {
 		t.Errorf("exit %d:\n%s", code, stderr)
+	}
+
+	// Fails while the fake still listens there.
+	if err := listen(addr).Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 // It sends signals to the test process, so it doesn't run in parallel.
 func TestFakeServeWithoutAnEnvFile(t *testing.T) {
-	// serve starts catching the signal only after printing the environment,
-	// so this keeps an early one from killing the test, and it is sent again.
-	absorbed := make(chan os.Signal, 1)
-	signal.Notify(absorbed, syscall.SIGTERM)
+	catchSignals(t)
 
-	defer signal.Stop(absorbed)
-
-	var stdout strings.Builder
-
+	// The SIGTERM arrives as soon as serve prints the environment.
+	stdout := &signalOnWrite{t: t, signals: []syscall.Signal{syscall.SIGTERM}}
 	done := make(chan int, 1)
 
 	go func() {
-		code, _ := fakeMain(&stdout, "serve", "--quiet", "--no-report")
+		code, _ := fakeMain(stdout, "serve", "--quiet", "--no-report")
 		done <- code
 	}()
 
-	deadline := time.After(30 * time.Second)
-
-	for {
-		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
-			t.Fatal(err)
+	select {
+	case code := <-done:
+		if code != 0 || !strings.Contains(stdout.String(), "export CHECKMUXER_HEAD_SHA=") {
+			t.Errorf("exit %d, stdout:\n%s", code, stdout.String())
 		}
-
-		select {
-		case code := <-done:
-			if code != 0 || !strings.Contains(stdout.String(), "export CHECKMUXER_HEAD_SHA=") {
-				t.Errorf("exit %d, stdout:\n%s", code, stdout.String())
-			}
-
-			return
-		case <-deadline:
-			t.Fatal("serve didn't stop on SIGTERM")
-		case <-time.After(10 * time.Millisecond):
-		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("serve didn't stop on SIGTERM")
 	}
 }

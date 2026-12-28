@@ -325,7 +325,9 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	// hangup reach it directly. The fake keeps serving until it exits, so
 	// that its end can still complete the check runs; only SIGTERM, which
 	// is sent to one process, is passed on.
-	sigs := make(chan os.Signal, 1)
+	// Room for each, so a SIGINT or SIGHUP not yet read doesn't get a
+	// SIGTERM dropped.
+	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
 	defer signal.Stop(sigs)
@@ -510,6 +512,13 @@ type GitHubFakeServeCmd struct {
 
 // Run implements the command.
 func (c *GitHubFakeServeCmd) Run(env *Env) error {
+	// Caught before the environment is out, as whoever reads it may
+	// interrupt at once.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+
+	defer signal.Stop(sigs)
+
 	srv, err := startFake(&c.fakeFlags, env.Stderr, env.Err)
 	if err != nil {
 		return err
@@ -523,14 +532,12 @@ func (c *GitHubFakeServeCmd) Run(env *Env) error {
 
 	if c.EnvFile != "" {
 		if err := atomicfile.WriteFile(c.EnvFile, []byte(b.String())); err != nil {
-			return err
+			return errors.Join(err, srv.stop())
 		}
 	}
 
 	fmt.Fprint(env.Stdout, "# Paste these into the shell that runs the example:\n"+b.String())
 
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	<-sigs
 	signal.Stop(sigs)
 
