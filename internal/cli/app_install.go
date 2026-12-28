@@ -821,6 +821,15 @@ func (s *appSession) giveRepoCreds(rec *appRecord, p *repoPlan, in installOpts) 
 		// reach it, so a refusal keeps the key it has.
 		// Read again: the organization's may have changed while waiting for
 		// the install.
+		switch sec := s.orgSecret(owner); sec.state {
+		case unknown:
+			return sec.why
+		case present:
+			p.orgSec = &sec.value
+		case absent:
+			p.orgSec = nil
+		}
+
 		if err := s.planSelection(p); err != nil {
 			return err
 		}
