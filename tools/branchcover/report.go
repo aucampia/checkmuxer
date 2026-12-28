@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -316,7 +317,8 @@ func writeReport(out io.Writer, branches []branch) summary {
 
 		detail := ""
 		if b.detail != "" {
-			detail = " (" + b.detail + ")"
+			// On one line, however many the source has it on.
+			detail = " (" + strings.Join(strings.Fields(b.detail), " ") + ")"
 		}
 
 		fmt.Fprintf(out, "%s:%d: %s%s never taken\n", b.file, b.line, b.kind, detail)

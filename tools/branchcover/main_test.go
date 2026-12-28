@@ -348,3 +348,13 @@ func TestAnUnexpectedArgumentFails(t *testing.T) {
 		t.Error("the threshold after an unexpected argument was ignored")
 	}
 }
+
+func TestAMissedBranchIsOneLine(t *testing.T) {
+	var out bytes.Buffer
+
+	writeReport(&out, []branch{{file: "a.go", line: 3, kind: "cond-true", detail: "f(func() bool {\n\t\treturn x\n\t})"}})
+
+	if want := "a.go:3: cond-true (f(func() bool { return x })) never taken\n"; !strings.HasPrefix(out.String(), want) {
+		t.Errorf("got %q, want it to start with %q", &out, want)
+	}
+}
