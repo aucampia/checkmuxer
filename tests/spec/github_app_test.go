@@ -485,7 +485,10 @@ func TestGitHubAppRelativeDataDirIgnoresAMisleadingPWD(t *testing.T) {
 	}
 
 	opts := w.Options()
-	if res := spec.Run(t, opts, "unshare", "-Urm", "true"); res.ExitCode != 0 {
+	// Through sh, so that a system without unshare skips as one that won't
+	// let it mount does.
+	probe := `unshare -Urm sh -c 'mount --bind "$1" "$2"' sh "$1" "$2"`
+	if res := spec.Run(t, opts, "sh", "-c", probe, "sh", project, mount); res.ExitCode != 0 {
 		t.Skip("no user namespace to bind mount in")
 	}
 
