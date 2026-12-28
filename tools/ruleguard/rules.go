@@ -252,17 +252,24 @@ func cutOffMessage(m dsl.Matcher) {
 		Report(`the message stops mid-sentence: finish it`)
 }
 
-// hangup refuses catching Ctrl-C without SIGHUP, which a closed terminal
-// sends and which would kill checkmuxer part way, losing such as a new app's
-// key. The github app commands catch internal/cli's interrupts(), which also
-// leaves an ignored SIGHUP, as under nohup, ignored.
+// hangup refuses naming Ctrl-C or SIGHUP to signal.Notify, which catches one
+// that was ignored, as under nohup: internal/signals' Notify leaves it out. It
+// also refuses catching Ctrl-C without SIGHUP, which a closed terminal sends
+// and which would kill checkmuxer part way, losing such as a new app's key.
+// The github app commands catch internal/cli's interrupts().
 func hangup(m dsl.Matcher) {
-	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`).
+	m.Import("github.com/aucampia/checkmuxer/internal/signals")
+
+	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`, `signals.Notify($_, $*sigs)`).
+		Where(m.File().Name.Matches(`^(app_.*|github)\.go$`) &&
+			m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIG(INT|HUP))\b`)).
+		Report(`a github app command catches interrupts()..., which leaves an ignored SIGHUP ignored`)
+
+	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`, `signals.Notify($_, $*sigs)`).
 		Where(m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIGINT)\b`) && !m["sigs"].Text.Matches(`\bSIGHUP\b`)).
 		Report(`catch SIGHUP wherever Ctrl-C is caught: in a github app command, pass interrupts()...`)
 
 	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`).
-		Where(m.File().Name.Matches(`^(app_.*|github)\.go$`) &&
-			m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIG(INT|HUP))\b`) && m["sigs"].Text.Matches(`\bSIGHUP\b`)).
-		Report(`a github app command catches interrupts()..., which leaves an ignored SIGHUP ignored`)
+		Where(m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIG(INT|HUP))\b`)).
+		Report(`leave an ignored Ctrl-C or SIGHUP ignored: catch it with internal/signals' Notify, or check signal.Ignored first`)
 }

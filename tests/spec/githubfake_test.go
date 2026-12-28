@@ -36,6 +36,58 @@ func TestGitHubFakeRunRunsACommandAgainstTheFake(t *testing.T) {
 	}
 }
 
+func TestGitHubFakeRunLeavesIgnoredSignalsIgnored(t *testing.T) {
+	t.Parallel()
+
+	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
+
+	res := spec.StartIgnoring(t, opts, "github", "fake", "run", "--no-report", "--",
+		"sh", "-c", "kill -HUP $PPID $$; kill -INT $PPID $$; echo survived").Wait()
+
+	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "survived") {
+		t.Errorf("result = %+v, want the command to run to its end", res)
+	}
+}
+
+func TestGitHubFakeServeLeavesIgnoredSignalsIgnored(t *testing.T) {
+	t.Parallel()
+
+	envFile := filepath.Join(t.TempDir(), "fake.env")
+	server := spec.StartIgnoring(t, spec.Options{Timeout: 20 * time.Second},
+		"github", "fake", "serve", "--no-report", "--env-file", envFile)
+
+	spec.WaitForFile(t, envFile)
+
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT} {
+		if err := server.SignalGroup(sig); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Time for a serve that catches them to stop.
+	time.Sleep(200 * time.Millisecond)
+
+	exports, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env := spec.ParseExports(string(exports)).With("CHECKMUXER_STATE_DIR", t.TempDir())
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--name", "lint", "--", "true")
+	if res.ExitCode != 0 || strings.Contains(res.Stderr, "isn't reported") {
+		t.Errorf("result = %+v, want serve still serving", res)
+	}
+
+	if err := server.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if log := server.Wait(); log.ExitCode != 0 {
+		t.Errorf("serve = %+v, want SIGTERM to stop it", log)
+	}
+}
+
 func TestGitHubFakeRunHidesTheJobItRunsIn(t *testing.T) {
 	t.Parallel()
 
