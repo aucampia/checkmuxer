@@ -189,17 +189,18 @@ tasks:
   # part file.
   _publish:
     internal: true
-    vars:
-      PART: .cache/report.part
     cmds:
       - mkdir -p "$(dirname {{.TO | q}})"
+      # A part file of its own, as $$ is the same in every task of one run.
       - >-
-        sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' {{.REPORT | q}} > {{.PART | q}}."$$" &&
-        mv {{.PART | q}}."$$" {{.TO | q}}
+        part="$(mktemp .cache/report.XXXXXX)" &&
+        sed -E 's/^(BUILD (SUCCESSFUL|FAILED) in ).*/\1[duration]/' {{.REPORT | q}} > "${part}" &&
+        chmod 644 "${part}" &&
+        mv "${part}" {{.TO | q}}
 
   _fake:
     internal: true
     cmds:
       - cmd: >-
           PATH="$({{.MISE_PATH}})" &&
-          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .COPY "/node_modules/.bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}
+          {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name examples/{{.EXAMPLE}} {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .COPY "/node_modules/.bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}{{if .REPORT}} || { cat {{.REPORT | q}} >&2; exit 1; }{{end}}
