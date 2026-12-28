@@ -138,3 +138,19 @@ func TestGitHubAppInstallOrgNamesTheNewKeyFileAfterARateLimit(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "finish with", "--key-file", spec.OrgAppSlug+".2026-12-19.private-key.pem")
 }
+
+// The command that finishes key rotate --forget-key runs once the record has
+// dropped the old key, though another repository holds another one.
+func TestGitHubAppKeyRotateFinishesAfterForgettingTheOldKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	stored := w.WriteKey(t, "stored.pem", w.Keys[2])
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "file", stored,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[2]), Stored: true, Holders: []string{spec.UserRepo}}))
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+
+	wantExit(t, w.App(t, "key", "rotate", "--key", "SHA256:forgotten", "--forget-key",
+		"--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"), 0)
+}

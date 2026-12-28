@@ -390,10 +390,7 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 	r.holders = r.scan.holders(old)
 
 	// Every holder may have the new key already, after a run that stopped.
-	// With --forget-key the old key's entry may be gone, but then no other
-	// key is held either, as one would be if --key were mistyped.
-	finishing := len(r.done) > 0 && (r.entry != nil || c.ForgetKey &&
-		!slices.ContainsFunc(r.scan.fingerprints(), func(fp string) bool { return fp != r.key.Fingerprint }))
+	finishing := len(r.done) > 0 && (r.entry != nil || c.ForgetKey && r.forgotten())
 
 	if len(r.holders) == 0 && !r.storeHolds && !finishing {
 		if len(r.scan.unreadable) > 0 {
@@ -419,6 +416,17 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 	}
 
 	return r, s.readOrgSecrets(r)
+}
+
+// forgotten says an old key with no entry can be the one a rotation with
+// --forget-key dropped: the key store has the new one, or no other key is
+// held, as one would be if --key were mistyped.
+func (r *rotation) forgotten() bool {
+	if k := r.app.StoredKey(); k != nil {
+		return k.Fingerprint == r.key.Fingerprint
+	}
+
+	return !slices.ContainsFunc(r.scan.fingerprints(), func(fp string) bool { return fp != r.key.Fingerprint })
 }
 
 // readOrgSecrets reads the visibility of the secret of each organization
