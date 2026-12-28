@@ -125,8 +125,8 @@ func TestASourceWithoutAFinalNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The helpers are on lines after the source's.
-	if _, rest, _ := strings.Cut(string(planned.Rewritten), "}\n"); !strings.HasPrefix(rest, "func _bcH") {
+	// The first helper is on a line of its own after the source's three.
+	if lines := strings.Split(string(planned.Rewritten), "\n"); !strings.HasPrefix(lines[3], "func _bcH") {
 		t.Errorf("got\n%s", planned.Rewritten)
 	}
 }
@@ -229,13 +229,28 @@ func TestStripCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The helpers' blocks, on the lines after the source's, are gone.
-	for _, path := range []string{profile, empty} {
-		for _, line := range sortedLines(t, path) {
-			if strings.Contains(line, ".go:8.") {
-				t.Errorf("%s keeps %s", path, line)
-			}
-		}
+	// The blocks of the source's lines stay, and the helpers', after them, go.
+	var kept []string
+
+	for _, line := range sortedLines(t, profile) {
+		block, _, _ := strings.Cut(line, ",")
+		kept = append(kept, strings.TrimSpace(block))
+	}
+
+	want := []string{
+		"example.com/m/p/p.go:4.2", "example.com/m/p/p.go:5.3",
+		"example.com/m/q/q.go:4.2", "example.com/m/q/q.go:5.3", "mode: atomic",
+	}
+	if !slices.Equal(kept, want) {
+		t.Errorf("got %q, want %q", kept, want)
+	}
+
+	if got := sortedLines(t, empty); !slices.Equal(got, []string{"mode: atomic\n"}) {
+		t.Errorf("the empty profile became %q", got)
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in a read-only directory")
 	}
 
 	dir := t.TempDir()
@@ -249,12 +264,12 @@ func TestStripCommand(t *testing.T) {
 
 	writeFile(t, locked, string(data))
 
-	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // A directory.
+	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // A directory.
+		if err := os.Chmod(dir, 0o700); err != nil {
 			t.Error(err)
 		}
 	})
@@ -267,7 +282,7 @@ func fakeCover(t *testing.T, script string) string {
 	t.Helper()
 
 	cover := filepath.Join(t.TempDir(), "cover")
-	if err := os.WriteFile(cover, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // A test's stub.
+	if err := os.WriteFile(cover, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
@@ -310,7 +325,12 @@ func (r coverRun) toolexec(t *testing.T, cover string, args ...string) error {
 func TestToolexecRunsCover(t *testing.T) {
 	succeed := fakeCover(t, "exit 0")
 
-	for _, args := range [][]string{{"-mode", "testmain"}, {"-mode"}, {"-outfilelist"}} {
+	// The main of a package's tests is run without reading the plan.
+	if err := (coverRun{planPath: filepath.Join(t.TempDir(), "none")}).toolexec(t, succeed, "-mode", "testmain"); err != nil {
+		t.Errorf("testmain: %v", err)
+	}
+
+	for _, args := range [][]string{{"-mode"}, {"-outfilelist"}} {
 		if err := (coverRun{planPath: writePlan(t, &plan{})}).toolexec(t, succeed, args...); err != nil {
 			t.Errorf("%q: %v", args, err)
 		}
@@ -358,7 +378,7 @@ func TestToolexecFails(t *testing.T) {
 
 			return fakeCover(t, "exit 6")
 		}, "exit status 6"},
-		"no list of files": {func(*coverRun) string { return succeed }, "list"},
+		"no list of files": {func(*coverRun) string { return succeed }, "/list: no such file"},
 		"a list that lacks the file": {func(r *coverRun) string {
 			writeFile(t, r.list, "")
 
@@ -376,12 +396,12 @@ func TestToolexecFails(t *testing.T) {
 			writeFile(t, out, "//line "+copied+":1:1\npackage p\n")
 			writeFile(t, r.list, out+"\n")
 
-			if err := os.Chmod(locked, 0o500); err != nil { //nolint:gosec // A directory.
+			if err := os.Chmod(locked, 0o500); err != nil {
 				t.Fatal(err)
 			}
 
 			t.Cleanup(func() {
-				if err := os.Chmod(locked, 0o700); err != nil { //nolint:gosec // A directory.
+				if err := os.Chmod(locked, 0o700); err != nil {
 					t.Error(err)
 				}
 			})
@@ -390,6 +410,10 @@ func TestToolexecFails(t *testing.T) {
 		}, "permission denied"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if tt.want == "permission denied" && os.Geteuid() == 0 {
+				t.Skip("root writes in a read-only directory")
+			}
+
 			r := newCoverRun(t, "package p\n")
 			cover := tt.spoil(&r)
 			wantError(t, r.toolexec(t, cover, r.args...), tt.want)
