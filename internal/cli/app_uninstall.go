@@ -177,6 +177,8 @@ type repoRemoval struct {
 	orgSecret bool
 	// broad says the organization's reach it without being selected for it.
 	broad bool
+	// unchecked says the organization's weren't read, for want of admin:org.
+	unchecked bool
 }
 
 func (r repoRemoval) own() bool { return r.secret || len(r.vars) > 0 }
@@ -205,7 +207,14 @@ func (s *appSession) readRepoRemoval(r repoInfo) (repoRemoval, error) {
 	case absent:
 	}
 
-	if !r.ownerIsOrg() || len(s.scopes) > 0 && !slices.Contains(s.scopes, "admin:org") {
+	if !r.ownerIsOrg() {
+		return out, nil
+	}
+
+	// Not stopping: a spec test has a deleted app's uninstall need no admin:org.
+	if len(s.scopes) > 0 && !slices.Contains(s.scopes, "admin:org") {
+		out.unchecked = true
+
 		return out, nil
 	}
 
@@ -285,8 +294,13 @@ func (s *appSession) takeRepoCreds(r repoInfo, take repoRemoval) error {
 			"with the app uninstalled from it, they get it no token", owner, full)
 	}
 
+	if take.unchecked {
+		s.warnf("didn't check whether %s is selected for %s's secret or variables; for that, run: "+
+			"gh auth refresh --hostname %s -s admin:org, then this command again", full, owner, s.host)
+	}
+
 	if !take.orgSecret && len(take.orgVars) == 0 {
-		if !take.broad && !take.own() {
+		if !take.broad && !take.own() && !take.unchecked {
 			s.sayf("%s holds no credentials of the app.", full)
 		}
 

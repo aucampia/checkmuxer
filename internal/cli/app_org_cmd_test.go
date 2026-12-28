@@ -226,3 +226,18 @@ func TestAppCreateSaysWhenTheFallbackKeyCannotBeRecorded(t *testing.T) {
 		t.Errorf("the key isn't kept: %v", err)
 	}
 }
+
+// Real GitHub refuses the reads before this one, but the fake ignores scopes.
+func TestAppUninstallFromAnOrganizationsRepositoryWithoutAdminOrg(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = "repo"
+
+	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply", "--no-browser")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "didn't check whether "+spec.OrgRepo+" is selected for "+spec.AppOrg+"'s")
+	wantContains(t, "stderr", res.Stderr, "gh auth refresh --hostname "+spec.AppHost+" -s admin:org")
+	wantLacks(t, "stdout", res.Stdout, "holds no credentials")
+}
