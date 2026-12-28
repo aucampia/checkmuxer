@@ -382,7 +382,7 @@ func TestGitHubAppInstallRefusesADeletedApp(t *testing.T) {
 
 	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "repo", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --apply")
+	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --remove-credentials --apply")
 	wantNoChanges(t, w)
 
 	for _, args := range [][]string{
@@ -391,7 +391,7 @@ func TestGitHubAppInstallRefusesADeletedApp(t *testing.T) {
 	} {
 		res = w.App(t, append([]string{"install", "--repo", spec.UserSite, "--apply"}, args...)...)
 		wantExit(t, res, 1)
-		wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --apply")
+		wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --remove-credentials --apply")
 	}
 }
 
@@ -419,7 +419,7 @@ func TestGitHubAppInstallWithANewKeyRefusesADeletedOrganizationApp(t *testing.T)
 
 	res := w.App(t, "install", "--org", spec.AppOrg, "--key-source", "new", "--no-browser", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppOrg+" --apply")
+	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppOrg+" --remove-credentials --apply")
 	wantNoChanges(t, w)
 }
 

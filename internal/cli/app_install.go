@@ -459,7 +459,7 @@ func (s *appSession) cantInstall(app *ghapp.App) error {
 
 	if s.appGone {
 		return fmt.Errorf("the app %s is deleted on GitHub, so it can't be installed; drop it from the App record with `%s`",
-			app.Slug, s.cmd("delete --owner "+app.Owner+" --apply"))
+			app.Slug, s.cmd("delete --owner "+app.Owner+" --remove-credentials --apply"))
 	}
 
 	return nil
