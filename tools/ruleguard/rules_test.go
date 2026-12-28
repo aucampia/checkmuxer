@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/quasilyte/go-ruleguard/analyzer"
@@ -25,7 +26,7 @@ func TestRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("GOFLAGS", "-tags=rulecases")
+	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags=rulecases"))
 	results := analysistest.Run(t, root, analyzer.Analyzer, "./tools/ruleguard/cases")
 
 	// A file the build leaves out has no want comments to miss, so it would
