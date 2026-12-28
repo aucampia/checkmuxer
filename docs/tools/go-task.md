@@ -7,7 +7,9 @@ list of shell commands, with dependencies run in parallel. All three
 [methods](../integration.md) work with it, and `defer:` makes bracketing
 commands simplest.
 
-## Wrapping a command
+## Integration methods
+
+### Wrapping a command
 
 go-task doesn't export the task's name to the environment, so a var takes it
 from `{{.TASK}}` and gives the prefix:
@@ -67,7 +69,7 @@ A command in an `sh:` var runs while the task's vars are resolved, before any
 of its `cmds:`, so a failure there can't be reported as a check: it has to
 move into `cmds:` to be one.
 
-## Bracketing commands
+### Bracketing commands
 
 `defer:` runs the `end` even when a command fails, and `{{.EXIT_CODE}}` holds
 the failing command's code, so a task's `cmds:` bracket as one check with no
@@ -116,7 +118,7 @@ shell, unlike bash, carries on and fails the redirect with exit code 1, so the
 check reports `failure` rather than `cancelled`. The `eval` form never runs
 `checkmuxer fifo`, so it doesn't have this gap.
 
-## Redirecting a script
+### Redirecting a script
 
 go-task's own shell rejects file descriptors above 2, which the redirect
 needs, so the check goes to `bash` through a heredoc as one `cmds:` entry:

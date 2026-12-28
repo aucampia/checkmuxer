@@ -7,7 +7,9 @@ command or a list of them, with dependencies run in parallel, and names the
 running task in `MISE_TASK_NAME`. All three [methods](../integration.md)
 work with it, the last two in a task whose `run` is one multi-line script.
 
-## Wrapping a command
+## Integration methods
+
+### Wrapping a command
 
 `run` takes the check's name from `MISE_TASK_NAME` when `--name` isn't
 given, so a one-command task needs only the bare prefix:
@@ -33,7 +35,7 @@ one check twice. `mise run --continue-on-error validate` keeps going after a
 failure, so every check reports. Without it, mise stops the other tasks
 running in parallel, whose checks then report as `cancelled`.
 
-## Bracketing commands
+### Bracketing commands
 
 mise has nothing like go-task's `defer:` to run the `end` after a failing
 command in a list, but a multi-line `run` string runs as one script, so an
@@ -59,7 +61,7 @@ sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee
 ```
 <!-- endSnippet -->
 
-## Redirecting a script
+### Redirecting a script
 
 The same kind of task can redirect the rest of its script into the FIFOs at
 once:

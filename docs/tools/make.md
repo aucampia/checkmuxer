@@ -7,7 +7,9 @@
 targets in parallel. All three [methods](../integration.md) work with it,
 the last two under `.ONESHELL:`.
 
-## Wrapping a command
+## Integration methods
+
+### Wrapping a command
 
 `$@` names the target, so a recursively expanded variable, set with `=`
 rather than `:=`, gives each recipe a prefix with the target's name. A
@@ -36,7 +38,7 @@ shellcheck:
 `make -k` keeps going after a failure, so every check reports rather than
 only those before the first failure.
 
-## Bracketing commands
+### Bracketing commands
 
 Each line of a recipe runs in a shell of its own, and make has nothing like
 go-task's `defer:` to run the `end` after a failing line. `.ONESHELL:` runs
@@ -87,7 +89,7 @@ docs-fifo:
 ```
 <!-- endSnippet -->
 
-## Redirecting a script
+### Redirecting a script
 
 Under `.ONESHELL:`, `eval` redirects the rest of the recipe at once:
 

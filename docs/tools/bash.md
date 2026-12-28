@@ -7,7 +7,9 @@ of commands, and all three [methods](../integration.md) work in it. Making
 each check a function, run in a subshell, scopes its traps and redirects to
 that check.
 
-## Wrapping a command
+## Integration methods
+
+### Wrapping a command
 
 Each command that should be a check runs under `checkmuxer run`.
 `run_checks` runs each check function it is given, carries on after a
@@ -44,7 +46,7 @@ run_checks() {
 a function called as `f || status=1`, so a failing command wouldn't stop the
 check. The functions below are run the same way.
 
-## Bracketing commands
+### Bracketing commands
 
 A stretch of commands makes one check with `begin` and `end`, with an `EXIT`
 trap doing the end, so it runs after a failure too. A brace group sends the
@@ -72,7 +74,7 @@ docs_tee() {
 A brace group on the left of a pipe runs in a subshell, so variables it sets
 are gone after it.
 
-## Redirecting a script
+### Redirecting a script
 
 A function that is one check can redirect the rest of itself into the FIFOs
 instead. It saves its stdout and stderr on fds 3 and 4, points them at the

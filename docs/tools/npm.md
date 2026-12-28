@@ -8,7 +8,9 @@ a shell command line, with `npm run`, and names the running script in
 with it. Bracketing commands needs traps that don't fit in one line, and
 wrapping a script of its own does the same.
 
-## Wrapping a command
+## Integration methods
+
+### Wrapping a command
 
 `run` takes the check's name from `npm_lifecycle_event` when `--name` isn't
 given. A script that makes two checks names them, and several commands that
@@ -38,7 +40,7 @@ checks in parallel, and `--continue-on-error` carries on after a failure so
 every check reports, which chaining them with `&&` wouldn't;
 `run-s --continue-on-error` runs them one at a time.
 
-## Redirecting a script
+### Redirecting a script
 
 `begin --fifo --eval` sets the check up for the rest of the script's line,
 and its `EXIT` trap ends it when the script's shell exits, after a failure

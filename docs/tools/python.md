@@ -6,7 +6,9 @@ A Python script can run a project's checks itself, with `subprocess`, and
 report each as a check: all three [methods](../integration.md) work from
 Python, the last one by handing the check to bash.
 
-## Wrapping a command
+## Integration methods
+
+### Wrapping a command
 
 Each command that should be a check runs under `checkmuxer run`. Collecting
 the exit codes rather than stopping at the first failure lets every check
@@ -41,7 +43,7 @@ def run_checks() -> bool:
 A pipeline goes to bash as one command, as in
 `["bash", "-Eeuo", "pipefail", "-c", "git ls-files '*.sh' | xargs shellcheck"]`.
 
-## Bracketing commands
+### Bracketing commands
 
 Several commands as one check run `checkmuxer begin` before them and
 `checkmuxer end` in a `finally:`, passing the exit code of the command that
@@ -115,7 +117,7 @@ def bracketed_fifo_check(name: str, commands: list[Command]) -> int:
 ```
 <!-- endSnippet -->
 
-## Redirecting a script
+### Redirecting a script
 
 `eval "$(checkmuxer begin --fifo --eval NAME)"` needs a shell, so the check
 becomes a bash script, written as a multi-line string, which Python hands to
