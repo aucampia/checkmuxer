@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -38,7 +39,7 @@ func (s *appSession) widenOrgCreds(org string, app *ghapp.App, orgVars map[strin
 	case unknown:
 		return sec.why
 	case absent:
-		return nil
+		return fmt.Errorf("%s's %s was deleted while waiting for the install; run this again", org, secretKey)
 	case present:
 	}
 

@@ -1392,3 +1392,11 @@ func (s *Server) AppKeys(appID int64) []*rsa.PublicKey {
 
 	return nil
 }
+
+// DeleteOrgSecret removes an organization secret, as the settings page does.
+func (s *Server) DeleteOrgSecret(org, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.orgItems("secrets", org), name)
+}

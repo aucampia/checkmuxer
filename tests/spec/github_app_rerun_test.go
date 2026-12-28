@@ -349,3 +349,28 @@ func TestGitHubAppKeyRotateKeepsARecordedHolderOfTheNewKeyWithNoFingerprint(t *t
 		}
 	}
 }
+
+// An organization's secret deleted while install waited stops it, with the
+// repository's own secret left in place.
+func TestGitHubAppInstallStopsWhenTheOrganizationsSecretGoesWhileItWaits(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file",
+		w.WriteKey(t, "org.pem", w.Keys[1]), spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true}))
+	w.Fake.SetRepoSecret(spec.OrgRepo, spec.SecretKey, "set by hand")
+
+	proc := w.StartApp(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--force", "--no-browser", "--apply")
+	proc.WaitForStdout(t, regexpQuote("Required user action: install the app"))
+	w.Fake.DeleteOrgSecret(spec.AppOrg, spec.SecretKey)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+	res := proc.Wait()
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "was deleted while waiting")
+
+	if _, ok := w.Fake.RepoSecret(spec.OrgRepo, spec.SecretKey); !ok {
+		t.Error("deleted the repository's own secret")
+	}
+}

@@ -827,7 +827,7 @@ func (s *appSession) giveRepoCreds(rec *appRecord, p *repoPlan, in installOpts) 
 		case present:
 			p.orgSec = &sec.value
 		case absent:
-			p.orgSec = nil
+			return fmt.Errorf("%s's %s was deleted while waiting for the install; run this again", owner, secretKey)
 		}
 
 		if err := s.planSelection(p); err != nil {
