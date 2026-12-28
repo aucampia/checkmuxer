@@ -11,28 +11,26 @@
 //
 // Go writes the meta-data file from main's init, after the init of every
 // package main imports, so this init can still move a process elsewhere: it
-// makes a directory beside the GOCOVERDIR it was given, or under it when that
-// isn't one of these, and runs checkmuxer again, in place, with that one. A
-// marker holding the process id tells the process that has been moved from
-// its descendants, which inherit both the marker and the new GOCOVERDIR, or
-// have the marker removed, and so get a directory of their own too. The
-// directories are named RunDirPrefix and a number; task test links their
-// files into the one directory go tool covdata reads once the tests are done,
-// so that a process that outlives the tests still has its coverage counted.
+// makes a directory under the GOCOVERDIR it was given and runs checkmuxer
+// again, in place, with that one. A marker holding the process id tells the
+// process that has been moved from its descendants, which inherit both the
+// marker and the new GOCOVERDIR, or have the marker removed, and so get a
+// directory of their own, under their parent's, too. Each directory is named
+// run- and a number. task test links their files, however deep, into the one
+// directory go tool covdata reads once the tests are done, so that a process
+// that outlives the tests still has its coverage counted.
 package speccover
 
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 )
 
-// RunDirPrefix starts the name of each process's directory.
-const RunDirPrefix = "run-"
+const runDirPrefix = "run-"
 
 const markerVar = "CHECKMUXER_SPEC_COVER_PID"
 
@@ -49,11 +47,7 @@ func init() {
 }
 
 func reexec(dir string) error {
-	if strings.HasPrefix(filepath.Base(dir), RunDirPrefix) {
-		dir = filepath.Dir(dir)
-	}
-
-	own, err := os.MkdirTemp(dir, RunDirPrefix)
+	own, err := os.MkdirTemp(dir, runDirPrefix)
 	if err != nil {
 		return err
 	}
