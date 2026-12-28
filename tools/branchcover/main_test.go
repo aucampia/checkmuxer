@@ -485,3 +485,11 @@ func TestUnsafeUnderAnotherName(t *testing.T) {
 		}
 	}
 }
+
+func TestALineDirectiveIsRefused(t *testing.T) {
+	for _, directive := range []string{"//line other.y:100\n", "/*line other.y:100:1*/"} {
+		if _, err := rewrite("p.go", []byte("package p\n\nfunc f() {\n"+directive+"}\n")); err == nil || !strings.Contains(err.Error(), "p.go:4") {
+			t.Errorf("%q: got %v, want an error at p.go:4", directive, err)
+		}
+	}
+}

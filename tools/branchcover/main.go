@@ -43,6 +43,7 @@
 //
 //   - A case-value is told from how often the values before and after it were
 //     compared, so one whose comparison panics looks matched.
+//   - A file with a line directive, as some generators write, fails the build.
 //   - A run killed before it exits loses its counts, so its branches can
 //     look missed.
 //   - A file built into nothing the tests ran, such as another system's, isn't

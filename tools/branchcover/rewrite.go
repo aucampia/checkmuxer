@@ -88,6 +88,10 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 		return nil, err
 	}
 
+	if at := lineDirective(fset, file); at != "" {
+		return nil, fmt.Errorf("%s: a line directive has cover name another file, which can't be measured", at)
+	}
+
 	if !bytes.HasSuffix(source, []byte("\n")) {
 		source = append(slices.Clip(source), '\n')
 	}
@@ -112,6 +116,20 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 	}
 
 	return w.result(), nil
+}
+
+// lineDirective returns where file's first line directive is, if it has one.
+func lineDirective(fset *token.FileSet, file *ast.File) string {
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			at := fset.PositionFor(comment.Pos(), false)
+			if strings.HasPrefix(comment.Text, "/*line ") || at.Column == 1 && strings.HasPrefix(comment.Text, "//line ") {
+				return at.String()
+			}
+		}
+	}
+
+	return ""
 }
 
 type rewriter struct {
