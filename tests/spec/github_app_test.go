@@ -274,3 +274,42 @@ func TestGitHubAppDataDirOutOfAMissingDirectoryIsRefused(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, missing+" doesn't exist")
 }
+
+// A data directory whose path goes out of a directory the system won't
+// search is refused, as the system refuses it, rather than taken to name
+// the directory beside it.
+func TestGitHubAppDataDirOutOfAnUnsearchableDirectoryIsRefused(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root searches every directory")
+	}
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	locked := filepath.Join(w.WorkDir(), "locked")
+
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := os.Chmod(locked, 0o700); err != nil { //nolint:gosec // A directory.
+			t.Error(err)
+		}
+	})
+
+	for name, dir := range map[string]string{
+		"by its path": locked + "/../data",
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", dir)
+
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "permission denied")
+		})
+	}
+}

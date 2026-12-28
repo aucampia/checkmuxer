@@ -643,6 +643,11 @@ func physicalPath(dir string) (string, error) {
 				return "", fmt.Errorf("%s doesn't exist, so %s can't be followed out of it", resolved, part)
 			}
 
+			// And only one the system lets through.
+			if _, err := os.Stat(resolved + string(filepath.Separator) + part); err != nil {
+				return "", err
+			}
+
 			resolved = filepath.Dir(resolved)
 
 			continue
