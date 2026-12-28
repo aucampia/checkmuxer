@@ -452,6 +452,9 @@ tasks:
       Set LOG_LEVEL=debug for more detail.
     vars:
       LOG_LEVEL: '{{.LOG_LEVEL | default "info"}}'
+    preconditions:
+      - sh: case {{.LOG_LEVEL | q}} in trace|debug|info) ;; *) exit 1 ;; esac
+        msg: LOG_LEVEL must be info, debug or trace, as the run's success is read from an info message
     cmds:
       # Renovate exits with success even when it crashes, so the output is
       # checked too.
