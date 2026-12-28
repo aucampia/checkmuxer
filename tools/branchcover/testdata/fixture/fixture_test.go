@@ -22,6 +22,10 @@ func TestFixture(t *testing.T) {
 	conditions(true, 3)
 	conditions(true, 2)
 
+	literalInInit(true, true)
+	literalInInit(true, false)
+	literalInInit(false, true)
+
 	named(true, false)
 	named(false, true)
 	nested([]bool{true, false})
@@ -56,7 +60,8 @@ func TestFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := 1 + strings.Count(strings.Split(string(data), "\tif a && !(!a)")[0], "\n")
+	// One line below the if.
+	want := 2 + strings.Count(strings.Split(string(data), "\tif a && !(!a)")[0], "\n")
 	if file != filepath.Join(wd, "fixture.go") || line != want {
 		t.Errorf("the caller is %s:%d, want fixture.go:%d", file, line, want)
 	}

@@ -24,6 +24,8 @@ type branch struct {
 	// detail is the condition's source, for a cond branch.
 	detail string
 	count  int
+	// unmeasured is set when no block of the profile gives the count.
+	unmeasured bool
 }
 
 func readExclusions(configPath string) ([]*regexp.Regexp, error) {
@@ -89,6 +91,8 @@ func measure(root, profilePath string, excluded []*regexp.Regexp) ([]branch, err
 	return branches, nil
 }
 
+func neverCounted(ast.Stmt) bool { return false }
+
 type measurer struct {
 	fset     *token.FileSet
 	file     sourceFile
@@ -113,14 +117,16 @@ func fileBranches(file sourceFile) ([]branch, error) {
 		case *ast.IfStmt:
 			m.ifStmt(n)
 		case *ast.SwitchStmt:
-			m.clauses(n.Switch, n.Body, true)
+			m.switchStmt(n)
 		case *ast.TypeSwitchStmt:
-			m.clauses(n.Switch, n.Body, true)
+			m.clauses(n.Switch, n.Body, true, neverCounted)
 		case *ast.SelectStmt:
 			// Without a default it waits for a case: there is no other way on.
-			m.clauses(n.Select, n.Body, false)
+			m.clauses(n.Select, n.Body, false, neverCounted)
 		case *ast.ForStmt:
-			m.loop(n.For, n.Body)
+			if n.Cond == nil || !isSingle(n.Cond) {
+				m.loop(n.For, n.Body)
+			}
 		case *ast.RangeStmt:
 			m.loop(n.For, n.Body)
 		}
@@ -130,45 +136,56 @@ func fileBranches(file sourceFile) ([]branch, error) {
 
 	for _, c := range file.conditions {
 		m.branches = append(m.branches,
-			branch{file.name, c.line, "cond-true", c.text, c.whenTrue},
-			branch{file.name, c.line, "cond-false", c.text, c.whenFalse})
+			branch{file: file.name, line: c.line, kind: "cond-true", detail: c.text, count: c.whenTrue},
+			branch{file: file.name, line: c.line, kind: "cond-false", detail: c.text, count: c.whenFalse})
 	}
 
 	return m.branches, nil
 }
 
-func (m *measurer) add(pos token.Pos, kind string, count int) {
+// add records a branch, as not measured when no block gave its count.
+func (m *measurer) add(pos token.Pos, kind string, count int, measured bool) {
 	m.branches = append(m.branches, branch{
-		file: m.file.name, line: m.fset.PositionFor(pos, false).Line, kind: kind, count: count,
+		file: m.file.name, line: m.fset.PositionFor(pos, false).Line, kind: kind, count: count, unmeasured: !measured,
 	})
 }
 
-// A branch whose count no block gives isn't measured.
+// ifStmt measures an if of several conditions; one condition's counts say
+// which way its if went.
 func (m *measurer) ifStmt(n *ast.IfStmt) {
-	body, ok := m.firstIn(n.Body.Lbrace, n.Body.Rbrace)
-	if !ok {
+	if isSingle(n.Cond) {
 		return
 	}
 
-	m.add(n.If, "if-true", body)
+	body, bodyOK := m.firstIn(n.Body.Lbrace, n.Body.Rbrace)
+	m.add(n.If, "if-true", body, bodyOK)
 
 	switch other := n.Else.(type) {
-	case nil:
-		if held, ok := m.holding(n.Cond.Pos()); ok {
-			m.add(n.If, "if-false", held-body)
-		}
 	case *ast.BlockStmt:
-		if count, ok := m.firstIn(other.Lbrace, other.Rbrace); ok {
-			m.add(n.If, "if-false", count)
-		}
+		count, ok := m.firstIn(other.Lbrace, other.Rbrace)
+		m.add(n.If, "if-false", count, ok)
 	case *ast.IfStmt:
-		if count, ok := m.holding(other.Cond.Pos()); ok {
-			m.add(n.If, "if-false", count)
-		}
+		count, ok := m.holding(other.If)
+		m.add(n.If, "if-false", count, ok)
+	default:
+		// From the if, not its condition: a function literal between the two
+		// ends the block.
+		held, ok := m.holding(n.If)
+		m.add(n.If, "if-false", held-body, ok && bodyOK)
 	}
 }
 
-func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool) {
+func (m *measurer) switchStmt(n *ast.SwitchStmt) {
+	m.clauses(n.Switch, n.Body, true, func(clause ast.Stmt) bool {
+		c, ok := clause.(*ast.CaseClause)
+
+		return ok && n.Tag == nil && len(c.List) == 1 && isSingle(c.List[0])
+	})
+}
+
+// clauses measures each clause but those counted, whose condition's counts
+// say whether they were taken.
+func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool, counted func(ast.Stmt) bool) {
 	total, measured := m.holding(keyword)
 	sum := 0
 
@@ -195,26 +212,22 @@ func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool)
 		}
 
 		count, ok := m.firstIn(colon, stmt.End())
-		if !ok {
-			measured = false
-
-			continue
-		}
-
+		measured = measured && ok
 		sum += count
 
-		m.add(stmt.Pos(), "case", count)
+		if !counted(stmt) {
+			m.add(stmt.Pos(), "case", count, ok)
+		}
 	}
 
-	if canSkip && measured {
-		m.add(keyword, "implicit-default", total-sum)
+	if canSkip {
+		m.add(keyword, "implicit-default", total-sum, measured)
 	}
 }
 
 func (m *measurer) loop(keyword token.Pos, body *ast.BlockStmt) {
-	if count, ok := m.firstIn(body.Lbrace, body.Rbrace); ok {
-		m.add(keyword, "loop-entered", count)
-	}
+	count, ok := m.firstIn(body.Lbrace, body.Rbrace)
+	m.add(keyword, "loop-entered", count, ok)
 }
 
 type position struct{ line, col int }
@@ -265,7 +278,7 @@ func (m *measurer) firstIn(lowest, highest token.Pos) (int, bool) {
 	return count, found
 }
 
-// writeReport writes the missed branches, each package's coverage and the
+// writeReport writes the branches missed and not measured, each package's coverage and the
 // total, which it returns.
 func writeReport(out io.Writer, branches []branch) summary {
 	packages := map[string]*summary{}
@@ -273,6 +286,12 @@ func writeReport(out io.Writer, branches []branch) summary {
 	var total summary
 
 	for _, b := range branches {
+		if b.unmeasured {
+			fmt.Fprintf(out, "%s:%d: %s not measured\n", b.file, b.line, b.kind)
+
+			continue
+		}
+
 		dir := path.Dir(b.file)
 		if packages[dir] == nil {
 			packages[dir] = &summary{}
@@ -308,9 +327,5 @@ func writeReport(out io.Writer, branches []branch) summary {
 }
 
 func percent(covered, total int) float64 {
-	if total == 0 {
-		return 100
-	}
-
 	return 100 * float64(covered) / float64(total)
 }

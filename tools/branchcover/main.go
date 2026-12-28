@@ -7,12 +7,18 @@
 //
 // A branch is covered when it was taken at least once:
 //
-//   - if-true, if-false: each if, else if included.
+//   - if-true, if-false: each if of several conditions, else if included.
 //   - case, implicit-default: each switch, type switch and select clause, and
 //     for a switch without a default, matching none of its cases.
 //   - loop-entered: each for and range body.
 //   - cond-true, cond-false: each operand of &&, || and !, and each if, for
 //     and tagless case condition that is none of those.
+//
+// An if, for or tagless case of a single condition, negated or not, has only
+// its cond branches, which already say which way it went.
+//
+// A branch that no block of the profile gives a count for is listed as not
+// measured, and left out of the total.
 //
 // The toolexec mode wraps each such condition as it goes to cmd/cover, in a
 // copy in the build's temporary directory, so the sources are never changed:
@@ -25,9 +31,12 @@
 //   - Of a loop, only whether its body ran is measured, not whether it was
 //     skipped.
 //   - A block is counted as it is entered, so when a statement panics or
-//     exits, a false path after it in the same block can look taken.
+//     exits, an if-false or implicit-default after it in the same block can
+//     look taken. The cond branches are counted directly.
 //   - A run killed before it exits loses its counts, so its branches can
 //     look missed.
+//   - A file built into nothing the tests ran, such as another system's, isn't
+//     in the profile, so its branches aren't counted at all.
 //   - A switch with a fallthrough has no implicit-default branch.
 package main
 
@@ -95,6 +104,9 @@ func report(root string, args []string, out io.Writer) error {
 	}
 
 	total := writeReport(out, branches)
+	if total.Total == 0 {
+		return fmt.Errorf("%s: no branches measured", *profile)
+	}
 
 	if *summaryPath != "" {
 		data, err := json.Marshal(total)

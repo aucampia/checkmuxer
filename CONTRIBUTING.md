@@ -77,7 +77,8 @@ Run `task --list` for every task. The everyday ones:
 [`tools/branchcover`](tools/branchcover) measures it, over the unit and the
 spec tests together: whether each `if`, `switch`, `select` and loop went
 each way, and whether each condition, those within `&&`, `||` and `!`
-included, was both true and false.
+included, was both true and false. An `if` of a single condition counts once,
+by its condition.
 
 `task test` builds with it as Go's `-toolexec`. It wraps the conditions in
 the copies of the sources that `go tool cover` reads, so that they are counted
@@ -89,8 +90,11 @@ It can't tell everything:
 - A `case` of several values counts as one, not per value.
 - A loop counts as covered once its body has run, whether or not it was ever
   skipped.
-- When a statement panics or exits, a false path after it in the same block
-  can look taken.
+- When a statement panics or exits, the false path of an `if` of several
+  conditions after it, or a `switch` after it matching no case, can look
+  taken.
+- A file for another system, such as `scope_darwin.go` on Linux, isn't
+  counted.
 - A checkmuxer killed before it exits loses its counts, so what it ran can
   look missed.
 

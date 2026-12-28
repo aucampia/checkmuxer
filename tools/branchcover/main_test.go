@@ -93,6 +93,10 @@ func TestEveryBranchKind(t *testing.T) {
 			t.Errorf("unexpected branch in %s", b.file)
 		}
 
+		if b.unmeasured {
+			t.Errorf("%d: %s isn't measured", b.line, b.kind)
+		}
+
 		got = append(got, fmt.Sprintf("%d: %s=%d", b.line, b.kind, b.count))
 	}
 
@@ -187,10 +191,9 @@ func TestReport(t *testing.T) {
 	}
 
 	// q is excluded.
-	want := `p/p.go:4: if-false never taken
-p/p.go:4: cond-false (a) never taken
- 50.0% (2/4) p
-Total branch coverage: 50.0% (2/4)
+	want := `p/p.go:4: cond-false (a) never taken
+ 50.0% (1/2) p
+Total branch coverage: 50.0% (1/2)
 `
 	if out.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", &out, want)
@@ -206,7 +209,7 @@ Total branch coverage: 50.0% (2/4)
 		t.Fatal(err)
 	}
 
-	if (got != summary{Covered: 2, Total: 4, Percent: 50}) {
+	if (got != summary{Covered: 1, Total: 2, Percent: 50}) {
 		t.Errorf("summary: %+v", got)
 	}
 
@@ -216,5 +219,18 @@ Total branch coverage: 50.0% (2/4)
 
 	if err := report(root, []string{"--profile", profile, "--config", filepath.Join(root, "none.yml")}, &out); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a config that isn't there: %v", err)
+	}
+}
+
+func TestAnEmptyProfileFails(t *testing.T) {
+	root, _ := module(t)
+
+	empty := filepath.Join(root, "empty")
+	if err := os.WriteFile(empty, []byte("mode: atomic\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := report(root, []string{"--profile", empty}, &bytes.Buffer{}); err == nil {
+		t.Error("a profile with no branches passed")
 	}
 }

@@ -192,6 +192,21 @@ func findConditions(file *ast.File) []ast.Expr {
 	return found
 }
 
+// isSingle reports whether e is one condition, negated or not, so that its
+// counts say how often e was true and false.
+func isSingle(e ast.Expr) bool {
+	for {
+		e = ast.Unparen(e)
+
+		not, ok := e.(*ast.UnaryExpr)
+		if !ok || not.Op != token.NOT {
+			return !isCompound(e)
+		}
+
+		e = not.X
+	}
+}
+
 // isCompound reports whether e is made of conditions that are wrapped
 // themselves.
 func isCompound(e ast.Expr) bool {

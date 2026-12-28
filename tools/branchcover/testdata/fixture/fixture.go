@@ -11,7 +11,7 @@ const debug = true && !false
 
 func ifNoElse(a bool) int {
 	n := 0
-	if a { // want: if-true=1 if-false=2 cond-true=1 cond-false=2
+	if a { // want: cond-true=1 cond-false=2
 		n++
 	}
 
@@ -19,9 +19,9 @@ func ifNoElse(a bool) int {
 }
 
 func ifElse(n int) int {
-	if n == 1 { // want: if-true=2 if-false=3 cond-true=2 cond-false=3
+	if n == 1 { // want: cond-true=2 cond-false=3
 		return 1
-	} else if n == 2 { // want: if-true=0 if-false=3 cond-true=0 cond-false=3
+	} else if n == 2 { // want: cond-true=0 cond-false=3
 		return 2
 	} else {
 		return 3
@@ -29,7 +29,7 @@ func ifElse(n int) int {
 }
 
 func empty(a bool) {
-	if a { // want: if-true=1 if-false=0 cond-true=1 cond-false=0
+	if a { // want: cond-true=1 cond-false=0
 	}
 }
 
@@ -40,6 +40,24 @@ func conditions(a flag, b int) bool {
 
 	return !(b == 0 || // want: cond-true=0 cond-false=2
 		b == 1) // want: cond-true=1 cond-false=1
+}
+
+func literalInInit(a, b bool) {
+	if n := count(func() bool { return a }); n > 0 && b { // want: if-true=1 if-false=2 cond-true=2 cond-false=1 cond-true=1 cond-false=1
+		return
+	}
+
+	if !a { // want: cond-true=1 cond-false=1
+		return
+	}
+}
+
+func count(f func() bool) int {
+	if f() { // want: cond-true=2 cond-false=1
+		return 1
+	}
+
+	return 0
 }
 
 func named(a, b flag) flag { return a && !b } // want: cond-true=1 cond-false=1 cond-true=0 cond-false=1
@@ -61,7 +79,7 @@ func switches(n int, v any) {
 	}
 
 	switch { // want: implicit-default=2
-	case n == 1: // want: case=2 cond-true=2 cond-false=2
+	case n == 1: // want: cond-true=2 cond-false=2
 	}
 
 	switch n {
@@ -97,23 +115,26 @@ func loops(n int) {
 		func() {}()
 	}
 
-	for i := 0; i < 0; i++ { // want: loop-entered=0 cond-true=0 cond-false=2
+	for i := 0; i < 0; i++ { // want: cond-true=0 cond-false=2
 		n++
 	}
 }
 
 func never(a bool) {
-	if a { // want: if-true=0 if-false=0 cond-true=0 cond-false=0
+	if a { // want: cond-true=0 cond-false=0
 		return
 	}
 
 	switch { // want: implicit-default=0
-	case !a: // want: case=0 cond-true=0 cond-false=0
+	case !a: // want: cond-true=0 cond-false=0
 	}
 }
 
 func caller(a bool) (string, int) {
-	if a && !(!a) { _, file, line, _ := runtime.Caller(0); return file, line } // want: if-true=1 if-false=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0
+	if a && !(!a) { // want: if-true=1 if-false=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0
+		_, file, line, _ := runtime.Caller(0)
+		return file, line
+	}
 
 	return "", 0
 }
