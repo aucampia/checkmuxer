@@ -325,10 +325,15 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	// hangup reach it directly. The fake keeps serving until it exits, so
 	// that its end can still complete the check runs; only SIGTERM, which
 	// is sent to one process, is passed on.
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	// SIGTERM has a channel of its own, so that a SIGINT or SIGHUP can't
+	// fill it and get the SIGTERM dropped. Those two are caught only so
+	// they don't end the fake, and are never read.
+	terms, ignored := make(chan os.Signal, 1), make(chan os.Signal, 1)
+	signal.Notify(terms, syscall.SIGTERM)
+	signal.Notify(ignored, syscall.SIGINT, syscall.SIGHUP)
 
-	defer signal.Stop(sigs)
+	defer signal.Stop(terms)
+	defer signal.Stop(ignored)
 
 	resume := pauseWorkflowCommands(env)
 	defer resume()
@@ -338,11 +343,9 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	}
 
 	go func() {
-		for sig := range sigs {
-			if sig == syscall.SIGTERM {
-				if err := cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
-					fmt.Fprintf(env.Stderr, "%scould not pass on %v: %v\n", fakePrefix(env.Err), sig, err)
-				}
+		for sig := range terms {
+			if err := cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				fmt.Fprintf(env.Stderr, "%scould not pass on %v: %v\n", fakePrefix(env.Err), sig, err)
 			}
 		}
 	}()
@@ -515,6 +518,13 @@ func (c *GitHubFakeServeCmd) Run(env *Env) error {
 		return err
 	}
 
+	// Caught before the environment is out, as whoever reads it may
+	// interrupt at once.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+
+	defer signal.Stop(sigs)
+
 	var b strings.Builder
 	for _, kv := range srv.environ() {
 		name, value, _ := strings.Cut(kv, "=")
@@ -523,14 +533,12 @@ func (c *GitHubFakeServeCmd) Run(env *Env) error {
 
 	if c.EnvFile != "" {
 		if err := atomicfile.WriteFile(c.EnvFile, []byte(b.String())); err != nil {
-			return err
+			return errors.Join(err, srv.stop())
 		}
 	}
 
 	fmt.Fprint(env.Stdout, "# Paste these into the shell that runs the example:\n"+b.String())
 
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	<-sigs
 	signal.Stop(sigs)
 
