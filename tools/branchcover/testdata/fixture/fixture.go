@@ -405,3 +405,12 @@ func shadowed(v any) {
 		_ = flag
 	}
 }
+
+func anyShadowed(v interface{}, any int) int {
+	switch v.(type) { // want: implicit-default=0
+	case int, string: // want: case-type=1 case-type=0
+		return any
+	}
+
+	return 0
+}

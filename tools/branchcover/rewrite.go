@@ -78,7 +78,7 @@ type rewritten struct {
 // that knows whether its body ran:
 //
 //	default: _bcH1()
-//	case int, string: switch any(v).(type) { case int: _bcH2(); case string: _bcH3() }
+//	case int, string: switch interface{}(v).(type) { case int: _bcH2(); case string: _bcH3() }
 //	{ entered := false; for cond { entered = true; ... }; if !entered { _bcH4() } }
 func rewrite(path string, source []byte) (*rewritten, error) {
 	fset := token.NewFileSet()
@@ -381,7 +381,7 @@ func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
 			fmt.Fprintf(&cases, "case %s: %s; ", oneLine(w.text(t)), w.call("H", matched))
 		}
 
-		w.wrap(clause.Colon+1, w.marker(fmt.Sprintf("switch any(%s).(type) { %s}; ", bound, &cases)), clause.Colon+1, "")
+		w.wrap(clause.Colon+1, w.marker(fmt.Sprintf("switch interface{}(%s).(type) { %s}; ", bound, &cases)), clause.Colon+1, "")
 	}
 }
 
@@ -499,7 +499,7 @@ func oneLine(source string) string {
 }
 
 func (w *rewriter) probe() int {
-	return w.helper("P", fmt.Sprintf("any { return _bcNever%s{} }", w.id))
+	return w.helper("P", fmt.Sprintf("interface{} { return _bcNever%s{} }", w.id))
 }
 
 // helper adds a function, on a line of its own, whose calls cover counts.
