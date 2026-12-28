@@ -54,6 +54,12 @@ command that can't start, passes 1:
 
 <!-- snippet: python/code/checks.py#bracket-tee -->
 ```python
+DOCS: list[Command] = [
+    ["uv", "sync", "--group", "docs"],
+    ["sphinx-build", "-W", "-b", "html", "docs", "build/html"],
+]
+
+
 def bracketed_check(name: str, commands: list[Command]) -> int:
     subprocess.run(["checkmuxer", "begin", name], check=True)
     exit_code = 0
@@ -78,6 +84,10 @@ def bracketed_check(name: str, commands: list[Command]) -> int:
             tee.wait()
             subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
     return exit_code
+
+
+def docs_tee() -> int:
+    return bracketed_check("docs-tee", DOCS)
 ```
 <!-- endSnippet -->
 
@@ -114,6 +124,10 @@ def bracketed_fifo_check(name: str, commands: list[Command]) -> int:
     finally:
         subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
     return exit_code
+
+
+def docs_fifo() -> int:
+    return bracketed_fifo_check("docs-fifo", DOCS)
 ```
 <!-- endSnippet -->
 
