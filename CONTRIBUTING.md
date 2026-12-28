@@ -85,7 +85,8 @@ of a single condition counts once, by its condition.
 copies of the sources that `go tool cover` reads, and never changes the sources
 themselves. The counts it adds are taken out of `cover.out` and `spec.out`, so
 statement coverage is as without it. The percentages `go test` itself prints
-have them in, and so are lower.
+have them in, and so are lower. Taking them out needs the sources as they were
+built, so `task test` fails when one is changed while it runs.
 
 It can't tell everything:
 

@@ -21,7 +21,7 @@ import (
 type helperBranch struct {
 	line int
 	kind string
-	// detail is the source of the condition or value.
+	// detail is the source of the condition, value or type, if it is of one.
 	detail string
 	// The branch's count is that of helper less that of minus, or helper's
 	// alone when minus is negative. Nothing counts it when helper is negative.

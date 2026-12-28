@@ -22,7 +22,7 @@ type branch struct {
 	file string
 	line int
 	kind string
-	// detail is the condition's source, for a cond branch.
+	// detail is the source of the condition, value or type, if it is of one.
 	detail string
 	count  int
 	// unmeasured is set when no block of the profile gives the count.
