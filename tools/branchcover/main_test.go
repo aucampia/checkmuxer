@@ -413,3 +413,14 @@ func TestPercentagesAreRoundedDown(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpAndAMissingProfile(t *testing.T) {
+	var out bytes.Buffer
+	if err := report(".", []string{"-h"}, &out); err != nil || !strings.Contains(out.String(), "-threshold") {
+		t.Errorf("-h: got %v and %q", err, &out)
+	}
+
+	if err := report(".", nil, &out); err == nil || !strings.Contains(err.Error(), "--profile") {
+		t.Errorf("without a profile: got %v", err)
+	}
+}

@@ -100,12 +100,24 @@ func report(root string, args []string, out io.Writer) error {
 	threshold := flags.Float64("threshold", 0, "the lowest branch coverage, in percent, that passes")
 	summaryPath := flags.String("summary-json", "", "a file to write the total to, as JSON")
 
-	if err := flags.Parse(args); err != nil {
+	// The caller prints the error.
+	flags.SetOutput(io.Discard)
+
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		flags.SetOutput(out)
+		flags.Usage()
+
+		return nil
+	} else if err != nil {
 		return err
 	}
 
 	if flags.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
+	}
+
+	if *profile == "" {
+		return errors.New("--profile is required")
 	}
 
 	excluded, err := readExclusions(*config)
