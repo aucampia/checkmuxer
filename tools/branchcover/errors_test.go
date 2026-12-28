@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -83,7 +84,7 @@ func TestPrepareFails(t *testing.T) {
 	t.Chdir(root)
 
 	wantError(t, run(t.Context(), []string{"prepare", "--plan", "plan", "./none"}, io.Discard), "none")
-	wantError(t, run(t.Context(), []string{"prepare", "--plan", filepath.Join("file", "plan"), "."}, io.Discard), "file")
+	wantError(t, run(t.Context(), []string{"prepare", "--plan", filepath.Join("file", "plan"), "."}, io.Discard), "file", "not a directory")
 }
 
 // A package of no main module is planned under its own path, with no module to
@@ -95,8 +96,9 @@ func TestPrepareOfAPackageOutsideTheMainModule(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if p.Module != "" || len(p.Files) == 0 {
-			t.Errorf("%s: module %q, %d files", pkg, p.Module, len(p.Files))
+		elsewhere := func(name string) bool { return !strings.HasPrefix(name, pkg+"/") }
+		if p.Module != "" || len(p.Files) == 0 || slices.ContainsFunc(slices.Collect(maps.Keys(p.Files)), elsewhere) {
+			t.Errorf("%s: module %q, files %q", pkg, p.Module, slices.Collect(maps.Keys(p.Files)))
 		}
 	}
 }
@@ -352,44 +354,56 @@ func TestToolexecFails(t *testing.T) {
 	succeed := fakeCover(t, "exit 0")
 
 	for name, tt := range map[string]struct {
-		spoil func(r *coverRun) (cover string)
-		want  string
+		spoil func(t *testing.T, r *coverRun) (cover string)
+		// want are what the error says.
+		want []string
 	}{
-		"no plan": {func(r *coverRun) string {
+		"no plan": {func(t *testing.T, r *coverRun) string {
+			t.Helper()
 			r.planPath = filepath.Join(filepath.Dir(r.planPath), "none")
 
 			return succeed
-		}, "none"},
-		"a source that is gone": {func(r *coverRun) string {
+		}, []string{"none"}},
+		"a source that is gone": {func(t *testing.T, r *coverRun) string {
+			t.Helper()
 			if err := os.Remove(r.source); err != nil {
 				t.Fatal(err)
 			}
 
 			return succeed
-		}, "p.go"},
-		"a copy that can't be written": {func(r *coverRun) string {
+		}, []string{"p.go", "no such file"}},
+		"a copy that can't be written": {func(t *testing.T, r *coverRun) string {
+			t.Helper()
 			writeFile(t, filepath.Join(filepath.Dir(r.list), "branchcover"), "")
 
 			return succeed
-		}, "branchcover"},
-		"cover failing": {func(*coverRun) string { return fakeCover(t, "exit 5") }, "exit status 5"},
-		"cover's version failing": {func(r *coverRun) string {
+		}, []string{"branchcover", "not a directory"}},
+		"cover failing": {func(t *testing.T, _ *coverRun) string {
+			t.Helper()
+
+			return fakeCover(t, "exit 5")
+		}, []string{"exit status 5"}},
+		"cover's version failing": {func(t *testing.T, r *coverRun) string {
+			t.Helper()
 			r.args = []string{"-V=full"}
 
 			return fakeCover(t, "exit 6")
-		}, "exit status 6"},
-		"no list of files": {func(*coverRun) string { return succeed }, "/list: no such file"},
-		"a list that lacks the file": {func(r *coverRun) string {
+		}, []string{"exit status 6"}},
+		"no list of files": {func(*testing.T, *coverRun) string { return succeed }, []string{"/list: no such file"}},
+		"a list that lacks the file": {func(t *testing.T, r *coverRun) string {
+			t.Helper()
 			writeFile(t, r.list, "")
 
 			return succeed
-		}, "completed 0 of 1 files"},
-		"a file the list names that isn't there": {func(r *coverRun) string {
+		}, []string{"completed 0 of 1 files"}},
+		"a file the list names that isn't there": {func(t *testing.T, r *coverRun) string {
+			t.Helper()
 			writeFile(t, r.list, r.list+".none\n")
 
 			return succeed
-		}, "list.none"},
-		"a file that can't be completed": {func(r *coverRun) string {
+		}, []string{"list.none"}},
+		"a file that can't be completed": {func(t *testing.T, r *coverRun) string {
+			t.Helper()
 			locked := filepath.Join(t.TempDir(), "locked")
 			out := filepath.Join(locked, "p.cover.go")
 			copied := filepath.Join(filepath.Dir(r.list), "branchcover", "p.go")
@@ -407,16 +421,16 @@ func TestToolexecFails(t *testing.T) {
 			})
 
 			return succeed
-		}, "permission denied"},
+		}, []string{"permission denied"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if tt.want == "permission denied" && os.Geteuid() == 0 {
+			if slices.Contains(tt.want, "permission denied") && os.Geteuid() == 0 {
 				t.Skip("root writes in a read-only directory")
 			}
 
 			r := newCoverRun(t, "package p\n")
-			cover := tt.spoil(&r)
-			wantError(t, r.toolexec(t, cover, r.args...), tt.want)
+			cover := tt.spoil(t, &r)
+			wantError(t, r.toolexec(t, cover, r.args...), tt.want...)
 		})
 	}
 }

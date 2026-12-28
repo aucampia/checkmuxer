@@ -218,7 +218,7 @@ linters:
           - gosec
         path: (^tests/|^internal/cli/(github|app_org_cmd)_test\.go$|^internal/ghapp/edges_test\.go$|^tools/branchcover/errors_test\.go$)
         text: "^G302: "
-      # The tests write stubs for checkmuxer to run, which have to be
+      # The tests write stubs for the code under test to run, which have to be
       # executable.
       - linters:
           - gosec
