@@ -45,8 +45,8 @@ func TestGHRunSaysWhyACommandFailed(t *testing.T) {
 			}
 
 			var ge *ghError
-			if errors.As(err, &ge) && ge.status != tt.status {
-				t.Errorf("status = %d, want %d", ge.status, tt.status)
+			if found := errors.As(err, &ge); found == tt.limited || found && ge.status != tt.status {
+				t.Errorf("gh error = %v, want status %d", ge, tt.status)
 			}
 
 			// Nothing runs once a rate limit was hit.

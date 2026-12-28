@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -69,7 +68,7 @@ func wantNoAppChanges(t *testing.T, w *spec.AppWorld) {
 	}
 }
 
-func TestAppCreateStopsWithoutALoginForTheHost(t *testing.T) {
+func TestAppCreateAndDeleteStopWithoutALoginForTheHost(t *testing.T) {
 	t.Parallel()
 
 	for _, cmd := range []string{"create", "delete"} {
@@ -78,7 +77,7 @@ func TestAppCreateStopsWithoutALoginForTheHost(t *testing.T) {
 
 		res := w.App(t, cmd, "--apply")
 		wantExit(t, res, 1)
-		wantContains(t, cmd+"'s stderr", res.Stderr, spec.AppHost)
+		wantContains(t, cmd+"'s stderr", res.Stderr, "gh auth login --hostname "+spec.AppHost)
 		wantNoAppChanges(t, w)
 	}
 }
@@ -211,22 +210,20 @@ func TestAppCreateFinishingWritesOverOnlyWhatItWasPutting(t *testing.T) {
 		holders []string
 		secret  bool
 		vars    map[string]string
-		args    []string
+		noKey   bool
 		refused bool
 	}{
-		{"its own secret and one variable", []string{spec.AppOrg}, true, map[string]string{spec.VarSlug: spec.OrgAppSlug}, nil, false},
-		{"a secret the record doesn't name", nil, true, nil, nil, true},
-		{"a secret and no key recorded", nil, true, nil, []string{"no key"}, true},
-		{"another app's variable", []string{spec.AppOrg}, true, map[string]string{spec.VarSlug: "another-app"}, nil, true},
+		{"its own secret and one variable", []string{spec.AppOrg}, true, map[string]string{spec.VarSlug: spec.OrgAppSlug}, false, false},
+		{"a secret the record doesn't name", nil, true, nil, false, true},
+		{"a secret and no key recorded", nil, true, nil, true, true},
+		{"another app's variable", []string{spec.AppOrg}, true, map[string]string{spec.VarSlug: "another-app"}, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			w, keyFile, fp := unfinishedOrgApp(t, tt.holders...)
 
-			args := tt.args
-			if slices.Equal(args, []string{"no key"}) {
-				args = nil
+			if tt.noKey {
 				w.WriteRecord(t, unfinishedRecord(spec.AppOrg, "organization", "org", keyFile))
 			}
 
@@ -238,7 +235,7 @@ func TestAppCreateFinishingWritesOverOnlyWhatItWasPutting(t *testing.T) {
 				w.Fake.SetOrgVariable(spec.AppOrg, name, githubfake.OrgItem{Value: v, Visibility: "selected"})
 			}
 
-			res := w.App(t, append([]string{"create", "--owner", spec.AppOrg, "--apply"}, args...)...)
+			res := w.App(t, "create", "--owner", spec.AppOrg, "--apply")
 
 			if tt.refused {
 				wantExit(t, res, 1)

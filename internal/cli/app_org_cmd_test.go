@@ -103,20 +103,24 @@ func orgFileApp(t *testing.T) (w *spec.AppWorld, keyFile string) {
 func TestAppStoredKeyThatCannotBeCheckedOrWhoseAppIsGone(t *testing.T) {
 	t.Parallel()
 
-	for name, spoil := range map[string]func(w *spec.AppWorld){
-		"unchecked": func(w *spec.AppWorld) {
+	for name, tt := range map[string]struct {
+		spoil func(w *spec.AppWorld)
+		want  string
+	}{
+		"unchecked": {func(w *spec.AppWorld) {
 			w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/app", Times: 100, Status: http.StatusInternalServerError, Body: "no"})
-		},
-		"gone": func(w *spec.AppWorld) { w.Fake.DeleteApp(spec.OrgAppID) },
+		}, "can't check whether the key"},
+		"gone": {func(w *spec.AppWorld) { w.Fake.DeleteApp(spec.OrgAppID) }, "is deleted on GitHub"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			w, _ := orgFileApp(t)
-			spoil(w)
+			tt.spoil(w)
 
 			res := w.App(t, "install", "--org", spec.AppOrg, "--apply", "--no-browser")
 			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, tt.want)
 			wantLacks(t, "stderr", res.Stderr, "doesn't work as the app")
 			wantNoAppChanges(t, w)
 		})
@@ -191,8 +195,6 @@ func TestAppCreateSaysWhenTheFallbackKeyCannotBeRecorded(t *testing.T) {
 	skipAsRoot(t)
 
 	reg := spec.StartRegistration(t, spec.AppOrg, "Organization", "create", "--owner", spec.AppOrg, "--apply")
-	reg.World.Fake.Fail(githubfake.Failure{Method: http.MethodPut, PathPrefix: "/orgs/", Times: 1, Status: http.StatusBadGateway, Body: "no"})
-
 	// The key can still be written, below the data directory, but the record
 	// in it can't be replaced.
 	dir := reg.World.DataDir()
@@ -201,7 +203,7 @@ func TestAppCreateSaysWhenTheFallbackKeyCannotBeRecorded(t *testing.T) {
 	}
 
 	reg.World.Fake.Fail(githubfake.Failure{
-		Method: http.MethodGet, PathPrefix: "/orgs/" + spec.AppOrg + "/actions/", Times: 1, Status: http.StatusBadGateway, Body: "no",
+		Method: http.MethodPut, PathPrefix: "/orgs/" + spec.AppOrg + "/actions/secrets/", Times: 1, Status: http.StatusBadGateway, Body: "no",
 		OnFail: func() {
 			if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // A directory, which needs its x bits.
 				t.Error(err)
