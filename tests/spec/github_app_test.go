@@ -308,7 +308,7 @@ func TestGitHubAppDataDirOutOfAnUnsearchableDirectoryIsRefused(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		if err := os.Chmod(locked, 0o700); err != nil { //nolint:gosec // A directory.
+		if err := os.Chmod(locked, 0o700); err != nil {
 			t.Error(err)
 		}
 	})
