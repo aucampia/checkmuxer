@@ -99,6 +99,15 @@ func switches(n int, v any) {
 		n++
 	}
 
+	switch n {
+	case 2: // want: case=2
+		goto next
+	next:
+		fallthrough
+	case 9: // want: case=2
+		n++
+	}
+
 	switch v.(type) { // want: implicit-default=3
 	case string: // want: case=1
 	}

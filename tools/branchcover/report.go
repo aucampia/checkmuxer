@@ -217,10 +217,10 @@ func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool,
 			colon, statements = c.Colon, c.Body
 		}
 
-		if len(statements) > 0 {
-			if last, ok := statements[len(statements)-1].(*ast.BranchStmt); ok && last.Tok == token.FALLTHROUGH {
-				canSkip = false
-			}
+		// An execution can then enter two clauses, so what is left of the
+		// total doesn't say how often none was.
+		if fallsThrough(statements) {
+			canSkip = false
 		}
 
 		count, ok := m.firstIn(colon, stmt.End())
@@ -235,6 +235,31 @@ func (m *measurer) clauses(keyword token.Pos, body *ast.BlockStmt, canSkip bool,
 	if canSkip {
 		m.add(keyword, "implicit-default", total-sum, measured)
 	}
+}
+
+// fallsThrough reports whether statements, a clause's, end in a fallthrough,
+// which can have labels, and empty statements after it.
+func fallsThrough(statements []ast.Stmt) bool {
+	for _, stmt := range slices.Backward(statements) {
+		for {
+			labeled, ok := stmt.(*ast.LabeledStmt)
+			if !ok {
+				break
+			}
+
+			stmt = labeled.Stmt
+		}
+
+		if _, ok := stmt.(*ast.EmptyStmt); ok {
+			continue
+		}
+
+		last, ok := stmt.(*ast.BranchStmt)
+
+		return ok && last.Tok == token.FALLTHROUGH
+	}
+
+	return false
 }
 
 func (m *measurer) loop(keyword token.Pos, body *ast.BlockStmt) {
