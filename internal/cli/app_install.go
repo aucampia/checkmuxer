@@ -856,7 +856,7 @@ func (s *appSession) giveRepoCreds(rec *appRecord, p *repoPlan, in installOpts) 
 		return s.recordHeld(rec, p.app, p.key.Fingerprint, full, err)
 	}
 
-	return err
+	return s.recordUnnamed(rec, p.app, p.repoSecret, err)
 }
 
 // planSelection works out how the repository comes to see the
@@ -1106,8 +1106,12 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			}
 
 			held, err := s.giveOrgKey(org, app, key, orgVars)
-			if err == nil || !held {
-				return err
+			if err == nil {
+				return nil
+			}
+
+			if !held {
+				return s.recordUnnamed(rec, app, sec != nil, err)
 			}
 
 			// Run again, the command would get another new key.
@@ -1176,7 +1180,7 @@ func (s *appSession) giveOrgKey(org string, app *ghapp.App, key *ghapp.Key, orgV
 
 	if err := s.setOrgSecret(org, key, visibilityAll); err != nil {
 		if stale {
-			err = unnamedKeyError(org, was, err)
+			err = &unnamedKeyError{holder: org, was: was, err: err}
 		}
 
 		return false, err

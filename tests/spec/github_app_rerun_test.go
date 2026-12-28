@@ -374,3 +374,27 @@ func TestGitHubAppInstallStopsWhenTheOrganizationsSecretGoesWhileItWaits(t *test
 		t.Error("deleted the repository's own secret")
 	}
 }
+
+// A repository the record didn't list keeps its old key there when setting
+// its new one fails.
+func TestGitHubAppInstallRecordsTheOldKeyWhenSettingTheNewOneFails(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "all")
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, Path: "/repos/octo-user/tools/actions/secrets/" + spec.SecretKey,
+		Times: 1, Status: http.StatusInternalServerError})
+
+	wantExit(t, w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "record", "--force", "--apply"), 1)
+
+	old := spec.Fingerprint(t, w.Keys[2])
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == old && slices.Equal(k.Holders, []string{spec.UserRepo}) {
+			return
+		}
+	}
+
+	t.Errorf("record = %+v", w.Record(t))
+}

@@ -118,6 +118,16 @@ func (s *appSession) recordHeld(rec *appRecord, app *ghapp.App, fingerprint, hol
 	return err
 }
 
+// recordUnnamed records that a holder still holds the key whose variable was
+// deleted before setting its secret failed, when it had a secret.
+func (s *appSession) recordUnnamed(rec *appRecord, app *ghapp.App, secret bool, err error) error {
+	if unnamed, ok := errors.AsType[*unnamedKeyError](err); ok && secret {
+		return s.recordHeld(rec, app, unnamed.was, unnamed.holder, err)
+	}
+
+	return err
+}
+
 // holds says whether the App record says holder holds fingerprint.
 func holds(app *ghapp.App, fingerprint, holder string) bool {
 	k := app.Key(fingerprint)
