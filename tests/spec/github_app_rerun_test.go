@@ -45,3 +45,27 @@ func TestGitHubAppInstallKeepsASecretSetSinceTheRepositoryMovedToTheOrganization
 		}
 	}
 }
+
+func TestGitHubAppInstallOrgDoesntCallASecretWithoutItsFingerprintDone(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", ""))
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodPost, Path: "/orgs/acme/actions/variables", Times: 1, Status: http.StatusInternalServerError})
+
+	key := w.WriteKey(t, "new.pem", w.Keys[3])
+	wantExit(t, w.App(t, "install", "--org", spec.AppOrg, "--key-file", key, "--apply"), 1)
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "give --key-file")
+
+	wantExit(t, w.App(t, "install", "--org", spec.AppOrg, "--key-file", key, "--apply"), 0)
+
+	if v, _ := w.Fake.OrgVariable(spec.AppOrg, spec.VarFingerprint); v.Value != spec.Fingerprint(t, w.Keys[3]) {
+		t.Errorf("fingerprint variable = %q", v.Value)
+	}
+}

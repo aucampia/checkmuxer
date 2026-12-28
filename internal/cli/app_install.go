@@ -977,8 +977,11 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		switch {
 		// A secret with no fingerprint beside it, which the record says
 		// holds the stored key, is what a failed install left.
-		case sec != nil && (orgFP != "" || !holdsStored(app, org)):
+		case sec != nil && (orgFP != "" || len(heldKeys(app, org, "")) == 0):
 			in.source = sourceOrg
+		case sec != nil && !holdsStored(app, org):
+			return fmt.Errorf("%s has no %s, and the App record says its secret holds the key %s, which isn't the stored one: give --key-file with it",
+				org, varFingerprint, joinNames(heldKeys(app, org, "")))
 		case app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring:
 			in.source = sourceRecord
 		default:
@@ -1086,7 +1089,13 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 				return s.widenOrgCreds(org, app, orgVars)
 			}
 
-			return s.giveOrgKey(rec, org, app, key, orgVars)
+			err := s.giveOrgKey(rec, org, app, key, orgVars)
+			// Run again, the command would get another new key.
+			if err != nil && in.source == sourceNew && holds(app, key.Fingerprint, org) {
+				s.warnf("finish with `%s`", s.cmd("install --org "+org+" --key-file "+shellWord(string(key.Path))+" --apply"))
+			}
+
+			return err
 		}},
 		record: &step{"record " + org + " as a holder", func() error {
 			switch {
