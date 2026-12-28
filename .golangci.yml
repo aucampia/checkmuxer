@@ -216,8 +216,15 @@ linters:
       # 0700, to fail a command's writes there.
       - linters:
           - gosec
-        path: ^tests/
+        path: (^tests/|^internal/cli/github_test\.go$)
         text: "^G302: "
+      # The tests write stubs for checkmuxer to run, which have to be
+      # executable.
+      - linters:
+          - gosec
+        path: (^tests/|^internal/cli/[^/]+_test\.go$)
+        source: 'WriteFile\(.*, 0o7[0-7]{2}\)'
+        text: "^G306: "
       # Deferred Close of files that are read, or of an append-only log:
       # nothing to do if it fails.
       - linters:

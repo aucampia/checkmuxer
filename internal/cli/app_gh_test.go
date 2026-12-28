@@ -15,7 +15,7 @@ func TestGHTokenOutlivesTheCallsDeadline(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nsleep 0.3\necho gho_refreshed\n"
 
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o700); err != nil { //nolint:gosec // A script the test runs.
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,8 +1,8 @@
-// Package spec sets up and drives checkmuxer for the spec tests: it builds
-// the binary, starts the fake GitHub API, gives checkmuxer a GitHub Actions
-// environment, runs it and the tools it is used with, and reads the
-// examples quoted in docs/ and the sections of other docs. Assertions stay
-// in the spec tests.
+// Package spec sets up and drives checkmuxer for the spec tests, and for
+// internal/cli's command tests: it builds the binary, starts the fake GitHub
+// API, gives checkmuxer a GitHub Actions environment, runs it and the tools
+// it is used with, and reads the examples quoted in docs/ and the sections of
+// other docs. Assertions stay in the tests.
 package spec
 
 import (
@@ -143,5 +143,5 @@ func walkSources(root string) error {
 	})
 }
 
-// Binary is the checkmuxer the spec tests run, as they run it.
+// Binary is the checkmuxer Build built, which the tests run.
 func Binary() string { return binary }
