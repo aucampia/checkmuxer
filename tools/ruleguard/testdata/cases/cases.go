@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	gogh "github.com/google/go-github/v93/github"
+	gogh "github.com/google/go-github/v94/github"
 	"golang.org/x/sys/unix"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	gogh "github.com/google/go-github/v93/github"
+	gogh "github.com/google/go-github/v94/github"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
@@ -358,7 +358,7 @@ func (s *appSession) deleteInstallation(client *gogh.Client, key *ghapp.Key, id 
 // installation id, with an installation token that client, signed as the
 // app, makes.
 func (s *appSession) installationRepos(client *gogh.Client, id int64) ([]string, error) {
-	tok, _, err := client.Apps.CreateInstallationToken(s.ctx, id, nil)
+	tok, _, err := client.Apps.CreateInstallationToken(s.ctx, id, gogh.CreateInstallationTokenRequest{})
 	if err != nil {
 		return nil, s.callError(err)
 	}

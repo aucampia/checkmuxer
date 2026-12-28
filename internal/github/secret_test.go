@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"testing"
 
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 	"golang.org/x/crypto/nacl/box"
 
 	"github.com/aucampia/checkmuxer/internal/github"
