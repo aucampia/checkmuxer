@@ -643,7 +643,10 @@ func (s *appSession) keepOrgHolder(reg *registration, rec *appRecord, app, finis
 		return err
 	}
 
+	// The store being finished is the one this attempt was putting the key
+	// in, so running it again finds the organization's credentials its own.
 	app.AddHolder(key.Fingerprint, reg.owner)
+	app.Unfinished = reg.store
 
 	if serr := s.saveRecordOfChanges(rec); serr != nil {
 		return errors.Join(err, serr)

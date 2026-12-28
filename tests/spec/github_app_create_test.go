@@ -654,45 +654,53 @@ func TestGitHubAppCreateRunAgainKeepsWhatTheOrganizationsCredentialsReach(t *tes
 }
 
 // B5: create run again that sets the organization's secret and then fails
-// lists what it did, and records that the secret is the app's, so running it
-// once more finishes rather than refusing the secret as another app's.
+// lists what it did, and records that the secret is the app's and that org is
+// the store being finished, whichever store the app was unfinished in, so
+// running it once more finishes rather than refusing the secret as another
+// app's.
 func TestGitHubAppCreateRunAgainTwiceFinishes(t *testing.T) {
 	t.Parallel()
 
-	w := spec.NewAppWorld(t, spec.WorldOptions{})
-	fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
+	for _, unfinished := range []string{"org", "file", "keyring"} {
+		t.Run("unfinished in "+unfinished, func(t *testing.T) {
+			t.Parallel()
 
-	if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
-		t.Fatal(err)
-	}
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
 
-	if err := os.WriteFile(fallback, []byte(w.Keys[1].KeyPEM), 0o600); err != nil {
-		t.Fatal(err)
-	}
+			if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
+				t.Fatal(err)
+			}
 
-	record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
-		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true})
-	w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: org\n    keys:\n", 1))
+			if err := os.WriteFile(fallback, []byte(w.Keys[1].KeyPEM), 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-	w.Fake.Fail(githubfake.Failure{Method: http.MethodPost, Path: "/orgs/acme/actions/variables", Times: 1, Status: http.StatusInternalServerError})
+			record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
+				spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true})
+			w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: "+unfinished+"\n    keys:\n", 1))
 
-	args := []string{"create", "--owner", spec.AppOrg, "--key-store", "org", "--apply"}
-	first := w.App(t, args...)
-	wantExit(t, first, 1)
+			w.Fake.Fail(githubfake.Failure{Method: http.MethodPost, Path: "/orgs/acme/actions/variables", Times: 1, Status: http.StatusInternalServerError})
 
-	// B4: it lists what it did and what it didn't.
-	wantContains(t, "stderr", first.Stderr, "Stopped part way.\n",
-		"Partly done:\n  - store its key in key store org\n",
-		"Not done:\n  - record the app with key store org\n  - delete the key file "+fallback+"\n")
+			args := []string{"create", "--owner", spec.AppOrg, "--key-store", "org", "--apply"}
+			first := w.App(t, args...)
+			wantExit(t, first, 1)
 
-	res := w.App(t, args...)
-	wantExit(t, res, 0)
+			// B4: it lists what it did and what it didn't.
+			wantContains(t, "stderr", first.Stderr, "Stopped part way.\n",
+				"Partly done:\n  - store its key in key store org\n",
+				"Not done:\n  - record the app with key store org\n  - delete the key file "+fallback+"\n")
 
-	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); sec.Value != w.Keys[1].KeyPEM {
-		t.Errorf("%s's secret doesn't hold the app's key", spec.AppOrg)
-	}
+			res := w.App(t, args...)
+			wantExit(t, res, 0)
 
-	if apps := w.Record(t); len(apps) != 1 || apps[0].KeyStore != "org" {
-		t.Errorf("record = %+v", apps)
+			if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); sec.Value != w.Keys[1].KeyPEM {
+				t.Errorf("%s's secret doesn't hold the app's key", spec.AppOrg)
+			}
+
+			if apps := w.Record(t); len(apps) != 1 || apps[0].KeyStore != "org" {
+				t.Errorf("record = %+v", apps)
+			}
+		})
 	}
 }
