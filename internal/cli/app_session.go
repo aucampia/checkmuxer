@@ -605,6 +605,11 @@ func (s *appSession) waitEnter(prompt string) error {
 
 	select {
 	case err := <-line:
+		// A closing terminal ends the read as it hangs up.
+		if err != nil && s.ctx.Err() != nil {
+			return s.ctx.Err()
+		}
+
 		return err
 	case <-s.ctx.Done():
 		return s.ctx.Err()
