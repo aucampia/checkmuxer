@@ -188,7 +188,10 @@ with `gh`'s login, and share these rules:
   warning.
 - "Couldn't tell" is never "no": a holder or key it can't read, or that GitHub
   refuses, counts as present. It is never called orphaned or deleted on that
-  account, and the output names it and why it couldn't be read.
+  account, and the output names it and why it couldn't be read. The exception
+  is a holder the App record names that the owner's listing leaves out and
+  that answers 404, which counts as gone, though GitHub also answers 404 for a
+  private repository the token can't see.
 - It adds a repository to, or removes one from, the repositories an
   organization's secret or variable is selected for one at a time, so one a
   listing leaves out stays selected. It sets the whole list only with a
