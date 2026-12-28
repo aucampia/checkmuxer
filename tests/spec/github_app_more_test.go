@@ -215,6 +215,20 @@ func TestGitHubAppInstallDoesNotCallAStoredKeyBadWhenGitHubCannotCheckIt(t *test
 	wantNoChanges(t, w)
 }
 
+func TestGitHubAppUninstallSaysADeletedAppIsGone(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "is already gone on GitHub")
+	wantLacks(t, "stdout", res.Stdout, "remove "+spec.UserRepo+" from it there")
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {

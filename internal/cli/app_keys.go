@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"path/filepath"
 	"strconv"
 
@@ -77,6 +78,7 @@ func (s *appSession) keyAtHand(app *ghapp.App) *ghapp.Key {
 	}
 
 	if err := s.verifyKey(app, key); err != nil {
+		s.appGone = s.appGone || errors.Is(err, ghapp.ErrAppGone)
 		s.warnf("can't use the stored key, so the steps that need it are done in the browser: %v", err)
 
 		return nil

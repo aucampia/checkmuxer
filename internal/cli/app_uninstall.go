@@ -316,6 +316,12 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 		id = oi.ID
 	}
 
+	if s.appGone {
+		s.sayf("The app %s is already gone on GitHub.", app.Slug)
+
+		return nil
+	}
+
 	s.openPage("the installation's settings", "remove "+full+" from it there", s.installationURL(app, id))
 
 	return nil

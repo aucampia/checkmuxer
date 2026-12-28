@@ -79,6 +79,9 @@ type appSession struct {
 	changes       int
 	changesAtDone int
 
+	// appGone says GitHub no longer knows the app the stored key signs as.
+	appGone bool
+
 	// varCache holds the variables read, until something changes.
 	varCache map[string]map[string]string
 
