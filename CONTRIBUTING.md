@@ -43,11 +43,20 @@ Run `task --list` for every task. The everyday ones:
 - `task fix`: apply the automatic fixes for what `check` reports.
 - `task check`: run every static check without changing files.
 - `task test`: run the tests, writing coverage profiles to
-  `.cache/coverage/`, the spec tests' runs of checkmuxer included.
-- `task coverage`: run the tests, then report their coverage with
+  `.cache/coverage/`: `cover.out` for the code the tests run themselves,
+  `spec.out` for the spec tests' runs of checkmuxer, and `merged.out` for
+  both, with the [branch coverage](#branch-coverage) counts. Extra
+  `go test` flags go after `--`, before any packages, as in
+  `task test -- -run TestName ./internal/cli`.
+- `task coverage`: run the tests, then report their statement coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
-  [`.testcoverage.yml`](.testcoverage.yml) configures. It reports even when
-  the tests fail, and fails then too.
+  [`.testcoverage.yml`](.testcoverage.yml) configures, and their branch
+  coverage with `coverage:branch`. It reports even when the tests fail, and
+  fails then too.
+- `task coverage:branch`: report the branch coverage of the profile the last
+  `task test` wrote, listing each branch never taken. It fails below its
+  threshold, 75%, which `BRANCH_REPORT` in [`Taskfile.yml`](Taskfile.yml)
+  sets.
 - `task validate`: `check`, then `coverage`. It runs no examples, and
   neither does CI.
 - `task examples`: run every example in [`examples/`](examples/) whose
@@ -62,6 +71,28 @@ Run `task --list` for every task. The everyday ones:
   [`examples/README.md`](examples/README.md).
 - `task test:integration`: run the
   [integration tests](#integration-tests) against real GitHub.
+
+## Branch coverage
+
+[`tools/branchcover`](tools/branchcover) measures it, over the unit and the
+spec tests together: whether each `if`, `switch`, `select` and loop went
+each way, and whether each condition, those within `&&`, `||` and `!`
+included, was both true and false.
+
+`task test` builds with it as Go's `-toolexec`. It wraps the conditions in
+the copies of the sources that `go tool cover` reads, so that they are counted
+too, and never changes the sources themselves. The counts it adds are taken
+out of `cover.out` and `spec.out`, so statement coverage is as without it.
+
+It can't tell everything:
+
+- A `case` of several values counts as one, not per value.
+- A loop counts as covered once its body has run, whether or not it was ever
+  skipped.
+- When a statement panics or exits, a false path after it in the same block
+  can look taken.
+- A checkmuxer killed before it exits loses its counts, so what it ran can
+  look missed.
 
 ## Integration tests
 

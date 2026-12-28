@@ -28,12 +28,20 @@ vars:
   GOLANGCI_LINT: '{{.GOLANGCI_LINT | default (print "env GOLANGCI_LINT_CACHE=" (shellQuote .GOLANGCI_LINT_CACHE) " " .MISE_EXEC " golangci-lint")}}'
   # Where test writes its coverage profiles, which .testcoverage.yml and CI's
   # coverage-badge job read: cover.out for the code the tests run themselves,
-  # spec.out for the checkmuxer binary the spec tests run.
+  # spec.out for the checkmuxer binary the spec tests run. coverage:branch
+  # reads merged.out, both together, and writes branch.json for CI.
   COVERAGE_DIR: .cache/coverage
   # Under GitHub Actions each check task reports as a check run named after
   # the task, from the checkmuxer the workflow builds from this commit.
   # Elsewhere the commands run as they are. See docs/usage.md.
   CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --name {{shellQuote .TASK}} --{{end}}'
+  # coverage:branch's command, which coverage runs too: a check run of its own,
+  # so its name is spelled out.
+  BRANCH_REPORT: >-
+    {{if .GITHUB_ACTIONS}}checkmuxer run --name coverage:branch --{{end}}
+    {{.GO}} run ./tools/branchcover --profile {{shellQuote (print .COVERAGE_DIR "/merged.out")}}
+    --config .testcoverage.yml --threshold 75
+    --summary-json {{shellQuote (print .COVERAGE_DIR "/branch.json")}}
   # For tools that write SARIF to stdout under Actions, which checkmuxer turns
   # into annotations.
   CM_SARIF: '{{if .GITHUB_ACTIONS}}checkmuxer run --findings-format sarif --name {{shellQuote .TASK}} --{{end}}'
@@ -97,27 +105,42 @@ tasks:
       - task: yamlfmt:fix
 
   test:
-    desc: Run the tests, with extra go test arguments after --, writing the coverage profiles coverage reads
+    desc: Run the tests, with extra go test flags and then packages after --, writing the coverage profiles coverage reads
     vars:
+      UNIT_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/unit'
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
-      # covdata writes an empty file when the spec tests didn't run. Each
-      # checkmuxer process wrote to a directory of its own, whose files are
-      # linked into SPEC_COVERDIR, which covdata reads, once nothing writes.
-      SPEC_PROFILE: |
+      BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
+      # go splits it on spaces, but for quoted parts.
+      TOOLEXEC: '{{print "\"" .BRANCHCOVER "\" toolexec"}}'
+      # covdata writes an empty file when its tests didn't run. Each
+      # checkmuxer process of the spec tests wrote to a directory of its own,
+      # whose files are linked into SPEC_COVERDIR, which covdata reads, once
+      # nothing writes. merged.out sums both, with the counts of the
+      # conditions toolexec added, which strip takes out of the other two.
+      PROFILES: |
         find {{shellQuote .SPEC_COVERDIR}} -mindepth 2 -type f -exec ln -f {} {{shellQuote .SPEC_COVERDIR}}/ \;
-        {{.GO}} tool covdata textfmt -i={{shellQuote .SPEC_COVERDIR}} -o={{shellQuote (print .COVERAGE_DIR "/spec.out")}}
-        [ -s {{shellQuote (print .COVERAGE_DIR "/spec.out")}} ] || echo 'mode: atomic' > {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
+        textfmt() {
+          {{.GO}} tool covdata textfmt -i="$1" -o="$2"
+          [ -s "$2" ] || echo 'mode: atomic' > "$2"
+        }
+        textfmt {{shellQuote .UNIT_COVERDIR}} {{shellQuote (print .COVERAGE_DIR "/cover.out")}}
+        textfmt {{shellQuote .SPEC_COVERDIR}} {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
+        textfmt {{shellQuote (print .UNIT_COVERDIR "," .SPEC_COVERDIR)}} {{shellQuote (print .COVERAGE_DIR "/merged.out")}}
+        {{shellQuote .BRANCHCOVER}} strip {{shellQuote (print .COVERAGE_DIR "/cover.out")}} {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
+      CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
-      - mkdir -p {{shellQuote .SPEC_COVERDIR}}
+      - mkdir -p {{shellQuote .UNIT_COVERDIR}} {{shellQuote .SPEC_COVERDIR}}
+      - '{{.GO}} build -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover'
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
-      - defer: '{{if .EXIT_CODE}}{{.SPEC_PROFILE}}{{end}}'
+      - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
       # -count=1, as a cached result would leave the spec tests' coverage out.
-      - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} {{.CLI_ARGS | default "./..."}}'
-      - '{{.SPEC_PROFILE}}'
+      # What follows -args goes to the test binaries, so CLI_ARGS is before it.
+      - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -cover -covermode=atomic -coverpkg=./... -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}} -args -test.gocoverdir={{shellQuote .UNIT_COVERDIR}}'
+      - '{{.PROFILES}}'
 
   test:integration:
     desc: Run the integration tests against real GitHub, in the test accounts the CHECKMUXER_TEST_GITHUB_* vars name, as CONTRIBUTING.md says
@@ -128,14 +151,24 @@ tasks:
       - '{{.GO}} test -count=1 -p=1 -parallel=1 -timeout=30m -v ./tests/integration/... {{.CLI_ARGS}}'
 
   coverage:
-    desc: Run the tests, then report their coverage, as .testcoverage.yml configures, even when the tests fail
+    desc: Run the tests, then report their statement coverage, as .testcoverage.yml configures, and branch coverage, even when the tests fail
     vars:
-      REPORT: '{{.CM}} {{.MISE_EXEC}} go-test-coverage --config=.testcoverage.yml'
+      # Both reports run, and either failing fails.
+      REPORT: |
+        status=0
+        {{.CM}} {{.MISE_EXEC}} go-test-coverage --config=.testcoverage.yml || status=$?
+        {{.BRANCH_REPORT}} || status=$?
+        exit "$status"
     cmds:
       # Passing REPORT keeps it named after this task, as the coverage check.
       - task: _coverage:test
         vars: {REPORT: '{{.REPORT}}'}
       - '{{.REPORT}}'
+
+  coverage:branch:
+    desc: Report the branch coverage of the profile task test wrote, failing below its threshold
+    cmds:
+      - '{{.BRANCH_REPORT}}'
 
   _coverage:test:
     internal: true

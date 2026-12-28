@@ -26,6 +26,10 @@ var binary, ghStubDir, repoRoot, coverDir string
 // coverage.
 const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
 
+// toolExecVar gives the -toolexec of the build for coverage, which
+// tools/branchcover is, to count conditions too.
+const toolExecVar = "CHECKMUXER_SPEC_TOOLEXEC"
+
 var sourcesRead sync.Once
 
 // Build builds checkmuxer into a temporary directory, for TestMain, and
@@ -67,7 +71,7 @@ func buildCheckmuxer() error {
 	// minutes in CI.
 	args := []string{"build", "-o", binary}
 	if coverDir != "" {
-		args = append(args, "-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./...")
+		args = append(args, "-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./...", "-toolexec="+os.Getenv(toolExecVar))
 	}
 
 	return goBuild(append(args, ".")...)

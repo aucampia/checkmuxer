@@ -1,0 +1,63 @@
+package fixture
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFixture(t *testing.T) {
+	ifNoElse(true)
+	ifNoElse(false)
+	ifNoElse(false)
+
+	for _, n := range []int{1, 1, 3, 4, 5} {
+		ifElse(n)
+	}
+
+	empty(true)
+
+	conditions(false, 1)
+	conditions(true, 3)
+	conditions(true, 2)
+
+	named(true, false)
+	named(false, true)
+	nested([]bool{true, false})
+
+	switches(1, "")
+	switches(1, nil)
+	switches(2, nil)
+	switches(4, nil)
+
+	ch := make(chan int, 1)
+	ch <- 1
+	selects(ch)
+	<-ch
+	selects(ch)
+
+	loops(3)
+	loops(0)
+
+	_ = debug
+	generated(true, true)
+
+	// A panic or runtime.Caller names the original file and line.
+	file, line := caller(true)
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile("fixture.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := 1 + strings.Count(strings.Split(string(data), "\tif a && !(!a)")[0], "\n")
+	if file != filepath.Join(wd, "fixture.go") || line != want {
+		t.Errorf("the caller is %s:%d, want fixture.go:%d", file, line, want)
+	}
+}

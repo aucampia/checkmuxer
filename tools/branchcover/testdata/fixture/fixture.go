@@ -1,0 +1,119 @@
+// Package fixture has a branch of every kind. A want comment lists the
+// branches that start on its line, with the counts the test's calls give.
+package fixture
+
+import "runtime"
+
+type flag bool
+
+// A constant can't be wrapped.
+const debug = true && !false
+
+func ifNoElse(a bool) int {
+	n := 0
+	if a { // want: if-true=1 if-false=2 cond-true=1 cond-false=2
+		n++
+	}
+
+	return n
+}
+
+func ifElse(n int) int {
+	if n == 1 { // want: if-true=2 if-false=3 cond-true=2 cond-false=3
+		return 1
+	} else if n == 2 { // want: if-true=0 if-false=3 cond-true=0 cond-false=3
+		return 2
+	} else {
+		return 3
+	}
+}
+
+func empty(a bool) {
+	if a { // want: if-true=1 if-false=0 cond-true=1 cond-false=0
+	}
+}
+
+func conditions(a flag, b int) bool {
+	if a && b > 2 { // want: if-true=1 if-false=2 cond-true=2 cond-false=1 cond-true=1 cond-false=1
+		return true
+	}
+
+	return !(b == 0 || // want: cond-true=0 cond-false=2
+		b == 1) // want: cond-true=1 cond-false=1
+}
+
+func named(a, b flag) flag { return a && !b } // want: cond-true=1 cond-false=1 cond-true=0 cond-false=1
+
+func nested(xs []bool) bool {
+	return first(xs, true && xs[0]) && !xs[1] // want: cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0 cond-true=0 cond-false=1
+}
+
+func first(_ []bool, v bool) bool { return v }
+
+func switches(n int, v any) {
+	switch n { // want: implicit-default=1
+	case 1: // want: case=2
+		// Only a comment.
+	case 2, 3: // want: case=1
+
+		// A comment first.
+		n++
+	}
+
+	switch { // want: implicit-default=2
+	case n == 1: // want: case=2 cond-true=2 cond-false=2
+	}
+
+	switch n {
+	case 1: // want: case=2
+	default: // want: case=2
+	}
+
+	switch n {
+	case 1: // want: case=2
+		fallthrough
+	case 9: // want: case=2
+		n++
+	}
+
+	switch v.(type) { // want: implicit-default=3
+	case string: // want: case=1
+	}
+}
+
+func selects(ch chan int) {
+	select {
+	case <-ch: // want: case=1
+	default: // want: case=1
+	}
+
+	select {
+	case ch <- 1: // want: case=2
+	}
+}
+
+func loops(n int) {
+	for range n { // want: loop-entered=3
+		func() {}()
+	}
+
+	for i := 0; i < 0; i++ { // want: loop-entered=0 cond-true=0 cond-false=2
+		n++
+	}
+}
+
+func never(a bool) {
+	if a { // want: if-true=0 if-false=0 cond-true=0 cond-false=0
+		return
+	}
+
+	switch { // want: implicit-default=0
+	case !a: // want: case=0 cond-true=0 cond-false=0
+	}
+}
+
+func caller(a bool) (string, int) {
+	if a && !(!a) { _, file, line, _ := runtime.Caller(0); return file, line } // want: if-true=1 if-false=0 cond-true=1 cond-false=0 cond-true=1 cond-false=0
+
+	return "", 0
+}

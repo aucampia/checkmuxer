@@ -27,9 +27,11 @@ code scanning, and closes out the checks a cancelled job leaves behind.
 
 - `task fix` — Auto-fix formatting and linting
 - `task check` — Run all static checks
-- `task test` — Run all tests, writing a coverage profile
-- `task coverage` — Run all tests, then report their coverage, even when
-  they fail
+- `task test` — Run all tests, writing coverage profiles
+- `task coverage` — Run all tests, then report their statement and branch
+  coverage, even when they fail
+- `task coverage:branch` — Report the branch coverage of the last
+  `task test`, with every branch never taken
 - `task validate` — Run everything but the examples: `check`, then
   `coverage`
 - `task examples` — Run every example whose tools are installed, writing

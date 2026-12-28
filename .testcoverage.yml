@@ -10,3 +10,5 @@ exclude:
     - ^internal/githubfake/
     - ^internal/speccover/
     - ^tests/
+    # The branch coverage tool, a development tool checkmuxer doesn't ship.
+    - ^tools/branchcover/

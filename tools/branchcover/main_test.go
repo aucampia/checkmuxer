@@ -1,0 +1,220 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const fixture = "testdata/fixture"
+
+func command(t *testing.T, dir, name string, args ...string) {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), name, args...)
+	cmd.Dir = dir
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+}
+
+// buildTool builds branchcover, as task test does.
+func buildTool(t *testing.T) string {
+	t.Helper()
+
+	tool := filepath.Join(t.TempDir(), "branch cover")
+	command(t, ".", "go", "build", "-o", tool, ".")
+
+	return tool
+}
+
+// runFixture runs the fixture's tests under real go test and cover, with
+// extra arguments, and returns the profile they wrote.
+func runFixture(t *testing.T, args ...string) string {
+	t.Helper()
+
+	data := t.TempDir()
+	profile := filepath.Join(t.TempDir(), "cover.out")
+
+	command(t, fixture, "go", slices.Concat(
+		[]string{"test", "-count=1", "-cover", "-covermode=atomic"}, args, []string{".", "-args", "-test.gocoverdir=" + data})...)
+	command(t, fixture, "go", "tool", "covdata", "textfmt", "-i="+data, "-o="+profile)
+
+	return profile
+}
+
+func toolExecFlag(tool string) string { return fmt.Sprintf("-toolexec='%s' toolexec", tool) }
+
+// wantBranches reads the fixture's want comments, as line: kind=count.
+func wantBranches(t *testing.T) []string {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(fixture, "fixture.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var want []string
+
+	for i, line := range strings.Split(string(data), "\n") {
+		if _, list, ok := strings.Cut(line, "// want: "); ok {
+			for b := range strings.FieldsSeq(list) {
+				want = append(want, fmt.Sprintf("%d: %s", i+1, b))
+			}
+		}
+	}
+
+	return want
+}
+
+// TestEveryBranchKind checks what cover and the go command do, as much as
+// branchcover: that a Go release changes neither how cover is run nor where
+// its blocks start and end.
+func TestEveryBranchKind(t *testing.T) {
+	branches, err := measure(fixture, runFixture(t, toolExecFlag(buildTool(t))), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+
+	for _, b := range branches {
+		if b.file != "fixture.go" {
+			t.Errorf("unexpected branch in %s", b.file)
+		}
+
+		got = append(got, fmt.Sprintf("%d: %s=%d", b.line, b.kind, b.count))
+	}
+
+	want := wantBranches(t)
+
+	slices.Sort(got)
+	slices.Sort(want)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+	}
+}
+
+func TestStripGivesThePlainProfile(t *testing.T) {
+	stripped, plain := runFixture(t, toolExecFlag(buildTool(t))), runFixture(t)
+	if err := strip(fixture, []string{stripped}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, want := sortedLines(t, stripped), sortedLines(t, plain)
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+	}
+}
+
+func sortedLines(t *testing.T, path string) []string {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return slices.Sorted(strings.Lines(string(data)))
+}
+
+func TestAPlainBuildIsRefused(t *testing.T) {
+	if _, err := measure(fixture, runFixture(t), nil); err == nil {
+		t.Error("a profile of a build without toolexec was measured")
+	}
+}
+
+func TestToolFailureKeepsItsExitCode(t *testing.T) {
+	err := toolexec(context.Background(), []string{"sh", "-c", "exit 3"})
+	if exit, ok := errors.AsType[exitError](err); !ok || exit.code != 3 {
+		t.Errorf("got %v, want exit status 3", err)
+	}
+}
+
+// module writes a module whose one package has an if that was only true, and
+// a profile of it.
+func module(t *testing.T) (root, profile string) {
+	t.Helper()
+
+	root = t.TempDir()
+	source := "package p\n\nfunc f(a bool) {\n\tif a {\n\t\treturn\n\t}\n}\n"
+
+	files := map[string]string{
+		"go.mod":     "module example.com/m\n",
+		"p/p.go":     source,
+		"q/q.go":     source,
+		"config.yml": "threshold:\n  total: 80\nexclude:\n  paths:\n    - ^q/\n",
+	}
+
+	files["profile"] = "mode: atomic\n"
+	for _, name := range []string{"p/p.go", "q/q.go"} {
+		// The if's block, as wide as the wrapped condition makes it, its body's, and the helpers' for true and false.
+		files["profile"] += strings.ReplaceAll("F:4.2,4.90 1 2\nF:5.3,5.9 1 2\nF:8.1,8.2 1 2\nF:9.1,9.2 1 0\n", "F", "example.com/m/"+name)
+	}
+
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return root, filepath.Join(root, "profile")
+}
+
+func TestReport(t *testing.T) {
+	root, profile := module(t)
+	config, summaryPath := filepath.Join(root, "config.yml"), filepath.Join(root, "summary.json")
+
+	var out bytes.Buffer
+	if err := report(root, []string{"--profile", profile, "--config", config, "--threshold", "50", "--summary-json", summaryPath}, &out); err != nil {
+		t.Fatal(err)
+	}
+
+	// q is excluded.
+	want := `p/p.go:4: if-false never taken
+p/p.go:4: cond-false (a) never taken
+ 50.0% (2/4) p
+Total branch coverage: 50.0% (2/4)
+`
+	if out.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", &out, want)
+	}
+
+	data, err := os.ReadFile(summaryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got summary
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if (got != summary{Covered: 2, Total: 4, Percent: 50}) {
+		t.Errorf("summary: %+v", got)
+	}
+
+	if err := report(root, []string{"--profile", profile, "--config", config, "--threshold", "50.1"}, &out); err == nil {
+		t.Error("passed below the threshold")
+	}
+
+	if err := report(root, []string{"--profile", profile, "--config", filepath.Join(root, "none.yml")}, &out); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a config that isn't there: %v", err)
+	}
+}
