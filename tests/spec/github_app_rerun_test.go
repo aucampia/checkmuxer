@@ -196,3 +196,26 @@ func TestGitHubAppKeyRotateSaysHowToLeaveOutAHolderItCantWrite(t *testing.T) {
 	w.Fake.DeleteRepoVariable(spec.UserSite, spec.VarFingerprint)
 	wantExit(t, w.App(t, args...), 0)
 }
+
+// A holder whose fingerprint variable a failed install deleted still counts,
+// so its key isn't called orphaned.
+func TestGitHubAppDoesntOrphanAKeyARecordedHolderMayStillHave(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	fp := spec.Fingerprint(t, w.Keys[0])
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", "",
+		spec.KeyRecord{FP: fp, Holders: []string{spec.UserRepo, spec.UserSite}}))
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "all")
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.DeleteRepoVariable(spec.UserSite, spec.VarFingerprint)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--no-browser", "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "so it isn't called orphaned")
+
+	res = w.App(t, "key", "forget", "--owner", spec.AppUser, "--key", fp, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, spec.UserSite)
+}

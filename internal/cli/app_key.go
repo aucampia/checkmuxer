@@ -191,6 +191,11 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 			return fmt.Errorf("the key %s is still held by %s", c.Key, joinNames(holders))
 		}
 
+		if unnamed := scan.unnamed(app, c.Key); len(unnamed) > 0 {
+			return fmt.Errorf("the App record says %s holds the key %s, and no %s there says otherwise; run install there again first",
+				joinNames(unnamed), c.Key, varFingerprint)
+		}
+
 		if len(scan.unreadable) > 0 {
 			return fmt.Errorf("can't read %s, which may hold the key %s", scan.reasons(scan.unreadable), c.Key)
 		}
@@ -566,6 +571,11 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 	}
 
 	r.keep = slices.Clone(failed)
+
+	for _, h := range r.scan.unnamed(r.app, r.old) {
+		s.warnf("the App record says %s holds the key %s, but it has no %s, so it isn't given the new key; check it before deleting the old one",
+			h, r.old, varFingerprint)
+	}
 
 	for _, h := range r.scan.unreadable {
 		s.warnf("can't read %s, which may hold the key %s; it keeps it", r.scan.reasons([]string{h}), r.old)

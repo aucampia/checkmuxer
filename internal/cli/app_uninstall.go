@@ -406,6 +406,13 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 		return
 	}
 
+	if unnamed := slices.DeleteFunc(scan.unnamed(app, fingerprint), func(h string) bool { return strings.EqualFold(h, holder) }); len(unnamed) > 0 {
+		s.warnf("the App record says %s holds the key %s, and no %s there says otherwise, so it isn't called orphaned",
+			joinNames(unnamed), fingerprint, varFingerprint)
+
+		return
+	}
+
 	unreadable := slices.DeleteFunc(slices.Clone(scan.unreadable), func(h string) bool { return strings.EqualFold(h, holder) })
 	if len(unreadable) > 0 {
 		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", scan.reasons(unreadable), fingerprint)

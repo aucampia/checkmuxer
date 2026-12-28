@@ -493,6 +493,28 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 	return out
 }
 
+// unnamed lists those the App record says hold fingerprint, whose variables
+// name the app but no key, as after setting a secret failed once the variable
+// naming its key was deleted.
+func (h *holderScan) unnamed(app *ghapp.App, fingerprint string) []string {
+	k := app.Key(fingerprint)
+	if k == nil {
+		return nil
+	}
+
+	var out []string
+
+	for holder, vars := range h.vars {
+		if vars[varFingerprint] == "" && holds(app, fingerprint, holder) {
+			out = append(out, holder)
+		}
+	}
+
+	slices.SortFunc(out, holderOrder)
+
+	return out
+}
+
 // fingerprints lists every fingerprint the variables name.
 func (h *holderScan) fingerprints() []string {
 	var out []string
