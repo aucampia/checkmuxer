@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -143,6 +142,7 @@ func TestAppKeyListSaysWhoMayHoldAKey(t *testing.T) {
 				t.Helper()
 				storeApp(t, w, spec.AppUser, "none", "", spec.KeyRecord{FP: fp0(t, w), Holders: []string{spec.UserSite}})
 				rateLimit(w, http.MethodGet, "/repos/"+spec.UserSite+"/actions/secrets/")
+				t.Cleanup(func() { wantHolders(t, w, fp0(t, w), spec.UserSite) })
 
 				return nil
 			},
@@ -154,6 +154,7 @@ func TestAppKeyListSaysWhoMayHoldAKey(t *testing.T) {
 				t.Helper()
 				w.UserAppFileStore(t)
 				rateLimit(w, http.MethodGet, "/repos/"+spec.UserSite+"/actions/variables")
+				t.Cleanup(func() { wantHolders(t, w, fp0(t, w)) })
 
 				return nil
 			},
@@ -226,6 +227,7 @@ func TestAppKeyForgetRefuses(t *testing.T) {
 			setup: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
 				w.UserAppFileStore(t)
+				t.Cleanup(func() { wantHolders(t, w, spec.Fingerprint(t, w.Keys[0])) })
 
 				return forget(t, w)
 			},
@@ -501,6 +503,19 @@ func TestAppKeyRotateThatNotEveryHolderTakes(t *testing.T) {
 				"says " + spec.UserRepo + " holds the key", "so it isn't given the new key",
 				"can't read " + spec.UserSite, "it keeps it", "so it isn't orphaned",
 			},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				if sec, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); sec != w.Keys[0].KeyPEM {
+					t.Error("the holder with no fingerprint was given the new key")
+				}
+
+				if stored, err := os.ReadFile(w.Record(t)[0].KeyFile); err != nil || string(stored) != w.Keys[2].KeyPEM {
+					t.Errorf("the key store doesn't hold the new key: %v", err)
+				}
+
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[0]), spec.UserRepo, spec.UserSite)
+			},
 		},
 		{
 			name: "a dry run with no key file",
@@ -594,6 +609,10 @@ func TestAppKeyRotateAgainAfterForgettingTheOldKey(t *testing.T) {
 
 			wantHolders(t, w, fp2, spec.UserRepo)
 
+			if keys := w.Record(t)[0].Keys; len(keys) != 1 {
+				t.Errorf("the old key is still recorded: %+v", keys)
+			}
+
 			if keyFile != "" {
 				if _, err := os.Stat(keyFile); err != nil {
 					t.Errorf("the stored key: %v", err)
@@ -650,14 +669,7 @@ func TestAppKeyRotateStoppedNamesTheCommandToFinishIt(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "Finish rotating the key with", "--key-file ", "--forget-key")
 
-	named := regexp.MustCompile(`--key-file (\S+)`).FindStringSubmatch(res.Stderr)
-	if named == nil {
-		t.Fatalf("no key file named:\n%s", res.Stderr)
-	}
-
-	if _, err := os.Stat(strings.Trim(named[1], "'`")); err != nil {
-		t.Errorf("the key file named: %v", err)
-	}
+	wantNamedKeyFile(t, res.Stderr)
 }
 
 // A run after one that stopped part way through adding an organization's

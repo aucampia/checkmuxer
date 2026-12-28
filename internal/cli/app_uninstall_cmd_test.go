@@ -174,8 +174,8 @@ func TestAppUninstallRepoFromTheOrganization(t *testing.T) {
 		{name: "variables unreadable", setup: spoiled("/orgs/"+spec.AppOrg+"/actions/variables/"+spec.VarSlug, 0), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
 		{name: "secret's repositories unreadable", setup: spoiled(secret+"/repositories", 0), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
 		{name: "a variable's repositories unreadable", setup: spoiled("/orgs/"+spec.AppOrg+"/actions/variables/"+spec.VarSlug+"/repositories", 0), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
-		{name: "visible to all", setup: store("all"), args: apply, stderr: stays},
-		{name: "visible to private repositories", setup: store("private"), args: apply, stderr: stays},
+		{name: "visible to all", setup: store("all"), args: apply, stderr: stays, unchanged: true},
+		{name: "visible to private repositories", setup: store("private"), args: apply, stderr: stays, unchanged: true},
 		{
 			name: "visible to private repositories, from a public one", setup: store("private"),
 			args: uninstall("--repo", spec.OrgSite, "--apply"), stdout: []string{spec.OrgSite + " holds no credentials"}, lacks: stays,
@@ -189,7 +189,7 @@ func TestAppUninstallRepoFromTheOrganization(t *testing.T) {
 
 				return nil
 			},
-			args: apply, stdout: []string{spec.OrgRepo + " holds no credentials"}, unchanged: true,
+			args: apply, unchanged: true,
 		},
 		{name: "not installed", setup: store("selected"), args: apply, stdout: []string{"The app " + spec.OrgAppSlug + " isn't installed in " + spec.AppOrg}, check: func(t *testing.T, w *spec.AppWorld) {
 			t.Helper()
@@ -250,6 +250,24 @@ func TestAppUninstallOrg(t *testing.T) {
 		}
 	}
 
+	// removed checks that the organization's credentials are gone, and the
+	// app's installation with them.
+	removed := func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+
+		if _, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); ok {
+			t.Error("the organization still has the secret")
+		}
+
+		if v, ok := w.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); ok {
+			t.Errorf("the organization still has the slug variable %q", v.Value)
+		}
+
+		if in := w.Fake.Installations(); len(in) != 0 {
+			t.Errorf("installations = %v", in)
+		}
+	}
+
 	runCmdCases(t, []cmdCase{
 		{
 			name: "without admin:org",
@@ -266,11 +284,11 @@ func TestAppUninstallOrg(t *testing.T) {
 		{name: "installation unreadable", setup: file(fail("/orgs/"+spec.AppOrg+"/installation", 0)), args: apply, exit: 1, stderr: []string{"broken read"}, unchanged: true},
 		{
 			name: "not installed, with the key at hand", setup: file(func(*testing.T, *spec.AppWorld) {}), args: apply,
-			stdout: []string{"The app " + spec.OrgAppSlug + " isn't installed in " + spec.AppOrg},
+			stdout: []string{"The app " + spec.OrgAppSlug + " isn't installed in " + spec.AppOrg}, check: removed,
 		},
 		{
 			name: "repositories that can't be listed, with the key kept", setup: file(fail("/orgs/"+spec.AppOrg+"/repos", 0)), args: apply,
-			stderr: []string{"can't look for repositories that keep credentials of their own"},
+			stderr: []string{"can't look for repositories that keep credentials of their own"}, check: removed,
 		},
 		{
 			name:  "repositories that can't be listed, with a key to settle",
@@ -294,6 +312,14 @@ func TestAppUninstallOrg(t *testing.T) {
 			}),
 			args:   apply,
 			stdout: []string{"keep credentials of their own", "uninstall --repo " + spec.OrgRepo + " --apply", "uninstall --repo " + spec.OrgSite + " --apply"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				removed(t, w)
+
+				if _, ok := w.Fake.RepoSecret(spec.OrgRepo, spec.SecretKey); !ok || len(w.Fake.RepoVariables(spec.OrgRepo)) == 0 {
+					t.Error("the repository lost its own credentials")
+				}
+			},
 		},
 		{
 			name: "one that can't be read",
@@ -302,7 +328,7 @@ func TestAppUninstallOrg(t *testing.T) {
 				installed(t, w)
 				w.Unreadable(spec.OrgSite)
 			}),
-			args: apply, stderr: []string{"can't read " + spec.OrgSite, "which may keep credentials of the app"},
+			args: apply, stderr: []string{"can't read " + spec.OrgSite, "which may keep credentials of the app"}, check: removed,
 			lacks: []string{"keep credentials of their own"},
 		},
 		{
@@ -321,7 +347,7 @@ func TestAppUninstallOrg(t *testing.T) {
 		{
 			name:  "of an app deleted on GitHub",
 			setup: file(func(_ *testing.T, w *spec.AppWorld) { w.Fake.DeleteApp(spec.OrgAppID) }),
-			args:  apply, stdout: []string{"is already gone on GitHub"},
+			args:  apply, stdout: []string{"is already gone on GitHub"}, check: removed,
 		},
 		{
 			name: "nothing to take away", args: apply,

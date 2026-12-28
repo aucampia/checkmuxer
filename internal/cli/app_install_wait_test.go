@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -42,6 +43,30 @@ func runWithKey(t *testing.T, w *spec.AppWorld, slug string, key spec.App, args 
 	return proc.Wait()
 }
 
+// wantNamedKeyFile checks that the key file the command to finish with names
+// is there.
+func wantNamedKeyFile(t *testing.T, stderr string) {
+	t.Helper()
+
+	named := regexp.MustCompile(`--key-file (\S+)`).FindStringSubmatch(stderr)
+	if named == nil {
+		t.Fatalf("no key file named:\n%s", stderr)
+	}
+
+	if _, err := os.Stat(strings.Trim(named[1], "'`")); err != nil {
+		t.Errorf("the key file named: %v", err)
+	}
+}
+
+// wantNoDownload checks that the downloaded key is gone from the downloads.
+func wantNoDownload(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+
+	if left, err := filepath.Glob(filepath.Join(w.Downloads(), "*.pem")); err != nil || len(left) != 0 {
+		t.Errorf("downloads left: %v, %v", left, err)
+	}
+}
+
 func failChange(w *spec.AppWorld, method, prefix string, after int) {
 	w.Fake.Fail(githubfake.Failure{
 		Method: method, PathPrefix: prefix, After: after, Times: 100, Status: http.StatusInternalServerError, Body: "broken change",
@@ -76,6 +101,9 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 				if fp, _ := w.Fake.RepoVariable(spec.UserRepo, spec.VarFingerprint); fp != spec.Fingerprint(t, w.Keys[2]) {
 					t.Errorf("the fingerprint variable = %q", fp)
 				}
+
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[2]), spec.UserRepo)
+				wantNoDownload(t, w)
 			},
 		},
 		{
@@ -88,6 +116,10 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 			},
 			exit:   1,
 			stderr: []string{"finish with `", "install --repo " + spec.UserRepo + " --key-file ", "broken change"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[2]), spec.UserRepo)
+			},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,6 +135,10 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 
 			if tt.check != nil {
 				tt.check(t, w)
+			}
+
+			if tt.exit != 0 {
+				wantNamedKeyFile(t, res.Stderr)
 			}
 		})
 	}
@@ -209,6 +245,15 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 				failChange(w, http.MethodDelete, varPath+"/"+spec.VarFingerprint, 0)
 			},
 			stderr: []string{"broken change"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				for _, r := range w.Changes() {
+					if r.Method != http.MethodDelete {
+						t.Errorf("changed GitHub after the failed delete: %s %s", r.Method, r.Path)
+					}
+				}
+			},
 		},
 		{
 			name: "no secret after the stale fingerprint went", args: []string{"--force"}, exit: 1,
@@ -224,6 +269,8 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 				if v, ok := w.Fake.OrgVariable(spec.AppOrg, spec.VarFingerprint); ok {
 					t.Errorf("the fingerprint variable is still %q", v.Value)
 				}
+
+				wantHolders(t, w, "SHA256:old", spec.AppOrg)
 			},
 		},
 		{
@@ -235,6 +282,10 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 				failChange(w, http.MethodPost, varPath, 0)
 			},
 			stderr: []string{"secret holds the key", "run this again", "broken change"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[1]), spec.AppOrg)
+			},
 		},
 		{
 			name: "installed on selected repositories",
@@ -323,6 +374,15 @@ func TestAppInstallOrgWithANewKey(t *testing.T) {
 			res := runWithKey(t, w, spec.OrgAppSlug, w.Keys[3], "install", "--org", spec.AppOrg, "--key-source", "new", "--apply", "--no-browser")
 			wantExit(t, res, tt.exit)
 			wantContains(t, "stderr", res.Stderr, tt.stderr...)
+
+			switch tt.name {
+			case "set":
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[3]), spec.AppOrg)
+				wantNoDownload(t, w)
+			case "no variables":
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[3]), spec.AppOrg)
+				wantNamedKeyFile(t, res.Stderr)
+			}
 
 			sec, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
 			if ok == (tt.name == "no secret") || ok && sec.Value != w.Keys[3].KeyPEM {
