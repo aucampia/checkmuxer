@@ -229,6 +229,26 @@ func TestGitHubAppUninstallSaysADeletedAppIsGone(t *testing.T) {
 	wantLacks(t, "stdout", res.Stdout, "remove "+spec.UserRepo+" from it there")
 }
 
+func TestGitHubAppUninstallDoesNotSendToTheKeysOfADeletedApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantLacks(t, "stderr", res.Stderr, "still signs as the app")
+	wantLacks(t, "stdout", res.Stdout, "key_pairs", "key forget")
+
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == spec.Fingerprint(t, w.Keys[2]) {
+			t.Errorf("the record still holds the deleted app's key: %+v", k)
+		}
+	}
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {

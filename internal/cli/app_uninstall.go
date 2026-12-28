@@ -370,6 +370,12 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 		return nil
 	}
 
+	if s.appGone {
+		s.changeRecord("drop the key "+fingerprint+", which went with the app, from the App record", func() { app.DropKey(fingerprint) })
+
+		return nil
+	}
+
 	s.orphan(app, fingerprint, forget)
 
 	return nil
