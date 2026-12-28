@@ -156,7 +156,7 @@ func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
 			// The host came from GH_HOST, and goes in the command all the same.
 			want := "github app create --owner acme --hostname " + spec.AppHost
 			if tt.want != "" {
-				want += " --data-dir " + filepath.Join(w.WorkDir(), tt.want)
+				want += " --data-dir " + spec.ShellWord(filepath.Join(w.WorkDir(), tt.want))
 			}
 
 			wantContains(t, "stderr", res.Stderr, want+"`")
@@ -240,7 +240,7 @@ func TestGitHubAppDataDirGivenBesideABrokenDefault(t *testing.T) {
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", data)
 
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "create --owner acme --hostname "+spec.AppHost+" --data-dir "+data+"`")
+	wantContains(t, "stderr", res.Stderr, "create --owner acme --hostname "+spec.AppHost+" --data-dir "+spec.ShellWord(data)+"`")
 }
 
 // A data directory whose path goes through a file is refused, as the

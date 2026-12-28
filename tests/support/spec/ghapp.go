@@ -205,7 +205,19 @@ func (w *AppWorld) WorkDir() string { return w.workDir }
 // Suggests is how a command the world's commands suggest ends: with the
 // host and data directory, so it acts on the same ones wherever it runs.
 func (w *AppWorld) Suggests() string {
-	return " --hostname " + AppHost + " --data-dir " + w.dataDir
+	return " --hostname " + AppHost + " --data-dir " + ShellWord(w.dataDir)
+}
+
+var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,-]+$`)
+
+// ShellWord is s as a suggested command prints it: bare when a shell takes
+// it as it is, else in single quotes.
+func ShellWord(s string) string {
+	if plainShellWord.MatchString(s) {
+		return s
+	}
+
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // OnSecondHost makes the world's host one gh isn't on by default: gh is
