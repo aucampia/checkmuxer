@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/scanner"
 	"go/token"
@@ -498,9 +499,18 @@ func (w *rewriter) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt) {
 func neverEmpty(e ast.Expr) bool {
 	switch x := ast.Unparen(e).(type) {
 	case *ast.CompositeLit:
+		if array, ok := x.Type.(*ast.ArrayType); ok && len(x.Elts) == 0 {
+			return array.Len != nil && neverEmpty(array.Len)
+		}
+
 		return len(x.Elts) > 0
 	case *ast.BasicLit:
-		return !slices.Contains([]string{"0", `""`, "``"}, x.Value)
+		value := constant.MakeFromLiteral(x.Value, x.Kind, 0)
+		if x.Kind == token.STRING {
+			return constant.StringVal(value) != ""
+		}
+
+		return constant.Sign(value) != 0
 	}
 
 	return false

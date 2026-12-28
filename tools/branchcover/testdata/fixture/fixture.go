@@ -351,6 +351,15 @@ func loops(n int) {
 	for range "ab" { // want: loop-entered=4
 	}
 
+	for range 0x0 { // want: loop-entered=0 loop-skipped=2
+	}
+
+	for range [2]int{} { // want: loop-entered=4
+	}
+
+	for range [0]int{} { // want: loop-entered=0 loop-skipped=2
+	}
+
 	for range 0 { // want: loop-entered=0 loop-skipped=2
 	}
 
