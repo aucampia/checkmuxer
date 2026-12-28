@@ -225,7 +225,9 @@ Every `github app` command takes these, beside `--color`:
   [App record](#the-app-record) and the key files. Without it, it is
   `CHECKMUXER_DATA_DIR`, then `$XDG_DATA_HOME/checkmuxer`, then
   `~/.local/share/checkmuxer`. A relative path is taken from the working
-  directory, and shown as an absolute one. An empty one is refused.
+  directory, and shown as an absolute one. An empty one is refused, and so
+  is one through a link of `/proc` that names a process's own directory,
+  such as `/proc/self/cwd`.
 - **`-v`, `--verbose`**: also shows, on stderr, the `gh` commands and calls
   that only read, with their output, a call as `GET /PATH: STATUS`; never a
   token, so a call signed as the app, or as an installation, is shown

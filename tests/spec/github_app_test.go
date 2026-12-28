@@ -430,9 +430,9 @@ func TestGitHubAppEmptyDataDirIsRefused(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "--data-dir is empty")
 }
 
-// A default data directory that goes through a symlink, or has a "..", is named in the
-// suggested commands, since the link can lead elsewhere from another
-// directory, as /proc/self/cwd does from each.
+// A default data directory that goes through a symlink, or has a "..", is
+// named in the suggested commands, since the link can lead elsewhere from
+// another directory.
 func TestGitHubAppDefaultThroughASymlinkIsNamed(t *testing.T) {
 	t.Parallel()
 
@@ -443,14 +443,9 @@ func TestGitHubAppDefaultThroughASymlinkIsNamed(t *testing.T) {
 	}{
 		{"a symlink", func(work string) string { return filepath.Join(work, "link") }, "target/.local/share/checkmuxer"},
 		{"a .. after a symlink", func(work string) string { return work + "/link/../home" }, "home/.local/share/checkmuxer"},
-		{"the working directory", func(string) string { return "/proc/self/cwd" }, ".local/share/checkmuxer"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
-			if _, err := os.Stat("/proc/self/cwd"); err != nil && tt.name == "the working directory" {
-				t.Skip("no /proc/self/cwd")
-			}
 
 			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
 			work := w.WorkDir()
@@ -501,4 +496,41 @@ func TestGitHubAppRelativeDataDirIgnoresAMisleadingPWD(t *testing.T) {
 
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "--data-dir "+spec.ShellWord(filepath.Join(work, "work", "data"))+"`")
+}
+
+// A data directory through a link of /proc that names a process's own
+// directory is refused, since the directory it leads to changes with the
+// process, and with the mounts it sees.
+func TestGitHubAppDataDirThroughAProcLinkIsRefused(t *testing.T) {
+	t.Parallel()
+
+	if _, err := os.Stat("/proc/self/cwd"); err != nil {
+		t.Skip("no /proc/self/cwd")
+	}
+
+	for _, tt := range []struct {
+		name string
+		env  []string
+		args func(work string) []string
+	}{
+		{"given", nil, func(string) []string { return []string{"--data-dir", "/proc/self/cwd/data"} }},
+		{"through a symlink", nil, func(work string) []string { return []string{"--data-dir", filepath.Join(work, "proc") + "/data"} }},
+		{"the default under HOME", []string{"HOME", "/proc/self/cwd", "XDG_DATA_HOME", ""}, func(string) []string { return nil }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+
+			if err := os.Symlink("/proc/self/cwd", filepath.Join(w.WorkDir(), "proc")); err != nil {
+				t.Fatal(err)
+			}
+
+			w.Env = w.Env.With(tt.env...)
+			res := w.App(t, append([]string{"install", "--repo", spec.OrgRepo}, tt.args(w.WorkDir())...)...)
+
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "a link of /proc")
+		})
+	}
 }
