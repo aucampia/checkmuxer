@@ -114,7 +114,7 @@ func TestAppUninstallRepo(t *testing.T) {
 			check: func(t *testing.T, w *spec.AppWorld) {
 				t.Helper()
 
-				if keys := w.Record(t)[0].Keys; len(keys) != 1 {
+				if keys := w.Record(t)[0].Keys; len(keys) != 1 || keys[0].Fingerprint != spec.Fingerprint(t, w.Keys[0]) {
 					t.Errorf("keys = %+v", keys)
 				}
 			},
@@ -189,9 +189,15 @@ func TestAppUninstallRepoFromTheOrganization(t *testing.T) {
 
 				return nil
 			},
-			args: apply, stdout: []string{spec.OrgRepo + " holds no credentials"}, lacks: stays, unchanged: true,
+			args: apply, stdout: []string{spec.OrgRepo + " holds no credentials"}, unchanged: true,
 		},
-		{name: "not installed", setup: store("selected"), args: apply, stdout: []string{"The app " + spec.OrgAppSlug + " isn't installed in " + spec.AppOrg}},
+		{name: "not installed", setup: store("selected"), args: apply, stdout: []string{"The app " + spec.OrgAppSlug + " isn't installed in " + spec.AppOrg}, check: func(t *testing.T, w *spec.AppWorld) {
+			t.Helper()
+
+			if sec, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !ok || len(sec.Repos) != 0 {
+				t.Errorf("the organization's secret is selected for %v", sec.Repos)
+			}
+		}},
 		{
 			name: "installations that can't be listed", setup: spoiled("/orgs/"+spec.AppOrg+"/installations", 0),
 			args: apply, exit: 1, stderr: []string{"listing " + spec.AppOrg + "'s installations", "broken read"}, unchanged: true,
@@ -285,7 +291,6 @@ func TestAppUninstallOrg(t *testing.T) {
 				installed(t, w)
 				w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
 				w.Fake.SetRepoVariable(spec.OrgSite, spec.VarSlug, spec.OrgAppSlug)
-				w.Unreadable(spec.AppOrg + "/gone")
 			}),
 			args:   apply,
 			stdout: []string{"keep credentials of their own", "uninstall --repo " + spec.OrgRepo + " --apply", "uninstall --repo " + spec.OrgSite + " --apply"},

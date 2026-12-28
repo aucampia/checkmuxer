@@ -56,6 +56,7 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 		setup          func(t *testing.T, w *spec.AppWorld)
 		exit           int
 		stdout, stderr []string
+		check          func(t *testing.T, w *spec.AppWorld)
 	}{
 		{
 			name: "installed already",
@@ -65,6 +66,17 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
 			},
 			stdout: []string{"is installed on " + spec.UserRepo + " already", "from source new"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				if sec, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); sec != w.Keys[2].KeyPEM {
+					t.Error("the secret doesn't hold the new key")
+				}
+
+				if fp, _ := w.Fake.RepoVariable(spec.UserRepo, spec.VarFingerprint); fp != spec.Fingerprint(t, w.Keys[2]) {
+					t.Errorf("the fingerprint variable = %q", fp)
+				}
+			},
 		},
 		{
 			name: "secret set but not its variables",
@@ -88,6 +100,10 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 			wantExit(t, res, tt.exit)
 			wantContains(t, "stdout", res.Stdout, tt.stdout...)
 			wantContains(t, "stderr", res.Stderr, tt.stderr...)
+
+			if tt.check != nil {
+				tt.check(t, w)
+			}
 		})
 	}
 }

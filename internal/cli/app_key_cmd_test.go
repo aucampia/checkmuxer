@@ -114,6 +114,15 @@ func TestAppKeyListSaysWhoMayHoldAKey(t *testing.T) {
 			},
 			args:   append(list, "--verbose"),
 			stderr: []string{spec.AppUser + "/gone isn't there; left out"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+
+				for _, r := range w.Fake.Requests() {
+					if strings.HasPrefix(r.Path, "/repos/"+spec.AppOrg+"/") {
+						t.Errorf("read another owner's holder: %s", r.Path)
+					}
+				}
+			},
 		},
 		{
 			name: "a secret that can't be read",
@@ -450,6 +459,11 @@ func TestAppKeyRotateThatNotEveryHolderTakes(t *testing.T) {
 			setup: held(func(_ *testing.T, w *spec.AppWorld) { failChange(w, http.MethodPut, secretOf(spec.UserSite), 0) }),
 			args:  args, exit: 1,
 			stderr: []string{spec.UserSite + " keeps the old key", "can't be written at all", "not every holder of the key"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[0]), spec.UserSite)
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[2]), spec.UserRepo)
+			},
 		},
 		{
 			name: "a rate limit part way",
@@ -458,11 +472,19 @@ func TestAppKeyRotateThatNotEveryHolderTakes(t *testing.T) {
 				rateLimit(w, http.MethodPut, secretOf(spec.UserRepo))
 			}),
 			args: args, exit: 1, stderr: []string{"no holder took the new key"}, lacks: []string{"can't be written at all"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[0]), spec.UserRepo, spec.UserSite)
+			},
 		},
 		{
 			name:  "a rate limit after one took it",
 			setup: held(func(_ *testing.T, w *spec.AppWorld) { rateLimit(w, http.MethodPut, secretOf(spec.UserRepo)) }),
 			args:  args, exit: 1, stderr: []string{"not every holder of the key"}, lacks: []string{"can't be written at all"},
+			check: func(t *testing.T, w *spec.AppWorld) {
+				t.Helper()
+				wantHolders(t, w, spec.Fingerprint(t, w.Keys[0]), spec.UserRepo, spec.UserSite)
+			},
 		},
 		{
 			name: "one that can't be read, and one with no fingerprint",
@@ -554,7 +576,12 @@ func TestAppKeyRotateAgainAfterForgettingTheOldKey(t *testing.T) {
 
 			w := spec.NewAppWorld(t, spec.WorldOptions{})
 			fp0, fp2 := spec.Fingerprint(t, w.Keys[0]), spec.Fingerprint(t, w.Keys[2])
-			storeApp(t, w, spec.AppUser, store, "", spec.KeyRecord{FP: fp2, Stored: store == "file", Holders: []string{spec.UserRepo}})
+			keyFile := ""
+			if store == "file" {
+				keyFile = w.WriteKey(t, "stored.pem", w.Keys[2])
+			}
+
+			storeApp(t, w, spec.AppUser, store, keyFile, spec.KeyRecord{FP: fp2, Stored: store == "file", Holders: []string{spec.UserRepo}})
 			w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 			newKey := w.WriteKey(t, "new.pem", w.Keys[2])
 
@@ -566,6 +593,12 @@ func TestAppKeyRotateAgainAfterForgettingTheOldKey(t *testing.T) {
 			}
 
 			wantHolders(t, w, fp2, spec.UserRepo)
+
+			if keyFile != "" {
+				if _, err := os.Stat(keyFile); err != nil {
+					t.Errorf("the stored key: %v", err)
+				}
+			}
 		})
 	}
 }
@@ -597,6 +630,11 @@ func TestAppKeyRotateThatCannotDeleteTheKeyFile(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "the rotation is done but for the new key's file")
 	wantLacks(t, "stderr", res.Stderr, "Finish rotating the key with")
+
+	app := w.Record(t)[0]
+	if stored, err := os.ReadFile(app.KeyFile); err != nil || string(stored) != w.Keys[2].KeyPEM {
+		t.Errorf("the key store doesn't hold the new key: %v", err)
+	}
 }
 
 func TestAppKeyRotateStoppedNamesTheCommandToFinishIt(t *testing.T) {

@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -78,16 +79,37 @@ func runCmdCases(t *testing.T, cases []cmdCase) {
 func wantHolders(t *testing.T, w *spec.AppWorld, fp string, holders ...string) {
 	t.Helper()
 
-	var got []string
+	var (
+		got   []string
+		found bool
+	)
 
 	for _, k := range w.Record(t)[0].Keys {
 		if k.Fingerprint == fp {
-			got = k.Holders
+			got, found = k.Holders, true
 		}
+	}
+
+	if !found {
+		t.Errorf("the record has no key %s", fp)
 	}
 
 	if !slices.Equal(got, holders) {
 		t.Errorf("holders of %s = %v, want %v", fp, got, holders)
+	}
+}
+
+// wantOrgCredsSelected checks that AppOrg's secret and slug variable are
+// selected for OrgRepo.
+func wantOrgCredsSelected(t *testing.T, w *spec.AppWorld) {
+	t.Helper()
+
+	if sec, ok := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !ok || !slices.Contains(sec.Repos, 201) {
+		t.Errorf("the organization's secret is selected for %v", sec.Repos)
+	}
+
+	if v, ok := w.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); !ok || !slices.Contains(v.Repos, 201) {
+		t.Errorf("the organization's slug variable is selected for %v", v.Repos)
 	}
 }
 
@@ -243,7 +265,7 @@ func TestAppInstallRepoWithTheOrganizationsKeyStore(t *testing.T) {
 			name: "installed on all repositories", setup: orgStore("all"),
 			args:   installRepo(spec.OrgRepo, "--apply"),
 			stderr: []string{"the installation is on all of " + spec.AppOrg + "'s repositories"},
-			stdout: []string{"is installed on " + spec.OrgRepo + " already", "from source org"},
+			stdout: []string{"is installed on " + spec.OrgRepo + " already", "from source org"}, check: wantOrgCredsSelected,
 		},
 		{
 			name: "installations that can't be listed",
@@ -314,6 +336,8 @@ func TestAppInstallRepoWithTheOrganizationsKeyStore(t *testing.T) {
 				if _, ok := w.Fake.RepoSecret(spec.OrgRepo, spec.SecretKey); ok || len(w.Fake.RepoVariables(spec.OrgRepo)) != 0 {
 					t.Error("the repository still has its own credentials")
 				}
+
+				wantOrgCredsSelected(t, w)
 			},
 		},
 		{
@@ -370,6 +394,14 @@ func TestAppInstallRepoWithItsOwnSecret(t *testing.T) {
 				keys := w.Record(t)[0].Keys
 				if len(keys) != 1 || keys[0].Fingerprint != spec.Fingerprint(t, w.Keys[0]) || len(keys[0].Holders) != 0 {
 					t.Errorf("keys = %+v", keys)
+				}
+
+				if slug, _ := w.Fake.RepoVariable(spec.UserRepo, spec.VarSlug); slug != spec.UserAppSlug {
+					t.Errorf("the slug variable = %q", slug)
+				}
+
+				if sec, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); sec != w.Keys[0].KeyPEM {
+					t.Error("the repository's secret was written over")
 				}
 			},
 		},
@@ -430,7 +462,7 @@ func TestAppInstallRepoChecksTheInstallation(t *testing.T) {
 			},
 			args:   installRepo(spec.UserRepo),
 			stderr: []string{"can't check the installation as the app"},
-			stdout: []string{"Would install the app"}, unchanged: true,
+			stdout: []string{"Would install the app", "would wait for Enter"}, lacks: []string{"checking as the app"}, unchanged: true,
 		},
 		{
 			name: "a key file still on disk when the wait fails",
@@ -439,7 +471,14 @@ func TestAppInstallRepoChecksTheInstallation(t *testing.T) {
 				storeApp(t, w, spec.AppUser, "none", "")
 				failGet(w, installation, http.StatusInternalServerError, 1)
 
-				return []string{"--key-file", w.WriteKey(t, "new.pem", w.Keys[0])}
+				path := w.WriteKey(t, "new.pem", w.Keys[0])
+				t.Cleanup(func() {
+					if _, err := os.Stat(path); err != nil {
+						t.Errorf("the key file: %v", err)
+					}
+				})
+
+				return []string{"--key-file", path}
 			},
 			args: installRepo(spec.UserRepo, "--apply"), exit: 1,
 			stderr: []string{"waiting for the installation", "new.pem) is still on disk"}, unchanged: true,
