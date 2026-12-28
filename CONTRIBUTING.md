@@ -46,7 +46,7 @@ Run `task --list` for every task. The everyday ones:
   `.cache/coverage/`: `cover.out` for the code the tests run themselves,
   `spec.out` for the spec tests' runs of checkmuxer, and `merged.out` for
   both, with the [branch coverage](#branch-coverage) counts. Extra
-  `go test` flags go after `--`, before any packages, as in
+  `go test` arguments go after `--`, as in
   `task test -- -run TestName ./internal/cli`.
 - `task coverage`: run the tests, then report their statement coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as

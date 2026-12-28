@@ -105,34 +105,34 @@ tasks:
       - task: yamlfmt:fix
 
   test:
-    desc: Run the tests, with extra go test flags and then packages after --, writing the coverage profiles coverage reads
+    desc: Run the tests, with extra go test arguments after --, writing the coverage profiles coverage reads
     vars:
-      UNIT_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/unit'
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
       BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
       # go splits it on spaces, but for quoted parts.
       TOOLEXEC: '{{print "\"" .BRANCHCOVER "\" toolexec"}}'
-      # covdata writes an empty file when its tests didn't run. Each
-      # checkmuxer process of the spec tests wrote to a directory of its own,
-      # whose files are linked into SPEC_COVERDIR, which covdata reads, once
-      # nothing writes. merged.out sums both, with the counts of the
-      # conditions toolexec added, which strip takes out of the other two.
+      # covdata writes an empty file when the spec tests didn't run. Each
+      # checkmuxer process wrote to a directory of its own, whose files are
+      # linked into SPEC_COVERDIR, which covdata reads, once nothing writes.
+      # merged.out has the blocks of both, which branchcover sums, with the
+      # counts of the conditions toolexec added, which strip takes out of the
+      # other two.
       PROFILES: |
-        find {{shellQuote .SPEC_COVERDIR}} -mindepth 2 -type f -exec ln -f {} {{shellQuote .SPEC_COVERDIR}}/ \;
-        textfmt() {
-          {{.GO}} tool covdata textfmt -i="$1" -o="$2"
-          [ -s "$2" ] || echo 'mode: atomic' > "$2"
-        }
-        textfmt {{shellQuote .UNIT_COVERDIR}} {{shellQuote (print .COVERAGE_DIR "/cover.out")}}
-        textfmt {{shellQuote .SPEC_COVERDIR}} {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
-        textfmt {{shellQuote (print .UNIT_COVERDIR "," .SPEC_COVERDIR)}} {{shellQuote (print .COVERAGE_DIR "/merged.out")}}
+        cd {{shellQuote .COVERAGE_DIR}}
+        find spec -mindepth 2 -type f -exec ln -f {} spec/ \;
+        {{.GO}} tool covdata textfmt -i=spec -o=spec.out
+        for profile in cover.out spec.out; do
+          [ -s "$profile" ] || echo 'mode: atomic' > "$profile"
+        done
+        { cat cover.out; tail -n +2 spec.out; } > merged.out
+        cd {{shellQuote .ROOT_DIR}}
         {{shellQuote .BRANCHCOVER}} strip {{shellQuote (print .COVERAGE_DIR "/cover.out")}} {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
-      - mkdir -p {{shellQuote .UNIT_COVERDIR}} {{shellQuote .SPEC_COVERDIR}}
+      - mkdir -p {{shellQuote .SPEC_COVERDIR}}
       - '{{.GO}} build -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover'
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
@@ -142,8 +142,7 @@ tasks:
       # run of chosen tests, which another package mustn't stop.
       - '{{if not .CLI_ARGS}}{{.GO}} vet -bools ./...{{end}}'
       # -count=1, as a cached result would leave the spec tests' coverage out.
-      # What follows -args goes to the test binaries, so CLI_ARGS is before it.
-      - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -cover -covermode=atomic -coverpkg=./... -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}} -args -test.gocoverdir={{shellQuote .UNIT_COVERDIR}}'
+      - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}'
       - '{{.PROFILES}}'
 
   test:integration:
