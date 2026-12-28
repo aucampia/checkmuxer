@@ -471,3 +471,34 @@ func TestGitHubAppDefaultThroughASymlinkIsNamed(t *testing.T) {
 		})
 	}
 }
+
+// A relative data directory is taken from the directory the system says the
+// command runs in, not from $PWD, which can name it through a bind mount
+// whose parent is another.
+func TestGitHubAppRelativeDataDirIgnoresAMisleadingPWD(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+	work := w.WorkDir()
+	project := filepath.Join(work, "work", "project")
+	mount := filepath.Join(work, "mnt", "project")
+
+	for _, dir := range []string{project, mount} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	opts := w.Options()
+	if res := spec.Run(t, opts, "unshare", "-Urm", "true"); res.ExitCode != 0 {
+		t.Skip("no user namespace to bind mount in")
+	}
+
+	// It runs in project, and $PWD says it is in the mount of it.
+	res := spec.Run(t, opts,
+		"unshare", "-Urm", "sh", "-c", `mount --bind "$1" "$2" && cd "$1" && m="$2" && shift 2 && exec env PWD="$m" "$@"`, "sh", project, mount,
+		spec.Binary(), "github", "app", "install", "--repo", spec.OrgRepo, "--data-dir", "../data")
+
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "--data-dir "+spec.ShellWord(filepath.Join(work, "work", "data"))+"`")
+}

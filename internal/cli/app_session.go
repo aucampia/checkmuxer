@@ -644,7 +644,10 @@ func physicalPath(dir string) (string, error) {
 	}
 
 	if !filepath.IsAbs(dir) {
-		wd, err := os.Getwd()
+		// The system's directory, not os.Getwd's, which takes $PWD when it
+		// names the same directory, through a bind mount perhaps, whose
+		// parent is another.
+		wd, err := syscall.Getwd()
 		if err != nil {
 			return "", err
 		}
