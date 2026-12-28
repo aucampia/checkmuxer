@@ -72,6 +72,10 @@ func TestKeyStoreKeyring(t *testing.T) {
 		t.Errorf("writing over a key: %v", err)
 	}
 
+	if got, err := s.storedKey(app); err != nil || got.Fingerprint != key.Fingerprint {
+		t.Errorf("the stored key after that = %v, %v", got, err)
+	}
+
 	if err := s.checkStore(reg, "", false); err == nil || !strings.Contains(err.Error(), "pick another key store") {
 		t.Errorf("checking a taken slot: %v", err)
 	}

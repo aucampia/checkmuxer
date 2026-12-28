@@ -151,6 +151,7 @@ func TestAppUninstallOfAnAppKeptByTheOrganizationHasNoKeyAtHand(t *testing.T) {
 	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--no-browser")
 	wantExit(t, res, 0)
 	wantLacks(t, "stderr", res.Stderr, "stored key")
+	wantContains(t, "stdout", res.Stdout, "would open the installation's settings")
 	wantNoAppChanges(t, w)
 }
 

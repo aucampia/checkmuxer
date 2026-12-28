@@ -10,6 +10,8 @@ import (
 	"github.com/aucampia/checkmuxer/internal/github"
 )
 
+// shGH runs script. Errors name the command line too, so scripts spell what
+// they print such that it doesn't hold it.
 func shGH(script string) ghCmd { return ghCmd{args: []string{"sh", "-c", script}} }
 
 func TestGHRunSaysWhyACommandFailed(t *testing.T) {
@@ -24,9 +26,9 @@ func TestGHRunSaysWhyACommandFailed(t *testing.T) {
 	}{
 		{"said nothing", shGH("exit 1"), 0, false, ": failed"},
 		{"not there to run", ghCmd{args: []string{"checkmuxer-no-such-gh"}}, 0, false, "executable file not found"},
-		{"a status", shGH("echo 'Not Found (HTTP 404)' >&2; exit 1"), 404, false, "Not Found"},
-		{"a 403 that isn't a rate limit", shGH("echo 'Forbidden (HTTP 403)' >&2; exit 1"), 403, false, "Forbidden"},
-		{"a 403 rate limit", shGH("echo 'API Rate Limit exceeded (HTTP 403)' >&2; exit 1"), 0, true, "rate limit"},
+		{"a status", shGH("printf 'Not %s (HTTP 404)' Found >&2; exit 1"), 404, false, "Not Found"},
+		{"a 403 that isn't a rate limit", shGH("printf '%sbidden (HTTP 403)' For >&2; exit 1"), 403, false, "Forbidden"},
+		{"a 403 rate limit", shGH("printf 'API Rate %s exceeded (HTTP 403)' Limit >&2; exit 1"), 0, true, "rate limit"},
 		{"a 429", shGH("echo 'slow down (HTTP 429)' >&2; exit 1"), 0, true, "rate limit"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -62,9 +64,9 @@ func TestGHReadTracesWhatItRanAndGot(t *testing.T) {
 	t.Parallel()
 
 	for script, want := range map[string]string{
-		"printf 'a\\nb\\n'":       "  a\n  b",
-		"echo broken >&2; exit 1": "broken",
-		"true":                    "",
+		"printf 'a\\nb\\n'":            "  a\n  b",
+		"printf bro%s ken >&2; exit 1": "broken",
+		"true":                         "",
 	} {
 		ctx, limits := github.NewRateLimits(t.Context())
 
@@ -112,6 +114,10 @@ func TestGHTokenIsReadAgainOnlyOnceRefused(t *testing.T) {
 	first, err := tok.Token(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if again, err := tok.Token(ctx); err != nil || again != first {
+		t.Errorf("asking again = %q, %v; want %q", again, err, first)
 	}
 
 	if other, err := tok.Renew(ctx, "not-the-token"); err != nil || other != first {

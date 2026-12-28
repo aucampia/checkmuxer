@@ -147,18 +147,17 @@ func TestAppFindDryRunOfANewKeyShowsAnUnknownSlug(t *testing.T) {
 	wantNoAppChanges(t, w)
 }
 
-func TestAppFindCompletesAClientIDWithTheKey(t *testing.T) {
+func TestAppFindCompletesAClientIDAloneWithTheKey(t *testing.T) {
 	t.Parallel()
 
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
-	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarID, githubfake.OrgItem{Value: "22", Visibility: "all"})
-	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarSlug, githubfake.OrgItem{Value: spec.OrgAppSlug, Visibility: "all"})
+	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarClientID, githubfake.OrgItem{Value: spec.OrgAppClientID, Visibility: "all"})
 	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-file", w.WriteKey(t, "org.pem", w.Keys[1]), "--apply", "--no-browser")
 	wantExit(t, res, 0)
 
-	if apps := w.Record(t); len(apps) != 1 || apps[0].ClientID != spec.OrgAppClientID {
+	if apps := w.Record(t); len(apps) != 1 || apps[0].ID != spec.OrgAppID || apps[0].Slug != spec.OrgAppSlug {
 		t.Errorf("record = %+v", apps)
 	}
 }

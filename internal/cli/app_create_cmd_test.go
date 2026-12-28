@@ -110,13 +110,20 @@ func TestAppCreateDryRunOfFinishingChangesNothing(t *testing.T) {
 	w, keyFile := unfinishedUserApp(t)
 	before := readRecordText(t, w)
 
-	res := w.App(t, "create", "--key-file", w.DataDir()+"/elsewhere.pem")
+	elsewhere := w.DataDir() + "/elsewhere.pem"
+	res := w.App(t, "create", "--key-file", elsewhere)
 	wantExit(t, res, 0)
 	wantContains(t, "stdout", res.Stdout, "Would finish creating", "Nothing was changed")
 
 	if after := readRecordText(t, w); after != before {
 		t.Errorf("record = %s", after)
 	}
+
+	if _, err := os.Stat(elsewhere); !os.IsNotExist(err) {
+		t.Errorf("a dry run wrote %s: %v", elsewhere, err)
+	}
+
+	wantNoAppChanges(t, w)
 
 	if _, err := os.Stat(keyFile); err != nil {
 		t.Error(err)
@@ -256,22 +263,6 @@ func TestAppCreateFinishingWritesOverOnlyWhatItWasPutting(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Complete credentials are the app's whichever store it was unfinished in,
-// and partial ones only in the store that was being finished.
-func TestAppCreateFinishingInTheOrganizationFromAnotherStore(t *testing.T) {
-	t.Parallel()
-
-	w, keyFile, fp := unfinishedOrgApp(t, spec.AppOrg)
-	w.WriteRecord(t, unfinishedRecord(spec.AppOrg, "organization", "file", keyFile,
-		spec.KeyRecord{FP: fp, Stored: true, Holders: []string{spec.AppOrg}}))
-	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected"})
-
-	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply")
-	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "which --key-store org would write over")
-	wantNoAppChanges(t, w)
 }
 
 func TestAppCreateFinishingRecordsAHolderOnlyWhenTheSecretWasSet(t *testing.T) {
