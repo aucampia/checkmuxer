@@ -26,6 +26,10 @@ jobs:
       # validate runs no examples, so CI doesn't install the JDK and Maven
       # the Maven and Gradle examples need.
       MISE_DISABLE_TOOLS: java,maven
+      # Fails on a mise.lock that doesn't match .mise.toml, such as a Renovate
+      # update whose `mise lock` failed, which would otherwise install what
+      # the lockfile doesn't pin, and automerge.
+      MISE_LOCKED: "1"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

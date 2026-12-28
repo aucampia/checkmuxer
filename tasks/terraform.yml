@@ -23,7 +23,7 @@ tasks:
       - '{{.CM_BEGIN}}'
       - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}{{end}}'
       - '{{.MISE_EXEC}} terraform fmt -check -diff -recursive {{.CM_TEE}}'
-      - '{{.MISE_EXEC}} terraform init -backend=false -input=false {{.CM_TEE}}'
+      - '{{.MISE_EXEC}} terraform init -backend=false -input=false -lockfile=readonly {{.CM_TEE}}'
       - '{{.MISE_EXEC}} terraform validate {{.CM_TEE}}'
 
   terraform:fix:
