@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/aucampia/checkmuxer/internal/speccover"
 )
 
 // DefaultTimeout is how long a command may run before it is killed, so a
@@ -286,6 +288,7 @@ func environ(t *testing.T, opts Options) []string {
 	env := Env{"PATH": strings.Join(path, string(os.PathListSeparator)), homeVar: t.TempDir(), "TMPDIR": t.TempDir()}
 	if coverDir != "" {
 		env["GOCOVERDIR"] = coverDir
+		env[speccover.CoverDirVar] = coverDir
 	}
 
 	maps.Copy(env, opts.Env)

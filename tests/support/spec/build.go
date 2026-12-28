@@ -16,15 +16,13 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+
+	"github.com/aucampia/checkmuxer/internal/speccover"
 )
 
 var binary, ghStubDir, repoRoot, coverDir string
-
-// CoverDirVar names the directory, an absolute path, that a checkmuxer built
-// for coverage writes its coverage data to; unset, it isn't built for
-// coverage.
-const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
 
 var sourcesRead sync.Once
 
@@ -44,34 +42,82 @@ func Build() (func() error, error) {
 	}
 
 	binary = filepath.Join(dir, "checkmuxer")
+	coverDir = os.Getenv(speccover.CoverDirVar)
 
-	// Not with -race even when the tests are: a race-built checkmuxer starts
-	// so slowly that the spec tests, which run it hundreds of times, take
-	// minutes in CI.
-	args := []string{"build", "-o", binary}
-
-	coverDir = os.Getenv(CoverDirVar)
-	if coverDir != "" {
-		args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./...")
-	}
-
-	cmd := exec.CommandContext(context.Background(), "go", append(args, ".")...)
-	cmd.Dir = repoRoot
-
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return nil, errors.Join(fmt.Errorf("go build: %w\n%s", err, output), os.RemoveAll(dir))
+	if err := buildCheckmuxer(); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(dir))
 	}
 
 	ghStubDir = filepath.Join(dir, "ghstub")
 
-	stub := exec.CommandContext(context.Background(), "go", "build", "-o", filepath.Join(ghStubDir, "gh"), "./tests/support/spec/ghstub")
-	stub.Dir = repoRoot
-
-	if output, err := stub.CombinedOutput(); err != nil {
-		return nil, errors.Join(fmt.Errorf("go build the gh stub: %w\n%s", err, output), os.RemoveAll(dir))
+	if err := goBuild("build", "-o", filepath.Join(ghStubDir, "gh"), "./tests/support/spec/ghstub"); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(dir))
 	}
 
-	return func() error { return os.RemoveAll(dir) }, nil
+	return func() error { return errors.Join(gatherCoverage(), os.RemoveAll(dir)) }, nil
+}
+
+// buildCheckmuxer builds checkmuxer as binary, for coverage when coverDir is
+// set, with speccover, so that each run has a GOCOVERDIR of its own.
+func buildCheckmuxer() error {
+	// Not with -race even when the tests are: a race-built checkmuxer starts
+	// so slowly that the spec tests, which run it hundreds of times, take
+	// minutes in CI.
+	args := []string{"build", "-o", binary}
+	if coverDir != "" {
+		args = append(args, "-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./...")
+	}
+
+	return goBuild(append(args, ".")...)
+}
+
+func goBuild(args ...string) error {
+	cmd := exec.CommandContext(context.Background(), "go", args...)
+	cmd.Dir = repoRoot
+
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("go %s: %w\n%s", strings.Join(args, " "), err, output)
+	}
+
+	return nil
+}
+
+// gatherCoverage moves the coverage data of each run's GOCOVERDIR, which
+// speccover made, into coverDir, where go tool covdata reads it. Every run
+// writes the same meta-data file, and its counter files have names of their
+// own. A directory a run that is still going writes to is left there.
+func gatherCoverage() error {
+	if coverDir == "" {
+		return nil
+	}
+
+	runs, err := filepath.Glob(filepath.Join(coverDir, speccover.RunDirPrefix+"*"))
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+
+	for _, run := range runs {
+		files, err := os.ReadDir(run)
+		if err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		for _, f := range files {
+			if err := os.Rename(filepath.Join(run, f.Name()), filepath.Join(coverDir, f.Name())); err != nil {
+				errs = append(errs, err)
+			}
+		}
+
+		if err := os.Remove(run); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // readSources reads the Go sources the binaries are built from, once, from

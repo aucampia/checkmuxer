@@ -8,4 +8,5 @@ exclude:
   paths:
     # Test helpers, which only tests run.
     - ^internal/githubfake/
+    - ^internal/speccover/
     - ^tests/
