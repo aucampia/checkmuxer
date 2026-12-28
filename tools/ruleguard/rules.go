@@ -271,5 +271,5 @@ func hangup(m dsl.Matcher) {
 
 	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`).
 		Where(m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIG(INT|HUP))\b`)).
-		Report(`leave an ignored Ctrl-C or SIGHUP ignored: catch it with internal/signals' Notify, or check signal.Ignored first`)
+		Report(`leave an ignored Ctrl-C or SIGHUP ignored: catch it with internal/signals' Notify`)
 }
