@@ -105,7 +105,7 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 		labels:      map[ast.Stmt]token.Pos{},
 		targets:     gotoTargets(file),
 		entered:     map[ast.Stmt]string{},
-		unsafe:      unsafeName(file),
+		unsafe:      unsafeNames(file),
 	}
 
 	if !ast.IsGenerated(file) {
@@ -150,8 +150,8 @@ type rewriter struct {
 	targets map[ast.Stmt]bool
 	// entered has the label of each statement whose own label a goto names.
 	entered map[ast.Stmt]string
-	// unsafe is the name unsafe is imported under.
-	unsafe string
+	// unsafe are the names unsafe is imported under.
+	unsafe []string
 }
 
 func (w *rewriter) result() *rewritten {
@@ -669,24 +669,26 @@ func (w *rewriter) isSizeof(n *ast.CallExpr) bool {
 		}
 	}
 
-	return pkg == w.unsafe && slices.Contains([]string{"Sizeof", "Alignof", "Offsetof"}, name)
+	return slices.Contains(w.unsafe, pkg) && slices.Contains([]string{"Sizeof", "Alignof", "Offsetof"}, name)
 }
 
-// unsafeName returns the name file imports unsafe under, if it does.
-func unsafeName(file *ast.File) string {
+// unsafeNames returns the names file imports unsafe under.
+func unsafeNames(file *ast.File) []string {
+	var names []string
+
 	for _, spec := range file.Imports {
 		if spec.Path.Value != `"unsafe"` && spec.Path.Value != "`unsafe`" {
 			continue
 		}
 
 		if spec.Name != nil {
-			return spec.Name.Name
+			names = append(names, spec.Name.Name)
+		} else {
+			names = append(names, "unsafe")
 		}
-
-		return "unsafe"
 	}
 
-	return ""
+	return names
 }
 
 // isEvaluated reports whether the source alone shows that Go evaluates e, the

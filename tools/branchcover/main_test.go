@@ -472,7 +472,9 @@ func TestAnotherLineDirectiveFails(t *testing.T) {
 }
 
 func TestUnsafeUnderAnotherName(t *testing.T) {
-	for _, c := range []struct{ name, function string }{{"", "unsafe.Sizeof"}, {"u ", "u.Alignof"}, {". ", "Sizeof"}} {
+	for _, c := range []struct{ name, function string }{
+		{"", "unsafe.Sizeof"}, {"u ", "u.Alignof"}, {". ", "Sizeof"}, {"_ \"unsafe\"; import ", "unsafe.Sizeof"},
+	} {
 		source := fmt.Sprintf("package p\n\nimport %s\"unsafe\"\n\nfunc f(a, b bool) uintptr { return %s(a && b) }\n", c.name, c.function)
 
 		result, err := rewrite("p.go", []byte(source))
