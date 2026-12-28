@@ -417,6 +417,60 @@ func TestAppInstallOrgWithANewKey(t *testing.T) {
 	}
 }
 
+func TestAppInstallNamesTheDownloadedKeyToFinishWith(t *testing.T) {
+	t.Parallel()
+
+	// The stored key's GET /app goes through, and the new key's fails.
+	unchecked := func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		w.UserAppFileStore(t)
+		w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+		failGet(w, "/app", http.StatusInternalServerError, 1)
+	}
+	unrecorded := func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+		failChange(w, http.MethodPost, "/repos/"+spec.UserRepo+"/actions/variables", 0)
+	}
+
+	for _, tt := range []struct {
+		name  string
+		setup func(t *testing.T, w *spec.AppWorld)
+		args  []string
+		want  []string
+	}{
+		{name: "the key can't be checked", setup: unchecked, want: []string{"finish with `", "--key-file "}},
+		{
+			name: "the app is only named by a flag", setup: unrecorded,
+			args: []string{"--app-client-id", spec.UserAppClientID},
+			want: []string{"--key-file ", "--app-client-id " + spec.UserAppClientID},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			tt.setup(t, w)
+
+			args := append(installRepo(spec.UserRepo, "--key-source", "new", "--apply"), tt.args...)
+			res := runWithKey(t, w, spec.UserAppSlug, w.Keys[2], args...)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, tt.want...)
+			wantNamedKeyFile(t, res.Stderr)
+		})
+	}
+}
+
+func TestAppInstallOrgDoesNotNameARefusedKeyToFinishWith(t *testing.T) {
+	t.Parallel()
+
+	w, _ := orgFileApp(t)
+
+	res := runWithKey(t, w, spec.OrgAppSlug, w.Keys[0], "install", "--org", spec.AppOrg, "--key-source", "new", "--apply", "--no-browser")
+	wantExit(t, res, 1)
+	wantLacks(t, "stderr", res.Stderr, "finish with")
+}
+
 func TestAppInstallOrgOnFreeWithRepositoriesThatCannotBeListed(t *testing.T) {
 	t.Parallel()
 

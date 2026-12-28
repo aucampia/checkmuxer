@@ -215,7 +215,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 	if p.source == sourceNew {
 		plan.key = &step{"get a new key", func() error { return s.newKeyIfAsked(p, in) }}
 		plan.failed = func(err error) error {
-			s.finishWithNewKey("install --repo "+full, p.key, in.force)
+			s.finishWithNewKey("install --repo "+full, p.key, in)
 
 			return err
 		}
@@ -240,14 +240,22 @@ func (p *repoPlan) setUpAlready() bool {
 // finishWithNewKey names, after a failure, the command that finishes with
 // the key --key-source new got: run again as it was, the command would get
 // another, and leave this one on disk and on GitHub.
-func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, force bool) {
+func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in installOpts) {
 	if !s.apply || key == nil || key.Path == "" {
 		return
 	}
 
 	args := command + " --key-file " + shellWord(string(key.Path))
-	if force {
+	if in.force {
 		args += " --force"
+	}
+
+	// The record may not have the app yet.
+	switch {
+	case in.ids.AppClientID != "":
+		args += " --app-client-id " + shellWord(in.ids.AppClientID)
+	case in.ids.AppID != 0:
+		args += " --app-id " + strconv.FormatInt(in.ids.AppID, 10)
 	}
 
 	s.warnf("finish with `%s`", s.cmd(args+" --apply"))
@@ -674,6 +682,11 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 	}
 
 	if err := s.verifyKey(p.app, key); err != nil {
+		// One GitHub didn't get to check may still be the app's.
+		if errors.Is(err, errKeyUnchecked) {
+			p.key = key
+		}
+
 		return err
 	}
 
@@ -1231,10 +1244,20 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 			pollKey = key
 
-			return s.verifyKey(app, key)
+			err = s.verifyKey(app, key)
+			if err != nil {
+				if !errors.Is(err, errKeyUnchecked) {
+					// Refused, so not one to finish with.
+					key = nil
+				}
+
+				return err
+			}
+
+			return nil
 		}}
 		plan.failed = func(err error) error {
-			s.finishWithNewKey("install --org "+org, key, in.force)
+			s.finishWithNewKey("install --org "+org, key, in)
 
 			return err
 		}
