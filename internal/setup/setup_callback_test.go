@@ -88,6 +88,7 @@ type registration struct {
 	release     chan struct{}
 	cancel      context.CancelFunc
 	abort       chan context.CancelFunc
+	listener    net.Listener
 	app         setup.App
 	err         error
 	done        chan struct{}
@@ -143,7 +144,10 @@ func startRegistration(t *testing.T) *registration {
 		t.Fatal(err)
 	}
 
-	flow.WrapListener(func(l net.Listener) net.Listener { return &listener{Listener: l, accepted: reg.accepted} })
+	flow.WrapListener(func(l net.Listener) net.Listener {
+		reg.listener = l
+		return &listener{Listener: l, accepted: reg.accepted}
+	})
 
 	go func() {
 		defer close(reg.done)
@@ -292,6 +296,38 @@ func TestTheEndOfWaitsContextLeavesTheConversionRunning(t *testing.T) {
 	reg.cancel()
 
 	// Give Wait the time to see the cancellation before GitHub answers.
+	select {
+	case <-reg.done:
+		t.Fatalf("Wait returned during the conversion: %v", reg.err)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	close(reg.release)
+	reg.wantApp(t)
+
+	if err := await(t, answered, "the open tab's page"); err != nil {
+		t.Errorf("the open tab: %v", err)
+	}
+}
+
+func TestTheLocalServerFailingLeavesTheConversionRunning(t *testing.T) {
+	t.Parallel()
+
+	reg := startRegistration(t)
+	answered := make(chan error, 1)
+
+	go func() {
+		_, err := fetch(t.Context(), reg.callback)
+		answered <- err
+	}()
+
+	await(t, reg.converting, "the conversion")
+
+	if err := reg.listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Give Wait the time to see the server fail before GitHub answers.
 	select {
 	case <-reg.done:
 		t.Fatalf("Wait returned during the conversion: %v", reg.err)

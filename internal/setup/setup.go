@@ -221,7 +221,9 @@ func (f *Flow) Wait(ctx context.Context) (App, error) {
 	case <-done:
 		return app, appErr
 	case err := <-serveErr:
-		return App{}, err
+		exchange.Do(func() { appErr = err })
+
+		return app, appErr
 	case <-ctx.Done():
 		// Waits for an exchange under way, or else keeps one from starting.
 		exchange.Do(func() { appErr = fmt.Errorf("waiting for GitHub: %w", ctx.Err()) })

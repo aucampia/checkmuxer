@@ -540,9 +540,9 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 var registrationSteps = []string{"register the app", "store its key", "record the app"}
 
 // storeKey puts the new app's key in its store and records the app. When
-// storing fails, or is interrupted, the key goes to the default file path
-// rather than being lost, the app is recorded with store file, and it
-// stops.
+// storing fails, or an interrupt comes with store org, the key goes to the
+// default file path rather than being lost, the app is recorded with store
+// file, and it stops.
 func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key, rec *appRecord) error {
 	err := s.putInStore(reg, app, key)
 
