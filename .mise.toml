@@ -10,7 +10,7 @@ golangci-lint = "2.16.0"
 "github:plumber-cd/terraform-backend-git" = "0.1.12"
 terraform = "1.17.3"
 task = "3.55.0"
-prek = "0.6.1"
+prek = "0.6.2"
 uv = "0.13.14"
 # The npm example, and the spec tests of what checkmuxer relies on from npm,
 # run npm.
