@@ -5,6 +5,7 @@ package cases
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
@@ -195,6 +196,8 @@ type session struct{}
 
 func (session) saveRecordOfChanges(*ghapp.LockedRecord) error { return nil }
 func (session) saveRecord(*ghapp.LockedRecord) error          { return nil }
+func (session) sayf(string, ...any)                           {}
+func (session) warnf(string, ...any)                          {}
 
 func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
 	_ = s.saveRecordOfChanges(rec) // want `only an app GitHub registered is saved after a rate limit`
@@ -204,4 +207,15 @@ func saveAfterARateLimit(s session, rec *ghapp.LockedRecord) {
 func processAlive(pid int) {
 	_ = syscall.Kill(pid, 0) == nil // want `kill\(pid, 0\) also finds a zombie`
 	_ = syscall.Kill(pid, syscall.SIGTERM)
+}
+
+func cutOffMessage(s session, name string) {
+	_ = errors.New("give --force to")                       // want `the message stops mid-sentence`
+	_ = fmt.Errorf("%s has a key; give --force to ", name)  // want `the message stops mid-sentence`
+	_ = fmt.Errorf("%s has a key, "+"which shadows the", s) // want `the message stops mid-sentence`
+	s.sayf("Would remove %s and", name)                     // want `the message stops mid-sentence`
+	s.warnf("%s has a key or", name)                        // want `the message stops mid-sentence`
+	_ = errors.New("give --force to write over it")
+	_ = fmt.Errorf("there is nothing to give %s to", name)
+	_ = errors.New("give --key-file or --key-source new")
 }

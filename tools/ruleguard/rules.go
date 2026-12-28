@@ -211,3 +211,12 @@ func processAlive(m dsl.Matcher) {
 		Where(!(m.File().PkgPath.Matches(`/internal/state$`) && m.File().Name.Matches(`^process\.go$`))).
 		Report(`kill(pid, 0) also finds a zombie: use state.ProcessRuns`)
 }
+
+// cutOffMessage refuses a message that stops mid-sentence, at an article, a
+// conjunction or a flag's "to", as "give --force to" did. A trailing
+// preposition alone is let be: "nothing to give a new key to" ends in one.
+func cutOffMessage(m dsl.Matcher) {
+	m.Match(`errors.New($s)`, `fmt.Errorf($s, $*_)`, `$_.sayf($s, $*_)`, `$_.warnf($s, $*_)`).
+		Where(m["s"].Text.Matches(`(\b(a|an|the|and|or)|--[a-z-]+ to) *"$`)).
+		Report(`the message stops mid-sentence: finish it`)
+}
