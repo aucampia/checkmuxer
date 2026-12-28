@@ -88,9 +88,9 @@ func (s *appSession) keyAtHand(app *ghapp.App) *ghapp.Key {
 			return nil
 		}
 
+		// The caller says the app is gone.
 		if errors.Is(err, ghapp.ErrAppGone) {
 			s.appGone = true
-			s.warnf("can't use the stored key: %v", err)
 
 			return nil
 		}
