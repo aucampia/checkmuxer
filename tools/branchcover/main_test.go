@@ -226,7 +226,7 @@ func module(t *testing.T) (root, profile string) {
 
 		// The if's block, as wide as the wrapped condition makes it, its
 		// body's, and the helpers' for true and false and the stamp.
-		stamp := fmt.Sprintf("F:10.%d,10.%d 1 0\n", result.stamp, result.stamp+8)
+		stamp := fmt.Sprintf("F:10.%d,10.%d 1 0\n", result.stamp[0], result.stamp[1])
 		files["profile"] += strings.ReplaceAll("F:4.2,4.90 1 2\nF:5.3,5.9 1 2\nF:8.1,8.2 1 2\nF:9.1,9.2 1 0\n"+stamp, "F", "example.com/m/"+name)
 	}
 
@@ -493,5 +493,22 @@ func TestALineDirectiveIsRefused(t *testing.T) {
 		if _, err := rewrite("p.go", []byte("package p\n\nfunc f() {\n"+directive+"}\n")); err == nil || !strings.Contains(err.Error(), "p.go:4") {
 			t.Errorf("%q: got %v, want an error at p.go:4", directive, err)
 		}
+	}
+}
+
+func TestTheStampIsOfMostOfTheHash(t *testing.T) {
+	seen := map[[2]int]int{}
+
+	for i := range 3000 {
+		result, err := rewrite("p.go", fmt.Appendf(nil, "package p\n\nfunc f(a int) bool { return a == %d && true }\n", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if other, ok := seen[result.stamp]; ok {
+			t.Fatalf("the sources with %d and %d have the same stamp", other, i)
+		}
+
+		seen[result.stamp] = i
 	}
 }

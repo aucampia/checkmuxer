@@ -100,7 +100,7 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 
 	file := sourceFile{name: name, source: source, counted: result.helpers > 0}
 	helpers := map[int]int{}
-	stamp := 0
+	stamp := [2]int{}
 
 	for _, b := range blocks {
 		if b.StartLine > result.lines {
@@ -108,7 +108,7 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 
 			helpers[helper] = b.Count
 			if helper == result.helpers-1 {
-				stamp = b.StartCol
+				stamp = [2]int{b.StartCol, b.EndCol}
 			}
 
 			continue

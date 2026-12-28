@@ -43,10 +43,10 @@ type rewritten struct {
 	branches []helperBranch
 	// Helper i is on line lines+1+i, past the original's last.
 	helpers int
-	// stamp is the column where the block of the last helper, which nothing
-	// calls, starts. It depends on the source, so it tells whether a profile was
+	// stamp is the columns where the block of the last helper, which nothing
+	// calls, starts and ends. It depends on the source, so it tells whether a profile was
 	// made from this one: a profile has only positions and counts.
-	stamp      int
+	stamp      [2]int
 	lines      int
 	insertions map[int][]insertion
 }
@@ -111,8 +111,8 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 	if !ast.IsGenerated(file) {
 		ast.Inspect(file, w.visit)
 
-		padding := strings.Repeat(" ", int(crc32.ChecksumIEEE(source)%4096))
-		w.helper("S", "int {"+padding+" return 0 }")
+		hash := crc32.ChecksumIEEE(source)
+		w.helper("S", fmt.Sprintf("int {%*sreturn 0%*s}", 1+hash%4096, "", 1+hash>>12%4096, ""))
 	}
 
 	return w.result(), nil
@@ -182,7 +182,8 @@ func (w *rewriter) result() *rewritten {
 	buf.WriteString(strings.Join(w.helpers, ""))
 
 	if len(w.helpers) > 0 {
-		r.stamp = strings.Index(w.helpers[len(w.helpers)-1], "return") + 1
+		last := w.helpers[len(w.helpers)-1]
+		r.stamp = [2]int{strings.Index(last, "return") + 1, strings.Index(last, "}") + 2}
 		fmt.Fprintf(&buf, "type _bcNever%s struct{}\n", w.id)
 	}
 
