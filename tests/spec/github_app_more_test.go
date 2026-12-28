@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
@@ -264,6 +265,34 @@ func TestGitHubAppKeyListKeepsAnUnreadableHolderRecordedInAnotherCase(t *testing
 	if got := w.Record(t)[0].Keys[0].Holders; !slices.Equal(got, []string{held}) {
 		t.Errorf("holders = %v", got)
 	}
+}
+
+func TestGitHubAppStopsReadingAtARateLimit(t *testing.T) {
+	t.Parallel()
+
+	limited := func(path string) githubfake.Failure {
+		return githubfake.Failure{
+			Method: http.MethodGet, Path: path, Times: 1, Status: http.StatusForbidden,
+			Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+		}
+	}
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Fail(limited("/app"))
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 1)
+	wantLacks(t, "stderr", res.Stderr, "can't use the stored key")
+
+	w = spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Fail(limited("/repos/" + spec.UserSite + "/actions/variables"))
+
+	res = w.App(t, "key", "list")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "rate limit")
+	wantLacks(t, "stderr", res.Stderr, "can't read")
 }
 
 // transferredAppWorld records the user's app, with its key in a file, as

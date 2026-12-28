@@ -413,6 +413,11 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	for _, name := range names {
 		vars, err := s.variables(name)
 		if err != nil {
+			// The rest would only be refused the same way.
+			if limit := s.limits.Err(); limit != nil {
+				return nil, limit
+			}
+
 			if isNotFound(err) && recorded[strings.ToLower(name)] {
 				s.trace(name + " isn't there; left out")
 
