@@ -16,8 +16,9 @@
 // marker holding the process id tells the process that has been moved from
 // its descendants, which inherit both the marker and the new GOCOVERDIR, or
 // have the marker removed, and so get a directory of their own too. The
-// directories are named RunDirPrefix and a number, which the spec helpers
-// look for to gather the files once the tests are done.
+// directories are named RunDirPrefix and a number; task test links their
+// files into the one directory go tool covdata reads once the tests are done,
+// so that a process that outlives the tests still has its coverage counted.
 package speccover
 
 import (

@@ -100,8 +100,11 @@ tasks:
     desc: Run the tests, with extra go test arguments after --, writing the coverage profiles coverage reads
     vars:
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
-      # covdata writes an empty file when the spec tests didn't run.
+      # covdata writes an empty file when the spec tests didn't run. Each
+      # checkmuxer process wrote to a directory of its own, whose files are
+      # linked into SPEC_COVERDIR, which covdata reads, once nothing writes.
       SPEC_PROFILE: |
+        find {{shellQuote .SPEC_COVERDIR}} -mindepth 2 -type f -exec ln -f {} {{shellQuote .SPEC_COVERDIR}}/ \;
         {{.GO}} tool covdata textfmt -i={{shellQuote .SPEC_COVERDIR}} -o={{shellQuote (print .COVERAGE_DIR "/spec.out")}}
         [ -s {{shellQuote (print .COVERAGE_DIR "/spec.out")}} ] || echo 'mode: atomic' > {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
     env:
@@ -236,9 +239,10 @@ tasks:
   deadcode:
     desc: Check for functions nothing calls, tests included
     cmds:
-      # deadcode exits 0 when it finds some.
+      # deadcode exits 0 when it finds some. The speccover tag is the one the
+      # spec tests build checkmuxer with, which imports internal/speccover.
       - >-
-        {{.CM}} sh -c 'out=$({{.MISE_EXEC}} deadcode -test ./...) || exit;
+        {{.CM}} sh -c 'out=$({{.MISE_EXEC}} deadcode -test -tags speccover ./...) || exit;
         [ -z "$out" ] || { printf "%s\n" "$out" >&2; exit 1; }'
 
   mise:update:ranges:

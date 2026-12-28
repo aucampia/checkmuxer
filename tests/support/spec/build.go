@@ -16,10 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
-
-	"github.com/aucampia/checkmuxer/internal/speccover"
 )
 
 var binary, ghStubDir, repoRoot, coverDir string
@@ -59,7 +56,7 @@ func Build() (func() error, error) {
 		return nil, errors.Join(err, os.RemoveAll(dir))
 	}
 
-	return func() error { return errors.Join(gatherCoverage(), os.RemoveAll(dir)) }, nil
+	return func() error { return os.RemoveAll(dir) }, nil
 }
 
 // buildCheckmuxer builds checkmuxer as binary, for coverage when coverDir is
@@ -85,44 +82,6 @@ func goBuild(args ...string) error {
 	}
 
 	return nil
-}
-
-// gatherCoverage moves the coverage data of each run's GOCOVERDIR, which
-// speccover made, into coverDir, where go tool covdata reads it. Every run
-// writes the same meta-data file, and its counter files have names of their
-// own. A directory a run that is still going writes to is left there.
-func gatherCoverage() error {
-	if coverDir == "" {
-		return nil
-	}
-
-	runs, err := filepath.Glob(filepath.Join(coverDir, speccover.RunDirPrefix+"*"))
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-
-	for _, run := range runs {
-		files, err := os.ReadDir(run)
-		if err != nil {
-			errs = append(errs, err)
-
-			continue
-		}
-
-		for _, f := range files {
-			if err := os.Rename(filepath.Join(run, f.Name()), filepath.Join(coverDir, f.Name())); err != nil {
-				errs = append(errs, err)
-			}
-		}
-
-		if err := os.Remove(run); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
 }
 
 // readSources reads the Go sources the binaries are built from, once, from
