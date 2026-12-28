@@ -403,6 +403,21 @@ func TestGitHubAppKeyListOfAnAppWithNoKeysNamesWhatItCannotRead(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403")
 }
 
+func TestGitHubAppInstallWithANewKeyRefusesADeletedOrganizationApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true}))
+	w.Fake.DeleteApp(spec.OrgAppID)
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--key-source", "new", "--no-browser", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppOrg+" --apply")
+	wantNoChanges(t, w)
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {

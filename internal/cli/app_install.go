@@ -928,7 +928,8 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	}
 
 	pollKey := key
-	if pollKey == nil && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
+	// A new key isn't made yet, so the stored one checks the installation.
+	if (pollKey == nil || pollKey.Fingerprint == "") && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
 		pollKey = s.keyAtHand(app)
 		if err := s.cantInstall(app); err != nil {
 			return err
