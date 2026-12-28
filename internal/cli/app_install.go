@@ -387,7 +387,7 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 			return fmt.Errorf("%s has its own %s, with the key %s, which would shadow the organization's; give --force to delete it",
 				full, secretKey, orDash(repoFP))
 		case p.key != nil && (p.key.Fingerprint == "" || p.key.Fingerprint != repoFP):
-			return fmt.Errorf("%s has its own %s, with the key %s, which this would write over; give --force to",
+			return fmt.Errorf("%s has its own %s, with the key %s, which this would write over; give --force to write over it",
 				full, secretKey, orDash(repoFP))
 		}
 	}
@@ -939,7 +939,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	}
 
 	if sec != nil && in.source != sourceOrg && !in.force && (key.Fingerprint == "" || key.Fingerprint != orgFP) {
-		return fmt.Errorf("%s has the app's secret already, with the key %s, which this would write over; give --force to", org, orDash(orgFP))
+		return fmt.Errorf("%s has the app's secret already, with the key %s, which this would write over; give --force to write over it", org, orDash(orgFP))
 	}
 
 	// Only a selected secret takes a list of repositories, and one with
