@@ -138,8 +138,9 @@ tasks:
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
       # go test vets the sources as branchcover rewrites them, which hides a
-      # condition given twice, such as a && a, from its bools check.
-      - '{{.GO}} vet -bools ./...'
+      # condition given twice, such as a && a, from its bools check. Not in a
+      # run of chosen tests, which another package mustn't stop.
+      - '{{if not .CLI_ARGS}}{{.GO}} vet -bools ./...{{end}}'
       # -count=1, as a cached result would leave the spec tests' coverage out.
       # What follows -args goes to the test binaries, so CLI_ARGS is before it.
       - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -cover -covermode=atomic -coverpkg=./... -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}} -args -test.gocoverdir={{shellQuote .UNIT_COVERDIR}}'
