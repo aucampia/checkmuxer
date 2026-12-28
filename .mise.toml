@@ -1,7 +1,7 @@
 [settings]
 lockfile = true
-# The delay `task update` gives new releases, the same as minimumReleaseAge in
-# renovate-global.json5.
+# The delay mise gives new tool releases, the same as minimumReleaseAge in
+# renovate-global.json5. Go modules get none from `task update`.
 minimum_release_age = "3d"
 
 [tools]
