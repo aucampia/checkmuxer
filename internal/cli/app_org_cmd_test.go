@@ -226,3 +226,29 @@ func TestAppCreateSaysWhenTheFallbackKeyCannotBeRecorded(t *testing.T) {
 		t.Errorf("the key isn't kept: %v", err)
 	}
 }
+
+// Real GitHub refuses the reads before this one, but the fake ignores scopes.
+func TestAppUninstallFromAnOrganizationsRepositoryWithoutAdminOrg(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = "repo"
+
+	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply", "--no-browser")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "didn't check whether "+spec.AppOrg+"'s secret or variables reach "+spec.OrgRepo)
+	wantContains(t, "stderr", res.Stderr, "gh auth refresh --hostname "+spec.AppHost+" -s admin:org")
+	wantLacks(t, "stdout", res.Stdout, "holds no credentials")
+
+	// The steps are only named when one fails.
+	w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodDelete, Path: "/repos/" + spec.OrgRepo + "/actions/secrets/" + spec.SecretKey,
+		Times: 100, Status: http.StatusInternalServerError, Body: "broken delete",
+	})
+
+	res = w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply", "--no-browser")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "holds no key of its own")
+}
