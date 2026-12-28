@@ -323,6 +323,35 @@ func TestSweepReadsEveryPrintedCommand(t *testing.T) {
 	}
 }
 
+func TestHintsOnTheServer(t *testing.T) {
+	t.Parallel()
+
+	w := &AppWorld{dataDir: "/tmp/a b/data"}
+	good := "--hostname " + AppHost + " --data-dir '/tmp/a b/data'"
+
+	for _, tt := range []struct {
+		name   string
+		stderr string
+		want   int // the problems
+	}{
+		{"none printed", "checkmuxer: failed", 0},
+		{"on the server", "run `checkmuxer github app key list " + good + "`", 0},
+		{"without the host", "run `checkmuxer github app key list --data-dir '/tmp/a b/data'`", 1},
+		{"without the data directory", "run `checkmuxer github app key list --hostname " + AppHost + "`", 1},
+		{"on another data directory", "run `checkmuxer github app key list --hostname " + AppHost + " --data-dir /tmp/other`", 1},
+		{"a second one wrong", "run `checkmuxer github app key list " + good + "` or `checkmuxer github app delete --owner acme`", 2},
+		{"a flag without its value", "run `checkmuxer github app key list --hostname " + AppHost + " --data-dir`", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := hintsOnTheServer(w, Result{Stderr: tt.stderr}); len(got) != tt.want {
+				t.Errorf("hintsOnTheServer = %q, want %d problems", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSnapshotTracksFilesByContent(t *testing.T) {
 	t.Parallel()
 
