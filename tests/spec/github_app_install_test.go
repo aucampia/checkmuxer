@@ -405,7 +405,7 @@ func TestGitHubAppInstallDoesNotTakeInstalledOverTheOrganizationsInstallations(t
 
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "--installed is left aside", "from a terminal", "Stopped before changing anything")
+	wantContains(t, "stderr", res.Stderr, "--installed is left aside", "then run this again:", "Stopped before changing anything")
 	wantNoChanges(t, w)
 }
 
@@ -422,7 +422,7 @@ func TestGitHubAppInstallReadsTheInstallationsWhenTheCheckAsTheAppFails(t *testi
 
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--installed", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "can't check the installation as the app", "from a terminal")
+	wantContains(t, "stderr", res.Stderr, "can't check the installation as the app", "then run this again:")
 	wantNoChanges(t, w)
 }
 

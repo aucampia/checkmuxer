@@ -83,7 +83,7 @@ func TestGitHubAppSetupDoesNotOfferInstalled(t *testing.T) {
 
 	res := reg.Proc.Wait()
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "from a terminal")
+	wantContains(t, "stderr", res.Stderr, "finish with the install command printed above")
 
 	if strings.Contains(res.Stderr, "--installed") {
 		t.Errorf("stderr offers setup --installed: %s", res.Stderr)

@@ -175,8 +175,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 
 	plan := changePlan{
 		install: &step{"install the app on " + full, func() error {
-			// setup has no --installed to offer.
-			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID, offerInstalled: in.app == nil}
+			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID, again: installAgain(in)}
 
 			if in.installed && p.notInOrg {
 				s.warnf("--installed is left aside: %s's installations don't have the app %s", r.ownerName(), p.app.Slug)
@@ -725,8 +724,22 @@ type installSpot struct {
 	ownerID int64
 	repo    string
 	repoID  int64
-	// offerInstalled says the command takes --installed.
-	offerInstalled bool
+	// again says what to do once the app is installed, where this command
+	// can't tell that it is.
+	again string
+}
+
+// installAgain is installSpot's again for one repository. setup refuses to
+// run again once its app is recorded, so it points at its install command.
+func installAgain(in installOpts) string {
+	switch {
+	case in.app != nil:
+		return "finish with the install command printed above"
+	case in.installed:
+		return "run this again"
+	}
+
+	return "run this again with --installed, or from a terminal, where it can wait for Enter"
 }
 
 // waitForInstall opens the install page and waits until the app is
@@ -773,9 +786,9 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 	}
 
 	if key == nil && s.stdinTerminal() == nil {
-		again := "run this again from a terminal, where it can wait for Enter"
-		if at.offerInstalled {
-			again = "run this again with --installed, or from a terminal, where it can wait for Enter"
+		again := at.again
+		if again == "" {
+			again = "run this again, or run it from a terminal, where it can wait for Enter"
 		}
 
 		return fmt.Errorf("install the app on %s at %s, then %s: with no key at hand, it can't check the installation itself", what, page, again)
