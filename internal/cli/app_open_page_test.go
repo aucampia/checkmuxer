@@ -7,8 +7,8 @@ import (
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
-// Every page checkmuxer sends the user to says "there" once, where the action
-// puts it, both as a dry run and with --apply.
+// Only the action says "there": openPage adds none of its own. Cases with a nil
+// apply wait on the user, so only their dry run is checked here.
 func TestAppOpenPageSaysWhereOnce(t *testing.T) {
 	t.Parallel()
 
