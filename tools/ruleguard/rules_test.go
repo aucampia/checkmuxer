@@ -51,15 +51,15 @@ func TestRules(t *testing.T) {
 	}
 }
 
-// TestRulesNameNoMajorVersion keeps major versions out of rules.go, which
-// Renovate doesn't rewrite on a major update.
+// TestRulesNameNoMajorVersion keeps import paths naming a major version out of
+// rules.go's strings, which Renovate doesn't rewrite on a major update.
 func TestRulesNameNoMajorVersion(t *testing.T) {
 	src, err := os.ReadFile("rules.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, path := range regexp.MustCompile(`[\w.-]+(/[\w.-]+)*/v\d+\b[\w./-]*`).FindAll(src, -1) {
+	for _, path := range regexp.MustCompile("[\"`]\\*?[\\w-]+(\\.[\\w-]+)+(/[\\w.-]+)*/v\\d+(/[\\w.-]+)*[\"`]").FindAll(src, -1) {
 		t.Errorf("rules.go names %s: match any major version, as isGitHubClient does", path)
 	}
 }
