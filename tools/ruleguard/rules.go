@@ -225,3 +225,12 @@ func cutOffMessage(m dsl.Matcher) {
 		Where(m["s"].Text.Matches("(([\\s\"`]|\\\\[nt])(a|an|the|and|or)|--[a-z-]+ to)(\\s|\\\\[nt])*[\"`]$")).
 		Report(`the message stops mid-sentence: finish it`)
 }
+
+// hangup refuses catching Ctrl-C without SIGHUP, which a closed terminal
+// sends and which would kill checkmuxer part way, losing such as a new app's
+// key. internal/cli's interrupts() is the set a `github app` command catches.
+func hangup(m dsl.Matcher) {
+	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`).
+		Where(m["sigs"].Text.Matches(`\b(os\.Interrupt|syscall\.SIGINT)\b`) && !m["sigs"].Text.Matches(`\bSIGHUP\b`)).
+		Report(`catch SIGHUP wherever Ctrl-C is caught: in a github app command, pass interrupts()...`)
+}
