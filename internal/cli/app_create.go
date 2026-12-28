@@ -334,7 +334,7 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 // key once that create set the secret; without that, the secret is another's.
 func (reg *registration) finishesOrgCreds(own map[string]string, secret bool) bool {
 	app := reg.unfinished
-	if app == nil || app.Unfinished != ghapp.StoreOrg {
+	if app == nil {
 		return false
 	}
 
@@ -348,7 +348,10 @@ func (reg *registration) finishesOrgCreds(own map[string]string, secret bool) bo
 		}
 	}
 
-	return true
+	// What create was putting there is partial credentials, in the store it
+	// was finishing; complete ones, such as install --org gave, are the
+	// app's whichever store it was unfinished in.
+	return app.Unfinished == ghapp.StoreOrg || secret && len(own) == len(appVars)
 }
 
 // unfinishedFingerprint is the key of the app an earlier create left

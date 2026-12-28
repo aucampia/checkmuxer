@@ -358,8 +358,8 @@ would a new app's key, writing over the variables that name the app, and the
 organization's secret when the record names the organization as holding the
 app's key, or takes the key file or keyring entry there already when it holds
 the app's key, or the organization's secret and variables, as visible as they
-are, when it holds them all, records the app with the store, and deletes the
-file.
+are, when it holds them all, whichever store the app was unfinished in, records
+the app with the store, and deletes the file.
 
 - **`--owner ORG`**: registers the app for the organization ORG rather than
   for the user.

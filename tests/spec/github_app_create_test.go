@@ -604,52 +604,91 @@ func TestGitHubAppCreateRunAgainLeavesAnotherAppsSecret(t *testing.T) {
 	}
 }
 
-// B5: create run again for an app it left unfinished, whose credentials
-// install --org gave the organization meanwhile, leaves them visible to the
-// repositories they are.
+// B5: create run again for an app it left unfinished, whose complete
+// credentials install --org gave the organization meanwhile, whichever store
+// it was unfinished in, leaves them visible to the repositories they are;
+// partial credentials are the unfinished app's only for the store it was
+// putting the key in.
 func TestGitHubAppCreateRunAgainKeepsWhatTheOrganizationsCredentialsReach(t *testing.T) {
 	t.Parallel()
 
-	w := spec.NewAppWorld(t, spec.WorldOptions{})
-	fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
+	for _, tt := range []struct {
+		name       string
+		unfinished string
+		// partial leaves the organization's secret out.
+		partial bool
+		exit    int
+	}{
+		{"complete, unfinished in org", "org", false, 0},
+		{"complete, unfinished in file", "file", false, 0},
+		{"complete, unfinished in keyring", "keyring", false, 0},
+		{"partial, unfinished in org", "org", true, 0},
+		{"partial, unfinished in file", "file", true, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
-		t.Fatal(err)
-	}
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			fallback := filepath.Join(w.DataDir(), "keys", spec.AppHost, spec.AppOrg+".private-key.pem")
 
-	if err := os.WriteFile(fallback, []byte(w.Keys[1].KeyPEM), 0o600); err != nil {
-		t.Fatal(err)
-	}
+			if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
+				t.Fatal(err)
+			}
 
-	record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
-		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true, Holders: []string{spec.AppOrg}})
-	w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: org\n    keys:\n", 1))
+			if err := os.WriteFile(fallback, []byte(w.Keys[1].KeyPEM), 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
+			holders := []string{spec.AppOrg}
+			if tt.partial {
+				holders = nil
+			}
 
-	for name, v := range spec.AppVarValues(t, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1]) {
-		w.Fake.SetOrgVariable(spec.AppOrg, name, githubfake.OrgItem{Value: v, Visibility: "all"})
-	}
+			record := spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", fallback,
+				spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true, Holders: holders})
+			w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: "+tt.unfinished+"\n    keys:\n", 1))
 
-	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply")
-	wantExit(t, res, 0)
+			if !tt.partial {
+				w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
+			}
 
-	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); sec.Visibility != "all" {
-		t.Errorf("%s's secret is visible to %s, not all", spec.AppOrg, sec.Visibility)
-	}
+			for name, v := range spec.AppVarValues(t, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1]) {
+				w.Fake.SetOrgVariable(spec.AppOrg, name, githubfake.OrgItem{Value: v, Visibility: "all"})
+			}
 
-	for _, name := range spec.AppVars() {
-		if v, _ := w.Fake.OrgVariable(spec.AppOrg, name); v.Visibility != "all" {
-			t.Errorf("%s's %s is visible to %s, not all", spec.AppOrg, name, v.Visibility)
-		}
-	}
+			if tt.partial {
+				w.Fake.DeleteOrgVariable(spec.AppOrg, spec.VarFingerprint)
+			}
 
-	if apps := w.Record(t); len(apps) != 1 || apps[0].KeyStore != "org" || apps[0].KeyFile != "" {
-		t.Errorf("record = %+v", apps)
-	}
+			res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply")
+			wantExit(t, res, tt.exit)
 
-	if _, err := os.Stat(fallback); !os.IsNotExist(err) {
-		t.Errorf("%s is still there: %v", fallback, err)
+			if tt.exit != 0 {
+				wantContains(t, "stderr", res.Stderr, "which --key-store org would write over")
+
+				return
+			}
+
+			if !tt.partial {
+				if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); sec.Visibility != "all" {
+					t.Errorf("%s's secret is visible to %s, not all", spec.AppOrg, sec.Visibility)
+				}
+
+				for _, name := range spec.AppVars() {
+					if v, _ := w.Fake.OrgVariable(spec.AppOrg, name); v.Visibility != "all" {
+						t.Errorf("%s's %s is visible to %s, not all", spec.AppOrg, name, v.Visibility)
+					}
+				}
+			}
+
+			if apps := w.Record(t); len(apps) != 1 || apps[0].KeyStore != "org" || apps[0].KeyFile != "" {
+				t.Errorf("record = %+v", apps)
+			}
+
+			if _, err := os.Stat(fallback); !os.IsNotExist(err) {
+				t.Errorf("%s is still there: %v", fallback, err)
+			}
+		})
 	}
 }
 
