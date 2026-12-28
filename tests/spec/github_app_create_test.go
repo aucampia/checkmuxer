@@ -965,3 +965,53 @@ func TestGitHubAppSetupRunAgainFinishesInTheStoreItWasGoingTo(t *testing.T) {
 		})
 	}
 }
+
+// B5: setup run again for an app it left unfinished, when deleting the key
+// file it left fails after the key is in the store and the app recorded as
+// finished, installs the app anyway, then exits 1 saying to delete the file.
+func TestGitHubAppSetupRunAgainInstallsWhenDeletingTheKeyFileFails(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root deletes in a read-only directory")
+	}
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	dir := filepath.Join(w.DataDir(), "left")
+	fallback := filepath.Join(dir, "key.pem")
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(fallback, []byte(w.Keys[0].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	record := spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "file", fallback,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true})
+	w.WriteRecord(t, strings.Replace(record, "    keys:\n", "    unfinished: file\n    keys:\n", 1))
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+
+	res := w.App(t, "setup", "--repo", spec.UserRepo, "--no-browser", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "delete it yourself", fallback)
+
+	apps := w.Record(t)
+	if len(apps) != 1 || apps[0].KeyStore != "file" || apps[0].KeyFile != w.UserKeyFile() {
+		t.Errorf("record = %+v", apps)
+	}
+
+	wantLacks(t, "record", readFile(t, w.RecordPath()), "unfinished")
+	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+}

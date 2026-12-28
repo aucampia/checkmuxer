@@ -136,7 +136,7 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 // finishSetup finishes what an earlier create or setup left unfinished:
 // it puts the key in the store, then installs the app as setup does.
 func (s *appSession) finishSetup(reg *registration, rec *appRecord, repo string) error {
-	app, key, err := s.finishStore(reg, rec)
+	done, err := s.finishStore(reg, rec)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func (s *appSession) finishSetup(reg *registration, rec *appRecord, repo string)
 		return nil
 	}
 
-	return s.setupInstall(reg, rec, repo, app, key)
+	return errors.Join(s.setupInstall(reg, rec, repo, done.app, done.key), done.leftover)
 }
 
 // setupInstall installs the app setup has, with its key in memory, on

@@ -62,7 +62,7 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 		}
 
 		if reg.unfinished != nil {
-			app, _, err := s.finishStore(reg, rec)
+			done, err := s.finishStore(reg, rec)
 			if err != nil {
 				return err
 			}
@@ -73,9 +73,9 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 				return nil
 			}
 
-			s.installHint(app)
+			s.installHint(done.app)
 
-			return nil
+			return done.leftover
 		}
 
 		if !s.apply {
@@ -687,33 +687,43 @@ func (s *appSession) keepOrgHolder(reg *registration, rec *appRecord, app, finis
 	return err
 }
 
+// finishedStore is what finishStore returns: the app, its key, and the error
+// of deleting the key file it left, when that failed.
+type finishedStore struct {
+	app      *ghapp.App
+	key      *ghapp.Key
+	leftover error
+}
+
 // finishStore finishes what an earlier create or setup left unfinished: it
 // puts the key that it left in a file in the key store, records the app with
 // that store, and deletes the file. It returns the app and its key, for
-// setup to install with; without --apply, it only says what it would do.
-func (s *appSession) finishStore(reg *registration, rec *appRecord) (*ghapp.App, *ghapp.Key, error) {
+// setup to install with, and apart from them the error of deleting the file
+// when that failed, which leaves the app finished; without --apply, it only
+// says what it would do.
+func (s *appSession) finishStore(reg *registration, rec *appRecord) (finishedStore, error) {
 	app := reg.unfinished
 	path := string(app.KeyFile)
 
 	// Reading a FIFO, say, could wait for ever, holding the App record's lock.
 	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("the key create left in %s, for the app %s, is not a regular file", path, app.Slug)
+		return finishedStore{}, fmt.Errorf("the key create left in %s, for the app %s, is not a regular file", path, app.Slug)
 	}
 
 	key, err := ghapp.ReadKeyFile(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("can't read the key create left in %s, for the app %s: %w", path, app.Slug, err)
+		return finishedStore{}, fmt.Errorf("can't read the key create left in %s, for the app %s: %w", path, app.Slug, err)
 	}
 
 	if stored := app.StoredKey(); stored == nil || stored.Fingerprint != key.Fingerprint {
-		return nil, nil, fmt.Errorf("%s holds the key %s, which the App record doesn't name as the app %s's", path, key.Fingerprint, app.Slug)
+		return finishedStore{}, fmt.Errorf("%s holds the key %s, which the App record doesn't name as the app %s's", path, key.Fingerprint, app.Slug)
 	}
 
 	verb := "Finishing"
 	if !s.apply {
 		verb = "Would finish"
 	} else if err := s.recordWritable(rec); err != nil {
-		return nil, nil, err
+		return finishedStore{}, err
 	}
 
 	s.sayf("%s creating the GitHub App %s for %s on %s: it is registered, and its key %s is in %s, for key store %s.",
@@ -752,7 +762,7 @@ func (s *appSession) finishStore(reg *registration, rec *appRecord) (*ghapp.App,
 		finished.EnsureKey(key.Fingerprint).Stored = true
 	default:
 		if err := s.putInStore(reg, &finished, key); err != nil {
-			return nil, nil, fmt.Errorf("putting the key in key store %s failed, so it is still in %s; run this again to finish: %w",
+			return finishedStore{}, fmt.Errorf("putting the key in key store %s failed, so it is still in %s; run this again to finish: %w",
 				reg.store, path, s.keepOrgHolder(reg, rec, app, &finished, key, err))
 		}
 	}
@@ -761,24 +771,29 @@ func (s *appSession) finishStore(reg *registration, rec *appRecord) (*ghapp.App,
 	s.changeRecord("record the app with key store "+reg.store, func() { *app = finished })
 
 	if err := s.saveRecord(rec); err != nil {
-		return nil, nil, err
+		return finishedStore{}, err
 	}
 
 	s.stepDone()
 
+	var leftover error
+
 	if removes {
 		if err := s.removeFile("delete the key file "+path+", now that key store "+reg.store+" holds the key", path); err != nil {
-			return nil, nil, fmt.Errorf("the app is recorded with key store %s, but deleting %s failed; delete it yourself: %w", reg.store, path, err)
-		}
+			// Reported as done part way, since setup goes on to install.
+			s.fallBack()
 
-		s.stepDone()
+			leftover = fmt.Errorf("the app is recorded with key store %s, but deleting %s failed; delete it yourself: %w", reg.store, path, err)
+		} else {
+			s.stepDone()
+		}
 	}
 
 	if !s.apply {
-		return app, key, nil
+		return finishedStore{app, key, leftover}, nil
 	}
 
 	s.sayf("Recorded the app in %s.", rec.Path)
 
-	return app, key, nil
+	return finishedStore{app, key, leftover}, nil
 }
