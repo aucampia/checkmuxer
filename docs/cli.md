@@ -479,6 +479,10 @@ Takes the app away from a repository:
    it can't be read, the key isn't called orphaned.
 4. Records that the repository holds no key.
 
+When GitHub no longer knows the app, as signing with the stored key shows, it
+says the app is gone instead of uninstalling it, and a key step 3 would call
+orphaned is dropped from the record, since it went with the app.
+
 A repository with no credentials, or an app not installed there, skips that
 step and says so. With `--org` or `--current-org` it deletes the
 organization's secret and variables, uninstalls the app from the
