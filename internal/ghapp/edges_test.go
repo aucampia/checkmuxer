@@ -18,6 +18,16 @@ import (
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 )
 
+// bounded ends a wait that a regression would otherwise leave hanging.
+func bounded(t *testing.T) context.Context {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+
+	return ctx
+}
+
 func put(t *testing.T, path string, data []byte) string {
 	t.Helper()
 
@@ -223,7 +233,7 @@ func TestKeyWaitFailures(t *testing.T) {
 
 	notADir := put(t, filepath.Join(t.TempDir(), "file"), nil)
 
-	if _, err := (ghapp.KeyWait{Dir: notADir}).Wait(t.Context()); !errors.Is(err, unix.ENOTDIR) {
+	if _, err := (ghapp.KeyWait{Dir: notADir}).Wait(bounded(t)); !errors.Is(err, unix.ENOTDIR) {
 		t.Errorf("Wait without a directory to list = %v", err)
 	}
 
@@ -231,7 +241,7 @@ func TestKeyWaitFailures(t *testing.T) {
 	waiting := begin(t, ghapp.KeyWait{Dir: gone})
 	put(t, gone, nil)
 
-	if _, err := waiting.Wait(t.Context()); !errors.Is(err, unix.ENOTDIR) {
+	if _, err := waiting.Wait(bounded(t)); !errors.Is(err, unix.ENOTDIR) {
 		t.Errorf("Wait with the directory replaced by a file = %v", err)
 	}
 
@@ -248,7 +258,7 @@ func TestKeyWaitFailures(t *testing.T) {
 		waiting := begin(t, ghapp.KeyWait{Dir: dir, Into: tt.into})
 		download := put(t, filepath.Join(dir, name), tt.data)
 
-		key, err := waiting.Wait(t.Context())
+		key, err := waiting.Wait(bounded(t))
 		if err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
 			t.Errorf("%s: Wait = %+v, %v", tt.name, key, err)
 		}
@@ -273,7 +283,7 @@ func TestKeyWaitGivesUpOnAHundredKeysOfOneName(t *testing.T) {
 
 	download := put(t, filepath.Join(dir, "app.private-key.pem"), newPEM(t))
 
-	if _, err := waiting.Wait(t.Context()); !errors.Is(err, os.ErrExist) {
+	if _, err := waiting.Wait(bounded(t)); !errors.Is(err, os.ErrExist) {
 		t.Errorf("Wait = %v", err)
 	}
 
@@ -303,7 +313,7 @@ func TestKeyWaitSaysWhenTheDownloadStays(t *testing.T) {
 		}
 	})
 
-	if _, err := waiting.Wait(t.Context()); err == nil || !strings.Contains(err.Error(), "deleting the download") {
+	if _, err := waiting.Wait(bounded(t)); err == nil || !strings.Contains(err.Error(), "deleting the download") {
 		t.Errorf("Wait = %v", err)
 	}
 }
@@ -353,7 +363,7 @@ func TestRecordThatCantBeRead(t *testing.T) {
 		t.Errorf("ReadRecord of a directory = %v", err)
 	}
 
-	if _, err := ghapp.LockRecord(t.Context(), filepath.Join(file, "apps.yaml"), nil); !errors.Is(err, unix.ENOTDIR) {
+	if _, err := ghapp.LockRecord(bounded(t), filepath.Join(file, "apps.yaml"), nil); !errors.Is(err, unix.ENOTDIR) {
 		t.Errorf("LockRecord under a file = %v", err)
 	}
 
@@ -362,7 +372,7 @@ func TestRecordThatCantBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := ghapp.LockRecord(t.Context(), path, nil); !errors.Is(err, unix.EISDIR) {
+	if _, err := ghapp.LockRecord(bounded(t), path, nil); !errors.Is(err, unix.EISDIR) {
 		t.Errorf("LockRecord with a lock that can't be opened = %v", err)
 	}
 
@@ -371,7 +381,7 @@ func TestRecordThatCantBeRead(t *testing.T) {
 
 	// The lock is released, so the second attempt fails on the record too.
 	for range 2 {
-		if _, err := ghapp.LockRecord(t.Context(), broken, func() { t.Error("the lock is held") }); err == nil {
+		if _, err := ghapp.LockRecord(bounded(t), broken, func() { t.Error("the lock is held") }); err == nil {
 			t.Error("locked a broken record")
 		}
 	}
@@ -382,7 +392,7 @@ func TestRecordSaysOnceThatItIsWaiting(t *testing.T) {
 
 	path := ghapp.RecordPath(t.TempDir())
 
-	held, err := ghapp.LockRecord(t.Context(), path, nil)
+	held, err := ghapp.LockRecord(bounded(t), path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,7 +411,7 @@ func TestRecordSaysOnceThatItIsWaiting(t *testing.T) {
 func TestRecordClosesOnce(t *testing.T) {
 	t.Parallel()
 
-	locked, err := ghapp.LockRecord(t.Context(), ghapp.RecordPath(t.TempDir()), nil)
+	locked, err := ghapp.LockRecord(bounded(t), ghapp.RecordPath(t.TempDir()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

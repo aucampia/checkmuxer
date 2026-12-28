@@ -159,7 +159,12 @@ func TestCollectorIsNeverReadyWithoutEveryFIFO(t *testing.T) {
 	fifos := mkfifos(t, "stdout")
 	missing := filepath.Join(t.TempDir(), "stderr")
 
+	// Closed, so that a Run that didn't fail would still return.
+	stop := make(chan struct{})
+	close(stop)
+
 	c := capture.Collector{
+		Stop:    stop,
 		Streams: []capture.Stream{{FIFO: fifos[0], Echo: &bytes.Buffer{}}, {FIFO: missing, Echo: &bytes.Buffer{}}},
 		Log:     filepath.Join(t.TempDir(), "log"),
 		Ready:   func() { t.Error("ready") },
