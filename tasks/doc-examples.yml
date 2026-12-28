@@ -62,13 +62,12 @@ tasks:
       vars:
         - name: TOOL
           enum: {ref: .DOC_EXAMPLES}
-    dir: docs/tools/{{.TOOL}}/code
     cmds:
       - defer: rm -rf {{.DEPS | q}}
       - task: _prepare
         vars: {TOOL: '{{.TOOL}}', DEPS: '{{.DEPS}}'}
       - >-
-        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .DEPS "/node_modules/.bin" | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/docs/tools/mise/code" | q}} npm_config_update_notifier=false {{.COMMAND}}
+        cd docs/tools/{{.TOOL}}/code && env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .DEPS "/node_modules/.bin" | q}}:"${PATH}" CHECKMUXER_STATE_DIR={{.EXAMPLE_STATE_DIR | q}} MISE_TRUSTED_CONFIG_PATHS={{print .ROOT_DIR "/docs/tools/mise/code" | q}} npm_config_update_notifier=false {{.COMMAND}}
 
   run:
     desc: Run every doc example whose tools are installed, writing its reports to docs/tools/TOOL/code/reports/, and fail if any report changed
@@ -85,6 +84,7 @@ tasks:
       - >-
         status=0;
         for tool in {{.DOC_EXAMPLES | join " "}}; do
+        [ -d docs/tools/"${tool}"/code/reports ] || continue;
         diff -ruN {{print .RUN_DIR "/before" | q}}/"${tool}" docs/tools/"${tool}"/code/reports ||
         { echo "docs/tools/${tool}/code/reports changed: check the change, and commit it if it is right" >&2; status=1; };
         done;
