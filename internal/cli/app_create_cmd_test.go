@@ -137,7 +137,7 @@ func TestAppCreateFinishingKeepsAKeyFileThatIsTheStore(t *testing.T) {
 
 	res := w.App(t, "create", "--key-file", keyFile, "--apply")
 	wantExit(t, res, 0)
-	wantLacks(t, "stdout", res.Stdout, "delete the key file")
+	wantLacks(t, "stdout", res.Stdout, "deleting the key file")
 
 	if _, err := os.Stat(keyFile); err != nil {
 		t.Error(err)

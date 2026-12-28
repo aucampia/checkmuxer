@@ -206,21 +206,21 @@ func TestAppCreateSaysWhenTheFallbackKeyCannotBeRecorded(t *testing.T) {
 	reg.World.Fake.Fail(githubfake.Failure{
 		Method: http.MethodPut, PathPrefix: "/orgs/" + spec.AppOrg + "/actions/secrets/", Times: 1, Status: http.StatusBadGateway, Body: "no",
 		OnFail: func() {
-			if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // A directory, which needs its x bits.
+			if err := os.Chmod(dir, 0o500); err != nil {
 				t.Error(err)
 			}
 		},
 	})
 	// So the directory can be removed.
 	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // A directory, which needs its x bits.
+		if err := os.Chmod(dir, 0o700); err != nil {
 			t.Error(err)
 		}
 	})
 
 	res := reg.Finish(t)
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "502", "permission denied")
+	wantContains(t, "stderr", res.Stderr, "actions/secrets/"+spec.SecretKey+": 502", "permission denied")
 
 	if _, err := os.Stat(filepath.Join(dir, "keys", spec.AppHost, spec.AppOrg+".private-key.pem")); err != nil {
 		t.Errorf("the key isn't kept: %v", err)
