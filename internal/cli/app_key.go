@@ -677,6 +677,13 @@ func (s *appSession) recordRotation(r *rotation, stored bool) {
 			}
 		}
 
+		// So does one that has the secret but no variable naming its key.
+		for _, h := range r.scan.unnamed(app, r.key.Fingerprint) {
+			if !slices.ContainsFunc(holders, func(k string) bool { return strings.EqualFold(k, h) }) {
+				holders = append(holders, h)
+			}
+		}
+
 		slices.SortFunc(holders, holderOrder)
 		nk.Holders = holders
 		// The new key may be the stored one already.

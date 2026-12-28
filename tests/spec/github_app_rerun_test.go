@@ -325,3 +325,27 @@ func TestGitHubAppKeyRotateKeepsARepositorySelectedWhileItWaited(t *testing.T) {
 		t.Errorf("secret is selected for %v", v.Repos)
 	}
 }
+
+// A repository the record gives the new key, with no variable naming it,
+// keeps it in the record.
+func TestGitHubAppKeyRotateKeepsARecordedHolderOfTheNewKeyWithNoFingerprint(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	newFP := spec.Fingerprint(t, w.Keys[2])
+	w.UserAppFileStore(t)
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "file", w.UserKeyFile(),
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true, Holders: []string{spec.UserRepo}},
+		spec.KeyRecord{FP: newFP, Holders: []string{spec.UserSite}}))
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.Fake.DeleteRepoVariable(spec.UserSite, spec.VarFingerprint)
+
+	wantExit(t, w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 0)
+
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == newFP && !slices.Contains(k.Holders, spec.UserSite) {
+			t.Errorf("the new key's holders are %v", k.Holders)
+		}
+	}
+}
