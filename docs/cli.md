@@ -582,7 +582,10 @@ GitHub.
 
 A holder it can't write, or whose fingerprint variable can't be set, which
 leaves it naming the old key, is warned of, and the others are still tried.
-It then exits 1, leaving the key store and the new key's file as they are.
+It then exits 1, leaving the key store and the new key's file as they are. A
+holder that can't be written at all, such as an archived repository, is left
+out of the rotation by deleting its `CHECKMUXER_APP_KEY_FINGERPRINT` variable
+and running it again.
 After any failure that follows a change, it prints the command that finishes
 the rotation, with `--key` and `--key-file`. That command gives the new key to
 those still holding the old one, and goes on to the end when every holder has

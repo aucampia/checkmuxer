@@ -581,6 +581,13 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 			r.key.Path, joinNames(staleFP), varFingerprint, r.key.Fingerprint)
 	}
 
+	// One that can never be written, as in an archived repository, would
+	// otherwise stop every run.
+	if len(failed) > 0 && s.limits.Err() == nil {
+		s.warnf("if %s can't be written at all, delete %s there to leave it out, and run this again; "+
+			"the old key in its secret stops working once it is deleted on GitHub", joinNames(failed), varFingerprint)
+	}
+
 	if len(r.given) == 0 && len(r.done) == 0 {
 		kept := ""
 		if r.key.Path != "" {

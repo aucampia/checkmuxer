@@ -175,3 +175,24 @@ func TestGitHubAppKeyRotateSelectsAVariableForEveryRepositoryOfTheSecret(t *test
 		t.Errorf("slug variable is selected for %v", v.Repos)
 	}
 }
+
+// A holder that can't be written is left out once its fingerprint variable
+// is deleted, as the output says.
+func TestGitHubAppKeyRotateSaysHowToLeaveOutAHolderItCantWrite(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo, spec.UserSite)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, Path: "/repos/octo-user/site/actions/secrets/" + spec.SecretKey,
+		Times: 100, Status: http.StatusForbidden})
+	args := []string{"key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"}
+
+	res := w.App(t, args...)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "if "+spec.UserSite+" can't be written at all")
+
+	w.Fake.DeleteRepoVariable(spec.UserSite, spec.VarFingerprint)
+	wantExit(t, w.App(t, args...), 0)
+}
