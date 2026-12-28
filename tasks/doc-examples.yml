@@ -83,7 +83,12 @@ tasks:
     cmds:
       - defer: rm -rf {{.RUN_DIR | q}}
       - for: {var: DOC_EXAMPLES}
-        cmd: mkdir -p {{print .RUN_DIR "/before/" .ITEM | q}} && if [ -d docs/tools/{{.ITEM}}/code/reports ]; then cp -R docs/tools/{{.ITEM}}/code/reports/. {{print .RUN_DIR "/before/" .ITEM | q}}; fi
+        # cat, as cp fails on a report another run replaces while it copies it.
+        cmd: >-
+          mkdir -p {{print .RUN_DIR "/before/" .ITEM | q}} &&
+          for report in docs/tools/{{.ITEM}}/code/reports/*.md; do
+          [ ! -e "${report}" ] || cat "${report}" > {{print .RUN_DIR "/before/" .ITEM | q}}/"${report##*/}";
+          done
       - for: {var: DOC_EXAMPLES}
         task: _run
         vars: {TOOL: '{{.ITEM}}', COPIES: '{{.RUN_DIR}}/copies/{{.ITEM}}'}
@@ -103,8 +108,10 @@ tasks:
     internal: true
     cmds:
       - mkdir -p {{.COPY | q}}
-      - cp -R docs/tools/{{.TOOL}}/code/. {{.COPY | q}}
-      - cd {{.COPY | q}} && rm -rf .task node_modules reports
+      # tar leaves reports/ out, as cp fails on a report another run replaces
+      # while it copies it.
+      - tar -C docs/tools/{{.TOOL}}/code --exclude=./reports -cf - . | tar -C {{.COPY | q}} -xf -
+      - cd {{.COPY | q}} && rm -rf .task node_modules
       - task: ':example:_deps'
         if: '{{eq .TOOL "npm"}}'
         vars: {COPY: '{{.COPY}}'}

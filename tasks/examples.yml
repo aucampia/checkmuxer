@@ -95,7 +95,12 @@ tasks:
     cmds:
       - defer: rm -rf {{.RUN_DIR | q}}
       - for: {var: EXAMPLES}
-        cmd: mkdir -p {{print .RUN_DIR "/before" | q}} && cp -R examples/{{.ITEM}}/reports {{print .RUN_DIR "/before/" .ITEM | q}}
+        # cat, as cp fails on a report another run replaces while it copies it.
+        cmd: >-
+          mkdir -p {{print .RUN_DIR "/before/" .ITEM | q}} &&
+          for report in examples/{{.ITEM}}/reports/*.md; do
+          cat "${report}" > {{print .RUN_DIR "/before/" .ITEM | q}}/"${report##*/}";
+          done
       - for: {var: EXAMPLES}
         task: _run
         vars: {EXAMPLE: '{{.ITEM}}', COPIES: '{{.RUN_DIR}}/copies/{{.ITEM}}'}
@@ -165,13 +170,14 @@ tasks:
         vars: {REPORT: '{{.COPIES}}/failing.md', TO: 'examples/{{.EXAMPLE}}/reports/failing.md'}
 
   # A copy of the example for one run, without what runs in place leave
-  # behind, so runs at the same time share no files.
+  # behind, so runs at the same time share no files. tar leaves reports/ out,
+  # as cp fails on a report another run replaces while it copies it.
   _copy:
     internal: true
     cmds:
       - mkdir -p {{.COPY | q}}
-      - cp -R examples/{{.EXAMPLE}}/. {{.COPY | q}}
-      - cd {{.COPY | q}} && rm -rf .gradle .task build target node_modules reports
+      - tar -C examples/{{.EXAMPLE}} --exclude=./reports -cf - . | tar -C {{.COPY | q}} -xf -
+      - cd {{.COPY | q}} && rm -rf .gradle .task build target node_modules
       - task: _deps
         if: '{{eq .EXAMPLE "npm"}}'
         vars: {COPY: '{{.COPY}}'}
