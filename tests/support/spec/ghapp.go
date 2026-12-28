@@ -314,15 +314,16 @@ func (w *AppWorld) WriteRecord(t *testing.T, content string) {
 
 // RecordedApp is an app in the App record, as the tests read it.
 type RecordedApp struct {
-	ServerURL string `yaml:"server_url"`
-	Owner     string `yaml:"owner"`
-	OwnerType string `yaml:"owner_type"`
-	ID        int64  `yaml:"id"`
-	Slug      string `yaml:"slug"`
-	ClientID  string `yaml:"client_id"`
-	KeyStore  string `yaml:"key_store"`
-	KeyFile   string `yaml:"key_file"`
-	Keys      []struct {
+	ServerURL  string `yaml:"server_url"`
+	Owner      string `yaml:"owner"`
+	OwnerType  string `yaml:"owner_type"`
+	ID         int64  `yaml:"id"`
+	Slug       string `yaml:"slug"`
+	ClientID   string `yaml:"client_id"`
+	KeyStore   string `yaml:"key_store"`
+	KeyFile    string `yaml:"key_file"`
+	Unfinished string `yaml:"unfinished"`
+	Keys       []struct {
 		Fingerprint string   `yaml:"fingerprint"`
 		Stored      bool     `yaml:"stored"`
 		Orphaned    bool     `yaml:"orphaned"`

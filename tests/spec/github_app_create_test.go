@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"errors"
 	"maps"
 	"net/http"
 	"os"
@@ -1075,16 +1076,21 @@ func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
 	res := reg.Proc.Wait()
 	<-answered
 
-	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "Finish putting the key in key store file with")
+	wantExit(t, res, 0)
+	wantLacks(t, "stderr", res.Stderr, "failed", "Finish putting the key")
 
-	apps := reg.World.Record(t)
-	if len(apps) != 1 || apps[0].ID != spec.NewAppID || apps[0].KeyFile == "" {
-		t.Fatalf("record = %+v", apps)
+	keyFile := reg.World.UserKeyFile()
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", keyFile)
 	}
 
-	if got := readFile(t, apps[0].KeyFile); got != spec.Keys(t)[3].KeyPEM {
-		t.Errorf("the key isn't in %s", apps[0].KeyFile)
+	if _, err := os.Stat(keyFile + ".1"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the key has a second copy: %v", err)
+	}
+
+	apps := reg.World.Record(t)
+	if len(apps) != 1 || apps[0].ID != spec.NewAppID || apps[0].KeyStore != "file" || apps[0].KeyFile != keyFile || apps[0].Unfinished != "" {
+		t.Errorf("record = %+v", apps)
 	}
 }
 

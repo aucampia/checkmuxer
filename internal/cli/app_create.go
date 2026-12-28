@@ -546,9 +546,10 @@ var registrationSteps = []string{"register the app", "store its key", "record th
 func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key, rec *appRecord) error {
 	err := s.putInStore(reg, app, key)
 
-	// With store none there is nothing to store: the app is recorded, and an
-	// interrupt stops setup's install, which writes the key to a file.
-	if err == nil && s.ctx.Err() != nil && reg.store != ghapp.StoreNone {
+	// With store none there is nothing to store, and with store file the key
+	// is where it was to go: the app is recorded, and an interrupt stops
+	// setup's install, which with store none writes the key to a file.
+	if err == nil && s.ctx.Err() != nil && reg.store != ghapp.StoreNone && reg.store != ghapp.StoreFile {
 		err = s.ctx.Err()
 	}
 
