@@ -110,6 +110,9 @@ type repoPlan struct {
 	repoSecret   bool
 	installed    *ghapp.Installation
 	maybeInstall bool
+	// checkFailed says the check as the app failed, so there is a key to
+	// check with again.
+	checkFailed bool
 	// notInOrg says the organization's installations don't have the app.
 	notInOrg bool
 	// deleteKey says key is a file only the secret is to hold.
@@ -175,7 +178,10 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 
 	plan := changePlan{
 		install: &step{"install the app on " + full, func() error {
-			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID, again: installAgain(in)}
+			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID, again: installAgain(in, p.checkFailed)}
+			if p.checkFailed {
+				spot.why = "it couldn't check the installation as the app"
+			}
 
 			if in.installed && p.notInOrg && p.pollKey == nil && p.installed == nil {
 				s.warnf("--installed is left aside: %s's installations don't have the app %s", r.ownerName(), p.app.Slug)
@@ -572,7 +578,7 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 			}
 
 			s.warnf("can't check the installation as the app: %v", err)
-			p.pollKey = nil
+			p.pollKey, p.checkFailed = nil, true
 		} else {
 			p.installed = inst
 
@@ -728,11 +734,13 @@ type installSpot struct {
 	// again says what to do once the app is installed, where this command
 	// can't tell that it is.
 	again string
+	// why says why it can't tell, when not for want of a key.
+	why string
 }
 
 // installAgain is installSpot's again for one repository. setup refuses to
 // run again once its app is recorded, so it points at its install command.
-func installAgain(in installOpts) string {
+func installAgain(in installOpts, checkFailed bool) string {
 	switch {
 	// The command may not have been printed, and with store org it has no
 	// key to check with.
@@ -740,7 +748,7 @@ func installAgain(in installOpts) string {
 		return "finish with `install --installed`"
 	case in.app != nil:
 		return "finish with `install`"
-	case in.installed:
+	case in.installed, checkFailed:
 		return "run this again"
 	}
 
@@ -796,7 +804,12 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 			again = "run this again, or run it from a terminal, where it can wait for Enter"
 		}
 
-		return fmt.Errorf("install the app on %s at %s, then %s: with no key at hand, it can't check the installation itself", what, page, again)
+		why := at.why
+		if why == "" {
+			why = "with no key at hand, it can't check the installation itself"
+		}
+
+		return fmt.Errorf("install the app on %s at %s, then %s: %s", what, page, again, why)
 	}
 
 	s.openPage("the app's install page", "install the app "+s.bold(app.Slug)+" there, on "+what, page)

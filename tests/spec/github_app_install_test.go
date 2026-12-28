@@ -422,7 +422,8 @@ func TestGitHubAppInstallReadsTheInstallationsWhenTheCheckAsTheAppFails(t *testi
 
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--installed", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "can't check the installation as the app", "then run this again:")
+	wantContains(t, "stderr", res.Stderr, "can't check the installation as the app",
+		"then run this again: it couldn't check the installation as the app")
 	wantNoChanges(t, w)
 }
 
