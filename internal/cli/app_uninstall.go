@@ -571,7 +571,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 
 	// Only now, so that a failed run doesn't name these as what to run next.
 	if scan != nil {
-		s.listOwnCreds(scan, org, app)
+		s.listOwnCreds(scan, org, app, keys)
 	}
 
 	return nil
@@ -632,12 +632,14 @@ func (s *appSession) planUninstallFromOrg(app *ghapp.App, org string) (func() er
 // listOwnCreds lists the repositories that keep credentials of their own,
 // with the command that takes them away, and apart from them those the scan
 // kept only because their variables can't be tied to the app or another.
-func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) {
+func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App, keys []string) {
 	if len(scan.unreadable) > 0 {
 		s.warnf("can't read %s, which may keep credentials of the app", scan.reasons(scan.unreadable))
 	}
 
-	fps := make([]string, 0, len(app.Keys))
+	// keys has the one the organization's variable named, which the record
+	// may lack.
+	fps := slices.Clone(keys)
 	for _, k := range app.Keys {
 		fps = append(fps, k.Fingerprint)
 	}
