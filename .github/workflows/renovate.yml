@@ -71,7 +71,7 @@ jobs:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           LOG_FILE: /tmp/renovate-log.ndjson
           LOG_FILE_LEVEL: info
-          RENOVATE_DRY_RUN: full
+          RENOVATE_DRY_RUN: ${{ inputs.dryRun != 'disabled' && inputs.dryRun || '' }}
       # Renovate exits with success even when it crashes, and logs "Repository
       # finished" even when it gave up, with the error as the result. The
       # extract and lookup dry runs have no result.
