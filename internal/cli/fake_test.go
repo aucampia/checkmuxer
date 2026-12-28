@@ -197,7 +197,13 @@ func TestFakeRunKeepsASIGTERMThatFollowsASIGINT(t *testing.T) {
 
 	code := Main([]string{"github", "fake", "run", "--no-finalize", "--no-report", "--quiet", "--", "sleep", "5"}, Env{
 		Stdin: strings.NewReader(""), Stdout: stdout, Stderr: &stderr,
-		Lookup:  func(name string) (string, bool) { return "true", name == "GITHUB_ACTIONS" },
+		Lookup: func(name string) (string, bool) {
+			if name == "GITHUB_ACTIONS" {
+				return "true", true
+			}
+
+			return "", false
+		},
 		Environ: os.Environ,
 	})
 	if code != 128+int(syscall.SIGTERM) {
