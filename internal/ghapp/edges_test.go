@@ -293,12 +293,12 @@ func TestKeyWaitSaysWhenTheDownloadStays(t *testing.T) {
 	waiting := begin(t, ghapp.KeyWait{Dir: dir, Into: t.TempDir()})
 	put(t, filepath.Join(dir, "app.private-key.pem"), newPEM(t))
 
-	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // A directory, which needs x.
+	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // As t.TempDir made it.
+		if err := os.Chmod(dir, 0o700); err != nil {
 			t.Error(err)
 		}
 	})
