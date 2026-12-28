@@ -404,7 +404,7 @@ func _(a bool) {
 // aren't measured.
 func shadowed(v any) {
 	switch flag := v.(type) { // want: implicit-default=0
-	case flag, string:
+	case flag, string: // want: case=1
 		_ = flag
 	}
 }

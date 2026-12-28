@@ -345,11 +345,7 @@ func (w *rewriter) tagCases(n *ast.SwitchStmt) {
 // typeCases has each clause of several types find which it was. What the switch
 // binds is in such a clause still the interface.
 func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
-	bound := ""
-
-	if assign, ok := n.Assign.(*ast.AssignStmt); ok {
-		bound = w.text(assign.Lhs[0])
-	}
+	bound := boundName(n)
 
 	for _, stmt := range n.Body.List {
 		clause, ok := stmt.(*ast.CaseClause)
@@ -357,8 +353,7 @@ func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
 			continue
 		}
 
-		// The clause has the variable, not the type or package of its name.
-		if slices.ContainsFunc(clause.List, func(t ast.Expr) bool { return names(t, bound) }) {
+		if namesBound(n, clause) {
 			for _, t := range clause.List {
 				w.branches = append(w.branches, helperBranch{w.line(t.Pos()), "case-type", w.text(t), -1, -1})
 			}
@@ -383,17 +378,31 @@ func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
 	}
 }
 
-// names reports whether e has name in it.
-func names(e ast.Expr, name string) bool {
-	found := false
-
-	ast.Inspect(e, func(node ast.Node) bool {
-		if n, ok := node.(*ast.Ident); ok && n.Name == name {
-			found = true
+// boundName returns the name of the variable a type switch binds, if any.
+func boundName(n *ast.TypeSwitchStmt) string {
+	if assign, ok := n.Assign.(*ast.AssignStmt); ok {
+		if name, ok := assign.Lhs[0].(*ast.Ident); ok {
+			return name.Name
 		}
+	}
 
-		return true
-	})
+	return ""
+}
+
+// namesBound reports whether a type of clause has the name of the variable n
+// binds. The clause's body has the variable, not the type or package.
+func namesBound(n *ast.TypeSwitchStmt, clause *ast.CaseClause) bool {
+	bound, found := boundName(n), false
+
+	for _, t := range clause.List {
+		ast.Inspect(t, func(node ast.Node) bool {
+			if name, ok := node.(*ast.Ident); ok && name.Name == bound {
+				found = true
+			}
+
+			return true
+		})
+	}
 
 	return found
 }

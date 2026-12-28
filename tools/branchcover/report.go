@@ -123,11 +123,11 @@ func fileBranches(file sourceFile) ([]branch, error) {
 		case *ast.FuncDecl:
 			return !isBlank(n)
 		case *ast.SwitchStmt:
-			m.clauses(n.Body, n.Tag == nil)
+			m.clauses(n.Body, func(c *ast.CaseClause) bool { return n.Tag == nil || len(c.List) > 1 })
 		case *ast.TypeSwitchStmt:
-			m.clauses(n.Body, false)
+			m.clauses(n.Body, func(c *ast.CaseClause) bool { return len(c.List) > 1 && !namesBound(n, c) })
 		case *ast.SelectStmt:
-			m.clauses(n.Body, false)
+			m.clauses(n.Body, nil)
 		case *ast.ForStmt:
 			// The counts of a single condition say whether the body ran.
 			if n.Cond == nil || !isSingle(n.Cond) {
@@ -150,9 +150,9 @@ func (m *measurer) add(pos token.Pos, kind string, count int, measured bool) {
 	})
 }
 
-// clauses measures each clause but those whose values or types are counted,
-// which say whether it was taken: those of several, and, without a tag, all.
-func (m *measurer) clauses(body *ast.BlockStmt, tagless bool) {
+// clauses measures each clause but those counted, whose values' or
+// types' counts say whether they were taken.
+func (m *measurer) clauses(body *ast.BlockStmt, counted func(*ast.CaseClause) bool) {
 	fallenInto := false
 
 	for _, stmt := range body.List {
@@ -164,7 +164,7 @@ func (m *measurer) clauses(body *ast.BlockStmt, tagless bool) {
 		case *ast.CaseClause:
 			colon = c.Colon
 			// A clause fallen into is entered without its values.
-			covered = (len(c.List) > 1 || tagless && c.List != nil) && !fallenInto
+			covered = c.List != nil && counted(c) && !fallenInto
 			fallenInto = fallsThrough(c.Body)
 		case *ast.CommClause:
 			colon = c.Colon
