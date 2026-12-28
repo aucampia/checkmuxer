@@ -404,7 +404,7 @@ func TestGitHubAppDataDirIsJudgedAsGiven(t *testing.T) {
 		res := in.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", inner+"/data")
 
 		wantExit(t, res, 1)
-		wantLacks(t, "stderr", res.Stderr, "too many levels of symbolic links")
+		wantContains(t, "stderr", res.Stderr, "--data-dir "+spec.ShellWord(filepath.Join(dest, "data"))+"`")
 	})
 
 	t.Run("a path too long", func(t *testing.T) {
