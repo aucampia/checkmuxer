@@ -67,7 +67,7 @@ jobs:
 Once released, `.mise.toml` pins checkmuxer as
 `"github:aucampia/checkmuxer" = "X.Y.Z"`. Each
 check appears on the PR when it starts. When the tool runs inside a container,
-as signalsmith's `docker compose run devtools` does, the `CHECKMUXER_*` and
+as `docker compose run` does, the `CHECKMUXER_*` and
 `GITHUB_*` variables have to be passed into the container, and checkmuxer has to
 be installed in the container rather than on the runner.
 

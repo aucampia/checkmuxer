@@ -32,6 +32,7 @@ SHELL := bash
 
 TEE = 2>&1 | checkmuxer tee $@
 
+.PHONY: docs-tee
 docs-tee:
 	checkmuxer begin $@
 	trap 'exit 129' HUP
@@ -45,6 +46,7 @@ docs-tee:
 # begin-snippet: bracket-fifo
 IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
 
+.PHONY: docs-fifo
 docs-fifo:
 	checkmuxer begin --fifo $@
 	trap 'exit 129' HUP
@@ -56,6 +58,7 @@ docs-fifo:
 # end-snippet
 
 # begin-snippet: redirect
+.PHONY: docs-eval
 docs-eval:
 	eval "$$(checkmuxer begin --fifo --eval $@)"
 	uv sync --group docs

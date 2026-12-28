@@ -62,6 +62,7 @@ SHELL := bash
 
 TEE = 2>&1 | checkmuxer tee $@
 
+.PHONY: docs-tee
 docs-tee:
 	checkmuxer begin $@
 	trap 'exit 129' HUP
@@ -81,6 +82,7 @@ apart and needs no `pipefail`:
 ```make
 IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
 
+.PHONY: docs-fifo
 docs-fifo:
 	checkmuxer begin --fifo $@
 	trap 'exit 129' HUP
@@ -98,6 +100,7 @@ Under `.ONESHELL:`, `eval` redirects the rest of the recipe at once:
 
 <!-- snippet: make/code/Makefile#redirect -->
 ```make
+.PHONY: docs-eval
 docs-eval:
 	eval "$$(checkmuxer begin --fifo --eval $@)"
 	uv sync --group docs

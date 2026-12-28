@@ -220,4 +220,5 @@ them, bash runs the `EXIT` trap with `$?` 0 when a signal stops the script,
 which `end` would report as `success`, and busybox `sh` doesn't run it at
 all. mise sends `SIGTERM` to a task's process group when another task fails,
 so this matters there too. A Python runner passes 130 to `end` on
-`KeyboardInterrupt` for the same reason.
+`KeyboardInterrupt`, and 129 and 143 on `SIGHUP` and `SIGTERM`, for the same
+reason.

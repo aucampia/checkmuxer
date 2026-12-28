@@ -5,7 +5,8 @@
 A Python script can run a project's checks itself, with `subprocess`, and
 report each as a check: all three [methods](../integration.md) work from
 Python, the last in process. Bracketing and redirecting are decorators, which
-make a function of commands and logging a check.
+make a function of commands and logging a check. The code needs Python 3.12
+or newer, and the example runs on 3.14.
 
 ## Integration methods
 
@@ -18,7 +19,6 @@ report:
 <!-- snippet: python/code/checks.py#wrap -->
 ```python
 import subprocess
-import sys
 
 type Command = list[str]
 
@@ -51,9 +51,9 @@ function and `checkmuxer end` after it, with the exit code the function ended
 with. The function is then plain Python: it runs its commands with
 `subprocess.run(..., check=True)`, whose `CalledProcessError` ends the check
 with the command's exit code, and logs with `logging`, which lands in the
-check's output along with the commands'. A Ctrl-C ends it with 130, so the
-check reports as `cancelled` rather than `success`, and any other exception is
-logged and ends it with 1.
+check's output along with the commands'. A Ctrl-C ends it with 130, and
+`SIGHUP` and `SIGTERM` with 129 and 143, so the check reports as `cancelled`
+rather than `success`, and any other exception is logged and ends it with 1.
 
 The decorators share a few helpers. `redirected_fds` points file descriptors 1
 and 2 at other ones for the length of a function, which is what carries the
@@ -65,10 +65,12 @@ import contextlib
 import functools
 import logging
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
+from types import FrameType
 
 type Check[**P] = Callable[[Callable[P, None]], Callable[P, int]]
 
@@ -93,6 +95,22 @@ def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
             os.close(fd)
 
 
+@contextlib.contextmanager
+def exiting_on_signals() -> Iterator[None]:
+    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, as the bash
+    examples' traps do, so a cancelled run ends the check."""
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        raise SystemExit(128 + signum)
+
+    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, original in previous.items():
+            signal.signal(number, original)
+
+
 def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractContextManager[None]]) -> Check[P]:
     """Run the function as a check: `begin` it, run it with its output in
     `streams`, and `end` it with the exit code the function ended with."""
@@ -103,7 +121,7 @@ def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractC
             subprocess.run(["checkmuxer", *begin, name], check=True)
             exit_code = 1
             try:
-                with streams(name):
+                with exiting_on_signals(), streams(name):
                     try:
                         func(*args, **kwargs)
                         exit_code = 0
@@ -113,6 +131,9 @@ def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractC
                         logging.exception("%s failed", name)
             except KeyboardInterrupt:
                 exit_code = 130
+                raise
+            except SystemExit as error:
+                exit_code = error.code if isinstance(error.code, int) else 1
                 raise
             finally:
                 subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)

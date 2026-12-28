@@ -5,8 +5,8 @@
 [npm](https://docs.npmjs.com/) runs the `scripts` of a `package.json`, each
 a shell command line, with `npm run`, and names the running script in
 `npm_lifecycle_event`. Wrapping a command and redirecting a script work
-with it. Bracketing commands needs traps that don't fit in one line, and
-wrapping a script of its own does the same.
+with it. Bracketing commands isn't covered: it needs `EXIT` traps, which don't
+fit in a one-line script, and a script of its own is redirected instead.
 
 ## Integration methods
 

@@ -5,7 +5,8 @@
 # itself (SC2154), the loop calls the functions by name (SC2329), and
 # ( ... ) || status=1 would ignore -e in the subshell (SC2181).
 # shellcheck disable=SC2154,SC2329,SC2181
-# The traps and set -e below are tried on bash 5.3, and need 4.4 or newer.
+# Tried on bash 5.3 only. 4.4 is the oldest assumed to behave the same with
+# the traps and set -e below.
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
     echo "bash 4.4 or newer is needed, this is ${BASH_VERSION}" >&2
     exit 1

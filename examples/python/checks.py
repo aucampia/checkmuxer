@@ -9,11 +9,13 @@ import contextlib
 import functools
 import logging
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
+from types import FrameType
 
 type Command = list[str]
 type Check[**P] = Callable[[Callable[P, None]], Callable[P, int]]
@@ -43,6 +45,22 @@ def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
             os.close(fd)
 
 
+@contextlib.contextmanager
+def exiting_on_signals() -> Iterator[None]:
+    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, as the bash
+    examples' traps do, so a cancelled run ends the check."""
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        raise SystemExit(128 + signum)
+
+    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, original in previous.items():
+            signal.signal(number, original)
+
+
 def check[**P](name: str, begin: list[str], streams: Callable[[str], AbstractContextManager[None]]) -> Check[P]:
     """Run the function as a check: `begin` it, run it with its output in
     `streams`, and `end` it with the exit code the function ended with."""
@@ -53,7 +71,7 @@ def check[**P](name: str, begin: list[str], streams: Callable[[str], AbstractCon
             subprocess.run(["checkmuxer", *begin, name], check=True)
             exit_code = 1
             try:
-                with streams(name):
+                with exiting_on_signals(), streams(name):
                     try:
                         func(*args, **kwargs)
                         exit_code = 0
@@ -63,6 +81,9 @@ def check[**P](name: str, begin: list[str], streams: Callable[[str], AbstractCon
                         logging.exception("%s failed", name)
             except KeyboardInterrupt:
                 exit_code = 130
+                raise
+            except SystemExit as error:
+                exit_code = error.code if isinstance(error.code, int) else 1
                 raise
             finally:
                 subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
