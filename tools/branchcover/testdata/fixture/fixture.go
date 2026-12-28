@@ -160,6 +160,22 @@ loop:
 	}
 }
 
+// sameLabels has jumpedTo's labels, without its gotos.
+func sameLabels(v any) {
+types:
+	switch v.(type) { // want: implicit-default=1
+	case int: // want: case=1
+		break types
+	}
+
+	func() {
+	loop:
+		for range 2 { // want: loop-entered=2 loop-skipped=0
+			break loop
+		}
+	}()
+}
+
 func anyCase(v any) {
 	switch {
 	case v: // want: cond-true=1 cond-false=2

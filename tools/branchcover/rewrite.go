@@ -408,27 +408,51 @@ func hasDefault(body *ast.BlockStmt) bool {
 
 // findJumped returns the statements a goto in file enters.
 func findJumped(file *ast.File) map[ast.Stmt]bool {
-	gotos := map[string]bool{}
-
-	ast.Inspect(file, func(node ast.Node) bool {
-		if n, ok := node.(*ast.BranchStmt); ok && n.Tok == token.GOTO {
-			gotos[n.Label.Name] = true
-		}
-
-		return true
-	})
-
 	jumped := map[ast.Stmt]bool{}
 
 	ast.Inspect(file, func(node ast.Node) bool {
-		if n, ok := node.(*ast.LabeledStmt); ok && (gotos[n.Label.Name] || jumped[n]) {
-			jumped[n.Stmt] = true
+		switch n := node.(type) {
+		case *ast.FuncDecl:
+			if n.Body != nil {
+				markJumped(n.Body, jumped)
+			}
+		case *ast.FuncLit:
+			markJumped(n.Body, jumped)
 		}
 
 		return true
 	})
 
 	return jumped
+}
+
+// markJumped marks the statements a goto in body, a function's, enters. Labels
+// are the function's own, so the function literals in it are left out.
+func markJumped(body *ast.BlockStmt, jumped map[ast.Stmt]bool) {
+	gotos := map[string]bool{}
+
+	inspect := func(visit func(ast.Node)) {
+		ast.Inspect(body, func(node ast.Node) bool {
+			if _, ok := node.(*ast.FuncLit); ok {
+				return false
+			}
+
+			visit(node)
+
+			return true
+		})
+	}
+
+	inspect(func(node ast.Node) {
+		if n, ok := node.(*ast.BranchStmt); ok && n.Tok == token.GOTO {
+			gotos[n.Label.Name] = true
+		}
+	})
+	inspect(func(node ast.Node) {
+		if n, ok := node.(*ast.LabeledStmt); ok && (gotos[n.Label.Name] || jumped[n]) {
+			jumped[n.Stmt] = true
+		}
+	})
 }
 
 // markOperators marks the boolean operators of e, the argument of a len or cap

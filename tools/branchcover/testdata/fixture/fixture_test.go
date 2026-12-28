@@ -44,6 +44,8 @@ func TestFixture(t *testing.T) {
 
 	fallenInto(true, false)
 	jumpedTo(1)
+	sameLabels(1)
+	sameLabels("")
 
 	values(nil, nil, true, true)
 	values(nil, nil, true, false)
