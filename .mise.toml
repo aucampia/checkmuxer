@@ -17,7 +17,7 @@ prek = "0.6.2"
 uv = "0.13.14"
 # The npm example, and the spec tests of what checkmuxer relies on from npm,
 # run npm.
-node = "26.15.0"
+node = "26.15.1"
 # The Maven and Gradle examples build real Java projects; Gradle comes
 # through the example's wrapper.
 java = "temurin-25.0.5.1+2.0.LTS"
