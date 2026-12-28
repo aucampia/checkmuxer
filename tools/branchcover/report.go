@@ -334,5 +334,9 @@ func writeReport(out io.Writer, branches []branch) summary {
 }
 
 func percent(covered, total int) float64 {
+	if total == 0 {
+		return 0
+	}
+
 	return 100 * float64(covered) / float64(total)
 }

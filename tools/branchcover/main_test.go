@@ -284,8 +284,13 @@ func TestAnEmptyProfileFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := report(root, []string{"--profile", empty}, &bytes.Buffer{}); err == nil {
+	var out bytes.Buffer
+	if err := report(root, []string{"--profile", empty}, &out); err == nil {
 		t.Error("a profile with no branches passed")
+	}
+
+	if want := "Total branch coverage: 0.0% (0/0)\n"; out.String() != want {
+		t.Errorf("got %q, want %q", &out, want)
 	}
 }
 
