@@ -406,7 +406,13 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 		}
 
 		if err := s.verifyKey(p.app, key); err != nil {
-			if errors.Is(err, errKeyUnchecked) || errors.Is(err, ghapp.ErrAppGone) {
+			if errors.Is(err, ghapp.ErrAppGone) {
+				s.appGone = true
+
+				return s.cantInstall(p.app)
+			}
+
+			if errors.Is(err, errKeyUnchecked) {
 				return err
 			}
 

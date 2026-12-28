@@ -57,6 +57,12 @@ func (s *appSession) acceptedStoredKey(app *ghapp.App) (*ghapp.Key, error) {
 	}
 
 	if err := s.verifyKey(app, key); err != nil {
+		if errors.Is(err, ghapp.ErrAppGone) {
+			s.appGone = true
+
+			return nil, s.cantInstall(app)
+		}
+
 		return nil, err
 	}
 
