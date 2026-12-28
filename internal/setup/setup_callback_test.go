@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,14 +17,70 @@ import (
 	"github.com/aucampia/checkmuxer/internal/setup"
 )
 
-// disconnectGrace is how long a browser's disconnect is given to reach the
-// local server, and from there the conversion.
-const disconnectGrace = 200 * time.Millisecond
+// patience is the longest a test waits for what should happen.
+const patience = 10 * time.Second
+
+// client makes a connection for each request, as the listener tells requests
+// apart by it.
+var client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+
+type listener struct {
+	net.Listener
+
+	accepted chan *conn
+}
+
+func (l *listener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+
+	seen := &conn{Conn: c, read: make(chan struct{}), gone: make(chan struct{})}
+	l.accepted <- seen
+
+	return seen, nil
+}
+
+// conn closes read once the server has read from it, and gone once a read
+// fails, as when the browser disconnects.
+type conn struct {
+	net.Conn
+
+	read, gone         chan struct{}
+	readOnce, goneOnce sync.Once
+}
+
+func (c *conn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if n > 0 {
+		c.readOnce.Do(func() { close(c.read) })
+	}
+
+	if err != nil {
+		c.goneOnce.Do(func() { close(c.gone) })
+	}
+
+	return n, err
+}
+
+func await[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(patience):
+		t.Fatalf("timed out waiting for %s", what)
+		panic("unreachable")
+	}
+}
 
 // registration is a Flow waiting for its callback, against a GitHub that
 // holds back its answer to the conversion until release is closed.
 type registration struct {
 	callback    string
+	accepted    chan *conn
 	conversions atomic.Int32
 	converting  chan struct{}
 	release     chan struct{}
@@ -36,6 +94,7 @@ func startRegistration(t *testing.T) *registration {
 	t.Helper()
 
 	reg := &registration{
+		accepted:   make(chan *conn, 8),
 		converting: make(chan struct{}, 8),
 		release:    make(chan struct{}),
 		done:       make(chan struct{}),
@@ -67,7 +126,7 @@ func startRegistration(t *testing.T) *registration {
 
 	flow := &setup.Flow{ServerURL: "https://github.invalid", APIURL: github.URL, Name: "app"}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
 	t.Cleanup(cancel)
 	reg.cancel = cancel
 
@@ -75,6 +134,8 @@ func startRegistration(t *testing.T) *registration {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	flow.WrapListener(func(l net.Listener) net.Listener { return &listener{Listener: l, accepted: reg.accepted} })
 
 	go func() {
 		defer close(reg.done)
@@ -86,6 +147,8 @@ func startRegistration(t *testing.T) *registration {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	await(t, reg.accepted, "the start page's connection")
 
 	state := regexp.MustCompile(`state=([0-9a-f]+)`).FindStringSubmatch(page)
 	if state == nil {
@@ -103,7 +166,7 @@ func fetch(ctx context.Context, target string) (string, error) {
 		return "", err
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -129,16 +192,17 @@ func (reg *registration) closedTab(t *testing.T) {
 		}
 	}()
 
-	<-reg.converting
+	tab := await(t, reg.accepted, "the callback's connection")
+	await(t, reg.converting, "the conversion")
 	closeTab()
-	<-gone
-	time.Sleep(disconnectGrace)
+	await(t, gone, "the closed tab")
+	await(t, tab.gone, "the server to see the tab close")
 }
 
 func (reg *registration) wantApp(t *testing.T) {
 	t.Helper()
 
-	<-reg.done
+	await(t, reg.done, "Wait to return")
 
 	if reg.err != nil || reg.app.PEM != "key" {
 		t.Errorf("Wait: got app %+v and error %v, want the app and its key", reg.app, reg.err)
@@ -176,11 +240,11 @@ func TestAReloadedTabKeepsTheAppsKey(t *testing.T) {
 		reloaded <- page{body, err}
 	}()
 
-	time.Sleep(disconnectGrace)
+	await(t, await(t, reg.accepted, "the reload's connection").read, "the reload's request")
 	close(reg.release)
 	reg.wantApp(t)
 
-	got := <-reloaded
+	got := await(t, reloaded, "the reloaded page")
 	if got.err != nil || !regexp.MustCompile(`Registered the GitHub App app\.`).MatchString(got.body) {
 		t.Errorf("the reloaded page: got %q and error %v", got.body, got.err)
 	}
@@ -198,11 +262,11 @@ func TestStoppingDuringTheConversionSaysTheAppMayBeRegistered(t *testing.T) {
 		answered <- err
 	}()
 
-	<-reg.converting
+	await(t, reg.converting, "the conversion")
 	reg.cancel()
-	<-reg.done
+	await(t, reg.done, "Wait to return")
 
-	if err := <-answered; err != nil {
+	if err := await(t, answered, "the open tab's page"); err != nil {
 		t.Errorf("the open tab: %v", err)
 	}
 
