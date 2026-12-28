@@ -527,3 +527,11 @@ func TestOneLine(t *testing.T) {
 		}
 	}
 }
+
+func TestACommentLikeALineDirectiveIsAccepted(t *testing.T) {
+	for _, comment := range []string{"//line up the values below\n", "/*line up*/\n", "\t//line other.y:100\n"} {
+		if _, err := rewrite("p.go", []byte("package p\n\nfunc f() {\n"+comment+"}\n")); err != nil {
+			t.Errorf("%q: %v", comment, err)
+		}
+	}
+}

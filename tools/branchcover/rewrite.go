@@ -118,12 +118,14 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 	return w.result(), nil
 }
 
+var directive = regexp.MustCompile(`^/[/*]line .*:\d+(\*/)?$`)
+
 // lineDirective returns where file's first line directive is, if it has one.
 func lineDirective(fset *token.FileSet, file *ast.File) string {
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
 			at := fset.PositionFor(comment.Pos(), false)
-			if strings.HasPrefix(comment.Text, "/*line ") || at.Column == 1 && strings.HasPrefix(comment.Text, "//line ") {
+			if directive.MatchString(comment.Text) && (at.Column == 1 || comment.Text[1] == '*') {
 				return at.String()
 			}
 		}
