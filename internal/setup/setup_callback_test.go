@@ -290,6 +290,14 @@ func TestTheEndOfWaitsContextLeavesTheConversionRunning(t *testing.T) {
 
 	await(t, reg.converting, "the conversion")
 	reg.cancel()
+
+	// Give Wait the time to see the cancellation before GitHub answers.
+	select {
+	case <-reg.done:
+		t.Fatalf("Wait returned during the conversion: %v", reg.err)
+	case <-time.After(200 * time.Millisecond):
+	}
+
 	close(reg.release)
 	reg.wantApp(t)
 

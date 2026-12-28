@@ -1031,10 +1031,10 @@ var waitingForKey = regexp.MustCompile(`Interrupt again to abort`)
 // interruptTheExchange registers an app whose key GitHub gives only after a
 // rate limit of wait seconds, interrupts while the command waits it out, and
 // returns once the command says it goes on waiting.
-func interruptTheExchange(t *testing.T, wait string) (*spec.Registration, <-chan struct{}) {
+func interruptTheExchange(t *testing.T, wait string, args ...string) (*spec.Registration, <-chan struct{}) {
 	t.Helper()
 
-	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
+	reg := spec.StartRegistration(t, spec.AppUser, "User", args...)
 
 	limited := make(chan struct{})
 	reg.World.Fake.Fail(githubfake.Failure{
@@ -1071,7 +1071,7 @@ func interruptTheExchange(t *testing.T, wait string) (*spec.Registration, <-chan
 func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
 	t.Parallel()
 
-	reg, answered := interruptTheExchange(t, "5")
+	reg, answered := interruptTheExchange(t, "5", "create", "--key-store", "file", "--apply")
 
 	res := reg.Proc.Wait()
 	<-answered
@@ -1097,7 +1097,7 @@ func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
 func TestGitHubAppCreateAbortsOnASecondInterrupt(t *testing.T) {
 	t.Parallel()
 
-	reg, answered := interruptTheExchange(t, "50")
+	reg, answered := interruptTheExchange(t, "50", "create", "--key-store", "file", "--apply")
 
 	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
@@ -1112,4 +1112,29 @@ func TestGitHubAppCreateAbortsOnASecondInterrupt(t *testing.T) {
 	if apps := reg.World.Record(t); len(apps) != 0 {
 		t.Errorf("record = %+v", apps)
 	}
+}
+
+func TestGitHubAppSetupStopsBeforeInstallingAfterAnInterruptDuringTheExchange(t *testing.T) {
+	t.Parallel()
+
+	reg, answered := interruptTheExchange(t, "5", "setup", "--repo", spec.UserRepo, "--key-store", "file", "--apply")
+
+	res := reg.Proc.Wait()
+	<-answered
+
+	wantExit(t, res, 1)
+
+	keyFile := reg.World.UserKeyFile()
+	if got := readFile(t, keyFile); got != spec.Keys(t)[3].KeyPEM {
+		t.Errorf("the key isn't in %s", keyFile)
+	}
+
+	apps := reg.World.Record(t)
+	if len(apps) != 1 || apps[0].KeyStore != "file" || apps[0].KeyFile != keyFile || apps[0].Unfinished != "" {
+		t.Errorf("record = %+v", apps)
+	}
+
+	wantContains(t, "stderr", res.Stderr, "Not done:\n  - install the app on "+spec.UserRepo,
+		"checkmuxer github app install --repo "+spec.UserRepo+" --apply", "interrupted, so the app isn't installed")
+	wantNoRepoCreds(t, reg.World, spec.UserRepo)
 }

@@ -168,7 +168,15 @@ func (s *appSession) setupInstall(reg *registration, rec *appRecord, repo string
 		in.source = sourceOrg
 	}
 
-	if err := s.installRepo(repo, in); err != nil {
+	err := s.ctx.Err()
+	if err != nil {
+		s.notDone = append(s.notDone, "install the app on "+repo)
+		err = fmt.Errorf("interrupted, so the app isn't installed on %s: %w", repo, err)
+	} else {
+		err = s.installRepo(repo, in)
+	}
+
+	if err != nil {
 		return s.setupInstallFailed(err, reg, app, key, repo, true)
 	}
 
