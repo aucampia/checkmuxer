@@ -11,6 +11,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   the `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`.
 - `renovate-global.json5` — what [Renovate](https://docs.renovatebot.com/)
   updates, and how. `.github/workflows/renovate.yml` runs it every day.
+  It can't lock `codespell`, so its update PR fails `validate` until
+  `mise lock pipx:codespell` is run on its branch and committed.
 - `infra/tf/` — the Terraform that manages the GitHub repository, with its
   state in git; see [infra/tf/README.md](./infra/tf/README.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
