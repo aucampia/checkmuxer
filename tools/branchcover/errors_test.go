@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"errors"
+	"go/parser"
+	"go/token"
 	"io"
 	"maps"
 	"os"
@@ -127,9 +129,10 @@ func TestASourceWithoutAFinalNewline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The first helper is on a line of its own after the source's three.
-	if lines := strings.Split(string(planned.Rewritten), "\n"); !strings.HasPrefix(lines[3], "func _bcH") {
-		t.Errorf("got\n%s", planned.Rewritten)
+	// Without a newline added, the first helper would follow the source's last
+	// brace on its line, which isn't Go.
+	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", finishMarkers(string(planned.Rewritten)), 0); err != nil {
+		t.Errorf("%v:\n%s", err, planned.Rewritten)
 	}
 }
 
@@ -250,14 +253,16 @@ func TestStripCommand(t *testing.T) {
 	if got := sortedLines(t, empty); !slices.Equal(got, []string{"mode: atomic\n"}) {
 		t.Errorf("the empty profile became %q", got)
 	}
+}
 
+func TestStripFailsWhereItCannotWrite(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes in a read-only directory")
 	}
 
 	dir := t.TempDir()
 	locked := filepath.Join(dir, "profile")
-	_, fresh, _ := module(t)
+	p, fresh, _ := module(t)
 
 	data, err := os.ReadFile(fresh)
 	if err != nil {
