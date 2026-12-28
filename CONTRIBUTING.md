@@ -19,7 +19,7 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `main.go` and `internal/` — the code, with `internal/cli` holding the
   command line.
 - `tools/ruleguard/` — checkmuxer's own lint rules, which golangci-lint's
-  `gocritic` runs, with their test cases in `testdata/`; a rule that is
+  `gocritic` runs, with their test cases in `cases/`; a rule that is
   broken on purpose takes a `//nolint:gocritic` that says why.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in

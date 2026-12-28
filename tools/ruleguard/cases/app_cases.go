@@ -1,3 +1,5 @@
+//go:build rulecases
+
 package cases
 
 import (

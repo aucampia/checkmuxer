@@ -8,7 +8,11 @@
 // escapes it.
 package gorules
 
-import "github.com/quasilyte/go-ruleguard/dsl"
+import (
+	"strings"
+
+	"github.com/quasilyte/go-ruleguard/dsl"
+)
 
 // keyPathCompare refuses comparing key paths by their spelling: two
 // spellings, such as a/./b or a symbolic link, can name one file. Only a
@@ -155,14 +159,21 @@ func appIdentity(m dsl.Matcher) {
 		Report(`call GET /app through the session's getAppAs, whose answer goes to acceptIdentity`)
 }
 
+// isGitHubClient matches go-github's *Client of any major version. Type.Is
+// compares whole import paths, so one naming a major version stops matching,
+// with no error, once the code moves to the next.
+func isGitHubClient(ctx *dsl.VarFilterContext) bool {
+	t := ctx.Type.String()
+
+	return strings.HasPrefix(t, "*github.com/google/go-github/") && strings.HasSuffix(t, "/github.Client")
+}
+
 // getAppReadsItsAnswer refuses GET /app other than through ghapp.GetApp,
 // which reads GitHub's 401 as a key it refuses and its 404 as an app that
 // is gone, so no caller takes either for another failure.
 func getAppReadsItsAnswer(m dsl.Matcher) {
-	m.Import("github.com/google/go-github/v94/github")
-
 	m.Match(`$c.Apps.Get($*_)`).
-		Where(m["c"].Type.Is("*github.Client") && !m.File().PkgPath.Matches(`/internal/ghapp$`)).
+		Where(m["c"].Filter(isGitHubClient) && !m.File().PkgPath.Matches(`/internal/ghapp$`)).
 		Report(`call GET /app with ghapp.GetApp, which reads its 401 and 404`)
 }
 

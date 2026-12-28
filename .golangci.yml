@@ -147,7 +147,7 @@ linters:
       settings:
         ruleguard:
           # checkmuxer's own rules, each with its test cases in
-          # tools/ruleguard/testdata.
+          # tools/ruleguard/cases.
           rules: ${base-path}/tools/ruleguard/rules.go
           failOn: all
     godox:
