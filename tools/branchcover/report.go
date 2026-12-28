@@ -123,7 +123,7 @@ func fileBranches(file sourceFile) ([]branch, error) {
 		case *ast.FuncDecl:
 			return !isBlank(n)
 		case *ast.SwitchStmt:
-			m.clauses(n.Body, func(c *ast.CaseClause) bool { return n.Tag == nil || len(c.List) > 1 })
+			m.clauses(n.Body, func(c *ast.CaseClause) bool { return n.Tag == nil || len(c.List) > 1 && !onlyNil(n) })
 		case *ast.TypeSwitchStmt:
 			m.clauses(n.Body, func(c *ast.CaseClause) bool { return len(c.List) > 1 && !namesBound(n, c) })
 		case *ast.SelectStmt:

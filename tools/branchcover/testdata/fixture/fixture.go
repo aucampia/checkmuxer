@@ -146,6 +146,12 @@ func fallenIntoNil(f func()) {
 	}
 }
 
+func nilTwice(f func()) {
+	switch f { // want: implicit-default=1
+	case nil, nil: // want: case=0
+	}
+}
+
 func jumpedTo(n int) {
 again:
 	switch n { // want: implicit-default=1

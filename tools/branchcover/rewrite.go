@@ -349,7 +349,7 @@ func (w *rewriter) tagCases(n *ast.SwitchStmt) {
 		fallsOn = fallsThrough(clause.Body)
 
 		// The count of a clause of one value is the value's, unless it is fallen into.
-		if values := clause.List; len(values) > 1 || len(values) == 1 && fallenInto && !onlyNil(n) {
+		if values := clause.List; !onlyNil(n) && (len(values) > 1 || len(values) == 1 && fallenInto) {
 			before := w.probe()
 			w.wrap(values[0].Pos(), w.call("P", before)+", ", values[0].Pos(), "")
 
@@ -577,18 +577,15 @@ func caseValues(n *ast.SwitchStmt) []ast.Expr {
 	return values
 }
 
-// onlyNil reports whether nil is a tagged switch's only value. What it compares
+// onlyNil reports whether a tagged switch has no value but nil. What it compares
 // can then be of a type that compares with nothing else, such as a func, so it
 // can't have a probe.
 func onlyNil(n *ast.SwitchStmt) bool {
-	values := caseValues(n)
-	if len(values) != 1 {
-		return false
-	}
+	return !slices.ContainsFunc(caseValues(n), func(value ast.Expr) bool {
+		name, ok := ast.Unparen(value).(*ast.Ident)
 
-	only, ok := ast.Unparen(values[0]).(*ast.Ident)
-
-	return ok && only.Name == "nil"
+		return !ok || name.Name != "nil"
+	})
 }
 
 // isBlank reports whether n is named _, so that nothing can call it, and cover

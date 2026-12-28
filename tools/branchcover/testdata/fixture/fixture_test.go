@@ -44,6 +44,7 @@ func TestFixture(t *testing.T) {
 
 	fallenInto(true, false)
 	fallenIntoNil(func() {})
+	nilTwice(func() {})
 	jumpedTo(1)
 	jumpedIntoLoop(3)
 
