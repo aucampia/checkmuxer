@@ -458,7 +458,8 @@ key, `auto` stops and asks for `--key-file`.
 
 With `--key-source new`, a failure after the key is downloaded prints the
 command that finishes with it, with `--key-file`, since running the same
-command again would ask for another key.
+command again would ask for another key; a key that GitHub refuses, or that
+isn't the app's, gets none.
 
 `--force` isn't needed for a key the repository holds already, by
 fingerprint. With the organization's secret, a secret or variable visible to

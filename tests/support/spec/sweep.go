@@ -669,8 +669,8 @@ var calledOrphaned = []string{
 	"the key %s is orphaned",
 	"Dropping the orphaned key %s",
 	"delete the key %s there",
-	"mark the key %s orphaned",
-	"drop the key %s from the App record",
+	"marking the key %s orphaned",
+	"dropping the key %s",
 }
 
 // heldNotOrphaned checks no key any secret on GitHub still holds is
