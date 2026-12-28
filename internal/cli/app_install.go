@@ -177,7 +177,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		install: &step{"install the app on " + full, func() error {
 			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID, again: installAgain(in)}
 
-			if in.installed && p.notInOrg {
+			if in.installed && p.notInOrg && p.pollKey == nil && p.installed == nil {
 				s.warnf("--installed is left aside: %s's installations don't have the app %s", r.ownerName(), p.app.Slug)
 			}
 
