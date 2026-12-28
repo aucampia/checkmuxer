@@ -71,7 +71,7 @@ func TestGitHubAppSetupNamesInstalledWhenItStopsAfterFindingTheApp(t *testing.T)
 	wantContains(t, "stderr", res.Stderr, "install --repo "+spec.OrgRepo+" --installed --apply")
 }
 
-func TestGitHubAppSetupDoesNotOfferInstalled(t *testing.T) {
+func TestGitHubAppSetupOffersInstallWithInstalled(t *testing.T) {
 	t.Parallel()
 
 	reg := spec.StartRegistration(t, spec.AppOrg, "Organization", "setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--apply")
@@ -83,11 +83,7 @@ func TestGitHubAppSetupDoesNotOfferInstalled(t *testing.T) {
 
 	res := reg.Proc.Wait()
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "finish with the install command printed above")
-
-	if strings.Contains(res.Stderr, "--installed") {
-		t.Errorf("stderr offers setup --installed: %s", res.Stderr)
-	}
+	wantContains(t, "stderr", res.Stderr, "then finish with `install --installed`:")
 }
 
 func TestGitHubAppSetupRefusesARepositoryOfAnotherOwner(t *testing.T) {

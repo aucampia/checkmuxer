@@ -734,8 +734,12 @@ type installSpot struct {
 // run again once its app is recorded, so it points at its install command.
 func installAgain(in installOpts) string {
 	switch {
+	// The command may not have been printed, and with store org it has no
+	// key to check with.
+	case in.app != nil && in.source == sourceOrg:
+		return "finish with `install --installed`"
 	case in.app != nil:
-		return "finish with the install command printed above"
+		return "finish with `install`"
 	case in.installed:
 		return "run this again"
 	}
