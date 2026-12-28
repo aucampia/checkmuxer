@@ -52,7 +52,8 @@ changes, and `task validate` on push.
 Run `task --list` for every task. The everyday ones:
 
 - `task fix`: apply the automatic fixes for what `check` reports.
-- `task check`: run every static check without changing files.
+- `task check`: run every static check without changing files. One of them,
+  `renovate:validate`, needs Docker.
 - `task test`: run the tests, writing coverage profiles to
   `.cache/coverage/`: `cover.out` for the code the tests run themselves,
   `spec.out` for the binaries they run (the checkmuxer the spec tests and
@@ -80,8 +81,7 @@ Run `task --list` for every task. The everyday ones:
   `docs/tools/TOOL/code/`, writing their reports to `reports/` there; and
   `task doc-example:go-task:gha:exec -- task docs-tee` runs one, as
   `example:` does.
-- `task check:slow`: the slow checks, such as external links, and
-  `renovate:validate`, which needs Docker.
+- `task check:slow`: the slow checks, such as external links.
 - `task renovate:dry-run`: log what Renovate would do with the
   `renovate-global.json5` in the working copy. It reads the dependencies from
   the default branch on GitHub.

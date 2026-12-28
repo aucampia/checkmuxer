@@ -93,7 +93,7 @@ tasks:
     desc: Run every static check without changing files, in parallel with VALIDATE_PARALLEL=true
     vars:
       CHECKS: >-
-        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check
+        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check mise:lock:check go:mod:tidy:check renovate:validate
       # Exactly one is non-empty, and an empty for var runs nothing.
       CHECK_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.CHECKS}}{{end}}'
       CHECK_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.CHECKS}}{{end}}'
@@ -225,7 +225,6 @@ tasks:
     desc: Run the slow checks, which validate leaves out, such as checking external links
     cmds:
       - task: lychee:online
-      - task: renovate:validate
 
   update:
     desc: Raise the declared version ranges to the newest releases, then refresh the pins
@@ -271,6 +270,24 @@ tasks:
     desc: Tidy go.mod and go.sum
     cmds:
       - '{{.GO}} mod tidy'
+
+  go:mod:tidy:check:
+    desc: Check that go.mod and go.sum are tidy, as a module update whose import paths weren't rewritten leaves them untidy
+    cmds:
+      - '{{.CM}} {{.GO}} mod tidy -diff'
+
+  mise:lock:check:
+    desc: Check that mise.lock has every version .mise.toml pins
+    vars:
+      # With a data directory of its own, so no tool counts as installed, and
+      # no config but the project's.
+      SCRIPT: |
+        dir=$(mktemp -d)
+        trap 'rm -rf "$dir"' EXIT
+        MISE_DATA_DIR="$dir/data" MISE_CONFIG_DIR="$dir/config" MISE_GLOBAL_CONFIG_FILE="$dir/config.toml" \
+          MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_LOCKED=1 MISE_OFFLINE=1 MISE_DISABLE_TOOLS= mise install --dry-run
+    cmds:
+      - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
   golangci-lint:
     desc: Lint Go code
@@ -438,7 +455,7 @@ tasks:
   renovate:validate:
     desc: Check renovate-global.json5 with Renovate's validator, which needs Docker
     cmds:
-      - docker run --rm --volume {{printf "%s/renovate-global.json5:/config/renovate-global.json5:ro" .TASKFILE_DIR | q}} {{.RENOVATE_IMAGE}} renovate-config-validator --strict /config/renovate-global.json5
+      - '{{.CM}} docker run --rm --volume {{printf "%s/renovate-global.json5:/config/renovate-global.json5:ro" .TASKFILE_DIR | q}} {{.RENOVATE_IMAGE}} renovate-config-validator --strict /config/renovate-global.json5'
 
   renovate:dry-run:
     desc: Log what Renovate would do with the local renovate-global.json5, which needs Docker and gh

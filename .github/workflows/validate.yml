@@ -26,9 +26,8 @@ jobs:
       # validate runs no examples, so CI doesn't install the JDK and Maven
       # the Maven and Gradle examples need.
       MISE_DISABLE_TOOLS: java,maven
-      # Fails on a mise.lock that doesn't match .mise.toml, such as a Renovate
-      # update whose `mise lock` failed, which would otherwise install what
-      # the lockfile doesn't pin, and automerge.
+      # Keeps installing the tools from adding to mise.lock what a failed
+      # update left out, which mise:lock:check then couldn't see.
       MISE_LOCKED: "1"
     steps:
       - name: Checkout code
@@ -41,11 +40,6 @@ jobs:
           # mise resolves tool versions through the GitHub API, which rate
           # limits unauthenticated calls almost at once.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # The tools the job doesn't install are still checked against mise.lock.
-      - name: Check the lockfile entries of the tools not installed
-        run: mise install --dry-run java maven
-        env:
-          MISE_DISABLE_TOOLS: ""
       - name: Cache Go modules, Go builds and golangci-lint's results
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -87,15 +81,6 @@ jobs:
         env:
           CHECKMUXER_TOKEN: ${{ steps.app.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
-      # With the image renovate.yml pins, so an update of it is checked too.
-      # After validation, so that it failing hides none of the checks.
-      - name: Check the Renovate config
-        if: ${{ !cancelled() }}
-        run: task renovate:validate
-      # Catches a major module update whose import paths weren't rewritten.
-      - name: Check that go.mod is tidy
-        if: ${{ !cancelled() }}
-        run: mise exec -- go mod tidy -diff
       - name: Cancel the checks left open and write the summary
         if: always()
         run: checkmuxer finalize
