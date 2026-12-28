@@ -117,8 +117,8 @@ func TestEveryBranchKind(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d: %s=%d", b.line, b.kind, b.count))
 	}
 
-	// The type switch and the loop a goto jumps to.
-	if !slices.Equal(unmeasured, []string{implicitDefault, loopSkipped}) {
+	// Those in unevaluated.
+	if !slices.Equal(unmeasured, slices.Repeat([]string{"cond"}, 6)) {
 		t.Errorf("not measured: %q", unmeasured)
 	}
 
@@ -140,7 +140,8 @@ func TestStripGivesThePlainProfile(t *testing.T) {
 	}
 
 	// Not in the fixture, as gofmt would part them.
-	oneLine := []byte("package fixture; func oneLine(a, b bool) bool { if a && b { return a }; return b }\n")
+	oneLine := []byte("package fixture; func oneLine(a, b bool) bool { if a && b { return a }; return b }\n" +
+		"func oneLineSwitch(v any) { switch v.(type) { case int, string: panics() } }\n")
 	if err := os.WriteFile(filepath.Join(dir, "oneline.go"), oneLine, 0o600); err != nil {
 		t.Fatal(err)
 	}

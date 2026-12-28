@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"hash/crc32"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -22,7 +24,7 @@ type helperBranch struct {
 	// detail is the source of the condition or value.
 	detail string
 	// The branch's count is that of helper less that of minus, or helper's
-	// alone when minus is negative.
+	// alone when minus is negative. Nothing counts it when helper is negative.
 	helper, minus int
 }
 
@@ -68,10 +70,16 @@ type rewritten struct {
 // a probe, which none is equal to, counts how often the values before it
 // weren't:
 //
-//	case _bcP1(), 1, _bcP2(), 2, _bcP3():
+//	case _bcP1(), 1, _bcP2(), 2:
 //
-// A loop has comments put around it, which finishLoops makes statements of once
-// cover has read the file.
+// What cover would count as statements goes in comments, which finishMarkers
+// makes code of once cover has read the file. A switch without a default gets
+// one, a clause of several types a type switch of its own, and a loop a block
+// that knows whether its body ran:
+//
+//	default: _bcH1()
+//	case int, string: switch any(v).(type) { case int: _bcH2(); case string: _bcH3() }
+//	{ entered := false; for cond { entered = true; ... }; if !entered { _bcH4() } }
 func rewrite(path string, source []byte) (*rewritten, error) {
 	fset := token.NewFileSet()
 
@@ -91,7 +99,8 @@ func rewrite(path string, source []byte) (*rewritten, error) {
 		id:          fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.Base(path))))[:8],
 		unevaluated: map[ast.Node]bool{},
 		labels:      map[ast.Stmt]token.Pos{},
-		jumped:      findJumped(file),
+		targets:     gotoTargets(file),
+		entered:     map[ast.Stmt]string{},
 	}
 
 	if !ast.IsGenerated(file) {
@@ -115,9 +124,13 @@ type rewriter struct {
 	rank int
 	// unevaluated are the operators markOperators marked.
 	unevaluated map[ast.Node]bool
-	// labels are where the labels of labelled statements start.
+	// labels are where the labels of labelled statements start, but for those up
+	// to the last that a goto names.
 	labels map[ast.Stmt]token.Pos
-	jumped map[ast.Stmt]bool
+	// targets are the labelled statements that a goto names.
+	targets map[ast.Stmt]bool
+	// entered has the label of each statement whose own label a goto names.
+	entered map[ast.Stmt]string
 }
 
 func (w *rewriter) result() *rewritten {
@@ -175,6 +188,8 @@ func (r *rewritten) originalColumn(line, col int) int {
 
 func (w *rewriter) visit(node ast.Node) bool {
 	if w.unevaluated[node] {
+		w.unmeasured(node)
+
 		return true
 	}
 
@@ -189,7 +204,9 @@ func (w *rewriter) visit(node ast.Node) bool {
 	case *ast.CallExpr:
 		if f, ok := n.Fun.(*ast.Ident); ok && (f.Name == "len" || f.Name == "cap") {
 			for _, arg := range n.Args {
-				markOperators(arg, w.unevaluated)
+				if !isEvaluated(arg) {
+					markOperators(arg, w.unevaluated)
+				}
 			}
 		}
 	case *ast.BinaryExpr:
@@ -208,6 +225,12 @@ func (w *rewriter) visit(node ast.Node) bool {
 			w.condition(n.Cond, n.If, "if", "", "")
 		}
 	case *ast.LabeledStmt:
+		if w.targets[n] {
+			w.entered[n.Stmt] = n.Label.Name
+
+			break
+		}
+
 		start, ok := w.labels[n]
 		if !ok {
 			start = n.Pos()
@@ -220,7 +243,11 @@ func (w *rewriter) visit(node ast.Node) bool {
 			w.loop(n, n.For, n.Body)
 		}
 	case *ast.RangeStmt:
-		markOperators(n.X, w.unevaluated)
+		// Go also evaluates an array for its elements.
+		if element, ok := n.Value.(*ast.Ident); !isEvaluated(n.X) && (n.Value == nil || ok && element.Name == "_") {
+			markOperators(n.X, w.unevaluated)
+		}
+
 		w.loop(n, n.For, n.Body)
 	case *ast.SwitchStmt:
 		if n.Tag == nil {
@@ -228,9 +255,39 @@ func (w *rewriter) visit(node ast.Node) bool {
 		} else {
 			w.tagCases(n)
 		}
+
+		// The last value of one without a tag says whether none matched.
+		if n.Tag != nil || len(n.Body.List) == 0 {
+			w.noMatch(n.Switch, n.Body)
+		}
+	case *ast.TypeSwitchStmt:
+		w.typeCases(n)
+		w.noMatch(n.Switch, n.Body)
 	}
 
 	return true
+}
+
+// unmeasured records the conditions of an operator markOperators marked.
+func (w *rewriter) unmeasured(node ast.Node) {
+	var operands []ast.Expr
+
+	switch n := node.(type) {
+	case *ast.BinaryExpr:
+		if isCompound(n) {
+			operands = []ast.Expr{n.X, n.Y}
+		}
+	case *ast.UnaryExpr:
+		if isCompound(n) {
+			operands = []ast.Expr{n.X}
+		}
+	}
+
+	for _, e := range operands {
+		if !isCompound(e) {
+			w.branches = append(w.branches, helperBranch{w.line(e.Pos()), "cond", w.text(e), -1, -1})
+		}
+	}
 }
 
 // operand wraps e, unless its own operands are wrapped.
@@ -261,10 +318,9 @@ func (w *rewriter) taglessCases(n *ast.SwitchStmt) {
 }
 
 func (w *rewriter) tagCases(n *ast.SwitchStmt) {
-	noMatch := probesNoMatch(n)
 	fallsOn := false
 
-	for i, stmt := range n.Body.List {
+	for _, stmt := range n.Body.List {
 		clause, ok := stmt.(*ast.CaseClause)
 		if !ok {
 			continue
@@ -273,15 +329,8 @@ func (w *rewriter) tagCases(n *ast.SwitchStmt) {
 		fallenInto := fallsOn
 		fallsOn = fallsThrough(clause.Body)
 
-		if len(clause.List) == 0 {
-			continue
-		}
-
-		values := clause.List
-		last := values[len(values)-1]
-
 		// The count of a clause of one value is the value's, unless it is fallen into.
-		if len(values) > 1 || fallenInto && !onlyNil(n) {
+		if values := clause.List; len(values) > 1 || len(values) == 1 && fallenInto && !onlyNil(n) {
 			before := w.probe()
 			w.wrap(values[0].Pos(), w.call("P", before)+", ", values[0].Pos(), "")
 
@@ -291,57 +340,138 @@ func (w *rewriter) tagCases(n *ast.SwitchStmt) {
 				w.wrap(value.Pos(), "", value.End(), ", "+w.call("P", after))
 				before = after
 			}
-
-			if noMatch && i == len(n.Body.List)-1 {
-				w.branches = append(w.branches, helperBranch{w.line(n.Switch), implicitDefault, "", before, -1})
-			}
-		} else if noMatch && i == len(n.Body.List)-1 {
-			after := w.probe()
-			w.branches = append(w.branches, helperBranch{w.line(n.Switch), implicitDefault, "", after, -1})
-			w.wrap(last.Pos(), "", last.End(), ", "+w.call("P", after))
 		}
 	}
 }
 
-// loop marks a loop that can be skipped, unless a goto enters it, which
-// couldn't enter the block finishLoops puts it in.
-func (w *rewriter) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt) {
-	if w.jumped[n] {
+// typeCases has each clause of several types find which it was. What the switch
+// binds is in such a clause still the interface.
+func (w *rewriter) typeCases(n *ast.TypeSwitchStmt) {
+	bound := ""
+
+	if assign, ok := n.Assign.(*ast.AssignStmt); ok {
+		bound = w.text(assign.Lhs[0])
+	}
+
+	for _, stmt := range n.Body.List {
+		clause, ok := stmt.(*ast.CaseClause)
+		if !ok || len(clause.List) < 2 {
+			continue
+		}
+
+		if bound == "" {
+			bound = "_bcV" + w.id
+			w.wrap(n.Assign.Pos(), w.marker(bound+" := "), n.Assign.Pos(), "")
+		}
+
+		var cases strings.Builder
+
+		for _, t := range clause.List {
+			matched := w.helper("H", "int { return 0 }")
+			w.branches = append(w.branches, helperBranch{w.line(t.Pos()), "case-type", w.text(t), matched, -1})
+			fmt.Fprintf(&cases, "case %s: %s; ", oneLine(w.text(t)), w.call("H", matched))
+		}
+
+		w.wrap(clause.Colon+1, w.marker(fmt.Sprintf("switch any(%s).(type) { %s}; ", bound, &cases)), clause.Colon+1, "")
+	}
+}
+
+// noMatch adds a default to a switch that has none.
+func (w *rewriter) noMatch(keyword token.Pos, body *ast.BlockStmt) {
+	if hasDefault(body) {
 		return
 	}
 
+	none := w.helper("H", "int { return 0 }")
+	w.branches = append(w.branches, helperBranch{w.line(keyword), "implicit-default", "", none, -1})
+
+	code := "default: " + w.call("H", none) + " "
+	if len(body.List) > 0 {
+		// Ends a last statement on the same line.
+		code = "; " + code
+	}
+
+	w.wrap(body.Rbrace, w.marker(code), body.Rbrace, "")
+}
+
+// loop puts a loop that can be skipped in a block, with its labels, which break
+// and continue name. A goto can't enter a block, so a label that one names stays
+// outside, and the loop gets another for its breaks and continues.
+func (w *rewriter) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt) {
 	start, ok := w.labels[n]
 	if !ok {
 		start = keyword
 	}
 
 	skipped := w.helper("H", "int { return 0 }")
-	w.branches = append(w.branches, helperBranch{w.line(keyword), loopSkipped, "", skipped, -1})
-	w.wrap(start, w.marker("A", skipped), n.End(), w.marker("C", skipped))
-	w.wrap(body.Lbrace+1, w.marker("B", skipped), body.Lbrace+1, "")
+	w.branches = append(w.branches, helperBranch{w.line(keyword), "loop-skipped", "", skipped, -1})
+
+	entered := fmt.Sprintf("_bcE%s_%d", w.id, skipped)
+	before := "{ " + entered + " := false; "
+
+	if label := w.entered[n]; label != "" && w.relabel(body, label) {
+		before += label + w.labelSuffix() + ": "
+	}
+
+	w.wrap(start, w.marker(before), n.End(), w.marker(fmt.Sprintf("; if !%s { %s } }", entered, w.call("H", skipped))))
+	w.wrap(body.Lbrace+1, w.marker(entered+" = true; "), body.Lbrace+1, "")
 }
 
-func (w *rewriter) marker(at string, helper int) string {
-	return fmt.Sprintf("/*_bc%s%s_%d*/", at, w.id, helper)
-}
+func (w *rewriter) labelSuffix() string { return "_bcL" + w.id }
 
-var loopMarker = regexp.MustCompile(`/\*_bc([ABC])([0-9a-f]{8}_\d+)\*/`)
+// relabel has the breaks and continues in body that name label name it with
+// labelSuffix, and reports whether there are any.
+func (w *rewriter) relabel(body *ast.BlockStmt, label string) bool {
+	found := false
 
-// finishLoops has each loop marked in source, as cover wrote it, call its
-// helper when it ends without its body having run.
-func finishLoops(source string) string {
-	return loopMarker.ReplaceAllStringFunc(source, func(marker string) string {
-		m := loopMarker.FindStringSubmatch(marker)
+	inspectFunction(body, func(node ast.Node) {
+		if n, ok := node.(*ast.BranchStmt); ok && n.Tok != token.GOTO && n.Label != nil && n.Label.Name == label {
+			found = true
 
-		switch m[1] {
-		case "A":
-			return "{ _bcEntered" + m[2] + " := false; "
-		case "B":
-			return "_bcEntered" + m[2] + " = true; "
-		default:
-			return "; if !_bcEntered" + m[2] + " { _bcH" + m[2] + "() } }"
+			w.wrap(n.Label.Pos(), "", n.Label.End(), w.marker(w.labelSuffix()))
 		}
 	})
+
+	return found
+}
+
+// marker is a comment that finishMarkers replaces with code.
+func (w *rewriter) marker(code string) string { return "/*_bc" + w.id + ":" + code + "*/" }
+
+var markers = regexp.MustCompile(`/\*_bc[0-9a-f]{8}:(.*?)\*/`)
+
+func finishMarkers(source string) string { return markers.ReplaceAllString(source, "$1") }
+
+// oneLine returns the source of an expression without its line breaks and
+// comments, to go in a marker.
+func oneLine(source string) string {
+	var (
+		s   scanner.Scanner
+		out []string
+	)
+
+	s.Init(token.NewFileSet().AddFile("", -1, len(source)), []byte(source), nil, 0)
+
+	for {
+		_, tok, literal := s.Scan()
+
+		switch {
+		case tok == token.EOF:
+			// The scanner ends the last line with a semicolon.
+			return strings.TrimSuffix(strings.Join(out, " "), " ;")
+		case tok == token.SEMICOLON:
+			literal = ";"
+		case tok == token.STRING:
+			// The tag of a struct's field.
+			if value, err := strconv.Unquote(literal); err == nil {
+				literal = strings.ReplaceAll(strconv.Quote(value), "*/", `*\x2f`)
+			}
+		case literal == "":
+			literal = tok.String()
+		}
+
+		out = append(out, literal)
+	}
 }
 
 func (w *rewriter) probe() int {
@@ -395,12 +525,6 @@ func caseValues(n *ast.SwitchStmt) []ast.Expr {
 	return values
 }
 
-// probesNoMatch reports whether a probe after a tagged switch's last value
-// counts how often none matched.
-func probesNoMatch(n *ast.SwitchStmt) bool {
-	return !hasDefault(n.Body) && len(caseValues(n)) > 0 && !onlyNil(n)
-}
-
 // onlyNil reports whether nil is a tagged switch's only value. What it compares
 // can then be of a type that compares with nothing else, such as a func, so it
 // can't have a probe.
@@ -427,59 +551,108 @@ func hasDefault(body *ast.BlockStmt) bool {
 	})
 }
 
-// findJumped returns the statements a goto in file enters.
-func findJumped(file *ast.File) map[ast.Stmt]bool {
-	jumped := map[ast.Stmt]bool{}
+// gotoTargets returns the labelled statements that a goto in file names.
+func gotoTargets(file *ast.File) map[ast.Stmt]bool {
+	targets := map[ast.Stmt]bool{}
 
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.FuncDecl:
 			if n.Body != nil {
-				markJumped(n.Body, jumped)
+				markTargets(n.Body, targets)
 			}
 		case *ast.FuncLit:
-			markJumped(n.Body, jumped)
+			markTargets(n.Body, targets)
 		}
 
 		return true
 	})
 
-	return jumped
+	return targets
 }
 
-// markJumped marks the statements a goto in body, a function's, enters. Labels
-// are the function's own, so the function literals in it are left out.
-func markJumped(body *ast.BlockStmt, jumped map[ast.Stmt]bool) {
+func markTargets(body *ast.BlockStmt, targets map[ast.Stmt]bool) {
 	gotos := map[string]bool{}
 
-	inspect := func(visit func(ast.Node)) {
-		ast.Inspect(body, func(node ast.Node) bool {
-			if _, ok := node.(*ast.FuncLit); ok {
-				return false
-			}
-
-			visit(node)
-
-			return true
-		})
-	}
-
-	inspect(func(node ast.Node) {
+	inspectFunction(body, func(node ast.Node) {
 		if n, ok := node.(*ast.BranchStmt); ok && n.Tok == token.GOTO {
 			gotos[n.Label.Name] = true
 		}
 	})
-	inspect(func(node ast.Node) {
-		if n, ok := node.(*ast.LabeledStmt); ok && (gotos[n.Label.Name] || jumped[n]) {
-			jumped[n.Stmt] = true
+	inspectFunction(body, func(node ast.Node) {
+		if n, ok := node.(*ast.LabeledStmt); ok && gotos[n.Label.Name] {
+			targets[n] = true
 		}
 	})
 }
 
-// markOperators marks the boolean operators of e, the argument of a len or cap
-// or what a range is over. Go doesn't evaluate an array there, and takes its
-// length as a constant, unless e has a call in it, as wrapping adds. The bodies
-// of function literals are no part of that.
+// inspectFunction visits what is in body but not in a function literal in it,
+// whose labels are its own.
+func inspectFunction(body *ast.BlockStmt, visit func(ast.Node)) {
+	ast.Inspect(body, func(node ast.Node) bool {
+		if _, ok := node.(*ast.FuncLit); ok {
+			return false
+		}
+
+		visit(node)
+
+		return true
+	})
+}
+
+// isEvaluated reports whether the source alone shows that Go evaluates e, the
+// argument of a len or cap or what a range is over. It doesn't evaluate an
+// array there, and takes its length as a constant, unless e has a call or a
+// receive in it.
+func isEvaluated(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.SliceExpr:
+		return true
+	case *ast.CompositeLit:
+		array, ok := x.Type.(*ast.ArrayType)
+		_, isMap := x.Type.(*ast.MapType)
+
+		if isMap || ok && array.Len == nil {
+			return true
+		}
+	}
+
+	evaluated := false
+
+	ast.Inspect(e, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			evaluated = evaluated || isCall(n)
+		case *ast.UnaryExpr:
+			evaluated = evaluated || n.Op == token.ARROW
+		}
+
+		return true
+	})
+
+	return evaluated
+}
+
+// isCall reports whether n can only be a call. With one argument, it can be a
+// conversion, and these builtins can be constants.
+func isCall(n *ast.CallExpr) bool {
+	if _, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
+		return true
+	}
+
+	f, ok := ast.Unparen(n.Fun).(*ast.Ident)
+	if ok && slices.Contains([]string{"min", "max", "complex"}, f.Name) {
+		return false
+	}
+
+	return len(n.Args) != 1 || n.Ellipsis.IsValid()
+}
+
+// markOperators marks the boolean operators of e, which isEvaluated doesn't
+// know to be evaluated: wrapping them adds calls, which could have Go evaluate
+// it. The bodies of function literals are no part of that.
 func markOperators(e ast.Expr, marked map[ast.Node]bool) {
 	ast.Inspect(e, func(node ast.Node) bool {
 		switch node.(type) {

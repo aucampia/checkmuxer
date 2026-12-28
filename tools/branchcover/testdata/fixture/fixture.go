@@ -73,6 +73,8 @@ func nested(xs []bool) bool {
 
 func second(_ []bool, v bool) bool { return v }
 
+func either(xs []bool, _ bool) []bool { return xs }
+
 func first(xs []bool, v bool) []bool {
 	if v { // want: cond-true=1 cond-false=0
 		return xs[:1]
@@ -153,13 +155,13 @@ again:
 
 	var v any = n
 types:
-	switch v.(type) { // not measured: implicit-default
+	switch v.(type) { // want: implicit-default=1
 	case int: // want: case=1
 		v = nil
 		goto types
 	}
 loop:
-	for range n - 2 { // want: loop-entered=0
+	for range n - 2 { // want: loop-entered=0 loop-skipped=2
 	}
 
 	if n == 2 { // want: cond-true=1 cond-false=1
@@ -167,6 +169,84 @@ loop:
 		n -= 3
 		goto loop
 	}
+}
+
+func jumpedIntoLoop(n int) {
+	goto loop
+loop:
+	for i := range n { // want: loop-entered=2 loop-skipped=1
+		for range 2 { // want: loop-entered=2 loop-skipped=0
+			if i == 1 { // want: cond-true=1 cond-false=1
+				break loop
+			}
+
+			continue loop
+		}
+	}
+
+	if n > 0 { // want: cond-true=1 cond-false=1
+		n = 0
+		goto loop
+	}
+
+outer:
+inner:
+	for n < 2 { // want: cond-true=2 cond-false=0 loop-skipped=0
+		n++
+		if n == 1 { // want: cond-true=1 cond-false=1
+			goto outer
+		}
+
+		break inner
+	}
+}
+
+func types(v any) {
+	switch v.(type) { // want: implicit-default=1
+	case int, error: // want: case-type=1 case-type=1
+	case nil, struct { // want: case-type=1 case-type=1
+		a int `x:"*/"` // A comment.
+		b int
+	}:
+	}
+
+	switch x := v.(type) { // want: implicit-default=4
+	case string, []byte: // want: case-type=1 case-type=0
+		_ = x
+	}
+}
+
+func afterPanic(v any, f func()) {
+	defer func() { _ = recover() }()
+
+	panics()
+
+	switch v.(type) { // want: implicit-default=0
+	case int: // want: case=0
+	}
+
+	switch f { // want: implicit-default=0
+	case nil: // want: case=0
+	}
+}
+
+func panics() { panic(errFixture) }
+
+// evaluated has conditions where Go would take only the length of an array.
+func evaluated(xs []bool, a, b bool) int {
+	n := 0
+
+	for _, x := range [1]bool{a && b} { // want: loop-entered=2 loop-skipped=0 cond-true=2 cond-false=0 cond-true=1 cond-false=1
+		if x { // want: cond-true=1 cond-false=1
+			n++
+		}
+	}
+
+	for range either(xs, !b) { // want: loop-entered=2 loop-skipped=0 cond-true=1 cond-false=1
+		n++
+	}
+
+	return n + len([]bool{!a}) + len(([]bool{!b})[:]) // want: cond-true=2 cond-false=0 cond-true=1 cond-false=1
 }
 
 // sameLabels has jumpedTo's labels, without its gotos.
@@ -270,7 +350,8 @@ func loops(n int) {
 	}
 }
 
-// unevaluated has arrays Go takes only the length of.
+// unevaluated has arrays Go takes only the length of, so six conditions that
+// aren't measured.
 func unevaluated(p *bool) int {
 	n := 0
 
@@ -282,7 +363,9 @@ func unevaluated(p *bool) int {
 		n++
 	}
 
-	return [...]int{len([1]bool{true && false}): n}[1]
+	n += [...]int{len([1]bool{true && false}): n}[1]
+
+	return [...]int{len([1]flag{flag(true && false)}): n}[1]
 }
 
 func never(a bool) {

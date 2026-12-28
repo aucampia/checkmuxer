@@ -13,6 +13,7 @@
 //   - case: each switch, type switch and select clause.
 //   - case-value: each value of a tagged switch's case of several, or of one
 //     that the case before falls through to.
+//   - case-type: each type of a type switch's case of several.
 //   - implicit-default: for a tagged switch or a type switch without a default,
 //     matching none of its cases.
 //   - loop-entered, loop-skipped: each for and range loop, for its body having
@@ -21,31 +22,26 @@
 //
 // What already says which way a statement went isn't counted twice: an if or for
 // of a single condition, negated or not, has no if or loop-entered branches, and
-// a clause whose values are counted has no case branch, unless a fallthrough
+// a clause whose values or types are counted has no case branch, unless a fallthrough
 // enters it. That none of a tagless switch's cases matched is its last value
 // being false.
 //
 // A branch that nothing in the profile counts is listed as not measured, and left
-// out of the total: the loop-skipped of a loop that a goto enters, and the
-// implicit-default of a type switch that one does.
+// out of the total: the operands of &&, || and ! in the argument of len or cap,
+// or in what a range is over, when Go might take only the length of an array
+// there, and not evaluate it. Counting them could have it evaluated. The source
+// alone, without types, can't always tell.
 //
 // The toolexec mode adds what counts these to the source as it goes to
 // cmd/cover, in a copy in the build's temporary directory, so the sources are
 // never changed: calls of helper functions appended to the file, which cover
-// counts as it does any other.
+// counts as it does any other. What cover would count as statements it adds
+// after cover has run.
 //
 // Limits:
 //
-//   - A type switch's case of several types is measured as one clause.
-//   - The implicit-default of a type switch, and of a switch with nil as its only
-//     value, is what its cases leave of the count of the block it is in. That is
-//     counted as it is entered, so when a statement before the switch panics or
-//     exits, the implicit-default can look taken.
 //   - A case-value is told from how often the values before and after it were
 //     compared, so one whose comparison panics looks matched.
-//   - An operand of &&, || or ! in the argument of len or cap, or in what a
-//     range is over, isn't counted, as wrapping it could have Go evaluate an
-//     array it otherwise only takes the length of.
 //   - A run killed before it exits loses its counts, so its branches can
 //     look missed.
 //   - A file built into nothing the tests ran, such as another system's, isn't

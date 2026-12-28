@@ -18,12 +18,6 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// The kinds that both the helpers and cover's blocks can count.
-const (
-	implicitDefault = "implicit-default"
-	loopSkipped     = "loop-skipped"
-)
-
 type branch struct {
 	file string
 	line int
@@ -107,8 +101,6 @@ type measurer struct {
 	fset     *token.FileSet
 	file     sourceFile
 	branches []branch
-	// jumped are the statements a goto enters.
-	jumped map[ast.Stmt]bool
 }
 
 func fileBranches(file sourceFile) ([]branch, error) {
@@ -124,27 +116,25 @@ func fileBranches(file sourceFile) ([]branch, error) {
 		return nil, nil
 	}
 
-	m := &measurer{fset: fset, file: file, jumped: findJumped(parsed), branches: file.branches}
+	m := &measurer{fset: fset, file: file, branches: file.branches}
 
 	ast.Inspect(parsed, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.FuncDecl:
 			return !isBlank(n)
 		case *ast.SwitchStmt:
-			// Any other switch's helpers count when nothing matched.
-			canSkip := !hasDefault(n.Body) && !probesNoMatch(n) && (n.Tag != nil || len(n.Body.List) == 0)
-			m.clauses(n, n.Switch, n.Body, canSkip, func(c *ast.CaseClause) bool {
-				return n.Tag == nil || len(c.List) > 1
-			})
+			m.clauses(n.Body, n.Tag == nil)
 		case *ast.TypeSwitchStmt:
-			m.clauses(n, n.Switch, n.Body, !hasDefault(n.Body), neverCounted)
+			m.clauses(n.Body, false)
 		case *ast.SelectStmt:
-			// Without a default it waits for a case: there is no other way on.
-			m.clauses(n, n.Select, n.Body, false, neverCounted)
+			m.clauses(n.Body, false)
 		case *ast.ForStmt:
-			m.loop(n, n.For, n.Body, n.Cond != nil, n.Cond != nil && isSingle(n.Cond))
+			// The counts of a single condition say whether the body ran.
+			if n.Cond == nil || !isSingle(n.Cond) {
+				m.loop(n.For, n.Body)
+			}
 		case *ast.RangeStmt:
-			m.loop(n, n.For, n.Body, true, false)
+			m.loop(n.For, n.Body)
 		}
 
 		return true
@@ -153,8 +143,6 @@ func fileBranches(file sourceFile) ([]branch, error) {
 	return m.branches, nil
 }
 
-func neverCounted(*ast.CaseClause) bool { return false }
-
 // add records a branch, as not measured when no block gave its count.
 func (m *measurer) add(pos token.Pos, kind string, count int, measured bool) {
 	m.branches = append(m.branches, branch{
@@ -162,15 +150,9 @@ func (m *measurer) add(pos token.Pos, kind string, count int, measured bool) {
 	})
 }
 
-// clauses measures each clause but those counted, whose values' counts say
-// whether they were taken.
-func (m *measurer) clauses(
-	n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, canSkip bool, counted func(*ast.CaseClause) bool,
-) {
-	total, measured := m.holding(keyword)
-	// cover counts what comes before a switch's label, which a goto skips.
-	measured = measured && !m.jumped[n]
-	sum := 0
+// clauses measures each clause but those whose values or types are counted,
+// which say whether it was taken: those of several, and, without a tag, all.
+func (m *measurer) clauses(body *ast.BlockStmt, tagless bool) {
 	fallenInto := false
 
 	for _, stmt := range body.List {
@@ -182,23 +164,16 @@ func (m *measurer) clauses(
 		case *ast.CaseClause:
 			colon = c.Colon
 			// A clause fallen into is entered without its values.
-			covered = c.List != nil && counted(c) && !fallenInto
+			covered = (len(c.List) > 1 || tagless && c.List != nil) && !fallenInto
 			fallenInto = fallsThrough(c.Body)
 		case *ast.CommClause:
 			colon = c.Colon
 		}
 
-		count, ok := m.firstIn(colon, stmt.End())
-		measured = measured && ok
-		sum += count
-
 		if !covered {
+			count, ok := m.firstIn(colon, stmt.End())
 			m.add(stmt.Pos(), "case", count, ok)
 		}
-	}
-
-	if canSkip {
-		m.add(keyword, implicitDefault, total-sum, measured)
 	}
 }
 
@@ -227,17 +202,10 @@ func fallsThrough(statements []ast.Stmt) bool {
 	return false
 }
 
-// loop measures whether a loop's body ran, unless counted, when its condition's
-// counts say so. Its helper counts whether it was skipped.
-func (m *measurer) loop(n ast.Stmt, keyword token.Pos, body *ast.BlockStmt, canSkip, counted bool) {
-	if !counted {
-		count, ok := m.firstIn(body.Lbrace, body.Rbrace)
-		m.add(keyword, "loop-entered", count, ok)
-	}
-
-	if canSkip && m.jumped[n] {
-		m.add(keyword, loopSkipped, 0, false)
-	}
+// loop measures whether a loop's body ran.
+func (m *measurer) loop(keyword token.Pos, body *ast.BlockStmt) {
+	count, ok := m.firstIn(body.Lbrace, body.Rbrace)
+	m.add(keyword, "loop-entered", count, ok)
 }
 
 type position struct{ line, col int }
@@ -250,23 +218,6 @@ func (m *measurer) position(pos token.Pos) position {
 	p := m.fset.PositionFor(pos, false)
 
 	return position{p.Line, p.Column}
-}
-
-// holding returns the count of the innermost block that pos is in.
-func (m *measurer) holding(pos token.Pos) (int, bool) {
-	at := m.position(pos)
-	found, count := false, 0
-
-	var latest position
-
-	for _, b := range m.file.blocks {
-		start, end := position{b.StartLine, b.StartCol}, position{b.EndLine, b.EndCol}
-		if comparePositions(start, at) <= 0 && comparePositions(at, end) < 0 && (!found || comparePositions(start, latest) > 0) {
-			found, count, latest = true, b.Count, start
-		}
-	}
-
-	return count, found
 }
 
 // firstIn returns the count of the first block to start from lowest to
@@ -296,8 +247,14 @@ func writeReport(out io.Writer, branches []branch) summary {
 	var total summary
 
 	for _, b := range branches {
+		detail := ""
+		if b.detail != "" {
+			// On one line, however many the source has it on.
+			detail = " (" + strings.Join(strings.Fields(b.detail), " ") + ")"
+		}
+
 		if b.unmeasured {
-			fmt.Fprintf(out, "%s:%d: %s not measured\n", b.file, b.line, b.kind)
+			fmt.Fprintf(out, "%s:%d: %s%s not measured\n", b.file, b.line, b.kind, detail)
 
 			continue
 		}
@@ -315,12 +272,6 @@ func writeReport(out io.Writer, branches []branch) summary {
 			total.Covered++
 
 			continue
-		}
-
-		detail := ""
-		if b.detail != "" {
-			// On one line, however many the source has it on.
-			detail = " (" + strings.Join(strings.Fields(b.detail), " ") + ")"
 		}
 
 		fmt.Fprintf(out, "%s:%d: %s%s never taken\n", b.file, b.line, b.kind, detail)

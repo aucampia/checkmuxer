@@ -45,6 +45,18 @@ func TestFixture(t *testing.T) {
 	fallenInto(true, false)
 	fallenIntoNil(func() {})
 	jumpedTo(1)
+	jumpedIntoLoop(3)
+
+	for _, v := range []any{1, errFixture, nil, "s", struct {
+		a int `x:"*/"`
+		b int
+	}{}} {
+		types(v)
+	}
+
+	afterPanic(1, nil)
+	evaluated([]bool{true}, true, true)
+	evaluated([]bool{true}, true, false)
 	sameLabels(1)
 	sameLabels("")
 

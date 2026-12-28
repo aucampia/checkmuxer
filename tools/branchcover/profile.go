@@ -128,6 +128,12 @@ func newSourceFile(name string, source []byte, blocks []cover.ProfileBlock) (sou
 	}
 
 	for _, b := range result.branches {
+		if b.helper < 0 {
+			file.branches = append(file.branches, branch{file: name, line: b.line, kind: b.kind, detail: b.detail, unmeasured: true})
+
+			continue
+		}
+
 		count := helpers[b.helper]
 		if b.minus >= 0 {
 			count -= helpers[b.minus]

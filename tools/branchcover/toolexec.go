@@ -152,9 +152,9 @@ func rewriteArgs(args []string) ([]string, map[string]string, error) {
 	return out, originals, nil
 }
 
-// finish completes the loops of each file cover wrote from a copy, and has the
-// compiler take the file for the original, so that panics and runtime.Caller name it. cover starts a file with
-// a line directive naming what it read.
+// finish completes each file cover wrote from a copy, and has the compiler take
+// it for the original, so that panics and runtime.Caller name that. cover starts
+// a file with a line directive naming what it read.
 func finish(args []string, originals map[string]string) error {
 	if len(originals) == 0 {
 		return nil
@@ -177,7 +177,7 @@ func finish(args []string, originals map[string]string) error {
 
 		name, ok := strings.CutSuffix(strings.TrimPrefix(directive, "//line "), ":1:1")
 		if original := originals[name]; ok && original != "" {
-			if err := atomicfile.WriteFile(path, []byte("//line "+original+":1:1\n"+finishLoops(rest))); err != nil {
+			if err := atomicfile.WriteFile(path, []byte("//line "+original+":1:1\n"+finishMarkers(rest))); err != nil {
 				return err
 			}
 		}
