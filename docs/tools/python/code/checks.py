@@ -97,7 +97,7 @@ def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractC
                 exit_code = 130
                 raise
             except SystemExit as error:
-                exit_code = error.code if isinstance(error.code, int) else 1
+                exit_code = 0 if error.code is None else error.code if isinstance(error.code, int) else 1
                 raise
             finally:
                 subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)

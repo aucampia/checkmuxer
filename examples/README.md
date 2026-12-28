@@ -45,7 +45,7 @@ commands, except Python's, which makes seven, without `docs-eval`:
 
 So `reports/passing.md` is the same in every example but for its first
 lines, which name the command run and its exit code, and so is
-`reports/failing.md`, where `sphinx-build` fails and so the three docs checks
+`reports/failing.md`, where `sphinx-build` fails and so the docs checks
 fail. Python's also hold the `INFO:root:building the docs` line that its docs
 checks log. Where a tool can't express something directly, the example does it
 the nearest way it can, such as handing a script to `bash`, and its page in
@@ -141,7 +141,7 @@ runs then show on that commit.
 ## Each example
 
 Each runs the same way with `local` in place of `gha`, and
-`CHECKMUXER_EXAMPLE_FAIL=sphinx-build` fails the three docs checks, apart
+`CHECKMUXER_EXAMPLE_FAIL=sphinx-build` fails the docs checks, apart
 from Maven and Gradle, which `failing.patch` breaks instead. Each tool's page
 in [`docs/tools/`](../docs/tools/README.md) says how its example works.
 

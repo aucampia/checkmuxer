@@ -7,8 +7,7 @@
 # shellcheck disable=SC2329
 set -Eeuo pipefail
 
-# Tried on bash 5.3 only. 4.4 is the oldest assumed to behave the same with
-# the traps and set -e below.
+# The traps and set -e below need bash 4.4 or newer.
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
     echo "bash 4.4 or newer is needed, this is ${BASH_VERSION}" >&2
     exit 1
