@@ -8,9 +8,9 @@ import (
 // InvokedAs is how to run checkmuxer again the way it was run, for the
 // commands it suggests: "go run ." for a binary go run built, which only
 // runs from the checkout since "go -C" would change the working directory
-// checkmuxer runs in, arg0 as an absolute path for a path such as
-// ./checkmuxer, and arg0 as typed otherwise, such as checkmuxer from PATH.
-// goCache is $GOCACHE, if set.
+// checkmuxer runs in, the absolute path of the executable, exe, for a path
+// such as ./checkmuxer, and arg0 as typed otherwise, such as checkmuxer
+// from PATH. goCache is $GOCACHE, if set.
 func InvokedAs(arg0, exe, goCache string) string {
 	if builtByGoRun(exe, goCache) {
 		return "go run ."
@@ -21,7 +21,12 @@ func InvokedAs(arg0, exe, goCache string) string {
 	}
 
 	if !filepath.IsAbs(arg0) && strings.ContainsRune(arg0, filepath.Separator) {
-		// Not filepath.Dir, which drops a ".." with the part before it.
+		if filepath.IsAbs(exe) {
+			return shellWord(exe)
+		}
+
+		// Without the executable's path, arg0's directory as the system
+		// finds it. Not filepath.Dir, which drops a ".." with the part before it.
 		i := strings.LastIndexByte(arg0, filepath.Separator)
 		if dir, err := physicalPath(arg0[:i+1]); err == nil {
 			arg0 = filepath.Join(dir, arg0[i+1:])

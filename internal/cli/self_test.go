@@ -36,9 +36,19 @@ func TestInvokedAsMakesARelativePathAbsolute(t *testing.T) {
 		// The .. is taken from where the symlink leads, as the system does.
 		{"link/../bin/checkmuxer", filepath.Join(root, "real", "bin", "checkmuxer")},
 	} {
-		if got := InvokedAs(tt.arg0, "/elsewhere/checkmuxer", ""); got != tt.want {
+		if got := InvokedAs(tt.arg0, "", ""); got != tt.want {
 			t.Errorf("InvokedAs(%q) = %q, want %q", tt.arg0, got, tt.want)
 		}
+	}
+}
+
+func TestInvokedAsTakesARelativePathFromTheExecutable(t *testing.T) {
+	t.Parallel()
+
+	// The system runs a path that physicalPath refuses, such as through a
+	// link of /proc, so the executable's own path is the one to suggest.
+	if got, want := InvokedAs("./self/checkmuxer", "/home/u/bin/checkmuxer", ""), "/home/u/bin/checkmuxer"; got != want {
+		t.Errorf("InvokedAs = %q, want %q", got, want)
 	}
 }
 
