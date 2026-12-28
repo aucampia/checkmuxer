@@ -540,13 +540,19 @@ func (h *holderScan) appHolders(app *ghapp.App, fingerprints []string) []string 
 	return out
 }
 
-// recordedSecretOnly lists those in secretOnly, as the App record names
-// them.
+// recordedSecretOnly lists those in secretOnly, named as vars names them,
+// or else as the App record does, which may differ in case.
 func (h *holderScan) recordedSecretOnly(app *ghapp.App) []string {
 	var out []string
 
 	for _, k := range app.Keys {
 		for _, holder := range h.unnamed(app, k.Fingerprint) {
+			for listed := range h.vars {
+				if strings.EqualFold(listed, holder) {
+					holder = listed
+				}
+			}
+
 			if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, holder) }) {
 				out = append(out, holder)
 			}

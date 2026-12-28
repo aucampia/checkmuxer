@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -219,5 +220,28 @@ func TestAppDeleteFindsHoldersWithTheSecretAlone(t *testing.T) {
 		if _, ok := w.Fake.RepoSecret(repo, spec.SecretKey); ok {
 			t.Errorf("%s's secret is still there", repo)
 		}
+	}
+}
+
+func TestAppDeleteMatchesARecordedHolderWhateverItsCase(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", "",
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{strings.ToUpper(spec.OrgSite)}}))
+	w.Fake.SetRepoSecret(spec.OrgSite, spec.SecretKey, w.Keys[1].KeyPEM)
+	// A variable that names no app.
+	w.Fake.SetRepoVariable(spec.OrgSite, spec.VarID, "")
+	w.Fake.DeleteApp(spec.OrgAppID)
+
+	res := w.App(t, "delete", "--remove-credentials", "--apply", "--no-browser")
+	wantExit(t, res, 0)
+
+	if _, ok := w.Fake.RepoSecret(spec.OrgSite, spec.SecretKey); ok {
+		t.Error("the secret is still there")
+	}
+
+	if vars := w.Fake.RepoVariables(spec.OrgSite); len(vars) != 0 {
+		t.Errorf("variables still there: %v", vars)
 	}
 }
