@@ -183,7 +183,21 @@ with `gh`'s login, and share these rules:
   as a holder, listed, recorded or changed.
 - Whichever way it gets a key or an app's identity, from a flag, a file, a
   download, a variable or the App record, it refuses one that belongs to
-  another app or another owner.
+  another app or another owner. A stored key it can't check, or that fails the
+  check, is left unused where it would only save browser steps, with a
+  warning.
+- "Couldn't tell" is never "no": a holder or key it can't read, or that GitHub
+  refuses, counts as present. It is never called orphaned or deleted on that
+  account, and the output names it and why it couldn't be read. The exception
+  is a holder the App record names that the owner's listing leaves out and
+  that answers 404, which counts as gone, though GitHub also answers 404 for a
+  private repository the token can't see.
+- It adds a repository to, or removes one from, the repositories an
+  organization's secret or variable is selected for one at a time, so one a
+  listing leaves out stays selected. It sets the whole list only with a
+  secret's value or visibility: `install --org`, making the secret visible to
+  every repository, adds them to those selected, and `key rotate` sends back
+  those selected, since GitHub would otherwise empty the selection.
 - It never writes a key, secret, variable or file over one there already
   that the [App record](#the-app-record) doesn't say is the app's: it
   refuses, naming what it found and how to take it over or remove it, such
@@ -464,6 +478,10 @@ Takes the app away from a repository:
    organization's, are never orphaned this way. When a repository that may hold
    it can't be read, the key isn't called orphaned.
 4. Records that the repository holds no key.
+
+When GitHub no longer knows the app, as signing with the stored key shows, it
+says the app is gone instead of uninstalling it, and a key step 3 would call
+orphaned is dropped from the record, since it went with the app.
 
 A repository with no credentials, or an app not installed there, skips that
 step and says so. With `--org` or `--current-org` it deletes the

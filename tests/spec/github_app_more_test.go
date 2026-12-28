@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
@@ -171,6 +173,350 @@ func TestGitHubAppInstallOrgKeepsTheSecretVisibleToARepositoryTheListingLeavesOu
 	sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
 	if !slices.Contains(sec.Repos, 203) || !slices.Contains(sec.Repos, 201) || !slices.Contains(sec.Repos, 202) {
 		t.Errorf("the secret is visible to %v", sec.Repos)
+	}
+}
+
+func TestGitHubAppKeyRotateDoesNotSayNothingHoldsAKeyARepositoryItCannotReadMayHold(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[2]), "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403", "may be all that holds the key")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppKeyListDoesNotSayNothingHoldsAKeyARepositoryItCannotReadMayHold(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "maybe held by "+spec.UserSite)
+	wantLacks(t, "stdout", res.Stdout, "held by nothing,")
+	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403")
+}
+
+func TestGitHubAppInstallDoesNotCallAStoredKeyBadWhenGitHubCannotCheckIt(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/app", Times: 1, Status: http.StatusInternalServerError})
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "record", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "can't check whether the key")
+	wantLacks(t, "stderr", res.Stderr, "doesn't work as the app")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppUninstallSaysADeletedAppIsGone(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "is already gone on GitHub")
+	wantLacks(t, "stdout", res.Stdout, "remove "+spec.UserRepo+" from it there")
+	wantLacks(t, "stderr", res.Stderr, "done in the browser")
+}
+
+func TestGitHubAppUninstallDoesNotSendToTheKeysOfADeletedApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantLacks(t, "stderr", res.Stderr, "still signs as the app")
+	wantLacks(t, "stdout", res.Stdout, "key_pairs", "key forget")
+
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == spec.Fingerprint(t, w.Keys[2]) {
+			t.Errorf("the record still holds the deleted app's key: %+v", k)
+		}
+	}
+}
+
+func TestGitHubAppKeyListKeepsAnUnreadableHolderRecordedInAnotherCase(t *testing.T) {
+	t.Parallel()
+
+	held := "Octo-User/site"
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, held)
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantLacks(t, "stderr", res.Stderr, "dropping it as a holder")
+
+	if got := w.Record(t)[0].Keys[0].Holders; !slices.Equal(got, []string{held}) {
+		t.Errorf("holders = %v", got)
+	}
+}
+
+func TestGitHubAppStopsReadingAtARateLimit(t *testing.T) {
+	t.Parallel()
+
+	limited := func(path string) githubfake.Failure {
+		return githubfake.Failure{
+			Method: http.MethodGet, Path: path, Times: 1, Status: http.StatusForbidden,
+			Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+		}
+	}
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Fail(limited("/app"))
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 1)
+	wantLacks(t, "stderr", res.Stderr, "can't use the stored key")
+
+	w = spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.Fail(limited("/repos/" + spec.UserSite + "/actions/variables"))
+
+	res = w.App(t, "key", "list")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "rate limit")
+	wantLacks(t, "stderr", res.Stderr, "can't read")
+}
+
+func TestGitHubAppUninstallFromARepositoryOfADeletedOrganizationAppNeedsNoAdminOrg(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true, Holders: []string{spec.OrgRepo}}))
+	w.SetRepoCreds(t, spec.OrgRepo, spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, w.Keys[1])
+	w.Fake.DeleteApp(spec.OrgAppID)
+	w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = "repo"
+
+	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "is already gone on GitHub")
+}
+
+func TestGitHubAppInstallDoesNotAskForTheBrowserAfterARateLimit(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Fake.SetRepoSecret(spec.UserRepo, spec.SecretKey, w.Keys[0].KeyPEM)
+	w.Fake.SetRepoVariable(spec.UserRepo, spec.VarFingerprint, spec.Fingerprint(t, w.Keys[0]))
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/app", Times: 1, Status: http.StatusForbidden,
+		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+	})
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "rate limit")
+	wantLacks(t, "stderr", res.Stderr, "no key at hand")
+}
+
+func TestGitHubAppUninstallSaysARateLimitOnce(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/repos/" + spec.UserSite + "/actions/variables", Times: 1, Status: http.StatusForbidden,
+		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+	})
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 1)
+
+	if n := strings.Count(res.Stderr, "hit GitHub's rate limit"); n != 1 {
+		t.Errorf("stderr says the rate limit %d times:\n%s", n, res.Stderr)
+	}
+}
+
+func TestGitHubAppUninstallOfAWholeOrganizationSaysARateLimitOnce(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true, Holders: []string{spec.AppOrg}}))
+	w.SetOrgCreds(t)
+	w.Fake.Fail(githubfake.Failure{
+		Method: http.MethodGet, Path: "/repos/" + spec.OrgSite + "/actions/variables", Times: 1, Status: http.StatusForbidden,
+		Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour,
+	})
+
+	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 1)
+
+	if n := strings.Count(res.Stderr, "hit GitHub's rate limit"); n != 1 {
+		t.Errorf("stderr says the rate limit %d times:\n%s", n, res.Stderr)
+	}
+}
+
+func TestGitHubAppInstallRefusesADeletedApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "repo", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --remove-credentials --apply")
+	wantNoChanges(t, w)
+
+	for _, args := range [][]string{
+		{"--key-source", "record"},
+		{"--key-file", w.WriteKey(t, "app.pem", w.Keys[2])},
+	} {
+		res = w.App(t, append([]string{"install", "--repo", spec.UserSite, "--apply"}, args...)...)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppUser+" --remove-credentials --apply")
+	}
+}
+
+func TestGitHubAppKeyListOfAnAppWithNoKeysNamesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", ""))
+	w.Unreadable(spec.UserSite)
+
+	res := w.App(t, "key", "list")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "has no keys checkmuxer knows of")
+	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403")
+}
+
+func TestGitHubAppInstallWithANewKeyRefusesADeletedOrganizationApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Stored: true}))
+	w.Fake.DeleteApp(spec.OrgAppID)
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--key-source", "new", "--no-browser", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "is deleted on GitHub", "delete --owner "+spec.AppOrg+" --remove-credentials --apply")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallOfADeletedAppTheRecordLacksDoesNotSayToDeleteIt(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "app.pem", w.Keys[0]), "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "isn't in the App record, is deleted on GitHub", "github app create --apply")
+	wantLacks(t, "stderr", res.Stderr, "delete --owner")
+	wantNoChanges(t, w)
+}
+
+func TestGitHubAppInstallDryRunWithANewKeyPromisesNoEnterStep(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", ""))
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-source", "new", "--no-browser")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, "wait for Enter")
+}
+
+func TestGitHubAppInstallOrgSaysWhichStoredKeyDoesNotWork(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	keyFile := w.WriteKey(t, "org.pem", w.Keys[3])
+	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[3]), Stored: true}))
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "would go in "+spec.AppOrg+"'s secret, doesn't work as the app")
+	wantNoChanges(t, w)
+}
+
+// transferredAppWorld records the user's app, with its key in a file, as
+// the user's, though GitHub says it now belongs to another account.
+func transferredAppWorld(t *testing.T) *spec.AppWorld {
+	t.Helper()
+
+	const id = 44
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{ExtraApps: []githubfake.App{{
+		ID: id, Slug: "checkmuxer-moved", ClientID: "Iv23moved", Owner: spec.AppOrg, OwnerType: "Organization",
+		Keys: spec.PublicKeys(spec.Keys(t)[3]),
+	}}})
+
+	keyFile := w.UserAppFileStore(t)
+	if err := os.WriteFile(keyFile, []byte(w.Keys[3].KeyPEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", id, "checkmuxer-moved", "Iv23moved", "file", keyFile,
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[3]), Stored: true}))
+	w.Fake.Install(id, spec.AppUser, "selected", spec.UserRepo)
+
+	return w
+}
+
+func TestGitHubAppRefusesTheStoredKeyOfAnAppAnotherAccountOwns(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"install", "--repo", spec.UserRepo, "--apply"},
+		{"install", "--repo", spec.UserRepo, "--key-source", "record", "--apply"},
+	} {
+		w := transferredAppWorld(t)
+
+		res := w.App(t, args...)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, "belongs to acme, not octo-user")
+
+		if _, ok := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); ok {
+			t.Errorf("%v set the secret", args)
+		}
+	}
+}
+
+func TestGitHubAppUninstallLeavesTheStoredKeyOfAnAppAnotherAccountOwnsUnused(t *testing.T) {
+	t.Parallel()
+
+	w := transferredAppWorld(t)
+
+	res := w.App(t, "uninstall", "--repo", spec.UserRepo, "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "can't use the stored key", "belongs to acme, not octo-user")
+
+	// Signed with that key, the app could have been uninstalled by API.
+	if len(w.Fake.Installations()) != 1 {
+		t.Errorf("installations = %+v", w.Fake.Installations())
 	}
 }
 

@@ -344,8 +344,24 @@ type holderScan struct {
 	// OWNER/NAME, for those that have any.
 	vars map[string]map[string]string
 	// unreadable lists the holders whose variables can't be read, which
-	// count as possible holders.
+	// count as possible holders, and why, by holder.
 	unreadable []string
+	why        map[string]error
+}
+
+func (h *holderScan) cantRead(holder string, err error) {
+	h.unreadable = append(h.unreadable, holder)
+	h.why[holder] = err
+}
+
+// reasons names holders, which are unreadable, each with why.
+func (h *holderScan) reasons(holders []string) string {
+	named := make([]string, 0, len(holders))
+	for _, holder := range holders {
+		named = append(named, fmt.Sprintf("%s (%v)", holder, h.why[holder]))
+	}
+
+	return joinNames(named)
 }
 
 // scanHolders reads the variables of owner, when an organization, and of
@@ -353,7 +369,7 @@ type holderScan struct {
 // another app than app are left out, so another app's credentials are
 // never taken for app's.
 func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*holderScan, error) {
-	scan := &holderScan{owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}}
+	scan := &holderScan{owner: owner, isOrg: isOrg, vars: map[string]map[string]string{}, why: map[string]error{}}
 
 	if isOrg {
 		vars, err := s.variables(owner)
@@ -362,7 +378,7 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 				return nil, s.adminOrgError("reading " + owner + "'s variables")
 			}
 
-			scan.unreadable = append(scan.unreadable, owner)
+			scan.cantRead(owner, err)
 		} else if own := appOnly(vars); len(own) > 0 && s.namesApp(owner, own, app) {
 			scan.vars[owner] = own
 		}
@@ -397,13 +413,18 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	for _, name := range names {
 		vars, err := s.variables(name)
 		if err != nil {
+			// The rest would only be refused the same way.
+			if limit := s.limits.Err(); limit != nil {
+				return nil, limit
+			}
+
 			if isNotFound(err) && recorded[strings.ToLower(name)] {
 				s.trace(name + " isn't there; left out")
 
 				continue
 			}
 
-			scan.unreadable = append(scan.unreadable, name)
+			scan.cantRead(name, err)
 
 			continue
 		}

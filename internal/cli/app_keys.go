@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strconv"
 
@@ -47,12 +49,53 @@ func (s *appSession) storedKey(app *ghapp.App) (*ghapp.Key, error) {
 	return nil, nil
 }
 
-// keyAtHand reads the stored key, warning rather than failing when it
-// can't, since the key only saves browser steps.
+// acceptedStoredKey is storedKey, checked with GET /app to be the app's and
+// its owner's, as B10 says.
+func (s *appSession) acceptedStoredKey(app *ghapp.App) (*ghapp.Key, error) {
+	key, err := s.storedKey(app)
+	if err != nil || key == nil {
+		return nil, err
+	}
+
+	if err := s.verifyInstallKey(app, key); err != nil {
+		if s.appGone || errors.Is(err, errKeyUnchecked) {
+			return nil, err
+		}
+
+		return nil, fmt.Errorf("the stored key, which would go in %s's secret, doesn't work as the app: %w", app.Owner, err)
+	}
+
+	return key, nil
+}
+
+// keyAtHand is acceptedStoredKey, warning rather than failing when the key
+// can't be read or checked, since it only saves browser steps.
 func (s *appSession) keyAtHand(app *ghapp.App) *ghapp.Key {
 	key, err := s.storedKey(app)
 	if err != nil {
 		s.warnf("can't read the stored key, so the steps that need it are done in the browser: %v", err)
+
+		return nil
+	}
+
+	if key == nil {
+		return nil
+	}
+
+	if err := s.verifyKey(app, key); err != nil {
+		// A rate limit stops the command, which says so itself.
+		if s.limits.Err() != nil {
+			return nil
+		}
+
+		// The caller says the app is gone.
+		if errors.Is(err, ghapp.ErrAppGone) {
+			s.appGone = true
+
+			return nil
+		}
+
+		s.warnf("can't use the stored key, so the steps that need it are done in the browser: %v", err)
 
 		return nil
 	}

@@ -66,6 +66,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 	if len(fps) == 0 {
 		s.sayf("The app %s has no keys checkmuxer knows of. GitHub lists them on %s", s.bold(app.Slug), s.notice(settings))
+		s.warnUnreadable(scan)
 
 		return
 	}
@@ -87,7 +88,7 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 
 		for _, h := range k.Holders {
 			switch {
-			case slices.Contains(scan.unreadable, h):
+			case slices.ContainsFunc(scan.unreadable, func(u string) bool { return strings.EqualFold(u, h) }):
 				unknown = append(unknown, h)
 			case !slices.ContainsFunc(gh, func(g string) bool { return strings.EqualFold(g, h) }):
 				s.warnf("the App record says %s holds the key %s, but its %s says otherwise; dropping it as a holder", h, fp, varFingerprint)
@@ -101,12 +102,18 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 			where = ", stored in key store " + app.KeyStore
 		}
 
-		held := "held by nothing"
-		if len(k.Holders) > 0 {
+		// A repository that can't be read may hold it, recorded or not.
+		var held string
+
+		switch {
+		case len(scan.unreadable) == 0 && len(gh) == 0:
+			held = "held by nothing"
+		case len(scan.unreadable) == 0:
 			held = "held by " + joinNames(gh)
-			if len(unknown) > 0 {
-				held += ", maybe by " + joinNames(unknown) + " (can't be read)"
-			}
+		case len(gh) == 0:
+			held = "maybe held by " + joinNames(scan.unreadable) + " (can't be read)"
+		default:
+			held = "held by " + joinNames(gh) + ", maybe by " + joinNames(scan.unreadable) + " (can't be read)"
 		}
 
 		// Recomputed from this scan, so a key GitHub shows held again is no
@@ -122,11 +129,19 @@ func (s *appSession) listKeys(app *ghapp.App, scan *holderScan) {
 		s.sayf("  %s%s, %s", s.bold(fp), where, held)
 	}
 
+	s.warnUnreadable(scan)
+
 	s.sayf("\nGitHub lists the app's keys by the same fingerprint on %s; one listed there and not here is held by nothing checkmuxer knows of.", s.notice(settings))
 
 	for _, fp := range orphans {
 		s.warnf("the key %s is orphaned: held by nothing, it still signs as the app until it is deleted on %s; "+
 			"then drop it with `%s`", fp, settings, s.cmd("key forget --owner "+app.Owner+" --key "+fp+" --apply"))
+	}
+}
+
+func (s *appSession) warnUnreadable(scan *holderScan) {
+	if len(scan.unreadable) > 0 {
+		s.warnf("can't read %s, which may hold a key of the app", scan.reasons(scan.unreadable))
 	}
 }
 
@@ -176,7 +191,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 		}
 
 		if len(scan.unreadable) > 0 {
-			return fmt.Errorf("can't read %s, which may hold the key %s", joinNames(scan.unreadable), c.Key)
+			return fmt.Errorf("can't read %s, which may hold the key %s", scan.reasons(scan.unreadable), c.Key)
 		}
 
 		if err := s.local("drop the key "+c.Key+" from the App record, taking your word that it is deleted on GitHub", func() error {
@@ -276,6 +291,10 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 	// it, since another computer may have given it to a holder since.
 	holders := scan.holders(old)
 	if len(holders) == 0 && !storeHolds {
+		if len(scan.unreadable) > 0 {
+			return fmt.Errorf("can't read %s, which may be all that holds the key %s", scan.reasons(scan.unreadable), old)
+		}
+
 		if entry != nil && entry.Orphaned {
 			return fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `%s`", old, s.cmd("key forget --key "+old))
 		}
@@ -350,7 +369,7 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 	}
 
 	for _, h := range scan.unreadable {
-		s.warnf("can't read %s, which may hold the key %s; it keeps it", h, old)
+		s.warnf("can't read %s, which may hold the key %s; it keeps it", scan.reasons([]string{h}), old)
 		failed = append(failed, h)
 	}
 

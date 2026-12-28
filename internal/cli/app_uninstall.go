@@ -118,7 +118,7 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 				// Its credentials are gone, so the record says so.
 				app.RemoveHolder(full)
 
-				return errors.Join(err, s.saveRecord(rec))
+				return s.saveRecordAfter(rec, err)
 			}
 		}
 	}
@@ -299,6 +299,12 @@ func (s *appSession) uninstallFromRepo(app *ghapp.App, owner, full string, isOrg
 		return nil
 	}
 
+	if s.appGone {
+		s.sayf("The app %s is already gone on GitHub.", app.Slug)
+
+		return nil
+	}
+
 	var id int64
 
 	if isOrg {
@@ -359,7 +365,15 @@ func (s *appSession) settleKey(app *ghapp.App, fingerprint, holder string, forge
 
 	unreadable := slices.DeleteFunc(slices.Clone(scan.unreadable), func(h string) bool { return strings.EqualFold(h, holder) })
 	if len(unreadable) > 0 {
-		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", joinNames(unreadable), fingerprint)
+		s.warnf("can't read %s, which may hold the key %s, so it isn't called orphaned", scan.reasons(unreadable), fingerprint)
+
+		return nil
+	}
+
+	if s.appGone {
+		if app.Key(fingerprint) != nil {
+			s.changeRecord("drop the key "+fingerprint+", which went with the app, from the App record", func() { app.DropKey(fingerprint) })
+		}
 
 		return nil
 	}
@@ -452,12 +466,14 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 				// Its credentials are gone, so the record says so.
 				app.RemoveHolder(org)
 
-				return errors.Join(err, s.saveRecord(rec))
+				return s.saveRecordAfter(rec, err)
 			}
 		}
 	}
 
 	s.stepDone()
+
+	var left *holderScan
 
 	if app != nil {
 		app.RemoveHolder(org)
@@ -466,8 +482,11 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 			s.sayf("The App record keeps key store org for %s; install --org sets the organization's secret again.", app.Slug)
 		}
 
-		if scan, err := s.scanHolders(app, org, true); err == nil {
-			s.listOwnCreds(scan, org, app)
+		switch scan, err := s.scanHolders(app, org, true); {
+		case err == nil:
+			left = scan
+		case s.limits.Err() == nil:
+			s.warnf("can't look for repositories that keep credentials of their own: %v", err)
 		}
 	}
 
@@ -476,6 +495,11 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 	}
 
 	s.stepDone()
+
+	// Only now, so that a failed run doesn't name these as what to run next.
+	if left != nil {
+		s.listOwnCreds(left, org, app)
+	}
 
 	if !s.apply {
 		s.sayf("\nNothing was changed; run it again with --apply.")
@@ -507,6 +531,12 @@ func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 		return s.deleteInstallation(client, key, inst.ID)
 	}
 
+	if s.appGone {
+		s.sayf("The app %s is already gone on GitHub.", app.Slug)
+
+		return nil
+	}
+
 	oi, err := s.orgAppInstallation(org, app)
 	if err != nil {
 		return err
@@ -526,6 +556,10 @@ func (s *appSession) uninstallFromOrg(app *ghapp.App, org string) error {
 // listOwnCreds lists the repositories that keep credentials of their own,
 // with the command that takes them away.
 func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) {
+	if len(scan.unreadable) > 0 {
+		s.warnf("can't read %s, which may keep credentials of the app", scan.reasons(scan.unreadable))
+	}
+
 	var own []string
 
 	for holder, vars := range scan.vars {

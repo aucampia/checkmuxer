@@ -273,7 +273,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 	}
 
 	if p.key != nil && p.key.Fingerprint != "" && (p.source == sourceFile) {
-		if err := s.verifyKey(p.app, p.key); err != nil {
+		if err := s.verifyInstallKey(p.app, p.key); err != nil {
 			return nil, err
 		}
 
@@ -287,9 +287,22 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		p.pollKey = in.key
 	case p.app.KeyStore == ghapp.StoreFile || p.app.KeyStore == ghapp.StoreKeyring:
 		p.pollKey = s.keyAtHand(p.app)
+		if err := s.cantInstall(p.app); err != nil {
+			return nil, err
+		}
 	}
 
-	return p, s.checkInstalled(p, owner, full, isOrg)
+	if err := s.checkInstalled(p, owner, full, isOrg); err != nil {
+		return p, err
+	}
+
+	// Without a usable stored one, the new key still to be made is what
+	// polls.
+	if p.pollKey == nil && p.source == sourceNew {
+		p.pollKey = p.key
+	}
+
+	return p, nil
 }
 
 // pickRepoKey picks the key source, as B14 and B15 say.
@@ -402,6 +415,14 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 			return err
 		}
 
+		if err := s.verifyInstallKey(p.app, key); err != nil {
+			if s.appGone || errors.Is(err, errKeyUnchecked) {
+				return err
+			}
+
+			return fmt.Errorf("the stored key, which would go in %s's secret, doesn't work as the app: %w", p.repo.FullName, err)
+		}
+
 		p.key = key
 	default:
 		return fmt.Errorf("the App record keeps no key for %s (key store none): give --key-source new, or --key-file", p.app.Slug)
@@ -421,6 +442,45 @@ func (s *appSession) verifyKey(app *ghapp.App, key *ghapp.Key) error {
 	app.ID, app.Slug, app.ClientID = info.ID, info.Slug, info.ClientID
 
 	return nil
+}
+
+// cantInstall says, after keyAtHand, why the app can't be installed: a rate
+// limit stopped the command, or GitHub no longer knows the app.
+func (s *appSession) cantInstall(app *ghapp.App) error {
+	if err := s.limits.Err(); err != nil {
+		return err
+	}
+
+	// delete only takes an app the record has.
+	if s.appGone && app == s.unrecorded {
+		create := "create --apply"
+		if app.OwnerType == ghapp.OwnerOrganization {
+			create = "create --owner " + app.Owner + " --apply"
+		}
+
+		return fmt.Errorf("the app %s, which isn't in the App record, is deleted on GitHub, so it can't be installed; "+
+			"delete the variables and secret that name it, then create a new one with `%s`", app.Slug, s.cmd(create))
+	}
+
+	if s.appGone {
+		return fmt.Errorf("the app %s is deleted on GitHub, so it can't be installed; drop it from the App record with `%s`",
+			app.Slug, s.cmd("delete --owner "+app.Owner+" --remove-credentials --apply"))
+	}
+
+	return nil
+}
+
+// verifyInstallKey is verifyKey for install, which says what to run when
+// the app is deleted.
+func (s *appSession) verifyInstallKey(app *ghapp.App, key *ghapp.Key) error {
+	err := s.verifyKey(app, key)
+	if errors.Is(err, ghapp.ErrAppGone) {
+		s.appGone = true
+
+		return s.cantInstall(app)
+	}
+
+	return err
 }
 
 // checkInstalled finds whether the app is installed on the repository: as
@@ -865,11 +925,11 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			return fmt.Errorf("the App record keeps no key for %s (key store %s): give --key-source new, or --key-file", app.Slug, app.KeyStore)
 		}
 
-		if key, err = s.storedKey(app); err != nil {
+		if key, err = s.acceptedStoredKey(app); err != nil {
 			return err
 		}
 	case sourceFile:
-		if err := s.verifyKey(app, key); err != nil {
+		if err := s.verifyInstallKey(app, key); err != nil {
 			return err
 		}
 
@@ -896,8 +956,17 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	}
 
 	pollKey := key
-	if pollKey == nil && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
-		pollKey = s.keyAtHand(app)
+	// A new key isn't made yet, so the stored one checks the installation.
+	if (pollKey == nil || pollKey.Fingerprint == "") && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
+		stored := s.keyAtHand(app)
+		if err := s.cantInstall(app); err != nil {
+			return err
+		}
+
+		// Without one, a new key still to be made is what polls.
+		if stored != nil {
+			pollKey = stored
+		}
 	}
 
 	var (

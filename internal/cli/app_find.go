@@ -224,7 +224,7 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 		}
 	}
 
-	found.app = app
+	found.app, s.unrecorded = app, app
 	rec.Record.Apps = append(rec.Record.Apps, app)
 
 	s.sayf("Found the app %s from %s; recording it as key store %s.", s.bold(orDash(app.Slug)), sources[0].from, app.KeyStore)

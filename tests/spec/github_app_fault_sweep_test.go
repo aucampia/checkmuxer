@@ -6,14 +6,18 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
 // sweepWorld is a world a command is swept from: one that starts out of
 // step, or the clean one, which sets up nothing more.
 type sweepWorld struct {
-	name  string
-	setUp func(t *testing.T, w *spec.AppWorld)
+	name     string
+	opts     spec.WorldOptions
+	unseen   spec.Unseen
+	selected int64
+	setUp    func(t *testing.T, w *spec.AppWorld)
 }
 
 var cleanWorld = sweepWorld{name: "clean", setUp: func(*testing.T, *spec.AppWorld) {}}
@@ -50,6 +54,55 @@ func otherAppsCreds(repo string) sweepWorld {
 		w.SetRepoCreds(t, repo, 9, "checkmuxer-other", "Iv23other", w.Keys[3])
 	}}
 }
+
+// unseenRepo is a repository, holding the app's key, that a command may
+// fail to see: added to owner's, and recorded as a holder.
+// named is for one that can't be read, as spec.Unseen's Named.
+func unseenRepo(owner string, app spec.AppIdentity, key int, unreadable, named bool) sweepWorld {
+	repo := githubfake.Repo{Name: "vault", ID: unseenID, Visibility: "private", Unlisted: !unreadable}
+	full := owner + "/" + repo.Name
+
+	name := full + " is left out of the listing"
+	if unreadable {
+		name = full + " can't be read"
+	}
+
+	var opts spec.WorldOptions
+	if owner == spec.AppOrg {
+		opts.ExtraOrgRepos = []githubfake.Repo{repo}
+	} else {
+		opts.ExtraRepos = []githubfake.Repo{repo}
+	}
+
+	return sweepWorld{
+		name: name, opts: opts, unseen: spec.Unseen{Repo: full, Unreadable: unreadable, Named: unreadable && named},
+		setUp: func(t *testing.T, w *spec.AppWorld) {
+			t.Helper()
+			w.SetRepoCreds(t, full, app.ID, app.Slug, app.ClientID, w.Keys[key])
+			w.RecordHolder(t, w.Keys[key], full)
+
+			if unreadable {
+				w.Unreadable(full)
+			}
+		},
+	}
+}
+
+// selectedUnlisted selects the organization's secret and variables for a
+// repository its listing leaves out too.
+var selectedUnlisted = sweepWorld{
+	name: "the secret is selected for a repository the listing leaves out",
+	opts: spec.WorldOptions{ExtraOrgRepos: []githubfake.Repo{
+		{Name: "hidden", ID: unseenID, Visibility: "private", Unlisted: true},
+	}},
+	selected: unseenID,
+	setUp: func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		alsoSelect(w, unseenID)
+	},
+}
+
+const unseenID = 203
 
 // storedKeyRefused puts a key GitHub refuses, not the app's, in the key
 // store.
@@ -124,7 +177,8 @@ func (sc sweepCommand) cases() []spec.SweepCase {
 	for _, world := range sc.worlds {
 		out = append(out, spec.SweepCase{
 			Name: sc.name + ", " + world.name, Registers: sc.reg, App: sc.app, Given: sc.given, Forgets: sc.forgets,
-			Exit: exitIf(slices.Contains(sc.refuses, world.name)),
+			Exit:  exitIf(slices.Contains(sc.refuses, world.name)),
+			World: world.opts, Unseen: world.unseen, Selected: world.selected,
 			Setup: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
 
@@ -216,6 +270,8 @@ func sweepCommands() []sweepCommand {
 			worlds: []sweepWorld{
 				cleanWorld, repoCredsWithout(spec.OrgRepo, spec.OrgApp, 1, spec.VarID),
 				leftoverVars(spec.OrgRepo, spec.OrgApp, 1), otherAppsCreds(spec.OrgSite),
+				// The organization holds the key, whatever else does.
+				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, false), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, false),
 			},
 			app: spec.OrgApp,
 		},
@@ -229,8 +285,42 @@ func sweepCommands() []sweepCommand {
 
 				return []string{"uninstall", "--org", spec.AppOrg, "--apply"}
 			},
-			worlds: []sweepWorld{cleanWorld, orgVarMissing(spec.VarClientID), otherAppsCreds(spec.OrgSite)},
-			app:    spec.OrgApp,
+			worlds: []sweepWorld{
+				cleanWorld, orgVarMissing(spec.VarClientID), otherAppsCreds(spec.OrgSite),
+				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
+				selectedUnlisted,
+			},
+			app: spec.OrgApp,
+		},
+		{
+			name: "install --org, key source org",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.OrgAppOrgStore(t)
+				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+				selectOrgCreds(t, w, 201)
+
+				return []string{"install", "--org", spec.AppOrg, "--apply"}
+			},
+			worlds: []sweepWorld{cleanWorld, selectedUnlisted},
+			app:    spec.OrgApp, given: []string{spec.OrgRepo, spec.OrgSite},
+		},
+		{
+			name: "key rotate of an organization's secret",
+			setUp: func(t *testing.T, w *spec.AppWorld) []string {
+				t.Helper()
+				w.OrgAppOrgStore(t)
+				w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+				selectOrgCreds(t, w, 201)
+				w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+
+				return []string{"key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"}
+			},
+			worlds: []sweepWorld{
+				cleanWorld, selectedUnlisted,
+				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
+			},
+			app: spec.OrgApp, given: []string{spec.OrgRepo},
 		},
 		{
 			name: "key rotate with two holders, key store file",
@@ -246,6 +336,7 @@ func sweepCommands() []sweepCommand {
 			worlds: []sweepWorld{
 				cleanWorld, repoCredsWithout(spec.UserSite, spec.UserApp, 0, spec.VarClientID),
 				storedKeyRefused, storedKeyUnreadable,
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), unseenRepo(spec.AppUser, spec.UserApp, 0, false, true),
 			},
 			app: spec.UserApp, given: []string{spec.UserRepo, spec.UserSite},
 			// B13: the key store holds what isn't the stored key, which
@@ -265,6 +356,7 @@ func sweepCommands() []sweepCommand {
 			worlds: []sweepWorld{
 				cleanWorld, repoCredsWithout(spec.UserSite, spec.UserApp, 0, spec.VarID),
 				otherAppsCreds(spec.UserRepo), storedKeyRefused, storedKeyUnreadable,
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), unseenRepo(spec.AppUser, spec.UserApp, 0, false, true),
 			},
 			app: spec.UserApp, forgets: true,
 			refuses: []string{storedKeyUnreadable.name},
@@ -301,6 +393,20 @@ func sweepCommands() []sweepCommand {
 			worlds: []sweepWorld{cleanWorld, otherAppsCreds(spec.OrgSite)},
 			app:    spec.NewApp(spec.AppOrg), given: []string{spec.OrgRepo},
 		},
+	}
+}
+
+// alsoSelect makes the organization's credentials visible to the
+// repository id too.
+func alsoSelect(w *spec.AppWorld, id int64) {
+	sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey)
+	sec.Repos = append(sec.Repos, id)
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, sec)
+
+	for _, name := range spec.AppVars() {
+		v, _ := w.Fake.OrgVariable(spec.AppOrg, name)
+		v.Repos = append(v.Repos, id)
+		w.Fake.SetOrgVariable(spec.AppOrg, name, v)
 	}
 }
 
@@ -409,43 +515,96 @@ var knownSweepFailures = knownFailures(
 	knownFailure{
 		bug: "key rotate: giving a holder the new key or its fingerprint failing is a warning, and it exits 0 with the holder on the old key, or naming the old key",
 		runs: []string{
+			"key rotate of an organization's secret, acme/vault can't be read | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate of an organization's secret, acme/vault can't be read | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | 500 at PATCH /repos/acme/vault/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | 500 at POST /repos/acme/vault/actions/variables | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | 500 at PUT /orgs/acme/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | 500 at PUT /repos/acme/vault/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | rate limit at PATCH /repos/acme/vault/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | rate limit at POST /repos/acme/vault/actions/variables | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | rate limit at PUT /repos/acme/vault/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate of an organization's secret, clean | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate of an organization's secret, clean | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate of an organization's secret, the secret is selected for a repository the listing leaves out | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate of an organization's secret, the secret is selected for a repository the listing leaves out | 500 at PATCH /orgs/acme/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
 			"key rotate with two holders, key store file, clean | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
 			"key rotate with two holders, key store file, clean | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
 			"key rotate with two holders, key store file, clean | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, clean | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
 			"key rotate with two holders, key store file, clean | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
 			"key rotate with two holders, key store file, clean | 500 at POST /repos/octo-user/site/actions/variables | B5",
 			"key rotate with two holders, key store file, clean | 500 at POST /repos/octo-user/site/actions/variables | B7",
 			"key rotate with two holders, key store file, clean | 500 at POST /repos/octo-user/tools/actions/variables | B5",
-			"key rotate with two holders, key store file, clean | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
 			"key rotate with two holders, key store file, clean | 500 at POST /repos/octo-user/tools/actions/variables | B7",
 			"key rotate with two holders, key store file, clean | 500 at PUT /repos/octo-user/site/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
 			"key rotate with two holders, key store file, clean | 500 at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, clean | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, clean | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
 			"key rotate with two holders, key store file, clean | rate limit at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
-			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
-			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
-			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at POST /repos/octo-user/site/actions/variables | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at POST /repos/octo-user/site/actions/variables | B7",
-			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at POST /repos/octo-user/site/actions/variables | B7",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at POST /repos/octo-user/tools/actions/variables | B5",
-			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at POST /repos/octo-user/tools/actions/variables | B7",
-			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at POST /repos/octo-user/tools/actions/variables | B7",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PUT /repos/octo-user/site/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | 500 at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at POST /repos/octo-user/site/actions/variables | B7",
+			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at POST /repos/octo-user/tools/actions/variables | B7",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | rate limit at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at POST /repos/octo-user/site/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at POST /repos/octo-user/site/actions/variables | B7",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at POST /repos/octo-user/tools/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at POST /repos/octo-user/tools/actions/variables | B7",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at PUT /repos/octo-user/site/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | 500 at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | rate limit at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PATCH /repos/octo-user/site/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B7",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PATCH /repos/octo-user/vault/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at POST /repos/octo-user/site/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at POST /repos/octo-user/site/actions/variables | B7",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at POST /repos/octo-user/tools/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at POST /repos/octo-user/tools/actions/variables | B7",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at POST /repos/octo-user/vault/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PUT /repos/octo-user/site/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | 500 at PUT /repos/octo-user/vault/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | rate limit at PATCH /repos/octo-user/tools/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | rate limit at PATCH /repos/octo-user/vault/actions/variables/CHECKMUXER_APP_KEY_FINGERPRINT | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | rate limit at POST /repos/octo-user/tools/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | rate limit at POST /repos/octo-user/vault/actions/variables | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | rate limit at PUT /repos/octo-user/tools/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | rate limit at PUT /repos/octo-user/vault/actions/secrets/CHECKMUXER_APP_PRIVATE_KEY | B5",
 		},
 	},
 	knownFailure{
 		bug: "key rotate: it deletes the new key's file before saving the App record, so when saving fails, running it again can't read the key",
 		runs: []string{
+			"key rotate of an organization's secret, acme/vault can't be read | read-only data/checkmuxer | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | read-only data/checkmuxer | B5",
+			"key rotate of an organization's secret, clean | read-only data/checkmuxer | B5",
+			"key rotate of an organization's secret, the secret is selected for a repository the listing leaves out | read-only data/checkmuxer | B5",
 			"key rotate with two holders, key store file, clean | read-only data/checkmuxer | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only data/checkmuxer | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | read-only data/checkmuxer | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | read-only data/checkmuxer | B5",
 		},
 	},
 	knownFailure{
@@ -455,6 +614,19 @@ var knownSweepFailures = knownFailures(
 			"key rotate with two holders, key store file, clean | read-only given | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only data/checkmuxer/keys/github.example | B5",
 			"key rotate with two holders, key store file, octo-user/site lacks CHECKMUXER_APP_CLIENT_ID | read-only given | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | read-only data/checkmuxer/keys/github.example | B5",
+			"key rotate with two holders, key store file, octo-user/vault can't be read | read-only given | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | read-only data/checkmuxer/keys/github.example | B5",
+			"key rotate with two holders, key store file, octo-user/vault is left out of the listing | read-only given | B5",
+		},
+	},
+	knownFailure{
+		bug: "key rotate of an organization's secret: when deleting the new key's file fails, running it again takes the new key for the old one and refuses",
+		runs: []string{
+			"key rotate of an organization's secret, acme/vault can't be read | read-only given | B5",
+			"key rotate of an organization's secret, acme/vault is left out of the listing | read-only given | B5",
+			"key rotate of an organization's secret, clean | read-only given | B5",
+			"key rotate of an organization's secret, the secret is selected for a repository the listing leaves out | read-only given | B5",
 		},
 	},
 	knownFailure{

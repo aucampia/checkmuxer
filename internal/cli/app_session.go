@@ -79,6 +79,11 @@ type appSession struct {
 	changes       int
 	changesAtDone int
 
+	// appGone says GitHub no longer knows the app the stored key signs as.
+	appGone bool
+	// unrecorded is an app findApp found that the App record doesn't have.
+	unrecorded *ghapp.App
+
 	// varCache holds the variables read, until something changes.
 	varCache map[string]map[string]string
 
@@ -980,6 +985,17 @@ func (s *appSession) saveRecord(rec *appRecord) error {
 	}
 
 	return s.writeRecord(rec)
+}
+
+// saveRecordAfter saves the record after err stopped a command, and returns
+// both errors, once when they are the same rate limit.
+func (s *appSession) saveRecordAfter(rec *appRecord, err error) error {
+	saveErr := s.saveRecord(rec)
+	if errors.Is(err, saveErr) {
+		return err
+	}
+
+	return errors.Join(err, saveErr)
 }
 
 // saveRecordOfChanges saves the record with --apply even after a rate limit,

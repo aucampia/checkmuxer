@@ -92,7 +92,7 @@ func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool)
 	}
 
 	if len(scan.unreadable) > 0 {
-		s.warnf("these can't be read, and may hold the app's credentials: %s", joinNames(scan.unreadable))
+		s.warnf("these can't be read, and may hold the app's credentials: %s", scan.reasons(scan.unreadable))
 	}
 
 	if removeCreds {
