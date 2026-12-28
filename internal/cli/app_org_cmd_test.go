@@ -237,7 +237,7 @@ func TestAppUninstallFromAnOrganizationsRepositoryWithoutAdminOrg(t *testing.T) 
 
 	res := w.App(t, "uninstall", "--repo", spec.OrgRepo, "--apply", "--no-browser")
 	wantExit(t, res, 0)
-	wantContains(t, "stderr", res.Stderr, "didn't check whether "+spec.OrgRepo+" is selected for "+spec.AppOrg+"'s")
+	wantContains(t, "stderr", res.Stderr, "didn't check whether "+spec.AppOrg+"'s secret or variables reach "+spec.OrgRepo)
 	wantContains(t, "stderr", res.Stderr, "gh auth refresh --hostname "+spec.AppHost+" -s admin:org")
 	wantLacks(t, "stdout", res.Stdout, "holds no credentials")
 

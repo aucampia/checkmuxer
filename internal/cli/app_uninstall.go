@@ -300,8 +300,8 @@ func (s *appSession) takeRepoCreds(r repoInfo, take repoRemoval) error {
 	}
 
 	if take.unchecked {
-		s.warnf("didn't check whether %s is selected for %s's secret or variables; for that, run: "+
-			"gh auth refresh --hostname %s -s admin:org, then this command again", full, owner, s.host)
+		s.warnf("didn't check whether %s's secret or variables reach %s; for that, run: "+
+			"gh auth refresh --hostname %s -s admin:org, then this command again", owner, full, s.host)
 	}
 
 	if !take.orgSecret && len(take.orgVars) == 0 {
