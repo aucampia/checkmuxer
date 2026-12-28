@@ -232,7 +232,7 @@ func TestRetries(t *testing.T) {
 		{"Retry-After that isn't a number", 503, []string{"Retry-After", "soon"}, nil, nil, 2},
 		{"Retry-After of nothing", 503, []string{"Retry-After", "0"}, nil, nil, 2},
 		// Longer than MaxWait, so not waited for.
-		{"a long Retry-After", 503, []string{"Retry-After", "3600"}, nil, nil, 1},
+		{"a long Retry-After", 503, []string{"Retry-After", "2"}, nil, nil, 1},
 		{"body read once", 500, nil, io.MultiReader(strings.NewReader("data")), nil, 1},
 		{"body can't be had again", 500, nil, strings.NewReader("data"), func(r *http.Request) {
 			r.GetBody = func() (io.ReadCloser, error) { return nil, errBody }
@@ -244,7 +244,7 @@ func TestRetries(t *testing.T) {
 			var calls []call
 
 			client := httpClient(t, github.Options{Retry: github.RetryTransport{
-				MaxTries: 2, InitialInterval: time.Millisecond,
+				MaxTries: 2, InitialInterval: time.Millisecond, MaxWait: time.Second,
 				Base: recording(&calls, func(int) *http.Response {
 					return answer(tt.status, strings.NewReader("down"), tt.headers...)
 				}),
