@@ -335,21 +335,6 @@ func TestGitHubAppDataDirThroughTooManySymlinksIsRefused(t *testing.T) {
 	w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
 	work := w.WorkDir()
 
-	chain := func(dir, to string) string {
-		prev := to
-
-		for i := 1; i <= 21; i++ {
-			link := filepath.Join(dir, fmt.Sprintf("l%d", i))
-			if err := os.Symlink(prev, link); err != nil {
-				t.Fatal(err)
-			}
-
-			prev = link
-		}
-
-		return prev
-	}
-
 	dest := filepath.Join(work, "dest")
 	outer := filepath.Join(work, "outer")
 
@@ -360,8 +345,8 @@ func TestGitHubAppDataDirThroughTooManySymlinksIsRefused(t *testing.T) {
 	}
 
 	// Each chain is 21 links, and the path goes through both.
-	inner := chain(outer, dest)
-	outerLink := chain(work, outer)
+	inner := symlinkChain(t, outer, dest)
+	outerLink := symlinkChain(t, work, outer)
 	path := filepath.Join(outerLink, filepath.Base(inner))
 
 	if _, err := os.Stat(path); !errors.Is(err, syscall.ELOOP) {
@@ -372,4 +357,63 @@ func TestGitHubAppDataDirThroughTooManySymlinksIsRefused(t *testing.T) {
 
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "too many levels of symbolic links")
+}
+
+// symlinkChain makes 21 symlinks in dir, each to the one before and the
+// first to to, and returns the last.
+func symlinkChain(t *testing.T, dir, to string) string {
+	t.Helper()
+
+	prev := to
+
+	for i := 1; i <= 21; i++ {
+		link := filepath.Join(dir, fmt.Sprintf("l%d", i))
+		if err := os.Symlink(prev, link); err != nil {
+			t.Fatal(err)
+		}
+
+		prev = link
+	}
+
+	return prev
+}
+
+// A relative data directory is judged as the system does, from where the
+// command runs, not from the working directory's name, which can go
+// through symlinks of its own; and a path too long for the system is
+// refused, though its parts are short.
+func TestGitHubAppDataDirIsJudgedAsGiven(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a relative one from a working directory named through symlinks", func(t *testing.T) {
+		t.Parallel()
+
+		w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+		work := w.WorkDir()
+		dest := filepath.Join(work, "dest")
+
+		if err := os.MkdirAll(filepath.Join(dest, "data"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		// dest is named by 21 links from work, and holds 21 links to itself.
+		named := symlinkChain(t, work, dest)
+		inner := filepath.Base(symlinkChain(t, dest, dest))
+		in := w.In(dest)
+		in.Env = in.Env.With("PWD", named)
+		res := in.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", inner+"/data")
+
+		wantExit(t, res, 1)
+		wantLacks(t, "stderr", res.Stderr, "too many levels of symbolic links")
+	})
+
+	t.Run("a path too long", func(t *testing.T) {
+		t.Parallel()
+
+		w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+		res := w.App(t, "install", "--repo", spec.OrgRepo, "--data-dir", w.WorkDir()+strings.Repeat("/.", 2100)+"/data")
+
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr, "file name too long")
+	})
 }

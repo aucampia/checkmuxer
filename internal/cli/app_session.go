@@ -621,6 +621,13 @@ func (s *appSession) resolveDataDir() error {
 // to, rather than by dropping that part, which under a symlink names
 // another parent. The parts that don't exist yet are kept as they are.
 func physicalPath(dir string) (string, error) {
+	// Parts resolved one at a time each get the system's limits on symlinks
+	// and on length to themselves, so the system is asked about the whole
+	// path, as given, as well.
+	if _, err := os.Stat(dir); errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENAMETOOLONG) {
+		return "", err
+	}
+
 	if !filepath.IsAbs(dir) {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -628,12 +635,6 @@ func physicalPath(dir string) (string, error) {
 		}
 
 		dir = wd + string(filepath.Separator) + dir
-	}
-
-	// Parts resolved one at a time each get the system's limit on symlinks
-	// to themselves, so it is asked about the whole path as well.
-	if _, err := os.Stat(dir); errors.Is(err, syscall.ELOOP) {
-		return "", err
 	}
 
 	resolved := string(filepath.Separator)
