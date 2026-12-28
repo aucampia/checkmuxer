@@ -434,3 +434,15 @@ func TestAppUninstallOrgListsEveryRepositoryKeepingCredentials(t *testing.T) {
 		})
 	}
 }
+
+func TestAppUninstallOrgListsRepositoriesWhenTheAppIsKnownInPart(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarClientID, githubfake.OrgItem{Value: spec.OrgAppClientID, Visibility: "all"})
+	w.Fake.SetRepoVariable(spec.OrgSite, spec.VarID, strconv.FormatInt(spec.OrgAppID, 10))
+
+	res := w.App(t, "uninstall", "--org", spec.AppOrg, "--apply", "--no-browser")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "uninstall --repo "+spec.OrgSite+" --apply")
+}

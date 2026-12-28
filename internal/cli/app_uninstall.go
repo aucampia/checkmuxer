@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -635,7 +636,11 @@ func (s *appSession) listOwnCreds(scan *holderScan, org string, app *ghapp.App) 
 		s.warnf("can't read %s, which may keep credentials of the app", scan.reasons(scan.unreadable))
 	}
 
-	own := slices.DeleteFunc(scan.allHolders(app), func(h string) bool { return strings.EqualFold(h, org) })
+	// Not appHolders: an app known only in part may match none of the
+	// variables of a holder the scan kept.
+	own := slices.AppendSeq(scan.recordedSecretOnly(app), maps.Keys(scan.vars))
+	slices.SortFunc(own, holderOrder)
+	own = slices.DeleteFunc(slices.Compact(own), func(h string) bool { return strings.EqualFold(h, org) })
 
 	if len(own) == 0 {
 		return
