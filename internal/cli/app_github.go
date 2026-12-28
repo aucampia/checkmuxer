@@ -164,7 +164,9 @@ func (s *appSession) orgFree(org string) bool {
 // variables reads the Actions variables of a repository, OWNER/NAME, or of
 // an organization, ORG, by name.
 func (s *appSession) variables(target string) reading[map[string]string] {
-	if vars, ok := s.varCache[target]; ok {
+	// Names on GitHub ignore case.
+	cached := strings.ToLower(target)
+	if vars, ok := s.varCache[cached]; ok {
 		return found(vars)
 	}
 
@@ -194,7 +196,7 @@ func (s *appSession) variables(target string) reading[map[string]string] {
 		s.varCache = map[string]map[string]string{}
 	}
 
-	s.varCache[target] = vars
+	s.varCache[cached] = vars
 
 	return found(vars)
 }
@@ -448,17 +450,8 @@ func (s *appSession) findSecretOnly(scan *holderScan, app *ghapp.App, owner stri
 
 			vars := s.variables(h)
 			switch vars.state {
-			case absent:
+			case unknown, absent:
 				// Gone, or counted as unreadable above.
-				continue
-			case unknown:
-				if limit := s.limits.Err(); limit != nil {
-					return limit
-				}
-
-				// Read again when the record's case differs.
-				scan.cantRead(h, vars.why)
-
 				continue
 			case present:
 			}
