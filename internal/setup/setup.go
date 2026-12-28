@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -280,7 +281,9 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 			err = &github.RateLimitError{Call: "POST /app-manifests/CODE/conversions", Until: until}
 		}
 
-		return App{}, fmt.Errorf("%w: %w", ErrNoCredentials, err)
+		// The code may still work, and go-github's errors name the URL it
+		// is in.
+		return App{}, fmt.Errorf("%w: %w", ErrNoCredentials, redactedError{err: err, secret: code})
 	}
 
 	app := App{ID: cfg.GetID(), Slug: cfg.GetSlug(), ClientID: cfg.GetClientID(), PEM: cfg.GetPEM()}
@@ -290,6 +293,16 @@ func (f *Flow) convert(ctx context.Context, code string) (App, error) {
 
 	return app, nil
 }
+
+// redactedError is err, with secret left out of what it says.
+type redactedError struct {
+	err    error
+	secret string
+}
+
+func (e redactedError) Error() string { return strings.ReplaceAll(e.err.Error(), e.secret, "CODE") }
+
+func (e redactedError) Unwrap() error { return e.err }
 
 // rateLimited says whether err is GitHub refusing a call on a rate limit,
 // and when it lifts, when GitHub says.

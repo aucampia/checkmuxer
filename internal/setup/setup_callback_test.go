@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -82,6 +83,7 @@ type registration struct {
 	callback    string
 	accepted    chan *conn
 	conversions atomic.Int32
+	refuse      atomic.Bool
 	converting  chan struct{}
 	release     chan struct{}
 	cancel      context.CancelFunc
@@ -113,7 +115,7 @@ func startRegistration(t *testing.T) *registration {
 			return
 		}
 
-		if !first {
+		if !first || reg.refuse.Load() {
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 			return
 		}
@@ -253,6 +255,25 @@ func TestAReloadedTabKeepsTheAppsKey(t *testing.T) {
 	got := await(t, reloaded, "the reloaded page")
 	if got.err != nil || !regexp.MustCompile(`Registered the GitHub App app\.`).MatchString(got.body) {
 		t.Errorf("the reloaded page: got %q and error %v", got.body, got.err)
+	}
+}
+
+func TestAFailedConversionLeavesTheCodeOutOfTheError(t *testing.T) {
+	t.Parallel()
+
+	reg := startRegistration(t)
+	reg.refuse.Store(true)
+	close(reg.release)
+
+	if _, err := fetch(t.Context(), strings.Replace(reg.callback, "code=code", "code=s3cr3t", 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	await(t, reg.done, "Wait to return")
+
+	if !errors.Is(reg.err, setup.ErrNoCredentials) || strings.Contains(reg.err.Error(), "s3cr3t") ||
+		!strings.Contains(reg.err.Error(), "/app-manifests/CODE/conversions") {
+		t.Errorf("Wait: got %v", reg.err)
 	}
 }
 

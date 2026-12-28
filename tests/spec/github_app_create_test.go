@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
@@ -1049,7 +1050,13 @@ func interruptTheExchange(t *testing.T, wait string) (*spec.Registration, <-chan
 		reg.ReturnFromGitHub(t, reg.Action.Query().Get("state"))
 	}()
 
-	<-limited
+	select {
+	case <-limited:
+	case <-answered:
+		t.Fatal("the callback was answered before the conversion reached GitHub")
+	case <-time.After(spec.DefaultTimeout):
+		t.Fatal("the conversion didn't reach GitHub")
+	}
 
 	if err := reg.Proc.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)
