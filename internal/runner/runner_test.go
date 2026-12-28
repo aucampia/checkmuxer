@@ -199,3 +199,37 @@ func write(t *testing.T, w io.Writer, p []byte) {
 		t.Fatal(err)
 	}
 }
+
+// closedOutput fails every write, and makes the file written once one came.
+type closedOutput struct {
+	writes  int
+	written string
+}
+
+func (c *closedOutput) Write([]byte) (int, error) {
+	c.writes++
+	if err := os.WriteFile(c.written, nil, 0o600); err != nil {
+		return 0, err
+	}
+
+	return 0, errors.New("closed stdout")
+}
+
+func TestAFailedOutputIsWrittenNoMore(t *testing.T) {
+	t.Parallel()
+
+	stdout := &closedOutput{written: filepath.Join(t.TempDir(), "written")}
+	tail := runner.NewTail(10, 1000)
+
+	// b comes once a was written, so each line is copied on its own.
+	script := `echo a; i=0; while [ ! -e "$1" ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i+1)); done; echo b`
+	res, err := runner.Run(t.Context(), []string{"sh", "-c", script, "sh", stdout.written},
+		runner.Options{Stdout: stdout, Stderr: io.Discard, Tail: tail})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.ExitCode != 0 || res.OutputErr == nil || stdout.writes != 1 || tail.String() != "a\nb\n" {
+		t.Errorf("result %+v, %d writes, tail %q", res, stdout.writes, tail.String())
+	}
+}
