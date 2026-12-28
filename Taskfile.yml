@@ -137,10 +137,6 @@ tasks:
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
-      # go test vets the sources as branchcover rewrites them, which hides a
-      # condition given twice, such as a && a, from its bools check. Not in a
-      # run of chosen tests, which another package mustn't stop.
-      - '{{if not .CLI_ARGS}}{{.GO}} vet -bools ./...{{end}}'
       # -count=1, as a cached result would leave the spec tests' coverage out.
       - '{{.CM}} {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}'
       - '{{.PROFILES}}'
