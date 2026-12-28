@@ -118,15 +118,14 @@ tasks:
       # counts of the conditions toolexec added, which strip takes out of the
       # other two.
       PROFILES: |
-        cd {{shellQuote .COVERAGE_DIR}}
-        find spec -mindepth 2 -type f -exec ln -f {} spec/ \;
-        {{.GO}} tool covdata textfmt -i=spec -o=spec.out
-        for profile in cover.out spec.out; do
+        dir={{shellQuote .COVERAGE_DIR}}
+        find "$dir/spec" -mindepth 2 -type f -exec ln -f {} "$dir/spec/" \;
+        {{.GO}} tool covdata textfmt -i="$dir/spec" -o="$dir/spec.out"
+        for profile in "$dir/cover.out" "$dir/spec.out"; do
           [ -s "$profile" ] || echo 'mode: atomic' > "$profile"
         done
-        { cat cover.out; tail -n +2 spec.out; } > merged.out
-        cd {{shellQuote .ROOT_DIR}}
-        {{shellQuote .BRANCHCOVER}} strip {{shellQuote (print .COVERAGE_DIR "/cover.out")}} {{shellQuote (print .COVERAGE_DIR "/spec.out")}}
+        { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
+        {{shellQuote .BRANCHCOVER}} strip "$dir/cover.out" "$dir/spec.out"
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
