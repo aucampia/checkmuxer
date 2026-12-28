@@ -27,6 +27,13 @@ func shell(t *testing.T, script string, set ...string) (spec.Result, *githubfake
 	return res, fake
 }
 
+// closePipe reads a pipe by closing it, then says so, which untilClosed
+// waits for, so what follows it writes into a closed pipe.
+const (
+	closePipe   = `{ exec <&-; : >"$HOME/closed"; }`
+	untilClosed = `until [ -e "$HOME/closed" ]; do sleep 0.02; done`
+)
+
 const jobDir = `job=$(echo "$CHECKMUXER_STATE_DIR"/*); `
 
 func TestBeginEvalWithoutFIFOFails(t *testing.T) {
@@ -90,7 +97,7 @@ func TestTeeOutsideActionsWarnsWhenItsStdoutIsAClosedPipe(t *testing.T) {
 	t.Parallel()
 
 	res := spec.Run(t, spec.Options{Env: spec.LocalEnv(t)}, "bash", "-c",
-		`{ sleep 0.5; echo lost; } | checkmuxer tee d | true; exit "${PIPESTATUS[1]}"`)
+		`{ `+untilClosed+`; echo lost; } | checkmuxer tee d | `+closePipe+`; exit "${PIPESTATUS[1]}"`)
 
 	wantExit(t, res, 0)
 	wantContains(t, "stderr", res.Stderr, "d: some of the output didn't reach the job log")
@@ -135,7 +142,6 @@ func TestEndThatCantRecordLeavingPrintsTheOutputOnlyForTheLastMember(t *testing.
 
 func TestEndCompletesACheckWhoseOutputItCantRead(t *testing.T) {
 	t.Parallel()
-	skipAsRoot(t)
 
 	for name, spoil := range map[string]string{
 		"no permission": `chmod 000 "$log"`,
@@ -143,6 +149,10 @@ func TestEndCompletesACheckWhoseOutputItCantRead(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
+			if name == "no permission" {
+				skipAsRoot(t)
+			}
 
 			res, fake := shell(t, `
 				checkmuxer begin --fifo --job-log at-end d

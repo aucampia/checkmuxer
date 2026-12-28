@@ -141,7 +141,7 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 	browser := filepath.Join(w.dir, "browser")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + filepath.Join(w.dir, "browser.log") + "\n"
 
-	if err := os.WriteFile(browser, []byte(script), 0o755); err != nil { //nolint:gosec // An executable stub.
+	if err := os.WriteFile(browser, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

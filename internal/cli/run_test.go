@@ -189,7 +189,7 @@ func TestRunUnreportedWarnsWhenItCantPrintTheOutput(t *testing.T) {
 	t.Parallel()
 
 	res := spec.Run(t, spec.Options{Env: spec.LocalEnv(t)}, "bash", "-c",
-		`checkmuxer run --findings-format sarif -- sh -c 'sleep 0.5; echo no' | true; exit "${PIPESTATUS[0]}"`)
+		`checkmuxer run --findings-format sarif -- sh -c '`+untilClosed+`; echo no' | `+closePipe+`; exit "${PIPESTATUS[0]}"`)
 
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "could not print the output")

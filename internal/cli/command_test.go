@@ -105,7 +105,7 @@ func otherCheckmuxer(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "checkmuxer"), []byte("#!/bin/sh\n"), 0o700); err != nil { //nolint:gosec // An executable stub.
+	if err := os.WriteFile(filepath.Join(dir, "checkmuxer"), []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 

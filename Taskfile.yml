@@ -32,9 +32,10 @@ vars:
   GOLANGCI_LINT: '{{.GOLANGCI_LINT | default (print "env GOLANGCI_LINT_CACHE=" (shellQuote .GOLANGCI_LINT_CACHE) " " .MISE_EXEC " golangci-lint")}}'
   # Where test writes its coverage profiles, which .testcoverage.yml and CI's
   # coverage-badge job read: cover.out for the code the tests run themselves,
-  # spec.out for the binaries they run, the checkmuxer the spec tests and
-  # internal/cli's command tests build, and tools/branchcover's own. coverage:branch reads merged.out, both together,
-  # and writes branch.json for CI.
+  # spec.out for the binaries they run: the checkmuxer the spec tests and
+  # internal/cli's command tests build, and tools/branchcover's own.
+  # coverage:branch reads merged.out, cover.out and spec.out together, and
+  # writes branch.json for CI.
   COVERAGE_DIR: .cache/coverage
   # Under GitHub Actions each check task reports as a check run named after
   # the task, from the checkmuxer the workflow builds from this commit.
