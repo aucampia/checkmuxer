@@ -128,7 +128,7 @@ func TestKeyFilesThatCantBeRead(t *testing.T) {
 	}
 
 	if os.Geteuid() == 0 {
-		return
+		t.Skip("root reads a mode 0 file")
 	}
 
 	locked := put(t, filepath.Join(t.TempDir(), "locked"), newPEM(t))
