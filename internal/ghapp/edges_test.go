@@ -379,10 +379,11 @@ func TestRecordThatCantBeRead(t *testing.T) {
 	broken := ghapp.RecordPath(t.TempDir())
 	put(t, broken, []byte("apps: {"))
 
-	// The lock is released, so the second attempt fails on the record too.
+	// The lock is released, so the second attempt fails on the record too,
+	// rather than waiting until its context ends.
 	for range 2 {
-		if _, err := ghapp.LockRecord(bounded(t), broken, func() { t.Error("the lock is held") }); err == nil {
-			t.Error("locked a broken record")
+		if _, err := ghapp.LockRecord(bounded(t), broken, nil); err == nil || !strings.Contains(err.Error(), "reading "+broken) {
+			t.Errorf("LockRecord of a broken record = %v", err)
 		}
 	}
 }
