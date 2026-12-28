@@ -617,8 +617,11 @@ func (s *appSession) resolveDataDir() error {
 	s.dataDirArg = fromEnv != "" || !filepath.IsAbs(home)
 	if !s.dataDirArg {
 		// A default that can't be resolved isn't the directory in use.
+		// Nor is one that goes through a symlink, which can lead
+		// somewhere else when followed from another directory, as
+		// /proc/self/cwd does.
 		physDef, err := physicalPath(def)
-		s.dataDirArg = err != nil || abs != physDef
+		s.dataDirArg = err != nil || abs != physDef || physDef != filepath.Clean(def)
 	}
 
 	return nil

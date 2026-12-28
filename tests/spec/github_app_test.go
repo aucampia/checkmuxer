@@ -429,3 +429,44 @@ func TestGitHubAppEmptyDataDirIsRefused(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "--data-dir is empty")
 }
+
+// A default data directory that goes through a symlink is named in the
+// suggested commands, since the link can lead elsewhere from another
+// directory, as /proc/self/cwd does from each.
+func TestGitHubAppDefaultThroughASymlinkIsNamed(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		home func(work string) string
+		want string // the data directory, relative to the working directory
+	}{
+		{"a symlink", func(work string) string { return filepath.Join(work, "link") }, "target/.local/share/checkmuxer"},
+		{"the working directory", func(string) string { return "/proc/self/cwd" }, ".local/share/checkmuxer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := os.Stat("/proc/self/cwd"); err != nil && tt.name == "the working directory" {
+				t.Skip("no /proc/self/cwd")
+			}
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{}).Elsewhere(t)
+			work := w.WorkDir()
+
+			if err := os.Mkdir(filepath.Join(work, "target"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.Symlink(filepath.Join(work, "target"), filepath.Join(work, "link")); err != nil {
+				t.Fatal(err)
+			}
+
+			w.Env = w.Env.With("HOME", tt.home(work), "XDG_DATA_HOME", "")
+			res := w.App(t, "install", "--repo", spec.OrgRepo)
+
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "--data-dir "+spec.ShellWord(filepath.Join(work, tt.want))+"`")
+		})
+	}
+}
