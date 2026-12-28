@@ -423,6 +423,20 @@ func TestGitHubAppInstallWithANewKeyRefusesADeletedOrganizationApp(t *testing.T)
 	wantNoChanges(t, w)
 }
 
+func TestGitHubAppInstallOfADeletedAppTheRecordLacksDoesNotSayToDeleteIt(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	w.Fake.DeleteApp(spec.UserAppID)
+
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "app.pem", w.Keys[0]), "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "isn't in the App record, is deleted on GitHub", "create --owner "+spec.AppUser)
+	wantLacks(t, "stderr", res.Stderr, "delete --owner")
+	wantNoChanges(t, w)
+}
+
 // transferredAppWorld records the user's app, with its key in a file, as
 // the user's, though GitHub says it now belongs to another account.
 func transferredAppWorld(t *testing.T) *spec.AppWorld {

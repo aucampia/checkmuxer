@@ -81,6 +81,8 @@ type appSession struct {
 
 	// appGone says GitHub no longer knows the app the stored key signs as.
 	appGone bool
+	// unrecorded is an app findApp found that the App record doesn't have.
+	unrecorded *ghapp.App
 
 	// varCache holds the variables read, until something changes.
 	varCache map[string]map[string]string
