@@ -192,11 +192,14 @@ func TestAppDeleteFindsHoldersWithTheSecretAlone(t *testing.T) {
 
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
 	w.WriteRecord(t, spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", "",
-		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.AppOrg, spec.OrgSite}}))
+		spec.KeyRecord{FP: spec.Fingerprint(t, w.Keys[1]), Holders: []string{spec.AppOrg, spec.OrgRepo, spec.OrgSite}}))
 	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
 	w.Fake.SetRepoSecret(spec.OrgSite, spec.SecretKey, w.Keys[1].KeyPEM)
+	// Found both ways: by its variable and by the secret alone.
+	w.Fake.SetRepoSecret(spec.OrgRepo, spec.SecretKey, w.Keys[1].KeyPEM)
+	w.Fake.SetRepoVariable(spec.OrgRepo, spec.VarSlug, spec.OrgAppSlug)
 
-	want := "still hold the app's credentials: " + spec.AppOrg + " and " + spec.OrgSite
+	want := "still hold the app's credentials: " + spec.AppOrg + ", " + spec.OrgRepo + " and " + spec.OrgSite
 
 	res := w.App(t, "delete", "--no-browser")
 	wantExit(t, res, 0)
@@ -212,7 +215,9 @@ func TestAppDeleteFindsHoldersWithTheSecretAlone(t *testing.T) {
 		t.Error("the organization's secret is still there")
 	}
 
-	if _, ok := w.Fake.RepoSecret(spec.OrgSite, spec.SecretKey); ok {
-		t.Error("the repository's secret is still there")
+	for _, repo := range []string{spec.OrgRepo, spec.OrgSite} {
+		if _, ok := w.Fake.RepoSecret(repo, spec.SecretKey); ok {
+			t.Errorf("%s's secret is still there", repo)
+		}
 	}
 }
