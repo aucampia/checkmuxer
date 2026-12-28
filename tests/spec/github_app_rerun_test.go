@@ -88,3 +88,23 @@ func TestGitHubAppInstallRunsAgainAfterARateLimitWithAnUnrecordedApp(t *testing.
 	wantExit(t, w.App(t, args...), 1)
 	wantExit(t, w.App(t, args...), 0)
 }
+
+func TestGitHubAppKeyRotateRestoresTheVariablesOfAnOrganizationThatHasTheNewKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+	newFP := spec.Fingerprint(t, w.Keys[3])
+	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[3].KeyPEM, Visibility: "all"})
+	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarFingerprint, githubfake.OrgItem{Value: newFP, Visibility: "all"})
+	w.Fake.DeleteOrgVariable(spec.AppOrg, spec.VarSlug)
+
+	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key", spec.Fingerprint(t, w.Keys[1]),
+		"--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
+	wantExit(t, res, 0)
+
+	if v, _ := w.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); v.Value != spec.OrgAppSlug {
+		t.Errorf("slug variable = %q", v.Value)
+	}
+}

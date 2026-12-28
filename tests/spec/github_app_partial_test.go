@@ -1077,3 +1077,19 @@ func TestGitHubAppCreateSaysTheAppIsRegisteredWhenGitHubsAnswerIsUnusable(t *tes
 		})
 	}
 }
+
+// A --key that names no key of the app isn't taken for a rotation to finish.
+func TestGitHubAppKeyRotateRefusesAMistypedOldKeyWithForgetKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t, spec.UserRepo, spec.UserSite)
+	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[1])
+	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
+	newKey := w.WriteKey(t, "new.pem", w.Keys[1])
+
+	res := w.App(t, "key", "rotate", "--key", "SHA256:mistyped", "--forget-key", "--key-file", newKey, "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistyped")
+	wantNoChanges(t, w)
+}

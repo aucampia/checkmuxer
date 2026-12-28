@@ -390,7 +390,10 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 	r.holders = r.scan.holders(old)
 
 	// Every holder may have the new key already, after a run that stopped.
-	finishing := len(r.done) > 0 && (r.entry != nil || c.ForgetKey)
+	// With --forget-key the old key's entry may be gone, but then no other
+	// key is held either, as one would be if --key were mistyped.
+	finishing := len(r.done) > 0 && (r.entry != nil || c.ForgetKey &&
+		!slices.ContainsFunc(r.scan.fingerprints(), func(fp string) bool { return fp != r.key.Fingerprint }))
 
 	if len(r.holders) == 0 && !r.storeHolds && !finishing {
 		if len(r.scan.unreadable) > 0 {
@@ -421,7 +424,7 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 // readOrgSecrets reads the visibility of the secret of each organization
 // among the holders, which setting it has to give again.
 func (s *appSession) readOrgSecrets(r *rotation) error {
-	for _, h := range r.holders {
+	for _, h := range slices.Concat(r.holders, r.done) {
 		if strings.Contains(h, "/") {
 			continue
 		}
@@ -483,7 +486,7 @@ func (s *appSession) newRotationKey(r *rotation) error {
 // giveRotationKey gives every holder of the old key the new one, and stops,
 // once each has been tried, when one that can be read didn't take it.
 func (s *appSession) giveRotationKey(r *rotation) error {
-	var failed, staleFP []string
+	var failed, staleFP, unrestored []string
 
 	for _, h := range r.holders {
 		if err := s.giveHolderKey(r, h); err != nil {
@@ -508,7 +511,8 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 
 	for _, h := range r.done {
 		if err := s.restoreIdentity(r, h); err != nil {
-			return err
+			s.warnf("%s holds the new key %s, but adding a variable that names the app failed: %v", h, r.key.Fingerprint, err)
+			unrestored = append(unrestored, h)
 		}
 	}
 
@@ -519,7 +523,7 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 		r.keep = append(r.keep, h)
 	}
 
-	if len(failed) == 0 && len(staleFP) == 0 {
+	if len(failed) == 0 && len(staleFP) == 0 && len(unrestored) == 0 {
 		return nil
 	}
 
@@ -538,6 +542,9 @@ func (s *appSession) giveRotationKey(r *rotation) error {
 	}
 
 	err := fmt.Errorf("not every holder of the key %s has the new key %s, so the old key stays in use", r.old, r.key.Fingerprint)
+	if len(failed) == 0 && len(staleFP) == 0 {
+		err = fmt.Errorf("%s still lacks a variable naming the app, so the rotation isn't finished", joinNames(unrestored))
+	}
 
 	// A rate limit leaves the record as it was.
 	if s.limits.Err() != nil {
