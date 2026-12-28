@@ -41,6 +41,7 @@ type GitHubAppInstallCmd struct {
 	KeySource string `default:"auto"                                                                                                                                                                        enum:"auto,repo,org,record,new" help:"Where the key comes from: auto, the default, the first of repo, org and record that has one; repo, the repository's own secret; org, the organization's; record, the App record's key store; new, a key generated for this repository alone." placeholder:"auto|repo|org|record|new"`
 	KeyFile   string `help:"A key to put in the repository's secret, such as one just generated, deleted from disk after."                                                                                  placeholder:"PATH"              type:"path"`
 	Force     bool   `help:"Write over the repository's own secret, or the organization's with --org; with --key-source org, delete the repository's own secret and variables so the organization's apply."`
+	Installed bool   `help:"The app is installed on the repository already, so don't wait for it where there is no key to check with."`
 	NoBrowser bool   `help:"Print the install and settings URLs, without opening a browser."`
 	Apply     bool   `help:"Do it, rather than only saying what it would do."`
 }
@@ -49,6 +50,10 @@ type GitHubAppInstallCmd struct {
 func (c *GitHubAppInstallCmd) Validate() error {
 	if c.KeyFile != "" && c.KeySource != sourceAuto {
 		return errors.New("--key-source and --key-file can't be used together")
+	}
+
+	if c.Installed && (c.Org != "" || c.CurrentOrg) {
+		return errors.New("--installed is for one repository")
 	}
 
 	return c.validate()
@@ -62,7 +67,7 @@ func (c *GitHubAppInstallCmd) Run(env *Env) error {
 			return err
 		}
 
-		in := installOpts{source: c.KeySource, keyFile: c.KeyFile, force: c.Force, ids: c.appIDFlags}
+		in := installOpts{source: c.KeySource, keyFile: c.KeyFile, force: c.Force, ids: c.appIDFlags, installed: c.Installed}
 		if in.source == "" {
 			in.source = sourceAuto
 		}
@@ -86,6 +91,10 @@ type installOpts struct {
 	// app is setup's app, just registered.
 	app *ghapp.App
 	rec *appRecord
+	// installed is --installed.
+	installed bool
+	// confirmed, when set, is told the app is installed.
+	confirmed *bool
 }
 
 // repoPlan is what install decided for one repository.
@@ -166,7 +175,11 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 		install: &step{"install the app on " + full, func() error {
 			spot := installSpot{owner: r.ownerName(), ownerID: r.Owner.ID, repo: full, repoID: r.ID}
 
-			err := s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil)
+			err := s.waitForInstall(p.app, p.pollKey, spot, p.installed != nil || (in.installed && p.pollKey == nil))
+			if err == nil && in.confirmed != nil {
+				*in.confirmed = true
+			}
+
 			if err != nil && p.key != nil && p.deleteKey && s.apply {
 				s.warnf("the key %s is still on disk", p.key.Describe())
 			}

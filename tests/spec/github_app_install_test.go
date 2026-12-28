@@ -379,6 +379,34 @@ func TestGitHubAppInstallWithoutAKeyNeedsATerminal(t *testing.T) {
 	wantNoChanges(t, w)
 }
 
+func TestGitHubAppInstallWithoutAKeyTakesTheOperatorsWordThatItIsInstalled(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
+
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--installed", "--apply")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "is installed on "+spec.OrgRepo+" already")
+
+	if sec, _ := w.Fake.OrgSecret(spec.AppOrg, spec.SecretKey); !slices.Contains(sec.Repos, 201) {
+		t.Errorf("secret's repositories = %v, want %s among them", sec.Repos, spec.OrgRepo)
+	}
+}
+
+func TestGitHubAppInstallRefusesInstalledForAnOrganization(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+
+	res := w.App(t, "install", "--org", spec.AppOrg, "--installed", "--apply")
+	wantExit(t, res, 2)
+	wantContains(t, "stderr", res.Stderr, "--installed is for one repository")
+	wantNoChanges(t, w)
+}
+
 func TestGitHubAppInstallGeneratesANewKeyForOneRepository(t *testing.T) {
 	t.Parallel()
 

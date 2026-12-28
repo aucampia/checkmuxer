@@ -123,7 +123,7 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 			// With store none the key is only in memory, for the install
 			// to put in the secret; the fallback writes it to a file.
 			if reg.store == ghapp.StoreNone && repo != "" {
-				return s.setupInstallFailed(err, reg, app, key, repo, false)
+				return s.setupInstallFailed(err, reg, app, key, repo, false, false)
 			}
 
 			return err
@@ -163,7 +163,9 @@ func (s *appSession) setupInstall(reg *registration, rec *appRecord, repo string
 		return nil
 	}
 
-	in := installOpts{source: sourceMemory, key: key, app: app, rec: rec}
+	var installed bool
+
+	in := installOpts{source: sourceMemory, key: key, app: app, rec: rec, confirmed: &installed}
 	if reg.store == ghapp.StoreOrg {
 		in.source = sourceOrg
 	}
@@ -177,7 +179,7 @@ func (s *appSession) setupInstall(reg *registration, rec *appRecord, repo string
 	}
 
 	if err != nil {
-		return s.setupInstallFailed(err, reg, app, key, repo, true)
+		return s.setupInstallFailed(err, reg, app, key, repo, true, installed)
 	}
 
 	return nil
@@ -231,11 +233,16 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 
 // setupInstallFailed keeps the key when the install fails after the app is
 // registered, and says how to finish: naming the app when the App record
-// doesn't hold it, for install to find it.
-func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string, recorded bool) error {
+// doesn't hold it, for install to find it. With store org, install has no
+// key to check the installation with, so it is told when that is done.
+func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string, recorded, installed bool) error {
 	target := "--repo " + repo
 	if !recorded {
 		target += " --app-client-id " + shellWord(app.ClientID)
+	}
+
+	if reg.store == ghapp.StoreOrg && installed {
+		target += " --installed"
 	}
 
 	finish := s.cmd("install " + target + " --apply")
