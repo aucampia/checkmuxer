@@ -24,3 +24,24 @@ func TestGitHubAppInstallNamesTheKeyWhenItsVariableIsGone(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.Fingerprint(t, w.Keys[1]))
 }
+
+// A secret with no fingerprint beside it is written over without --force only
+// when a failed install left it, not when the repository moved to the
+// organization's secret since.
+func TestGitHubAppInstallKeepsASecretSetSinceTheRepositoryMovedToTheOrganizations(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.OrgAppOrgStore(t)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
+	wantExit(t, w.App(t, "install", "--repo", spec.OrgRepo, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"), 0)
+	wantExit(t, w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "org", "--force", "--apply"), 0)
+
+	fp := spec.Fingerprint(t, w.Keys[3])
+	for _, k := range w.Record(t)[0].Keys {
+		if k.Fingerprint == fp && len(k.Holders) != 0 {
+			t.Errorf("record still says %v hold %s", k.Holders, fp)
+		}
+	}
+}

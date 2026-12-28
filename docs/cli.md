@@ -446,7 +446,10 @@ When setting the fingerprint variable, or one of an organization's variables,
 fails after the secret was set, the App record keeps that the repository, or
 organization, holds the key. A run again takes a secret with no fingerprint
 beside it, which the record says holds that key, as its own: it writes over
-it without `--force`, and with `auto` it takes the key from the record.
+it without `--force`, and with `auto` it takes the key from the record when
+that is the stored one. A repository also needs the variables naming the app
+for this. For an organization's secret that the record says holds another
+key, `auto` stops and asks for `--key-file`.
 
 `--force` isn't needed for a key the repository holds already, by
 fingerprint. With the organization's secret, a secret or variable visible to

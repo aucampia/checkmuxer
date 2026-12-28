@@ -216,6 +216,10 @@ func (s *appSession) keyFileStep(key func() (*ghapp.Key, bool)) *step {
 // key given it, or with source repo the one its variable names.
 func (p *repoPlan) recordHolder(full string) {
 	switch {
+	// Its own secret, if it had one, is gone, so the record mustn't say it
+	// holds a key of its own.
+	case p.source == sourceOrg:
+		p.app.RemoveHolder(full)
 	case p.key != nil && p.key.Fingerprint != "":
 		p.app.AddHolder(p.key.Fingerprint, full)
 	case p.source == sourceRepo && p.repoVars[varFingerprint] != "":
@@ -398,7 +402,8 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 
 		// A secret with no fingerprint beside it, which the record says
 		// holds the stored key, is what a failed install left.
-		if p.repoSecret && holdsStored(p.app, full) {
+		// The failed install had set the variables that name the app.
+		if p.repoSecret && holdsStored(p.app, full) && len(missingIdentity(p.app, p.repoVars)) == 0 {
 			p.source = sourceRecord
 
 			return s.recordSource(p, orgHas)
@@ -420,7 +425,7 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 	}
 
 	// The secret is the one a failed run set, when the record says so.
-	ours := repoFP == "" && p.key != nil && holds(p.app, p.key.Fingerprint, full)
+	ours := repoFP == "" && p.key != nil && holds(p.app, p.key.Fingerprint, full) && len(missingIdentity(p.app, p.repoVars)) == 0
 
 	if p.repoSecret && !in.force && !ours {
 		switch {
