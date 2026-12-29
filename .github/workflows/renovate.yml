@@ -59,7 +59,7 @@ jobs:
         uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
         with:
           configurationFile: renovate-global.json5
-          renovate-version: 45.57.0
+          renovate-image: ghcr.io/renovatebot/renovate:45.57.0@sha256:bd340e80c21aa82141ee3d6c5514ab161cb373caa92e38dde32cf4268a26a392
           token: ${{ steps.app.outputs.token || secrets.RENOVATE_TOKEN }}
           additional-env-list: |
             LOG_FILE
