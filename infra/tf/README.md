@@ -81,10 +81,15 @@ settings after the first full apply:
 
   The key stays out of Terraform, so it stays out of the state.
 
-- Install the GitHub App that makes releases on the repository, and give the
-  `release` environment its `RELEASE_APP_CLIENT_ID` variable and
-  `RELEASE_APP_PRIVATE_KEY` secret. Terraform manages the environment, but not
-  its variables or secrets.
+- Install the GitHub App that makes releases, which needs write access to
+  contents, issues and pull requests, on the repository, and give the
+  `release` environment its client ID and private key. Terraform manages the
+  environment, but not its variables or secrets:
+
+  ```console
+  gh variable set RELEASE_APP_CLIENT_ID --env release --body CLIENT_ID
+  gh secret set RELEASE_APP_PRIVATE_KEY --env release < PRIVATE_KEY.pem
+  ```
 
 - Turn on private vulnerability reporting, which `SECURITY.md` points
   reporters at
