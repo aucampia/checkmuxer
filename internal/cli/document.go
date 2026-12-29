@@ -1,0 +1,203 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/aucampia/checkmuxer/internal/checks"
+	"github.com/aucampia/checkmuxer/internal/config"
+	"github.com/aucampia/checkmuxer/internal/findings"
+	"github.com/aucampia/checkmuxer/internal/runner"
+)
+
+// document is one document of findings, and what was made of it.
+type document struct {
+	format string
+	// source says where it came from, as in "the output".
+	source   string
+	fromFile bool
+	// dir is what its relative paths are taken from, or dirErr why that
+	// can't be told.
+	dir    string
+	dirErr error
+	raw    []byte
+	// err says why it isn't a document of the format.
+	err      error
+	findings []findings.Finding
+}
+
+// parse reads the findings of raw, unless something is wrong with it
+// already.
+func (d *document) parse() {
+	if d.err == nil {
+		d.findings, d.err = findings.Parse(d.format, d.raw)
+	}
+}
+
+// problem says why the document can't be read.
+func (d *document) problem() string {
+	return fmt.Sprintf("%s isn't %s: %v", d.source, d.format, d.err)
+}
+
+// failed says the document fails its check.
+func (d *document) failed() bool { return d.err != nil || len(d.findings) > 0 }
+
+// readFile reads the document from the file at path, which counts as not
+// written when it is missing, or older than since, as a report left from an
+// earlier run is.
+func (d *document) readFile(path string, since time.Time, missing, stale string) {
+	info, err := os.Stat(path)
+
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		d.err = errors.New(missing)
+	case err != nil:
+		d.err = err
+	case info.ModTime().Before(since.Truncate(time.Second)):
+		d.err = errors.New(stale)
+	case info.Size() > maxDocument:
+		d.err = tooLarge()
+	default:
+		d.raw, d.err = os.ReadFile(path)
+	}
+}
+
+func tooLarge() error { return fmt.Errorf("it is over %d MiB", maxDocument>>20) }
+
+// print lists the document's findings, or why it can't be read, on stderr.
+func (d *document) print(env *Env, name string) {
+	if d.err != nil {
+		fmt.Fprintf(env.Stderr, "checkmuxer: %s: %s\n", name, d.problem())
+		return
+	}
+
+	fmt.Fprintf(env.Stderr, "%s: %s\n%s", name, findings.Count(d.findings), findings.ListStyled(d.findings, len(d.findings), findingsStyle(env.Err)))
+}
+
+// printUnreported is what becomes of a document nothing reports: its
+// findings go to stderr, and one that came in on a stream and can't be read
+// goes to stdout as it is.
+func (d *document) printUnreported(env *Env, name string) {
+	d.print(env, name)
+
+	if d.err != nil && !d.fromFile {
+		if _, err := env.Stdout.Write(d.raw); err != nil {
+			fmt.Fprintf(env.Stderr, "checkmuxer: %s: could not print the output: %v\n", name, err)
+		}
+	}
+}
+
+// capitalised is s with its first letter in upper case.
+func capitalised(s string) string {
+	if s == "" {
+		return ""
+	}
+
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// describeOne puts the findings of the document that alone makes a check, or
+// the stream that wasn't a document, into the completion, before tailBlock.
+func describeOne(completion *checks.Completion, cfg config.Config, d *document, tailBlock string) {
+	if d.err != nil {
+		completion.Summary = strings.TrimSpace(completion.Summary + " " + capitalised(d.problem()) + ".")
+		raw := ""
+
+		if !d.fromFile {
+			raw = "The output:\n\n" + tailBlockOf(d.raw, formatTailBytes)
+		}
+
+		completion.Text = strings.TrimSpace(raw + tailBlock)
+
+		return
+	}
+
+	completion.Summary = strings.TrimSpace(completion.Summary + " " + findings.Count(d.findings))
+	completion.Text = strings.TrimSpace(findings.List(d.findings, listedFindings) + tailBlock)
+	annotate(completion, cfg, []*document{d})
+}
+
+// tailBlockOf is the tail of data, at most size bytes of it, as a code block.
+func tailBlockOf(data []byte, size int) string {
+	tail := runner.NewTail(tailLines, size)
+	tail.Add(data)
+
+	return checks.CodeBlock(tail.String())
+}
+
+// annotate adds an annotation for each finding of the documents that has a
+// line in a file of the workspace, up to maxAnnotations in all.
+func annotate(completion *checks.Completion, cfg config.Config, docs []*document) {
+	for _, d := range docs {
+		if d.err != nil {
+			continue
+		}
+
+		if d.dirErr != nil {
+			completion.Summary += fmt.Sprintf(" They aren't annotated, since the working directory can't be read: %v.", d.dirErr)
+			continue
+		}
+
+		workspace := cfg.Workspace
+		if workspace == "" {
+			workspace = d.dir
+		}
+
+		for _, f := range d.findings {
+			path, ok := f.Path(d.dir, workspace)
+			if !ok || f.StartLine < 1 {
+				continue
+			}
+
+			if len(completion.Annotations) == maxAnnotations {
+				completion.Summary += fmt.Sprintf(" Only the first %d are annotated.", maxAnnotations)
+				return
+			}
+
+			completion.Annotations = append(completion.Annotations, checks.Annotation{
+				Path: path, StartLine: f.StartLine, EndLine: f.EndLine, StartColumn: f.StartCol, EndColumn: f.EndCol,
+				Level: f.Level, Title: f.Rule, Message: f.Message,
+			})
+		}
+	}
+}
+
+// upload sends the SARIF document of the check run name to code scanning,
+// warning of what stops it.
+func upload(ctx context.Context, cfg config.Config, log logger, reporter checks.Reporter, name string, d *document, started time.Time) {
+	ref := cfg.SARIFRef()
+	if ref == "" {
+		log.warning(name + ": GITHUB_REF isn't set, so the SARIF isn't uploaded to code scanning")
+		return
+	}
+
+	failed := func(err error) {
+		log.warning(fmt.Sprintf("%s: could not upload the SARIF to code scanning: %v", name, err))
+	}
+
+	sarif, err := findings.WithCategory(d.raw, name+"/")
+	if err != nil {
+		failed(err)
+		return
+	}
+
+	if d.dirErr != nil {
+		failed(d.dirErr)
+		return
+	}
+
+	id, err := reporter.UploadSARIF(ctx, checks.Upload{
+		SARIF: sarif, Ref: ref, CheckoutURI: (&url.URL{Scheme: "file", Path: d.dir}).String(), ToolName: name, StartedAt: started,
+	})
+	if err != nil {
+		failed(err)
+		return
+	}
+
+	log.notice(fmt.Sprintf("%s: uploaded the SARIF to code scanning as %s", name, id))
+}
