@@ -125,6 +125,20 @@ tasks:
       - task: rumdl:fix
       - task: yamlfmt:fix
 
+  busybox:
+    desc: Copy the busybox the spec tests run out of the image tools/busybox/Dockerfile pins, on Linux with Docker
+    platforms: [linux]
+    vars:
+      # An earlier image's busybox mustn't stand in for the one pinned now. CI
+      # has to have it; elsewhere the tests make do without.
+      SCRIPT: |
+        rm -f .cache/busybox/busybox
+        docker build --quiet --output type=local,dest=.cache/busybox tools/busybox || {
+          [ -z "${CI:-}" ] && echo 'warning: no busybox from its image; going on without' >&2
+        }
+    cmds:
+      - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
+
   test:
     desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads
     vars:
@@ -170,6 +184,8 @@ tasks:
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
+      # Not a dep, which would fail before the last run's profiles are removed.
+      - task: busybox
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'

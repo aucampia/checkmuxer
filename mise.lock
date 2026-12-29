@@ -243,19 +243,6 @@ url = "https://github.com/goreleaser/goreleaser/releases/download/v2.20.7/gorele
 url_api = "https://api.github.com/repos/goreleaser/goreleaser/releases/assets/922914167"
 provenance = "github-attestations"
 
-[[tools."http:busybox"]]
-version = "1.31.0"
-backend = "http:busybox"
-specifiers = ["1.31.0"]
-
-[tools."http:busybox"."platforms.linux-x64"]
-checksum = "sha256:51fcb60efbdf3e579550e9ab893730df56b33d0cc928a2a6467bd846cdfef7d8"
-url = "https://busybox.net/downloads/binaries/1.31.0-defconfig-multiarch-musl/busybox-x86_64"
-
-[tools."http:busybox"."platforms.linux-x64-musl"]
-checksum = "sha256:51fcb60efbdf3e579550e9ab893730df56b33d0cc928a2a6467bd846cdfef7d8"
-url = "https://busybox.net/downloads/binaries/1.31.0-defconfig-multiarch-musl/busybox-x86_64"
-
 [[tools.java]]
 version = "temurin-25.0.5.1+2.0.LTS"
 backend = "core:java"

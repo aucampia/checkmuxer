@@ -36,6 +36,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   here, not on the page, and `task fix`, or `task snippets:fix`, copies it
   in; `task check` fails on a block that doesn't match.
 - `tools/snippets/` — the command that copies and checks those blocks.
+- `tools/busybox/` — the Dockerfile that pins the busybox the spec tests run,
+  which Renovate updates.
 
 ## Setup
 
@@ -66,6 +68,12 @@ Run `task --list` for every task. The everyday ones:
   `tools/branchcover`'s own), and `merged.out` for both, with the
   [branch coverage](#branch-coverage) counts. Extra `go test` arguments go
   after `--`, as in `task test -- -run TestName ./internal/cli`.
+  It first runs `task busybox`, which on Linux with Docker copies the busybox
+  the spec tests run out of the image
+  [`tools/busybox/Dockerfile`](tools/busybox/Dockerfile) pins into
+  `.cache/busybox/`, which mise puts on `PATH`. Elsewhere they use a system
+  busybox, or are skipped when there is none.
+  Without `task test`, run `task busybox` after the pin changes.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.
 - `task coverage`: run the tests, then report their statement coverage with

@@ -25,6 +25,7 @@
                 "github-actions",
                 "gomod",
                 "terraform",
+                "dockerfile",
             ],
             "labels": ["dependencies"],
             // Leaves time to pull a compromised or broken release before it
