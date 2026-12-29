@@ -125,6 +125,16 @@ tasks:
       - task: rumdl:fix
       - task: yamlfmt:fix
 
+  busybox:
+    desc: Copy the busybox the spec tests run out of the image tools/busybox/Dockerfile pins, on Linux with Docker
+    platforms: [linux]
+    # CI has to have it; elsewhere the tests make do without.
+    if: command -v docker >/dev/null || [ -n "${CI:-}" ]
+    sources: [tools/busybox/Dockerfile]
+    generates: [.cache/bin/busybox]
+    cmds:
+      - docker build --quiet --output type=local,dest=.cache/bin tools/busybox
+
   test:
     desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads
     vars:
@@ -164,6 +174,7 @@ tasks:
         -parallel={{shellQuote .TEST_PARALLEL}}
         -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}}
         -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}
+    deps: [busybox]
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
