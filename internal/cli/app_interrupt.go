@@ -120,7 +120,7 @@ func (s *appSession) notAsking(what string) error {
 // keeps it.
 func (s *appSession) giveUp(did, what string) error {
 	err := fmt.Errorf("%s %s %w", did, what, errSecondInterrupt)
-	s.gaveUp.Store(&err)
+	s.gaveUp.CompareAndSwap(nil, &err)
 
 	return err
 }
