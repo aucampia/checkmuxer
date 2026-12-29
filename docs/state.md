@@ -71,8 +71,8 @@ there is one and it isn't stale, it appends `joined` (`key`, `member`), so
 the session now has one more member. Otherwise it appends `opened` (`key`,
 `name`, `scope`, `member`), and
 after the lock creates the check run, sets it to `in_progress` and appends
-`created`. `member` is a random id for this `begin`. `begin` exits 0 either
-way.
+`created`, or `create_failed` (`key`, `error`) when it can't create it.
+`member` is a random id for this `begin`. `begin` exits 0 either way.
 
 **`tee NAME`**: finds the open session for its name and scope without the
 lock, appends what it reads to the session's `log`, a whole line per
@@ -91,7 +91,9 @@ code is non-zero other than a signal, else `cancelled` if any is 129, 130 or
 NAME that isn't a number counts as a failure, and says so. When the opening
 `begin` hasn't appended `created` yet, because it runs in parallel and is still
 creating the check run, the last `end` waits a few seconds for it, then reports
-nothing. With no open session it does nothing and says so.
+nothing. After `create_failed` there is nothing to wait for, so it says at once
+that the check run was never created. With no open session it does nothing and
+says so.
 
 When the lock can't be taken, as on a filesystem without `flock`, `begin`
 and `end` say so in the job log and report nothing, like any other state
@@ -105,10 +107,11 @@ collector and, with `at-end`, prints `log`, so the output isn't lost.
 FIFOs, starts the collector in a session of its own, so a terminal's Ctrl-C
 doesn't stop it, and waits a few seconds for it to have opened `log` and
 both FIFOs, so a writer never opens a FIFO before its reader is there. Once
-it has, `begin` appends `collector` (`key`, `pid`, `host`); when it can't,
-`begin` says why in the job log, stops it, and appends `collector_stopped`
-with that `error` rather than `collector`, so `fifo` names `/dev/stdout` and
-`/dev/stderr` and no one waits for it. Members
+it has, `begin` appends `collector` (`key`, `pid`, `host`). When the FIFOs
+can't be made, or the collector can't be started or doesn't get that far,
+`begin` says why in the job log, stops any it started, and appends
+`collector_stopped` with that `error` rather than `collector`, so `fifo` names
+`/dev/stdout` and `/dev/stderr` and no one waits for it. Members
 that join reuse them, waiting a few seconds for `collector` when the
 opening `begin` runs in parallel. The collector opens both FIFOs for
 reading and writing, so it never sees end of file between writers, and

@@ -161,22 +161,36 @@ func (c *CollectCmd) Run(env *Env) error {
 
 // startCollector makes the session's FIFOs and starts a collector for them
 // in a session of its own, so a terminal's Ctrl-C or hangup doesn't stop
-// it before end.
+// it before end. When it can't, it records the collector as stopped, so
+// joining begins and end don't wait for it.
 func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bool) error {
+	pid, err := sc.launchCollector(env, opened, eval)
+	if err != nil {
+		stopped := state.Record{Event: state.EventCollectorStopped, Key: opened.Key, Error: err.Error()}
+
+		return errors.Join(err, sc.journal.Append(stopped))
+	}
+
+	return sc.journal.Append(state.Record{Event: state.EventCollector, Key: opened.Key, PID: pid, Host: state.Hostname()})
+}
+
+// launchCollector returns the pid of a collector that reads the session's
+// FIFOs.
+func (sc *sessionContext) launchCollector(env *Env, opened *state.Record, eval bool) (int, error) {
 	for _, stream := range []string{streamStdout, streamStderr} {
 		if err := unix.Mkfifo(sc.journal.SessionFIFO(opened.Key, stream), 0o600); err != nil {
-			return fmt.Errorf("mkfifo: %w", err)
+			return 0, fmt.Errorf("mkfifo: %w", err)
 		}
 	}
 
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	ready, readyW, err := os.Pipe()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer ready.Close()
 
@@ -203,7 +217,7 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 	}
 
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	// Until the collector has its FIFOs open, a writer that opens one
@@ -215,10 +229,7 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 
 		_ = cmd.Wait() //nolint:errcheck // It was killed, or has failed and said why.
 
-		// Recorded as stopped, joining begins and end don't wait for it.
-		stopped := state.Record{Event: state.EventCollectorStopped, Key: opened.Key, Error: err.Error()}
-
-		return errors.Join(err, sc.journal.Append(stopped))
+		return 0, err
 	}
 
 	pid := cmd.Process.Pid
@@ -226,7 +237,7 @@ func (sc *sessionContext) startCollector(env *Env, opened *state.Record, eval bo
 		sc.warnf("could not release the collector process: %v", err)
 	}
 
-	return sc.journal.Append(state.Record{Event: state.EventCollector, Key: opened.Key, PID: pid, Host: state.Hostname()})
+	return pid, nil
 }
 
 // awaitReady waits a few seconds for the collector to say it is ready, and
