@@ -321,9 +321,11 @@ func (w *AppWorld) Unreadable(repo string) {
 // GitHub does for a private repository such a token can't see.
 func (w *AppWorld) Hide(repo string) {
 	w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = ""
-	w.Fake.Fail(githubfake.Failure{
-		PathPrefix: "/repos/" + repo + "/", Times: math.MaxInt, Status: http.StatusNotFound, Body: "Not Found",
-	})
+	hidden := githubfake.Failure{PathPrefix: "/repos/" + repo + "/", Times: math.MaxInt, Status: http.StatusNotFound, Body: "Not Found"}
+	w.Fake.Fail(hidden)
+
+	hidden.PathPrefix, hidden.Path = "", "/repos/"+repo
+	w.Fake.Fail(hidden)
 }
 
 // Select adds the repository id to each of org's selected secrets and
