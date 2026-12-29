@@ -504,3 +504,22 @@ func TestFindingsAreListedByAnEndWithoutAToken(t *testing.T) {
 	_, after, _ := strings.Cut(res.Stderr, "---")
 	wantContains(t, "end's stderr", after, "src/a.go:3")
 }
+
+func TestFindingsThatRunPastAWholeCheckMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `mkfifo pipe
+		checkmuxer findings --format sarif lint <pipe &
+		exec 5>pipe
+		sleep 1
+		checkmuxer begin lint
+		checkmuxer end lint 1
+		cat none.sarif >&5
+		exec 5>&-
+		wait $!`)
+	wantContains(t, "stderr", res.Stderr, "the check ended before")
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
+		t.Errorf("check run = %+v", run)
+	}
+}

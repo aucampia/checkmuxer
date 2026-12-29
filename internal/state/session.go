@@ -157,6 +157,14 @@ func FindOpenElsewhere(records []Record, name, scope string) *Session {
 	return nil
 }
 
+// OpenedSince says a session of the name, in any scope, was opened at or
+// after t.
+func OpenedSince(records []Record, name string, t time.Time) bool {
+	return slices.ContainsFunc(Sessions(records), func(s *Session) bool {
+		return s.Name == name && !s.Opened.Before(t)
+	})
+}
+
 // BeginFailed says a begin of the name, in any scope, couldn't report: it
 // couldn't set reporting up, or create the check run.
 func BeginFailed(records []Record, name string) bool {

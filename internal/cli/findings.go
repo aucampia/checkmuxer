@@ -70,6 +70,8 @@ func (c *FindingsCmd) Run(env *Env) error {
 
 	var key string
 
+	started := time.Now().UTC()
+
 	// Looked up before the token and the document, which can take long enough
 	// for an end.
 	records := sc.read()
@@ -86,25 +88,28 @@ func (c *FindingsCmd) Run(env *Env) error {
 		sc.reporter = reporter
 	}
 
-	return c.report(env, sc, key, elsewhere)
+	return c.report(env, sc, key, elsewhere, started)
 }
 
 // report reads the document and reports it: in the open check of the name,
 // which key names if one was open at the start, or as a check run of its own.
-func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere bool) error {
+func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere bool, started time.Time) error {
 	d := c.read(env)
 
 	if key != "" && c.addToSession(env, sc, key, d) {
 		return d.exit()
 	}
 
-	var failed, open bool
+	var failed, open, ended bool
 
 	err := sc.locked(func(records []state.Record) error {
 		// One begun since the first read.
 		if s := state.FindOpen(records, sc.name, sc.scope); s != nil {
 			key, open = s.Key, true
 		}
+
+		// One begun and ended while the document was read.
+		ended = !open && state.OpenedSince(records, sc.name, started)
 
 		elsewhere = elsewhere || state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
 		failed = state.BeginFailed(records, sc.name)
@@ -120,7 +125,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 	case err != nil:
 		sc.warnf("not reported: %v", err)
 	// A check run of its own could pass in place of one that just ended.
-	case key != "":
+	case key != "" || ended:
 		sc.warnf("the check ended before the findings could be added, so no check run is made")
 	case elsewhere:
 		sc.warnf("no open check run from begin in this session, but there is or was one in another, so no check run is made; " +
