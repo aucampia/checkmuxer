@@ -763,16 +763,22 @@ func (s *appSession) generateKey(app *ghapp.App) (*ghapp.Key, error) {
 			return nil, fmt.Errorf("no directory to wait for the key in: %w; give --download-dir", err)
 		}
 	}
+	action, dryAction := "click \"Generate a private key\" there", "generate a private key there"
+	if app.Slug == "" {
+		name := "with the App ID " + strconv.FormatInt(app.ID, 10)
+		if app.ClientID != "" {
+			name = "with the client ID " + app.ClientID
+		}
+		action = "pick the app " + name + " there, and generate a private key on its page"
+		// openPage follows this with the link, which is the list's, not the app's.
+		dryAction = "generate a private key for the app " + name + ", picked there"
+	}
+
 	if !s.apply {
-		s.openPage("the app's private keys", "generate a private key there", page)
+		s.openPage("the app's private keys", dryAction, page)
 		s.sayf("  would wait for the key's download in %s, and move it to %s", dir, s.keysDir())
 
 		return &ghapp.Key{}, nil
-	}
-
-	action := "click \"Generate a private key\" there"
-	if app.Slug == "" {
-		action = "pick the app " + orDash(app.ClientID) + " there, and generate a private key on its page"
 	}
 
 	waiting, err := ghapp.KeyWait{Dir: dir, Prefix: app.Slug, Typed: s.stdinTerminal(), Into: s.keysDir()}.Begin()

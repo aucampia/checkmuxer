@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -74,6 +75,16 @@ func TestAppOpenPageSaysWhereOnce(t *testing.T) {
 			[]string{"generate a private key there"},
 			nil,
 		},
+		"generate a key for an app known by client id": {
+			nil, []string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--client-id", spec.UserAppClientID},
+			[]string{"generate a private key for the app with the client ID " + spec.UserAppClientID + ", picked there"},
+			nil,
+		},
+		"generate a key for an app known by id": {
+			nil, []string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--id", strconv.FormatInt(spec.UserAppID, 10)},
+			[]string{"generate a private key for the app with the App ID " + strconv.FormatInt(spec.UserAppID, 10) + ", picked there"},
+			nil,
+		},
 		"install the app": {
 			userApp(), []string{"install", "--repo", spec.UserRepo},
 			[]string{`install it there, on octo-user/tools, with "Only select repositories" and octo-user/tools picked`},
@@ -84,7 +95,9 @@ func TestAppOpenPageSaysWhereOnce(t *testing.T) {
 			t.Parallel()
 
 			w := spec.NewAppWorld(t, spec.WorldOptions{})
-			tt.setup(t, w)
+			if tt.setup != nil {
+				tt.setup(t, w)
+			}
 
 			fp := strings.NewReplacer("FP", spec.Fingerprint(t, w.Keys[2]))
 
