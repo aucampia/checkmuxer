@@ -529,16 +529,21 @@ func TestKeyWaitStopsWithItsContext(t *testing.T) {
 func TestDownloadDir(t *testing.T) {
 	t.Parallel()
 
-	env := map[string]string{"HOME": "/home/u"}
-	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	for _, tt := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"HOME": "/home/u"}, "/home/u/Downloads"},
+		{map[string]string{"HOME": "/home/u", "XDG_DOWNLOAD_DIR": "/dl"}, "/dl"},
+		{map[string]string{"HOME": "/home/u", "XDG_DOWNLOAD_DIR": "dl"}, "/home/u/Downloads"},
+		{map[string]string{"XDG_DOWNLOAD_DIR": "dl"}, ""},
+	} {
+		lookup := func(k string) (string, bool) { v, ok := tt.env[k]; return v, ok }
 
-	if got := ghapp.DownloadDir(lookup); got != "/home/u/Downloads" {
-		t.Errorf("ghapp.DownloadDir = %s", got)
-	}
-
-	env["XDG_DOWNLOAD_DIR"] = "/dl"
-	if got := ghapp.DownloadDir(lookup); got != "/dl" {
-		t.Errorf("ghapp.DownloadDir = %s", got)
+		got, err := ghapp.DownloadDir(lookup)
+		if got != tt.want || (err == nil) != (tt.want != "") {
+			t.Errorf("ghapp.DownloadDir(%v) = %q, %v, want %q", tt.env, got, err, tt.want)
+		}
 	}
 }
 

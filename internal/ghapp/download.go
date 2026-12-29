@@ -16,14 +16,9 @@ const downloadPoll = 500 * time.Millisecond
 
 // DownloadDir is where the browser saves the key GitHub generates:
 // XDG_DOWNLOAD_DIR, or ~/Downloads.
-func DownloadDir(lookup func(string) (string, bool)) string {
-	if dir, _ := lookup("XDG_DOWNLOAD_DIR"); dir != "" {
-		return dir
-	}
-
-	home, _ := lookup("HOME")
-
-	return filepath.Join(home, "Downloads")
+func DownloadDir(lookup func(string) (string, bool)) (string, error) {
+	dir, _, err := XDGDir(lookup, "XDG_DOWNLOAD_DIR", "Downloads")
+	return dir, err
 }
 
 // KeyWait waits for a key GitHub generates.

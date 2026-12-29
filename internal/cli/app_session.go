@@ -711,7 +711,11 @@ func (s *appSession) resolveDataDir() error {
 	sep := string(filepath.Separator)
 
 	fromEnv := s.lookup("CHECKMUXER_DATA_DIR")
-	if xdg := s.lookup("XDG_DATA_HOME"); fromEnv == "" && xdg != "" {
+
+	lookup := func(name string) (string, bool) { return s.lookup(name), true }
+	// With neither, the error below names every way to say where.
+	xdg, set, err := ghapp.XDGDir(lookup, "XDG_DATA_HOME", ".local"+sep+"share")
+	if err == nil && set && fromEnv == "" {
 		fromEnv = xdg + sep + "checkmuxer"
 	}
 

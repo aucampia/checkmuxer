@@ -377,3 +377,23 @@ func TestTheNewKeyIsWaitedForInTheDownloadDir(t *testing.T) {
 		})
 	}
 }
+
+func TestARelativeXDGPathIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", ""))
+
+	args := []string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--no-browser"}
+	home := w.Env["HOME"]
+
+	w.Env = w.Env.With("XDG_DOWNLOAD_DIR", "relative")
+	res := w.App(t, args...)
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "download in "+filepath.Join(home, "Downloads")+",")
+
+	w.Env = w.Env.With("HOME", "")
+	res = w.App(t, args...)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "--download-dir")
+}

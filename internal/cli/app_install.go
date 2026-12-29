@@ -737,7 +737,13 @@ func (s *appSession) generateKey(app *ghapp.App) (*ghapp.Key, error) {
 		}
 	}
 
-	dir := cmp.Or(s.downloadDir, ghapp.DownloadDir(s.env.Lookup))
+	dir := s.downloadDir
+	if dir == "" {
+		var err error
+		if dir, err = ghapp.DownloadDir(s.env.Lookup); err != nil {
+			return nil, fmt.Errorf("no directory to wait for the key in: %w; give --download-dir", err)
+		}
+	}
 	if !s.apply {
 		s.openPage("the app's private keys", "generate a private key there", page)
 		s.sayf("  would wait for the key's download in %s, and move it to %s", dir, s.keysDir())

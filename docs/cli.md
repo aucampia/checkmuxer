@@ -37,6 +37,12 @@ An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
   variables without any of the options are a usage error. A false boolean
   counts as not given.
 
+A relative path in `XDG_DATA_HOME` or `XDG_DOWNLOAD_DIR` is ignored, as the
+[XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
+says, since it would mean another directory in each working directory, and could
+put a key file in a checkout. A relative path in an option or a `CHECKMUXER_*`
+variable is taken from the working directory.
+
 ## Values
 
 A value of the wrong form is a usage error, exit 2, before anything is done:
@@ -248,7 +254,7 @@ with `gh`'s login, and share these rules:
   `--data-dir DIR`, the data directory as an absolute path, unless that is
   the default, `~/.local/share/checkmuxer` under an absolute `HOME` that
   isn't, nor goes through, a symlink, and has no `..`, and neither
-  `CHECKMUXER_DATA_DIR` nor `XDG_DATA_HOME` is set.
+  `CHECKMUXER_DATA_DIR` nor an absolute `XDG_DATA_HOME` is set.
   A `gh` command it suggests names the host with `--hostname HOST` too. It
   also carries, as options, the target, owner, key store and key source it
   relies on, whenever their variables are set, so it does the same whatever
@@ -716,7 +722,8 @@ another key or what isn't a key, naming what it found.
 - **`--import-key-file PATH`**: the new key.
 - **`--download-dir DIR`**: where the browser saves a new key, for the command
   to wait for it, a [path](#values). Without it, `CHECKMUXER_DOWNLOAD_DIR`,
-  then `XDG_DOWNLOAD_DIR`, then `~/Downloads`.
+  then `XDG_DOWNLOAD_DIR`, then `~/Downloads`. With `HOME` unset too, the
+  command stops and says to give `--download-dir`.
 - **`--forget-key`**: drops the old key from the record at once.
 
 ## github app key forget

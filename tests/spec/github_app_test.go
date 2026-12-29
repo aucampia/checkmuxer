@@ -138,7 +138,7 @@ func TestGitHubAppSuggestedCommandsNameTheHostAndDataDirectory(t *testing.T) {
 		want string
 	}{
 		{"the default under HOME", []string{"XDG_DATA_HOME", ""}, nil, ""},
-		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "xdg"}, nil, "xdg/checkmuxer"},
+		{"XDG_DATA_HOME, relative and so ignored", []string{"XDG_DATA_HOME", "xdg"}, nil, ""},
 		{"CHECKMUXER_DATA_DIR, relative", []string{"CHECKMUXER_DATA_DIR", "env"}, nil, "env"},
 		{"--data-dir, relative, over CHECKMUXER_DATA_DIR", []string{"CHECKMUXER_DATA_DIR", "env"}, []string{"--data-dir", "flag"}, "flag"},
 		// Without --data-dir, CHECKMUXER_DATA_DIR would take over.
@@ -181,7 +181,7 @@ func TestGitHubAppDataDirectoryUnderASymlinkedDirectory(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"XDG_DATA_HOME, relative", []string{"XDG_DATA_HOME", "../xdg"}, nil, "real/xdg/checkmuxer"},
+		{"XDG_DATA_HOME, relative and so ignored", []string{"XDG_DATA_HOME", "../xdg", "HOME", "WORK/link/../home"}, nil, "real/home/.local/share/checkmuxer"},
 		{"--data-dir, absolute", nil, []string{"--data-dir", "WORK/link/../data"}, "real/data"},
 		{"XDG_DATA_HOME, absolute", []string{"XDG_DATA_HOME", "WORK/link/../xdg"}, nil, "real/xdg/checkmuxer"},
 		{"the default under HOME", []string{"XDG_DATA_HOME", "", "HOME", "WORK/link/../home"}, nil, "real/home/.local/share/checkmuxer"},
