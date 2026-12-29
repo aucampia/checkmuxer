@@ -14,12 +14,28 @@ and subcommands, and exit 0. Every command takes `-h` or `--help`, and
   `NO_COLOR` is unset or empty and either `FORCE_COLOR` is neither empty nor
   `0`, `GITHUB_ACTIONS` is `true`, or the stream is a terminal. `always` and
   `never` win over the environment. [`output.md`](output.md) says what is
-  coloured.
+  coloured. Without it, `CHECKMUXER_COLOR` takes the same values.
 
 [`integration.md`](integration.md) has how a tool's steps reach
 checkmuxer, and [`tools/`](tools/README.md) how to use it with each tool.
 When it reports to GitHub, the environment it reads, and how it is wired into
 a workflow, is in [`reporting.md`](reporting.md).
+
+## Variables
+
+An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
+
+- **Order**: the option, then the variable, then other tools' or XDG's
+  variables, then the default. An option wins even when it sets the default.
+- **Empty**: a variable that is empty or blank counts as unset. Space around
+  its value is dropped.
+- **Bad values**: a bad value is named with its variable, and is a usage
+  error, exit 2. A bad `CHECKMUXER_COLOR` is warned of and left out, so it
+  never fails a job.
+- **Conflicts**: of options that can't be given together, such as `--repo`
+  and `--org`, an option silences the variables of the others. Two such
+  variables without any of the options are a usage error. A false boolean
+  counts as not given.
 
 ## Values
 
@@ -786,6 +802,7 @@ without `=`.
 The environment the commands read, beside what reporting reads, which
 [`reporting.md`](reporting.md#environment) lists:
 
+- **`CHECKMUXER_COLOR`**: as [`--color`](#command-line).
 - **`NO_COLOR`**, **`FORCE_COLOR`**, **`GITHUB_ACTIONS`**: whether to colour
   the output, as [`--color`](#command-line) says. Under GitHub Actions,
   `github fake run` also wraps the command's output in `::stop-commands::`.

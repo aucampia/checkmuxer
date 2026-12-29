@@ -17,8 +17,8 @@ type newAppFlags struct {
 }
 
 type repoFlags struct {
-	Repo        values.Repository `help:"${repoHelp}" placeholder:"OWNER/NAME" xor:"target"`
-	CurrentRepo bool              `help:"${currentRepoHelp}" xor:"target"`
+	Repo        values.Repository `help:"${repoHelp}" placeholder:"OWNER/NAME" exclusive:"target"`
+	CurrentRepo bool              `help:"${currentRepoHelp}" exclusive:"target"`
 }
 
 type noBrowserFlag struct {

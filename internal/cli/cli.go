@@ -28,6 +28,9 @@ type Env struct {
 	// Environ is the whole environment, for a command that hands it on.
 	Environ func() []string
 
+	// used is the variable each option, by name, took its value from.
+	used map[string]string
+
 	// Out and Err paint text for stdout and stderr, once --color and the
 	// environment have decided whether each gets colour.
 	Out, Err colour.Painter
@@ -43,7 +46,7 @@ func (e *Env) environ() []string {
 
 // CLI is the command line.
 type CLI struct {
-	Color string `default:"auto" enum:"auto,always,never" help:"Colour the output: auto, on a terminal or under GitHub Actions unless NO_COLOR is set or FORCE_COLOR is; always; or never." placeholder:"auto|always|never"`
+	Color string `cmenv:"CHECKMUXER_COLOR" lenient:"" default:"auto" enum:"auto,always,never" help:"Colour the output: auto, on a terminal or under GitHub Actions unless NO_COLOR is set or FORCE_COLOR is; always; or never." placeholder:"auto|always|never"`
 
 	Run      RunCmd      `cmd:"" help:"Run a command as a check run."`
 	Begin    BeginCmd    `cmd:"" help:"Open the check run NAME, for the commands until end NAME."`
@@ -54,7 +57,13 @@ type CLI struct {
 	GitHub   GitHubCmd   `cmd:"" help:"Set checkmuxer up on GitHub, or try it against a fake GitHub API, outside CI."             name:"github"`
 
 	Collect CollectCmd `cmd:"" hidden:""`
+
+	resolver *resolver
 }
+
+// Validate implements kong's validation hook, for what spans the options of
+// the command line: it runs before each command's own.
+func (c *CLI) Validate(kctx *kong.Context) error { return c.resolver.check(kctx) }
 
 // exitCodeError carries an exit code out of a command without a message.
 type exitCodeError int
@@ -71,7 +80,10 @@ func Main(args []string, env Env) int {
 		env.Lookup = DeclaredLookup(env.Lookup)
 	}
 
+	cli.resolver = &resolver{lookup: env.Lookup}
+
 	parser, err := newParser(&cli,
+		kong.Resolvers(cli.resolver),
 		kong.Writers(env.Stdout, env.Stderr),
 		kong.Exit(func(code int) { exitCode = code }),
 		kong.UsageOnError(),
@@ -98,8 +110,23 @@ func Main(args []string, env Env) int {
 		return 2
 	}
 
+	env.used = cli.resolver.used
 	env.Out = colour.New(colour.Enabled(cli.Color, env.Stdout, env.Lookup))
 	env.Err = colour.New(colour.Enabled(cli.Color, env.Stderr, env.Lookup))
+
+	// The collector's caller has warned of them already.
+	if !strings.HasPrefix(ctx.Command(), "collect") {
+		actions := false
+		if env.Lookup != nil {
+			v, _ := env.Lookup("GITHUB_ACTIONS")
+			actions = strings.TrimSpace(v) == "true"
+		}
+
+		log := logger{w: env.Stderr, actions: actions, paint: env.Err}
+		for _, w := range cli.resolver.warnings {
+			log.warning(w)
+		}
+	}
 
 	defer catchSIGPIPE()()
 
@@ -119,7 +146,10 @@ func Main(args []string, env Env) int {
 }
 
 func newParser(cli *CLI, options ...kong.Option) (*kong.Kong, error) {
-	return kong.New(cli, append([]kong.Option{kong.Name("checkmuxer"), kong.Description(description)}, options...)...)
+	return kong.New(cli, append([]kong.Option{
+		kong.Name("checkmuxer"), kong.Description(description),
+		kong.ValueFormatter(helpValue),
+	}, options...)...)
 }
 
 // Model is the command line's definition: its commands and flags, as kong

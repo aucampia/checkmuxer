@@ -8,8 +8,8 @@ import (
 // targetFlags are the flags that name a repository or an organization.
 type targetFlags struct {
 	repoFlags  `embed:"" kong:"set='repoHelp=The repository, OWNER/NAME.',set='currentRepoHelp=The working directory\\'s repository, as gh repo view finds it.'"`
-	Org        string `help:"The organization ORG as a whole." placeholder:"ORG" xor:"target"`
-	CurrentOrg bool   `help:"The organization that owns the working directory's repository, as a whole." xor:"target"`
+	Org        string `help:"The organization ORG as a whole." placeholder:"ORG" exclusive:"target"`
+	CurrentOrg bool   `help:"The organization that owns the working directory's repository, as a whole." exclusive:"target"`
 }
 
 func (t targetFlags) validate() error {

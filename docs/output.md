@@ -25,4 +25,5 @@ command line library, has no colour.
 the default, a stream gets colour when `NO_COLOR` is unset or empty and either
 `FORCE_COLOR` is neither empty nor `0`, `GITHUB_ACTIONS` is `true`, whose job
 log renders colour, or the stream is a terminal. `always` and `never` win over
-the environment.
+the environment. Without the option, `CHECKMUXER_COLOR` takes the same values;
+a bad one is warned of and left out.
