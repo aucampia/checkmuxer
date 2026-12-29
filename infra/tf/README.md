@@ -50,7 +50,9 @@ with local state, and the state moves into git once the repository and its
    `init -migrate-state -force-copy` takes the local state as the one to
    move rather than a stale `tfstate` branch, runs a full `apply`, then
    `plan -detailed-exitcode`, and deletes the local state files only when
-   nothing is left to change:
+   nothing is left to change. The release App isn't installed yet, and GitHub
+   refuses it as a bypass actor until it is, so first comment out its
+   `bypass_actors` block, the `"Integration"` one, in `github.tf`:
 
    ```console
    GITHUB_TOKEN="$(gh auth token)" task tf:migrate-state
@@ -96,8 +98,8 @@ settings after the first full apply:
   The `release tags` ruleset lets the App bypass it, by the App ID in
   `github.tf`, to create release tags; bypassing covers moving and deleting
   them too. GitHub takes the App as a bypass actor only once it is installed
-  on the repository, so install it before applying, and for a new repository
-  leave its `bypass_actors` block out until then.
+  on the repository, so install it before applying. For a new repository,
+  restore the block once it is installed, and run `task tf -- apply` again.
 
 - Turn on private vulnerability reporting, which `SECURITY.md` points
   reporters at
