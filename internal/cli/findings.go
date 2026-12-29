@@ -83,13 +83,6 @@ func (c *FindingsCmd) Run(env *Env) error {
 	// One whose end may complete while the document is read.
 	ending := state.EndedSince(records, sc.name, started)
 
-	reporter, err := newReporter(context.Background(), cfg, log)
-	if err != nil {
-		sc.warnf("no token, so only an open check can take the findings: %v", err)
-	} else {
-		sc.reporter = reporter
-	}
-
 	return c.report(env, sc, key, elsewhere, ending, started)
 }
 
@@ -108,13 +101,21 @@ func takingFindings(records []state.Record, name, scope string) *state.Session {
 func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere, ending bool, started time.Time) error {
 	d := c.read(env)
 
+	// Minted after the document, which can take longer than a token lasts.
+	reporter, err := newReporter(context.Background(), sc.cfg, sc.log)
+	if err != nil {
+		sc.warnf("no token, so only an open check can take the findings: %v", err)
+	} else {
+		sc.reporter = reporter
+	}
+
 	if key != "" && c.addToSession(env, sc, key, d) {
 		return d.exit()
 	}
 
 	var failed, open, ended bool
 
-	err := sc.locked(func(records []state.Record) error {
+	err = sc.locked(func(records []state.Record) error {
 		// One begun since the first read.
 		if s := takingFindings(records, sc.name, sc.scope); s != nil {
 			key, open = s.Key, true
