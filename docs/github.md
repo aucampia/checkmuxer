@@ -20,8 +20,10 @@ the state, which is on a public branch. The variables beside each key belong to
 it, so they're set with it, although Terraform could set variables.
 
 An app's installations, and the repositories each is on, are at
-<https://github.com/settings/installations>. `gh`'s token can't list them, but
-this lists the Apps that have access to the repository's checks:
+<https://github.com/settings/installations>. `gh`'s token can't list them, so
+that page is where to check an installation. This lists the Apps that had access
+to checks when the head of `main` was pushed, so it misses a later install or
+uninstall:
 
 ```console
 gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[].app.slug'
