@@ -2,11 +2,13 @@ package cli
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/github"
 )
 
 // holderScan is what GitHub's variables say about who holds the app's
@@ -157,6 +159,11 @@ func (s *appSession) doubt404(owner string, isOrg bool) (string, error) {
 		err = s.callError(err)
 		if limit := s.limits.Err(); limit != nil {
 			return "", limit
+		}
+
+		// A refusal stays one, so running it again wouldn't help.
+		if failed[struct{}](err).state == absent || github.Status(err) == http.StatusForbidden {
+			return hidden, nil
 		}
 
 		return fmt.Sprintf("GitHub answers that too for a private repository the token can't see, "+
