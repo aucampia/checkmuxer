@@ -74,7 +74,21 @@ func GoModule(t *testing.T) []string {
 		t.Fatalf("zipping the module: %v", err)
 	}
 
+	// Telemetry off, or go may leave a process writing under the run's HOME
+	// while the test removes it. No variable says so, only this file.
+	config := t.TempDir()
+	telemetry := filepath.Join(config, "go", "telemetry")
+
+	if err := os.MkdirAll(telemetry, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(telemetry, "mode"), []byte("off"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	return []string{
+		"XDG_CONFIG_HOME", config,
 		"GOCACHE", goEnv["GOCACHE"],
 		"GOMODCACHE", t.TempDir(),
 		// -trimpath, so the build cache serves a module cache of any path.

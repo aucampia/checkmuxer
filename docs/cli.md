@@ -296,7 +296,7 @@ with `gh`'s login, and share these rules:
   echoed as it is made, as in `deleting the key file ...`.
 - A command it suggests acts on the same host and App record as the command
   that printed it, from whichever directory it runs. It starts the way
-  checkmuxer was run: `checkmuxer` from `PATH`, a path such as `./checkmuxer`
+  checkmuxer was run: `checkmuxer` from `PATH`, or a path such as `./checkmuxer`
   as an absolute path. For a binary that `go run` built from a downloaded
   module, as `go run github.com/aucampia/checkmuxer@v1.2.3` does, it starts
   `go run` with that package and the version that ran, also where a query
