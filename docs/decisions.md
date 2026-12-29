@@ -221,3 +221,26 @@ from the document; "results", SARIF's word, would clash with the result
 line, and "report" is `github fake`'s. `--format` goes without an alias,
 as checkmuxer has no release yet. A file older than the command counts as
 not written, so a stale report never decides a check.
+
+**Variables through a resolver of checkmuxer's own**: each job-wide option has
+a `CHECKMUXER_*` variable, read by a kong resolver from a tag of checkmuxer's
+own, so the option wins, a set but empty variable counts as unset, and a bad
+value is named by its variable. Exclusive groups are checkmuxer's own too.
+Kong's `env:` tag and its `xor` groups count a variable as given, so it would
+conflict with an option rather than give way to it, and `env:` reads the
+process's environment directly. A pass after parsing would go around kong's
+checks. `urfave/cli` and `go-arg` don't give that order either.
+
+**Fake flags have variables of their own**: `CHECKMUXER_FAKE_*`, so a job's
+real `CHECKMUXER_HEAD_SHA` or `CHECKMUXER_APP_REPO` never changes what the fake
+poses as, and committed reports stay the same. An option has no variable only
+where one would be wrong, such as consent to a change or what describes one
+run, and [`cli.md`](cli.md#options-without-a-variable) lists each with its
+reason.
+
+**XDG paths by checkmuxer's own code**: one small function takes an XDG
+variable when it is an absolute path and the default under `HOME` otherwise.
+`adrg/xdg` has no place for the option and `CHECKMUXER_*` variable, which come
+first, and for the XDG step alone needs a wrapper larger than the rule it
+brings; the other libraries looked at use a relative path as it is or read the
+process's environment.
