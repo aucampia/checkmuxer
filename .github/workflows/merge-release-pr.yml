@@ -43,11 +43,14 @@ jobs:
         run: |
           # Prints "passed", "pending" or "failed", and the URL, of the newest
           # run of the workflow $1 for the event $2 and commit $3. One that
-          # hasn't started yet is pending.
+          # hasn't started yet is pending. A cancelled run counts only if there
+          # is no other: of two events at once, concurrency can cancel the run
+          # that was created last.
           run_state() {
             GH_TOKEN="${ACTIONS_TOKEN}" gh api \
               "repos/${GITHUB_REPOSITORY}/actions/workflows/$1/runs?event=$2&head_sha=$3&per_page=100" \
-              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY)][0]
+              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY)]
+                | (map(select(.conclusion != "cancelled"))[0] // .[0])
                 | if . == null or .status != "completed" then "pending \(.html_url // "")"
                   elif .conclusion == "success" then "passed \(.html_url)"
                   else "failed \(.html_url)" end'
