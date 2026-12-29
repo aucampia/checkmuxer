@@ -793,7 +793,10 @@ without `CHECKMUXER_TOKEN`, `CHECKMUXER_APP_CLIENT_ID`,
 `CHECKMUXER_SCOPE`, `CHECKMUXER_DRY_RUN` and `CHECKMUXER_FAKE_*`. The other
 `CHECKMUXER_*` variables, such as `CHECKMUXER_COLOR`, reach it.
 `github fake run` exits with the command's exit code. A `SIGINT` or `SIGHUP`
-that is ignored when it starts stays ignored, as for [`run`](#run).
+that is ignored when it starts stays ignored, as for [`run`](#run). A signal
+that arrives before the command starts is passed on to it. After that, `SIGTERM`
+is passed on to the command, or to `checkmuxer finalize` once the command has
+ended, while Ctrl-C and a hangup reach them from the terminal.
 
 As a workflow that builds checkmuxer does, it runs the command as a job of its
 own:

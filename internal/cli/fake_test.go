@@ -169,37 +169,52 @@ func TestFakeRunPassesOnOnlySIGTERM(t *testing.T) {
 
 	var stdout strings.Builder
 
-	// The terminal gives the command its own SIGINT and SIGHUP.
+	// The terminal gives the command its own SIGINT and SIGHUP. The first
+	// SIGTERM coming back shows that the command has started as far as the
+	// fake is concerned, so neither of those is one that came before it.
 	code, stderr := fakeMain(&stdout, "run", "--no-finalize", "--no-report", "--", "sh", "-c",
-		`trap 'echo term; exit 7' TERM; trap 'exit 8' INT HUP; kill -INT $PPID; kill -HUP $PPID; kill -TERM $PPID; i=0; while [ $i -lt 3000 ]; do /bin/sleep 0.01; i=$((i+1)); done; exit 9`)
-	if code != 7 || stdout.String() != "term\n" {
+		`n=0; trap 'n=$((n+1)); echo term$n' TERM; trap 'exit 8' INT HUP
+		await() { i=0; while [ $n -lt $1 ]; do [ $i -lt 3000 ] || exit 9; i=$((i+1)); /bin/sleep 0.01; done; }
+		kill -TERM $PPID; await 1; kill -INT $PPID; kill -HUP $PPID; kill -TERM $PPID; await 2; exit 7`)
+	if code != 7 || stdout.String() != "term1\nterm2\n" {
 		t.Errorf("exit %d, stdout %q:\n%s", code, stdout.String(), stderr)
 	}
 }
 
 // It sends signals to the test process, so it doesn't run in parallel.
-func TestFakeRunKeepsASIGTERMThatFollowsASIGINT(t *testing.T) {
-	catchSIGTERM(t)
-
-	// Under Actions, run writes to stdout once it catches signals and before
-	// it starts the command, so neither signal has been taken off yet.
-	stdout := &signalOnWrite{t: t, signals: []syscall.Signal{syscall.SIGINT, syscall.SIGTERM}}
-
-	var stderr strings.Builder
-
-	code := Main([]string{"github", "fake", "run", "--no-finalize", "--no-report", "--quiet", "--", "sleep", "5"}, Env{
-		Stdin: strings.NewReader(""), Stdout: stdout, Stderr: &stderr,
-		Lookup: func(name string) (string, bool) {
-			if name == "GITHUB_ACTIONS" {
-				return "true", true
+func TestFakeRunGivesTheCommandASignalThatCameBeforeIt(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGHUP, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			if signal.Ignored(sig) {
+				t.Skip("ignored here, so left ignored")
 			}
 
-			return "", false
-		},
-		Environ: os.Environ,
-	})
-	if code != 128+int(syscall.SIGTERM) {
-		t.Errorf("exit %d, want the command killed by SIGTERM:\n%s", code, stderr.String())
+			catchSIGTERM(t)
+
+			tmp := t.TempDir()
+			t.Setenv("TMPDIR", tmp)
+
+			// The first write is the environment, before the command starts.
+			stderr := &signalOnWrite{t: t, signals: []syscall.Signal{sig}}
+
+			code := Main([]string{"github", "fake", "run", "--no-finalize", "--no-report", "--quiet", "--", "sleep", "5"}, Env{
+				Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: stderr,
+				Lookup:  func(string) (string, bool) { return "", false },
+				Environ: os.Environ,
+			})
+			if code != 128+int(sig) {
+				t.Errorf("exit %d, want the command killed by %v:\n%s", code, sig, stderr.String())
+			}
+
+			left, err := os.ReadDir(tmp)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(left) != 0 {
+				t.Errorf("left in the temporary directory: %v", left)
+			}
+		})
 	}
 }
 
