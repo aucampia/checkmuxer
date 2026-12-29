@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -46,6 +47,54 @@ func TestGitHubFakeRunLeavesIgnoredSignalsIgnored(t *testing.T) {
 
 	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "survived") {
 		t.Errorf("result = %+v, want the command to run to its end", res)
+	}
+}
+
+// finalize waits out the fake's rate limit until a SIGTERM stops it.
+func TestGitHubFakeRunPassesSIGTERMOnToFinalize(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	opts := spec.Options{Env: spec.LocalEnv(t).With("TMPDIR", tmp), Timeout: 20 * time.Second}
+
+	proc := spec.StartGitHubFake(t, opts, "run", "--no-report", "--fail", "PATCH check-runs 429 x1000", "--",
+		"checkmuxer", "begin", "lint")
+	proc.WaitForStderr(t, regexp.MustCompile(`PATCH \S+ 429`))
+
+	if err := proc.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	res := proc.Wait()
+	for _, want := range []string{"checkmuxer finalize: signal: terminated", `"lint": in_progress`} {
+		if !strings.Contains(res.Stderr, want) {
+			t.Errorf("result = %+v, want %q", res, want)
+		}
+	}
+
+	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+		t.Errorf("left in the temporary directory: %v, %v", left, err)
+	}
+}
+
+// As mise does, when another task fails.
+func TestGitHubFakeRunFinalizesAfterASIGTERMToItsProcessGroup(t *testing.T) {
+	t.Parallel()
+
+	ready := filepath.Join(t.TempDir(), "ready")
+	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
+
+	proc := spec.StartGitHubFake(t, opts, "run", "--no-report", "--",
+		"sh", "-c", `checkmuxer begin lint && touch "$1" && exec sleep 15`, "sh", ready)
+	spec.WaitForFile(t, ready)
+
+	if err := proc.SignalGroup(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	res := proc.Wait()
+	if res.ExitCode != 128+int(syscall.SIGTERM) || !strings.Contains(res.Stderr, `"lint": completed cancelled`) {
+		t.Errorf("result = %+v, want finalize to cancel the check run", res)
 	}
 }
 

@@ -32,6 +32,9 @@ const (
 	fakeToken      = "ghs_githubfake" //nolint:gosec // The fake's own token, which only it accepts.
 	formatJSON     = "json"
 	formatMarkdown = "markdown"
+	// groupSignalDelay is how long after the command's end a SIGTERM is still
+	// taken to be the command's.
+	groupSignalDelay = 100 * time.Millisecond
 )
 
 // GitHubFakeCmd is `checkmuxer github fake`.
@@ -222,6 +225,37 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		return errors.New("github fake run: no command given after --")
 	}
 
+	// The command shares the terminal's process group, so Ctrl-C and a
+	// hangup reach it directly. The fake keeps serving until it exits, so
+	// that its end can still complete the check runs; only SIGTERM, which
+	// is sent to one process, is passed on, to the command or to finalize.
+	// All are caught from here on, so that none ends the fake with its job's
+	// directory left behind, and one that comes before the command starts is
+	// given to it. Each has a channel of its own, so that one can't fill it
+	// and get another dropped.
+	terms := make(chan os.Signal, 1)
+	signal.Notify(terms, syscall.SIGTERM)
+
+	defer signal.Stop(terms)
+
+	var early []chan os.Signal
+
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
+		c := make(chan os.Signal, 1)
+		signals.Notify(c, sig)
+
+		defer signal.Stop(c)
+
+		early = append(early, c)
+	}
+
+	// Never read: it keeps SIGINT and SIGHUP from ending the fake once the
+	// command has started.
+	ignored := make(chan os.Signal, 1)
+	signals.Notify(ignored, syscall.SIGINT, syscall.SIGHUP)
+
+	defer signal.Stop(ignored)
+
 	srv, err := startFake(&c.fakeFlags, env.Stderr, env.Err)
 	if err != nil {
 		return err
@@ -242,7 +276,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		}
 	}()
 
-	//nolint:gocritic // Signals reach the command directly, below; the fake waits for it to end, so its end completes the check runs.
+	//nolint:gocritic // Signals reach the command directly or are passed on to it; the fake waits for it to end, so its end completes the check runs.
 	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(append(outsideTheJob(env.environ()), srv.environ()...), job.environ...)
@@ -271,20 +305,6 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 
 	fmt.Fprintf(env.Stderr, "%sin %s, run %s\n", fakePrefix(env.Err), env.Err.Notice(cmp.Or(c.Dir, ".")), env.Err.Bold(fmt.Sprintf("%q", argv)))
 
-	// The command shares the terminal's process group, so Ctrl-C and a
-	// hangup reach it directly. The fake keeps serving until it exits, so
-	// that its end can still complete the check runs; only SIGTERM, which
-	// is sent to one process, is passed on.
-	// SIGTERM has a channel of its own, so that a SIGINT or SIGHUP can't
-	// fill it and get the SIGTERM dropped. Those two are caught only so
-	// they don't end the fake, and are never read.
-	terms, ignored := make(chan os.Signal, 1), make(chan os.Signal, 1)
-	signal.Notify(terms, syscall.SIGTERM)
-	signals.Notify(ignored, syscall.SIGINT, syscall.SIGHUP)
-
-	defer signal.Stop(terms)
-	defer signal.Stop(ignored)
-
 	resume := pauseWorkflowCommands(env)
 	defer resume()
 
@@ -292,15 +312,19 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		return err
 	}
 
-	go func() {
-		for sig := range terms {
-			if err := cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				fmt.Fprintf(env.Stderr, "%scould not pass on %v: %v\n", fakePrefix(env.Err), sig, err)
-			}
-		}
-	}()
+	// Stop returns once c holds what has arrived. One that arrives while cmd
+	// starts may reach it from the terminal too: twice is better than not at all.
+	for _, c := range early {
+		signal.Stop(c)
 
-	exitCode, err := exitCodeOf(cmd.Wait())
+		select {
+		case sig := <-c:
+			signalProcess(env, cmd.Process, sig)
+		default:
+		}
+	}
+
+	exitCode, err := exitCodeOf(waitPassingOn(env, cmd, terms))
 	if err != nil {
 		resume()
 
@@ -310,12 +334,25 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	if !c.NoFinalize {
 		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+"run checkmuxer finalize, as a workflow's last step does")
 
-		//nolint:gocritic // As the command's: finalize runs to its end, as a workflow's last step does.
+		//nolint:gocritic // As the command's: a SIGTERM is passed on to it, below.
 		finalize := exec.CommandContext(context.Background(), job.checkmuxer, "finalize")
 		finalize.Dir, finalize.Env = c.Dir, cmd.Env
 		finalize.Stdout, finalize.Stderr = env.Stdout, env.Stderr
 
-		if err := finalize.Run(); err != nil {
+		// A SIGTERM sent to the whole process group, which ended the command,
+		// must not stop finalize too. The fake's copy of it may be handled
+		// after the command's end is seen, so it is given a moment to arrive.
+		select {
+		case <-terms:
+		case <-time.After(groupSignalDelay):
+		}
+
+		err := finalize.Start()
+		if err == nil {
+			err = waitPassingOn(env, finalize, terms)
+		}
+
+		if err != nil {
 			fmt.Fprintf(env.Stderr, "%s%s\n", fakePrefix(env.Err), env.Err.Error(fmt.Sprintf("checkmuxer finalize: %v", err)))
 		}
 	}
@@ -343,6 +380,39 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	}
 
 	return nil
+}
+
+// waitPassingOn waits for the started cmd to end, passing on to it each signal
+// from sigs, including one that sigs already holds.
+func waitPassingOn(env *Env, cmd *exec.Cmd, sigs chan os.Signal) error {
+	done := make(chan struct{})
+
+	var passing sync.WaitGroup
+
+	passing.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			case sig := <-sigs:
+				signalProcess(env, cmd.Process, sig)
+			}
+		}
+	})
+
+	err := cmd.Wait()
+
+	close(done)
+	passing.Wait()
+
+	return err
+}
+
+// signalProcess sends p the signal, unless it has ended.
+func signalProcess(env *Env, p *os.Process, sig os.Signal) {
+	if err := p.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		fmt.Fprintf(env.Stderr, "%scould not pass on %v: %v\n", fakePrefix(env.Err), sig, err)
+	}
 }
 
 // fakeJob is what a GitHub Actions job gives the command: checkmuxer on
