@@ -57,9 +57,9 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
 ### Release App
 
-- **What**: the App `aucampia-release-please`, App ID 6448153, registered under
-  `aucampia` with write access to contents, issues and pull requests, and
-  installed on this repository only. The `release` environment holds its secret
+- **What**: the App `aucampia-release-please`, registered under `aucampia` with
+  write access to contents, issues and pull requests, and installed on this
+  repository only. The `release` environment holds its secret
   `RELEASE_APP_PRIVATE_KEY` and variables `RELEASE_APP_CLIENT_ID`,
   `RELEASE_APP_ID`, `RELEASE_APP_SLUG` and `RELEASE_APP_KEY_FINGERPRINT`.
 
