@@ -400,3 +400,33 @@ func TestABeginThatCantLockStillRefusesASecondInTheShell(t *testing.T) {
 		t.Errorf("check run = %+v, want first to succeed", run)
 	}
 }
+
+func TestARefusedBeginRestoresNothingWhenTheShellWasNotRedirected(t *testing.T) {
+	t.Parallel()
+
+	res, _ := shell(t, `
+		checkmuxer begin other
+		`+jobDir+`mv "$job/sessions" "$job/kept"; touch "$job/sessions"
+		eval "$(checkmuxer begin --fifo --eval first)"
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+		rm "$job/sessions"; mv "$job/kept" "$job/sessions"
+	`)
+
+	wantContains(t, "stderr", res.Stderr, `the check "first" open`, "run: rc=$?; trap - EXIT; ")
+	wantLacks(t, "stderr", res.Stderr, "exec >&3")
+}
+
+func TestARefusedBeginSuggestsNoEndWhileAPlainOneIsOpen(t *testing.T) {
+	t.Parallel()
+
+	res, _ := shell(t, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		checkmuxer begin first
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+		checkmuxer end first 0
+	`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "only once the begin without --eval has had its end")
+	wantLacks(t, "stderr", res.Stderr, "run: rc=")
+}

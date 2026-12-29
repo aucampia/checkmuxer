@@ -214,27 +214,26 @@ every command run between them. Their output reaches the check run through
 - **`--eval`**: with `--fifo`, prints the shell code that redirects the rest of
   a script into the FIFOs and runs `end` on exit. It also unsets the
   [variables of one check](#variables-of-one-check) that are set, also without
-  reporting. A `begin --eval` that is refused, such as one without a
-  NAME from either place, prints `false`, so a `set -e` script stops rather
-  than going on with no check.
+  reporting. A `begin --eval` that is refused, such as one without a NAME from
+  either place, prints `false`, so a `set -e` script stops rather than going on
+  with no check.
 
   A second `begin --fifo --eval` in a shell whose first check is still open is
   refused, whatever its name: its `EXIT` trap would replace the first one's,
-  which would then never end. It prints `false`, annotates the job with an
-  error that says how to end the open check, and exits 1, so without `set -e`
-  the script carries on in the first check. A subshell, a child script and
-  another terminal are shells of their own, and may begin a check, as may the
-  same shell once its check has ended. In a check that other shells share, the
-  shell has to run that `end` itself rather than through a wrapper such as
-  `timeout`, and while a `begin` without `--eval` has no `end` yet, an `end`
-  pairs with that one first. The refusal leaves the
+  which would then never end. It prints `false`, annotates the job with an error
+  that says how to end the open check, and exits 1, so without `set -e` the
+  script carries on in the first check. A subshell, a child script and another
+  terminal are shells of their own, and may begin a check, as may the same shell
+  once its check has ended. In a check that other shells share, the shell has to
+  run that `end` itself rather than through a wrapper such as `timeout`, and
+  while a `begin` without `--eval` has no `end` yet, an `end` pairs with that
+  one first, so the error gives no command then. The refusal leaves the
   [variables of one check](#variables-of-one-check) set, for the check that
-  carries on. A script that the shell `exec`s keeps its
-  process, so it is refused too, although the open check's trap went with the
-  old script. A `begin` with another `--state-dir` than the
-  open check's doesn't see it, and isn't refused. Nor is one in a `$(...)`
-  with a pipeline, and on macOS one that makes the shell fork again, such as
-  with a redirect.
+  carries on. A script that the shell `exec`s keeps its process, so it is
+  refused too, although the open check's trap went with the old script. A
+  `begin` with another `--state-dir` than the open check's doesn't see it, and
+  isn't refused. Nor is one in a `$(...)` with a pipeline, and on macOS one that
+  makes the shell fork again, such as with a redirect.
 
 - **`--job-log live|at-end`**: with `--fifo`, when the output reaches the job
   log. With `live`, the default, the collector echoes it to the job log as it

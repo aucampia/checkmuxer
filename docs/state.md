@@ -25,7 +25,8 @@ state directory. The design rests on four rules:
   while holding it.
 - **Never fail the job**: a state or API problem is logged in the job log,
   and the command carries on unreported. The exit code is the wrapped
-  command's, or 0 for `begin`, `tee` and `end`.
+  command's, or 0 for `begin`, `tee` and `end`, except that a refused
+  `begin --eval` exits 1.
 
 ## Where state lives
 
@@ -72,7 +73,8 @@ the session now has one more member. Otherwise it appends `opened` (`key`,
 `name`, `scope`, `member`), and
 after the lock creates the check run, sets it to `in_progress` and appends
 `created`, or `create_failed` (`key`, `error`) when it can't create it.
-`member` is a random id for this `begin`. `begin` exits 0 either way.
+`member` is a random id for this `begin`. `begin` exits 0 either way, except
+for a `begin --eval` refused as below.
 
 **`begin --fifo --eval`**: `opened` and `joined` also record `shell`, the
 shell that evals the code, as `PID:START@HOST`: the parent of `begin`, or on

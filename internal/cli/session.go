@@ -255,7 +255,7 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 	// otherwise end the check again.
 	end := "rc=$?; trap - EXIT; "
 	// Only a begin whose collector ran redirected the shell.
-	if open.FIFO {
+	if open.FIFO && open.CollectorPID != 0 {
 		end += "{ true >&3; } 2>/dev/null && exec >&3 2>&4 3>&- 4>&-; "
 	}
 
@@ -267,8 +267,14 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 	end += selfCommand() + " end " + endName(open.Name) + ` "$rc"`
 
 	// The command comes last, so copying it takes no punctuation with it.
+	sooner := "To end that one sooner, run: " + end
+	// Its end would pair with that begin first, and leave this shell refused.
+	if open.Plain > 0 {
+		sooner = "That one can end sooner only once the begin without --eval has had its end"
+	}
+
 	sc.log.error(fmt.Sprintf("%s: not started, as this shell already has the check %q open. "+
-		"To run both at once, begin this one in a subshell, ( ... ). To end that one sooner, run: %s", c.Name, open.Name, end))
+		"To run both at once, begin this one in a subshell, ( ... ). %s", c.Name, open.Name, sooner))
 	fmt.Fprintln(env.Stdout, "false")
 
 	return exitCodeError(1)
