@@ -95,6 +95,11 @@ func TestAppRegisterOpensNoBrowserOnceInterrupted(t *testing.T) {
 				t.Errorf("err = %v", err)
 			}
 
+			// Only Wait says this, so register got past Listen.
+			if tt.listening && !strings.Contains(err.Error(), "waiting for GitHub") {
+				t.Errorf("err = %v, want it from the wait", err)
+			}
+
 			got := stderr.got.String()
 			if strings.Contains(got, "browser") {
 				t.Errorf("opened a browser: %s", got)
