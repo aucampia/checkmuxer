@@ -133,7 +133,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
 		return d.exit()
 	}
 
-	d.print(env, sc.name)
+	d.printUnreported(env, sc.name)
 
 	return d.exit()
 }
@@ -185,10 +185,10 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 		return false
 	case err != nil:
 		sc.warnf("could not keep the document for the check run: %v", err)
-		d.print(env, sc.name)
+		d.printUnreported(env, sc.name)
 	case s.CreateFailed:
 		sc.warnf("the check run was never created, so the findings aren't reported")
-		d.print(env, sc.name)
+		d.printUnreported(env, sc.name)
 	case s.CheckRunID == 0:
 		sc.warnf("the check run isn't created yet, so the findings may not reach it")
 		d.print(env, sc.name)
@@ -241,7 +241,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 
 	if err := sc.journal.Append(state.Record{Key: key, Event: state.EventStart, Name: sc.name}); err != nil {
 		sc.warnf("could not write to the journal, so it isn't reported: %v", err)
-		d.print(env, sc.name)
+		d.printUnreported(env, sc.name)
 
 		return
 	}
@@ -256,7 +256,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 	id, err := sc.reporter.Create(ctx, checks.Start{Name: sc.name, StartedAt: started, DetailsURL: sc.cfg.DetailsURL()})
 	if err != nil {
 		sc.warnf("could not create the check run, so it isn't reported: %v", err)
-		d.print(env, sc.name)
+		d.printUnreported(env, sc.name)
 
 		return
 	}
@@ -290,9 +290,11 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 
 	if err := sc.reporter.Complete(ctx, id, completion); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
-
+		// Its problem is already printed, and its stream is yet to be.
 		if d.err == nil {
 			d.print(env, sc.name)
+		} else {
+			d.printRaw(env, sc.name)
 		}
 
 		return

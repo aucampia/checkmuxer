@@ -103,7 +103,11 @@ func (d *document) print(env *Env, name string) {
 // goes to stdout as it is.
 func (d *document) printUnreported(env *Env, name string) {
 	d.print(env, name)
+	d.printRaw(env, name)
+}
 
+// printRaw writes a stream that isn't a document to stdout as it is.
+func (d *document) printRaw(env *Env, name string) {
 	if d.err != nil && !d.fromFile {
 		if _, err := env.Stdout.Write(d.raw); err != nil {
 			fmt.Fprintf(env.Stderr, "checkmuxer: %s: could not print the output: %v\n", name, err)

@@ -425,3 +425,14 @@ func TestFindingsThatOutliveTheirCheckMakeNoCheckRun(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestAStreamThatCantBeReportedReachesTheJobLog(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	fake.Fail(refuseCheckRuns(nil))
+
+	res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: "fatal: config error\n"}, findingsArgs()...)
+	wantExit(t, res, 1)
+	wantContains(t, "stdout", res.Stdout, "fatal: config error")
+}
