@@ -310,3 +310,14 @@ func whoHoldsIsAsked(m dsl.Matcher) {
 			!m.File().Name.Matches(`_test\.go$`)).
 		Report(`ask holdersOf who holds a key, or namedKey what one holder's variables name, both in app_holders.go`)
 }
+
+// keyringWaits refuses calling the system keyring directly in a command: it
+// takes no context, so an unlock prompt would block with no way to interrupt
+// it. internal/cli's appSession.keyring and keyringGet wait for it.
+func keyringWaits(m dsl.Matcher) {
+	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
+
+	m.Match(`ghapp.Keyring{}`, `var $_ ghapp.Keyring`, `new(ghapp.Keyring)`).
+		Where(m.File().Name.Matches(`^(app_.*|github)\.go$`) && !m.File().Name.Matches(`^app_interrupt\.go$|_test\.go$`)).
+		Report(`call the keyring through appSession.keyring or keyringGet, which a second interrupt ends`)
+}

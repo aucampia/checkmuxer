@@ -311,7 +311,8 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 	case ghapp.StoreKeyring:
 		// A create stopped after putting the key there leaves the
 		// unfinished app's key, which Put puts there again.
-		if err := (ghapp.Keyring{}).CheckSlot(ghapp.KeyringAccount(s.host, reg.owner), reg.unfinishedFingerprint()); err != nil {
+		account, may := ghapp.KeyringAccount(s.host, reg.owner), reg.unfinishedFingerprint()
+		if err := s.keyring(func(kr ghapp.Keyring) error { return kr.CheckSlot(account, may) }); err != nil {
 			return keyringSlotError(err)
 		}
 	}
@@ -556,7 +557,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 
 	// With store none there is nothing to store, and with store file or
 	// keyring the key is where it was to go: the app is recorded, and an
-	// interrupt stops setup's install, which with store none writes the key to
+	// interrupt, unless it stopped a wait for the keyring, stops setup's install, which with store none writes the key to
 	// a file.
 	if err == nil && s.ctx.Err() != nil && reg.store == ghapp.StoreOrg {
 		err = s.ctx.Err()
@@ -657,6 +658,10 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 // keyringSlotError is err, from checking that the keyring can take a new
 // app's key, with what to do about it.
 func keyringSlotError(err error) error {
+	if errors.Is(err, errSecondInterrupt) {
+		return err
+	}
+
 	if _, ok := errors.AsType[*ghapp.SlotTakenError](err); ok {
 		return fmt.Errorf("%w, which a new app's key would write over, and which may be the only copy of an app's key the App record has lost: "+
 			"recover it, or remove it from the keyring yourself, or pick another key store with --key-store", err)

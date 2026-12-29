@@ -3,6 +3,7 @@ package spec_test
 import (
 	"errors"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -1266,4 +1267,100 @@ func TestGitHubAppSetupStopsBeforeInstallingAfterAnInterruptDuringTheExchange(t 
 	wantContains(t, "stderr", res.Stderr, "Not done:\n  - install the app on "+spec.UserRepo,
 		"checkmuxer github app install --repo "+spec.UserRepo+" --apply", "interrupted, so the app isn't installed")
 	wantNoRepoCreds(t, reg.World, spec.UserRepo)
+}
+
+var (
+	waitingForKeyring = regexp.MustCompile(`still waiting for the system keyring`)
+	stoppedWaiting    = regexp.MustCompile(`stopped waiting for the system keyring after a second interrupt`)
+)
+
+// G13: a second Ctrl-C isn't swallowed. A keyring that never answers, as one
+// with its unlock prompt open, can't be interrupted otherwise.
+func TestGitHubAppASecondInterruptEndsAWaitForTheKeyring(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	asked := silentKeyring(t, w)
+
+	p := w.StartApp(t, "create", "--key-store", "keyring", "--no-browser", "--apply")
+
+	select {
+	case <-asked:
+	case <-time.After(spec.DefaultTimeout):
+		t.Fatal("the keyring was never asked")
+	}
+
+	if err := p.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	p.WaitForStderr(t, waitingForKeyring)
+
+	if err := p.Signal(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	p.WaitForStderr(t, stoppedWaiting)
+
+	res := p.Wait()
+	wantExit(t, res, 1)
+	wantLacks(t, "stderr", res.Stderr, "http://127.0.0.1:", "--key-store")
+}
+
+// silentKeyring makes w's session bus one that takes a connection and never
+// answers, and says when something connects.
+func silentKeyring(t *testing.T, w *spec.AppWorld) <-chan struct{} {
+	t.Helper()
+
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	host, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	asked := make(chan struct{}, 1)
+
+	var conns []net.Conn
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+
+			conns = append(conns, c)
+
+			select {
+			case asked <- struct{}{}:
+			default:
+			}
+		}
+	}()
+
+	t.Cleanup(func() {
+		if err := l.Close(); err != nil {
+			t.Error(err)
+		}
+
+		<-done
+
+		for _, c := range conns {
+			if err := c.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+
+	w.Env["DBUS_SESSION_BUS_ADDRESS"] = "tcp:host=" + host + ",port=" + port
+
+	return asked
 }

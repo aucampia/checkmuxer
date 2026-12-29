@@ -36,7 +36,7 @@ func (s *appSession) storedKey(app *ghapp.App) (*ghapp.Key, error) {
 
 		return key, nil
 	case ghapp.StoreKeyring:
-		key, err := ghapp.Keyring{}.Get(s.keyringAccount(app))
+		key, err := s.keyringGet(s.keyringAccount(app))
 		if err != nil {
 			return nil, err
 		}
@@ -68,13 +68,25 @@ func (s *appSession) acceptedStoredKey(app *ghapp.App) (*ghapp.Key, error) {
 	return key, nil
 }
 
+// warnUnreadKey warns that the stored key couldn't be read, and what follows,
+// but for a stopped wait, after which the command fails.
+func (s *appSession) warnUnreadKey(err error) {
+	if errors.Is(err, errSecondInterrupt) {
+		s.warnf("can't read the stored key: %v", err)
+
+		return
+	}
+
+	s.warnf("can't read the stored key, so the steps that need it are done in the browser: %v", err)
+}
+
 // keyAtHand is the stored key that signs as app: absent with no stored key
 // or with the app gone, and unknown when it can't be read or checked, which
 // it warns of rather than failing, since the key only saves browser steps.
 func (s *appSession) keyAtHand(app *ghapp.App) reading[*ghapp.Key] {
 	key, err := s.storedKey(app)
 	if err != nil {
-		s.warnf("can't read the stored key, so the steps that need it are done in the browser: %v", err)
+		s.warnUnreadKey(err)
 
 		return unread[*ghapp.Key](err)
 	}
