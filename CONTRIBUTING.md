@@ -63,6 +63,8 @@ Run `task --list` for every task. The everyday ones:
   `tools/branchcover`'s own), and `merged.out` for both, with the
   [branch coverage](#branch-coverage) counts. Extra `go test` arguments go
   after `--`, as in `task test -- -run TestName ./internal/cli`.
+  `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
+  the CPU count, at least 1, and four times it on GitHub Actions.
 - `task coverage`: run the tests, then report their statement coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
   [`.testcoverage.yml`](.testcoverage.yml) configures, and their branch
