@@ -67,7 +67,8 @@ func builtByGoRun(exe, goCache string) bool {
 	}
 
 	for part := range strings.SplitSeq(filepath.Dir(exe), string(filepath.Separator)) {
-		if strings.HasPrefix(part, "go-build") {
+		// The build cache's directory, or os.MkdirTemp's, which appends digits.
+		if digits, found := strings.CutPrefix(part, "go-build"); found && strings.Trim(digits, "0123456789") == "" {
 			return true
 		}
 	}

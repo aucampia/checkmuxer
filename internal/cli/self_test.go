@@ -14,6 +14,8 @@ func TestInvokedAs(t *testing.T) {
 		{"checkmuxer", "/usr/local/bin/checkmuxer", "/srv/gocache", "checkmuxer"},
 		{"/opt/my tools/checkmuxer", "/opt/my tools/checkmuxer", "", "'/opt/my tools/checkmuxer'"},
 		{"", "", "", "checkmuxer"},
+		// Only the names go itself gives a directory count.
+		{"/home/u/src/go-builder/checkmuxer", "/home/u/src/go-builder/checkmuxer", "", "/home/u/src/go-builder/checkmuxer"},
 	} {
 		if got := InvokedAs(tt.arg0, tt.exe, tt.goCache, nil); got != tt.want {
 			t.Errorf("InvokedAs(%q, %q, %q) = %q, want %q", tt.arg0, tt.exe, tt.goCache, got, tt.want)
