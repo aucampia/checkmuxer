@@ -140,9 +140,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 		return d.exit()
 	}
 
-	if c.CodeScanning && d.err == nil && !d.uploaded {
-		sc.warnf("the SARIF isn't uploaded to code scanning either")
-	}
+	c.noteNoUpload(sc, d)
 
 	d.printUnreported(env, sc.name)
 
@@ -204,6 +202,7 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 		d.printUnreported(env, sc.name)
 	case s.CreateFailed:
 		sc.warnf("the check run was never created, so the findings aren't reported")
+		c.noteNoUpload(sc, d)
 		d.printUnreported(env, sc.name)
 	case s.CheckRunID == 0:
 		sc.warnf("the check run isn't created yet, so the findings may not reach it")
@@ -260,6 +259,13 @@ func (sc *sessionContext) listDocuments(env *Env, name string, docs []*document)
 	}
 }
 
+// noteNoUpload warns that --code-scanning uploads nothing, where it hasn't.
+func (c *FindingsCmd) noteNoUpload(sc *sessionContext, d *document) {
+	if c.CodeScanning && d.err == nil && !d.uploaded {
+		sc.warnf("the SARIF isn't uploaded to code scanning either")
+	}
+}
+
 // reportAlone makes a check run of the document's own, and completes it at
 // once. Where it can't, it lists the findings on stderr.
 func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
@@ -269,6 +275,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 
 	if err := sc.journal.Append(state.Record{Key: key, Event: state.EventStart, Name: sc.name}); err != nil {
 		sc.warnf("could not write to the journal, so it isn't reported: %v", err)
+		c.noteNoUpload(sc, d)
 		d.printUnreported(env, sc.name)
 
 		return
@@ -284,6 +291,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 	id, err := sc.reporter.Create(ctx, checks.Start{Name: sc.name, StartedAt: started, DetailsURL: sc.cfg.DetailsURL()})
 	if err != nil {
 		sc.warnf("could not create the check run, so it isn't reported: %v", err)
+		c.noteNoUpload(sc, d)
 		d.printUnreported(env, sc.name)
 
 		return
