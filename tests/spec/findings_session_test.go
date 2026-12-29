@@ -575,3 +575,38 @@ func TestFindingsAfterAnEndWithoutATokenMakeNoCheckRun(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestFindingsAfterAnEndGitHubRefusedMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	fake.Fail(githubfake.Failure{Method: http.MethodPatch, PathPrefix: "/repos/octo/repo/check-runs", Status: http.StatusForbidden})
+
+	res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: oneFinding()}, `checkmuxer begin lint
+		checkmuxer end lint 0
+		checkmuxer findings --format sarif lint; echo "findings $?"`)
+	wantContains(t, "stdout", res.Stdout, "findings 1")
+	wantContains(t, "stderr", res.Stderr, "no check run is made", "src/a.go:3")
+
+	if runs := fake.CheckRuns(); len(runs) != 1 {
+		t.Errorf("check runs = %+v, want the one of begin", runs)
+	}
+}
+
+func TestABeginRejoiningAfterAnEndWithoutATokenTakesFindings(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `checkmuxer begin lint
+		GITHUB_TOKEN= CHECKMUXER_APP_CLIENT_ID=Iv1 CHECKMUXER_APP_PRIVATE_KEY=none checkmuxer end lint 0
+		checkmuxer begin lint
+		checkmuxer findings --format sarif --file one.sarif lint; echo "findings $?"`)
+	wantContains(t, "stdout", res.Stdout, "findings 1")
+	// Taken by the check, not listed in place of being reported.
+	wantContains(t, "stderr", res.Stderr, "lint: 1 finding: 1 failure.")
+	wantLacks(t, "stderr", res.Stderr, "no check run is made")
+
+	// Never a second check run, which could pass in its place.
+	if run := onlyCheckRun(t, fake); run.Status != "in_progress" {
+		t.Errorf("check run = %+v", run)
+	}
+}
