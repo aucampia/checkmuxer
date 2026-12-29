@@ -61,6 +61,11 @@ jobs:
         run: |
           mise exec -- go build -o "${RUNNER_TEMP}/checkmuxer-bin/checkmuxer" .
           echo "${RUNNER_TEMP}/checkmuxer-bin" >> "${GITHUB_PATH}"
+      - name: Show that the busybox tests run
+        run: |
+          command -v busybox
+          mise exec -- go test -count=1 -v -run 'TestIntegrationMethodsFromAShellScript/busybox_sh' ./tests/spec |
+            grep -E -- '--- (PASS|SKIP|FAIL)|^(ok|FAIL)'
       # The app's key stays in this step, out of reach of the tools that
       # validate runs, which get a token for this repository that expires
       # within the hour. Runs on main skip it, and fork PRs have no key:
