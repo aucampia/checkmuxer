@@ -304,3 +304,11 @@ can upload to the draft and publish it but not create a release tag.
 **PR titles checked by a workflow of its own**: it runs again when a title is
 edited, without rerunning `validate`, and is one bash pattern, so it needs no
 action or tool.
+
+**Provenance can name another commit**: `publish` builds the release tag, while
+an attestation records the commit of the run that made it. They differ only when
+a later push's run makes the release, as when the release PR's run failed before
+making it. `gh attestation verify --repo` still passes; one given the tag's
+commit as `--source-digest` fails. Failing `publish` on a mismatch was set
+aside, as the draft would then need a new version, and building from a run
+started at the tag, as more than so rare a case is worth.
