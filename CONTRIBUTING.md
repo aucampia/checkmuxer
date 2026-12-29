@@ -149,7 +149,9 @@ shows how to try it.
 
 - **A new major version**, from `2.0.0` on: Go needs the module path in
   `go.mod` and the imports to end in `/v2`, and so on, changed before the
-  release PR is merged.
+  release PR is merged, along with the module path in the `go` commands of
+  [`release-notes-install.md`](.github/release-notes-install.md) and
+  [docs/installing.md](docs/installing.md).
 
 - **A failed build**: the release stays a draft, which only those with write
   access see. Re-run the `publish` job, which completes it:
