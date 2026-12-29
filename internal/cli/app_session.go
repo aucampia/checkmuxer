@@ -558,10 +558,10 @@ var gerunds = map[string]string{
 
 // openPage opens u in the browser, or with --no-browser prints it, and
 // says what the user is to do there, action, unless it is empty. Once a
-// rate limit stopped the session, it does nothing, since nothing is left to
-// do there.
+// rate limit or an interrupt stopped the session, it does nothing, since
+// nothing is left to do there.
 func (s *appSession) openPage(page, action, u string) {
-	if s.limits.Err() != nil {
+	if s.limits.Err() != nil || s.ctx.Err() != nil {
 		return
 	}
 

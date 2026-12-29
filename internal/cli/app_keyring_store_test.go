@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -145,5 +146,20 @@ func TestStoreKeyWritesTheKeyAfterAKeyringWaitWasStopped(t *testing.T) {
 
 	if app.KeyStore != ghapp.StoreFile || app.Unfinished != ghapp.StoreKeyring {
 		t.Errorf("app = %+v", app)
+	}
+}
+
+// A step that goes on past an interrupted read, as keyAtHand's callers do,
+// doesn't send the user to the browser.
+func TestOpenPageAfterAnInterruptDoesNothing(t *testing.T) {
+	s, _, out := keyringSession(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	s.ctx = ctx
+
+	s.openPage("the page", "act", "https://github.example/page")
+
+	if out.Len() != 0 {
+		t.Errorf("out = %s", out)
 	}
 }
