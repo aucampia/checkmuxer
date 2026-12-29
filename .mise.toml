@@ -6,7 +6,7 @@ minimum_release_age = "3d"
 
 [env]
 # Where `task busybox` puts busybox.
-_.path = ["{{config_root}}/.cache/bin"]
+_.path = ["{{config_root}}/.cache/busybox"]
 
 [tools]
 go = "1.27.5"

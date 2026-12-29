@@ -68,7 +68,7 @@ Run `task --list` for every task. The everyday ones:
   It first runs `task busybox`, which on Linux with Docker copies the busybox
   the spec tests run out of the image
   [`tools/busybox/Dockerfile`](tools/busybox/Dockerfile) pins into
-  `.cache/bin/`, which mise puts on `PATH`. Elsewhere they use a system
+  `.cache/busybox/`, which mise puts on `PATH`. Elsewhere they use a system
   busybox, or are skipped when there is none.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.

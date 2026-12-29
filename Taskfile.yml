@@ -128,12 +128,12 @@ tasks:
   busybox:
     desc: Copy the busybox the spec tests run out of the image tools/busybox/Dockerfile pins, on Linux with Docker
     platforms: [linux]
-    # CI has to have it; elsewhere the tests make do without.
-    if: command -v docker >/dev/null || [ -n "${CI:-}" ]
-    sources: [tools/busybox/Dockerfile]
-    generates: [.cache/bin/busybox]
     cmds:
-      - docker build --quiet --output type=local,dest=.cache/bin tools/busybox
+      # CI has to have it; elsewhere the tests make do without.
+      - |
+        docker build --quiet --output type=local,dest=.cache/busybox tools/busybox || {
+          [ -z "${CI:-}" ] && echo 'warning: no busybox from its image; going on without' >&2
+        }
 
   test:
     desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads
@@ -174,13 +174,14 @@ tasks:
         -parallel={{shellQuote .TEST_PARALLEL}}
         -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}}
         -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}
-    deps: [busybox]
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
+      # Not a dep, which would fail before the last run's profiles are removed.
+      - task: busybox
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
