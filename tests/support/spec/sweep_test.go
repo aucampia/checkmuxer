@@ -683,3 +683,67 @@ func TestKnownRunsUnmadeOnEitherHost(t *testing.T) {
 		t.Errorf("unmade = %q, want none", got)
 	}
 }
+
+func TestKnownRunsExpectFaultsOnTheSecondHostAlone(t *testing.T) {
+	t.Parallel()
+
+	known := map[string]string{"c | 500 at PUT /x | B5": "bug", "c | base | B4": "bug"}
+	k := &knownRuns{known: known, faultsOnSecondHost: true, made: map[string]bool{}, swept: map[string]bool{}}
+
+	k.makes("c", []string{"c | base"})
+	k.makes("c"+onSecondHost, []string{"c" + onSecondHost + " | base", "c" + onSecondHost + " | 500 at PUT /x"})
+
+	if got := k.unmade(); len(got) != 0 {
+		t.Errorf("unmade = %q, want none", got)
+	}
+
+	// A case whose faults another's stand for makes none of its own.
+	k.known = map[string]string{"d | 500 at PUT /x | B5": "bug"}
+	k.makes("d"+onSecondHost, []string{"d" + onSecondHost + " | base"})
+
+	if got := k.unmade(); len(got) != 1 || !strings.Contains(got[0], "d"+onSecondHost) {
+		t.Errorf("unmade = %q, want d's fault", got)
+	}
+}
+
+func TestSweptForMergesCasesThatMakeAndCheckTheSame(t *testing.T) {
+	t.Parallel()
+
+	run := func(c SweepCase, faults ...string) *faultFree {
+		r := &faultFree{c: c}
+		for _, name := range faults {
+			r.faults = append(r.faults, fault{name: name})
+		}
+
+		return r
+	}
+
+	first := SweepCase{Name: "install, clean", Command: "install"}
+	other := func(change func(c *SweepCase)) SweepCase {
+		c := first
+		c.Name = "install, other"
+		change(&c)
+
+		return c
+	}
+	same := other(func(*SweepCase) {})
+
+	runs := []*faultFree{
+		run(first, "a", "b"),
+		nil,
+		run(same, "a", "b"),
+		run(same, "b", "a"),
+		run(same, "a"),
+		run(other(func(c *SweepCase) { c.Command = "uninstall" }), "a", "b"),
+		run(other(func(c *SweepCase) { c.Unseen = Unseen{Repo: UserRepo} }), "a", "b"),
+		run(other(func(c *SweepCase) { c.Selected = 203 }), "a", "b"),
+		run(other(func(c *SweepCase) { c.Exit = 1 }), "a", "b"),
+	}
+	want := []int{0, 1, 0, 3, 4, 5, 6, 7, 8}
+
+	for i, got := range sweptFor(runs) {
+		if got != runs[want[i]] {
+			t.Errorf("sweptFor[%d] isn't run %d", i, want[i])
+		}
+	}
+}

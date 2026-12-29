@@ -213,7 +213,7 @@ func (sc sweepCommand) cases() []spec.SweepCase {
 
 	for _, world := range sc.worlds {
 		out = append(out, spec.SweepCase{
-			Name: sc.name + ", " + world.name, Registers: sc.reg, App: sc.app, Given: sc.given, Forgets: sc.forgets,
+			Name: sc.name + ", " + world.name, Command: sc.name, Registers: sc.reg, App: sc.app, Given: sc.given, Forgets: sc.forgets,
 			Exit:  exitIf(slices.Contains(sc.refuses, world.name)),
 			World: world.opts, Unseen: world.unseen, Selected: world.selected, Waits: sc.waits,
 			Setup: func(t *testing.T, w *spec.AppWorld) []string {
@@ -737,8 +737,9 @@ func knownFailures(fs ...knownFailure) map[string]string {
 }
 
 // G2: each change of each command fails in turn, on GitHub and on this
-// computer, from a clean world and from worlds that start out of step, and
-// what is left keeps the rules of every `github app` command.
+// computer, on a second host, from a clean world and from those worlds that
+// start out of step that spec.Sweep doesn't merge with another, and what is
+// left keeps the rules of every `github app` command.
 func TestGitHubAppFaultSweep(t *testing.T) {
 	t.Parallel()
 
