@@ -315,3 +315,19 @@ func TestAnEmptyNameIsNotLeftToTheVariable(t *testing.T) {
 		})
 	}
 }
+
+func TestTeeWithoutANameStillPassesItsInputOn(t *testing.T) {
+	t.Parallel()
+
+	for name, reporting := range map[string]string{"reported": "true", "unreported": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			env := spec.ActionsEnv(t, spec.Fake(t)).With("GITHUB_ACTIONS", reporting)
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env, Stdin: "built\n"}, "tee")
+			wantExit(t, res, 2)
+			wantContains(t, "stdout", res.Stdout, "built\n")
+		})
+	}
+}

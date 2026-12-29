@@ -226,14 +226,19 @@ func scopeStale(scope string) bool {
 func (c *TeeCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
+	cfg, log := loadConfig(env)
+
 	name, err := env.checkRunName("tee", c.NameArg)
 	if err != nil {
+		// What is piped in still reaches the job log.
+		c.Name = "tee"
+		c.copyThrough(env, log)
+
 		return err
 	}
 
 	c.Name = name
 
-	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
 		c.copyThrough(env, log)
 		return nil
