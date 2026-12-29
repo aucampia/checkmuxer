@@ -79,7 +79,9 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
   4. For a newly registered App, set the `actor_id` of the `"Integration"`
      bypass in [`github.tf`](../infra/tf/github.tf) to its App ID. GitHub takes
-     the App as a bypass actor only once it is installed on the repository.
+     the App as a bypass actor only once it is installed on the repository. Then
+     run `task tf -- apply`, as [`infra/tf/README.md`](../infra/tf/README.md)
+     shows.
 
   5. Once the `release` environment exists, which Terraform creates, set the
      secret and variables, and delete the key file. The settings page shows the
