@@ -562,3 +562,16 @@ func TestFindingsStartedWhileEndCompletesMakeNoCheckRun(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestFindingsAfterAnEndWithoutATokenMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `checkmuxer begin lint
+		GITHUB_TOKEN= CHECKMUXER_APP_CLIENT_ID=Iv1 CHECKMUXER_APP_PRIVATE_KEY=none checkmuxer end lint 0
+		checkmuxer findings --format sarif --file one.sarif lint`)
+	wantContains(t, "stderr", res.Stderr, "no check run is made", "src/a.go:3")
+
+	if run := onlyCheckRun(t, fake); run.Status != "in_progress" {
+		t.Errorf("check run = %+v", run)
+	}
+}

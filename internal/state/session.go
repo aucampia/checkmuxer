@@ -17,9 +17,11 @@ type Session struct {
 	// Members is how many `begin`s have no `end` yet.
 	Members int
 	// ExitCodes are those `end` was given, nil for one that wasn't a number.
-	ExitCodes  []*int
-	Closing    bool
-	CheckRunID int64
+	ExitCodes []*int
+	Closing   bool
+	// EndUnreported says an end couldn't report, with no begin since.
+	EndUnreported bool
+	CheckRunID    int64
 	// CreateFailed says the check run couldn't be created, so there is
 	// never a CheckRunID to wait for.
 	CreateFailed bool
@@ -70,7 +72,10 @@ func Sessions(records []Record) []*Session {
 		}
 
 		switch r.Event {
+		case EventEndUnreported:
+			s.EndUnreported = true
 		case EventJoined:
+			s.EndUnreported = false
 			s.Members++
 			s.addShell(r)
 		case EventLeft:
@@ -157,11 +162,12 @@ func FindOpenElsewhere(records []Record, name, scope string) *Session {
 	return nil
 }
 
-// EndedSince says a session of the name, in any scope, is no longer open and
-// either was opened at or after t or isn't completed yet.
+// EndedSince says a session of the name, in any scope, had an end that
+// couldn't report, or is no longer open and either was opened at or after t or
+// isn't completed yet.
 func EndedSince(records []Record, name string, t time.Time) bool {
 	return slices.ContainsFunc(Sessions(records), func(s *Session) bool {
-		return s.Name == name && !s.Open() && (!s.Completed || !s.Opened.Before(t))
+		return s.Name == name && (s.EndUnreported || !s.Open() && (!s.Completed || !s.Opened.Before(t)))
 	})
 }
 

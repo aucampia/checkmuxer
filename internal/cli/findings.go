@@ -75,7 +75,7 @@ func (c *FindingsCmd) Run(env *Env) error {
 	// Looked up before the token and the document, which can take long enough
 	// for an end.
 	records := sc.read()
-	if s := state.FindOpen(records, sc.name, sc.scope); s != nil {
+	if s := takingFindings(records, sc.name, sc.scope); s != nil {
 		key = s.Key
 	}
 
@@ -93,6 +93,16 @@ func (c *FindingsCmd) Run(env *Env) error {
 	return c.report(env, sc, key, elsewhere, ending, started)
 }
 
+// takingFindings is the open session of the name that an end is still to
+// report, if any.
+func takingFindings(records []state.Record, name, scope string) *state.Session {
+	if s := state.FindOpen(records, name, scope); s != nil && !s.EndUnreported {
+		return s
+	}
+
+	return nil
+}
+
 // report reads the document and reports it: in the open check of the name,
 // which key names if one was open at the start, or as a check run of its own.
 func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere, ending bool, started time.Time) error {
@@ -106,7 +116,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 
 	err := sc.locked(func(records []state.Record) error {
 		// One begun since the first read.
-		if s := state.FindOpen(records, sc.name, sc.scope); s != nil {
+		if s := takingFindings(records, sc.name, sc.scope); s != nil {
 			key, open = s.Key, true
 		}
 

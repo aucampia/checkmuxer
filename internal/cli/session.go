@@ -570,6 +570,10 @@ func listUnendedDocuments(env *Env, name string) {
 	// Such an end records no leaving, so each of several lists them.
 	if s := state.FindOpen(sc.read(), name, sc.scope); s != nil {
 		sc.listDocuments(env, name, sc.sessionDocuments(s))
+
+		if err := sc.journal.Append(state.Record{Event: state.EventEndUnreported, Key: s.Key}); err != nil {
+			sc.warnf("could not write to the journal: %v", err)
+		}
 	}
 }
 

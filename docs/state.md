@@ -84,6 +84,10 @@ refused: an
 check run. Else it appends the records of a check run of its own, which are
 `run`'s: `start`, `created` and `completed`, without `exit_code`.
 
+An `end` that can't get a token appends `end_unreported` (`key`), after which
+`findings` adds nothing to that session and makes no check run of its own,
+unless a `begin` joins it again.
+
 A `begin` that can't report, as when it can't get a token or take the lock,
 or that is refused while a check of another name is open in its shell,
 appends `unreported` (`key`, `name`, `scope`), which only `findings` reads.

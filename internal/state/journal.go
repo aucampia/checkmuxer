@@ -35,6 +35,9 @@ const (
 	// EventUnreported records a begin that couldn't report, so that findings
 	// makes no check run of its own in its place.
 	EventUnreported = "unreported"
+	// EventEndUnreported records an end that couldn't report, so that
+	// findings adds nothing to a check no end is left to complete.
+	EventEndUnreported = "end_unreported"
 	// EventDocument records a document of findings that findings added to a
 	// session.
 	EventDocument = "document"
