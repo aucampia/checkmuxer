@@ -124,6 +124,10 @@ func (d *document) printUnreported(env *Env, name string) {
 // printRaw writes a stream that isn't a document to stdout as it is.
 func (d *document) printRaw(env *Env, name string) {
 	if d.err != nil && !d.fromFile {
+		if len(d.raw) == maxDocument {
+			fmt.Fprintf(env.Stderr, "checkmuxer: %s: only the first %d MiB of the output are printed\n", name, maxDocument>>20)
+		}
+
 		if _, err := env.Stdout.Write(d.raw); err != nil {
 			fmt.Fprintf(env.Stderr, "checkmuxer: %s: could not print the output: %v\n", name, err)
 		}
