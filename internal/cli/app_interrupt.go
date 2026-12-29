@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -100,11 +101,14 @@ func watchInterrupts(window time.Duration, first func(os.Signal), second func())
 	}
 }
 
+// errSecondInterrupt is in the errors of a wait that a second interrupt ended.
+var errSecondInterrupt = errors.New("after a second interrupt")
+
 // waitLocal waits for fn, which waits on something on this computer that no
 // context reaches, such as a keyring's unlock prompt. The first interrupt
 // leaves it waiting, and says so once it has lasted; the second leaves fn
 // running and returns, so that the command ends as after any failure of it.
-// Once that has happened, fn is not started again.
+// After a second interrupt, fn is not started.
 func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, error) {
 	type result struct {
 		v   T
@@ -113,11 +117,9 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 
 	var none T
 
-	abandonedErr := fmt.Errorf("stopped waiting for %s on a second interrupt", what)
-
 	select {
 	case <-s.abandoned:
-		return none, abandonedErr
+		return none, fmt.Errorf("didn't ask %s %w", what, errSecondInterrupt)
 	default:
 	}
 
@@ -141,7 +143,7 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 		case <-notice:
 			s.warnf("still waiting for %s. Interrupt again to stop waiting.", what)
 		case <-s.abandoned:
-			return none, abandonedErr
+			return none, fmt.Errorf("stopped waiting for %s %w", what, errSecondInterrupt)
 		}
 	}
 }

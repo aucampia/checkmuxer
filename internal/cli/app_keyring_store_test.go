@@ -136,7 +136,7 @@ func TestStoreKeyWritesTheKeyAfterAKeyringWaitWasStopped(t *testing.T) {
 	s.plan(registrationSteps...)
 
 	err = s.storeKey(&registration{store: ghapp.StoreKeyring, owner: app.Owner}, app, key, rec)
-	if err == nil || !strings.Contains(err.Error(), "stopped waiting for the system keyring") {
+	if err == nil || !strings.Contains(err.Error(), "didn't ask the system keyring after a second interrupt") {
 		t.Errorf("err = %v", err)
 	}
 

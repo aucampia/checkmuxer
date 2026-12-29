@@ -1271,7 +1271,7 @@ func TestGitHubAppSetupStopsBeforeInstallingAfterAnInterruptDuringTheExchange(t 
 
 var (
 	waitingForKeyring = regexp.MustCompile(`still waiting for the system keyring`)
-	stoppedWaiting    = regexp.MustCompile(`stopped waiting for the system keyring on a second interrupt`)
+	stoppedWaiting    = regexp.MustCompile(`stopped waiting for the system keyring after a second interrupt`)
 )
 
 // G13: a second Ctrl-C isn't swallowed. A keyring that never answers, as one
