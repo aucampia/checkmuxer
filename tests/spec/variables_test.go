@@ -397,3 +397,15 @@ func TestARelativeXDGPathIsIgnored(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "--download-dir")
 }
+
+// A suggested command has to run as it is, whatever a variable says.
+func TestSuggestedCommandsDoNotCarryWhatTheyRefuse(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Env = w.Env.With("CHECKMUXER_APP_KEY_STORE", "none")
+
+	res := w.App(t, "install", "--repo", spec.UserRepo)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "github app create --key-store keyring ")
+}

@@ -545,11 +545,14 @@ func (s *appSession) ownerArg(owner string, isOrg bool) string {
 }
 
 // keyStoreArg is --key-store for a suggested create, when
-// CHECKMUXER_APP_KEY_STORE names a store that create takes.
+// CHECKMUXER_APP_KEY_STORE is set: its store, or keyring for none, which
+// create refuses.
 func (s *appSession) keyStoreArg() string {
 	switch store := s.lookup("CHECKMUXER_APP_KEY_STORE"); store {
 	case ghapp.StoreOrg, ghapp.StoreFile, ghapp.StoreKeyring:
 		return " --key-store " + store
+	case ghapp.StoreNone:
+		return " --key-store " + ghapp.StoreKeyring
 	}
 
 	return ""
@@ -567,6 +570,18 @@ func (s *appSession) keySourceArg(source string) string {
 	}
 
 	return ""
+}
+
+// newAppSourceArg is keySourceArg for installing an app just registered,
+// auto in place of a source that can't have its key: no repository has it
+// yet, and only an organization has a secret of its own.
+func (s *appSession) newAppSourceArg(isOrg bool) string {
+	v := s.lookup("CHECKMUXER_APP_KEY_SOURCE")
+	if v == sourceRepo || v == sourceOrg && !isOrg {
+		return s.keySourceArg(sourceAuto)
+	}
+
+	return s.keySourceArg("")
 }
 
 // doing turns a change's description, which starts with a verb, as in
