@@ -147,6 +147,10 @@ published release's tag and assets can't be changed; its notes can.
   Not all the failed jobs: when `release-please` failed too, after making the
   release, its re-run makes none, and `publish` is skipped.
 
+- **A draft release, but `publish` skipped**: `release-please` failed before
+  reporting the release it made. Delete the draft, keeping its tag, with
+  `gh release delete vX.Y.Z`, and re-run the failed jobs, which makes it again.
+
   A re-run builds the tagged commit again, so a fault in the code or the
   workflow there needs a new version. Publishing an older release after a newer
   one can mark the older as the latest; put that right with

@@ -40,7 +40,7 @@ jobs:
   publish:
     name: publish
     needs: release-please
-    # Also when release-please failed after making the release, such as while
+    # Also when release-please failed after reporting the release, such as while
     # updating the release pull request, since a re-run wouldn't make it again.
     if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
