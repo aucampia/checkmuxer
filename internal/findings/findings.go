@@ -292,12 +292,14 @@ func list(fs []Finding, limit, maxBytes int, style Style) string {
 
 		fmt.Fprintf(&item, "- **%s**", level(f.Level, f.Level))
 
+		// A line break would start a job log line, which Actions could read as
+		// a command.
 		if f.Rule != "" {
-			fmt.Fprintf(&item, " `%s`", f.Rule)
+			fmt.Fprintf(&item, " `%s`", oneLine(f.Rule))
 		}
 
 		if w := f.Where(); w != "" {
-			fmt.Fprintf(&item, " %s", location(w))
+			fmt.Fprintf(&item, " %s", location(oneLine(w)))
 		}
 
 		fmt.Fprintf(&item, ": %s\n", oneLine(f.Message))

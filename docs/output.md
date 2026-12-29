@@ -15,14 +15,14 @@ count. `finalize` prints one for each check run it cancels.
 ## Colour
 
 checkmuxer colours what it prints for people to read: its log lines by level,
-the result line by conclusion, the findings `run --findings-format` prints by
-level with their locations, `github fake`'s request log by status and its check
-runs by conclusion, and the URLs, names and `gh` commands of `github app setup`.
-It never colours what programs read: workflow commands such as `::warning::`,
-the output of the command it runs, which passes through byte for byte, what it
-sends to GitHub, `github fake`'s reports and the exports `serve` prints,
-`fifo`'s paths and `begin --eval`'s shell code. Help stays plain, as `kong`, the
-command line library, has no colour.
+the result line by conclusion, the findings `run --findings-format` and
+`findings` print by level with their locations, `github fake`'s request log by
+status and its check runs by conclusion, and the URLs, names and `gh` commands
+of `github app setup`. It never colours what programs read: workflow commands
+such as `::warning::`, the output of the command it runs, which passes through
+byte for byte, what it sends to GitHub, `github fake`'s reports and the exports
+`serve` prints, `fifo`'s paths and `begin --eval`'s shell code. Help stays
+plain, as `kong`, the command line library, has no colour.
 
 `--color`, before the command, decides for stdout and stderr apart. With `auto`,
 the default, a stream gets colour when `NO_COLOR` is unset or empty and either

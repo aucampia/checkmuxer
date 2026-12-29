@@ -127,3 +127,12 @@ func TestWithCategory(t *testing.T) {
 		t.Error("took a broken document")
 	}
 }
+
+func TestListKeepsEachFindingOnOneLine(t *testing.T) {
+	t.Parallel()
+
+	got := findings.List([]findings.Finding{{Level: "failure", Rule: "a\n::error::b", Location: "c\n::error::d", StartLine: 1, Message: "e"}}, 1, 1000)
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("list = %q", got)
+	}
+}
