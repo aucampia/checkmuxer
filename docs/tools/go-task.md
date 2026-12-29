@@ -150,6 +150,46 @@ docs-eval:
 ```
 <!-- endSnippet -->
 
+### Findings
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+task's open check, as [Findings](../integration.md#findings) says. It exits 1
+on a finding, so the task fails there and `defer:` ends the check with that
+code. The name comes from the Taskfile's `env:`, except after `--eval`, which
+unsets it:
+
+<!-- snippet: go-task/code/Taskfile.yml#findings -->
+```yaml
+workflows:
+  desc: Audit the workflows, two commands as one check through tee
+  cmds:
+    - checkmuxer begin
+    - defer: checkmuxer end {{.EXIT_CODE | default 0}}
+    - uv sync --group lint 2>&1 | checkmuxer tee
+    - zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-fifo:
+  desc: Audit the workflows, two commands as one check through FIFOs
+  cmds:
+    - checkmuxer begin --fifo
+    - defer: checkmuxer end {{.EXIT_CODE | default 0}}
+    - uv sync --group lint >>"$(checkmuxer fifo stdout)" 2>>"$(checkmuxer fifo stderr)"
+    - zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-eval:
+  desc: Audit the workflows, two commands as one check set up by eval
+  cmds:
+    - |
+      bash <<'SCRIPT'
+      set -Eeuo pipefail
+      eval "$(checkmuxer begin --fifo --eval)"
+      uv sync --group lint
+      zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
+      SCRIPT
+```
+<!-- endSnippet -->
+
 ## Example
 
 [`examples/go-task/`](../../examples/go-task/) has a `Taskfile.yml` that uses

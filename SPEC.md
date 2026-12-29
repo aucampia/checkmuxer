@@ -45,6 +45,8 @@ checkmuxer, and what that gives for the first two goals.
 
 - `run` runs a command as a check run of its own.
 - `begin`, `tee`, `fifo` and `end` make one check run of several commands.
+- `findings` reports a SARIF or GitLab Code Quality document, in an open check
+  or as a check run of its own.
 - `finalize` closes out, at the end of the job, the check runs it left open.
 - `github app create`, `install`, `uninstall` and `delete` register a GitHub
   App for checkmuxer, install it on repositories with their credentials, and
@@ -83,7 +85,8 @@ the records and each command's case.
 
 checkmuxer is one static Go binary whose commands are short-lived processes
 called from inside a CI job: `run` wraps a command, `begin`, `tee` and `end`
-bracket several, and `finalize` closes the job. They share
+bracket several, `findings` takes a tool's report, and `finalize` closes the
+job. They share
 nothing but the journal in the state directory, and reach GitHub through the
 REST API with a token picked from the environment or minted from a GitHub
 App's key. The `github app` commands run outside CI, with `gh`'s login, and

@@ -87,6 +87,34 @@ doesn't use up the rate limit; the summary says so. Each SARIF run uploaded
 without an `automationDetails.id` gets the check's name as one, so two checks
 running one tool don't replace each other's alerts.
 
+**A `findings` command for checks of `begin` and `end`**: one command takes a
+document from stdin or a file, works the same after each kind of `begin`, and
+works without one. Set aside: reading the stdout FIFO, where one stray line
+would fail the check and `tee` couldn't be used; a FIFO of its own, where the
+documents of several commands would run together, and two SARIF documents in a
+row aren't one; and `tee --findings-format`, which does less, as `tee` would
+copy or keep its stdin by an option and couldn't read a file.
+
+**Findings settings go with the document**: `--format`, `--file` and
+`--code-scanning` are `findings`' own, so they are said where the document is,
+and one check can mix formats, as ruff's SARIF and ty's GitLab JSON do. Set
+aside: giving them to `begin`, which would give every document of a check one
+format and let a second `begin` disagree, and giving them to `end`, which is
+too late for a stream and would have to be carried by the `--eval` trap.
+
+**`findings` fails the script, not `end`**: it exits 1 on findings, as a linter
+does, and `end` still exits 0, so no trap changes. `end` exiting 1 was set
+aside: the trap would need `|| exit 1`, and go-task ignores the exit code of a
+`defer:`, so the check would fail and the job pass.
+
+**`findings` outside a check makes its own**: a report from anywhere becomes a
+check with one command. The cost is that a forgotten `begin` or a misspelt name
+makes a check run rather than an error. Requiring an option such as `--new` was
+set aside, as the one case where such a check run would mislead, a check open
+in another scope or a `begin` that couldn't report, can be told apart. Warning
+and reporting nothing, as `tee` does, was set aside, as reporting a document
+alone is worth having.
+
 **Sessions scoped by session id**: `begin`, `tee`, `fifo` and `end` find each
 other by check name and scope, which is the session id with its leader's
 start time and the host name. The process group was set aside because mise

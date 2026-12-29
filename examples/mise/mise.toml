@@ -10,6 +10,9 @@ depends = [
   "docs",
   "docs-fifo",
   "docs-eval",
+  "workflows",
+  "workflows-fifo",
+  "workflows-eval",
 ]
 
 [tasks.lint]
@@ -66,4 +69,42 @@ eval "$(checkmuxer begin --fifo --eval docs-eval)"
 uv sync --group docs
 sphinx-build -W -b html docs build/html
 sphinx-build -b doctest docs build/doctest
+"""
+
+[tasks.workflows]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+checkmuxer begin workflows
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'checkmuxer end workflows "$?"' EXIT
+uv sync --group lint 2>&1 | checkmuxer tee workflows
+zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+"""
+
+[tasks.workflows-fifo]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+checkmuxer begin --fifo workflows-fifo
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+exec 3>&1 4>&2 \\
+  >>"$(checkmuxer fifo workflows-fifo stdout)" \\
+  2>>"$(checkmuxer fifo workflows-fifo stderr)"
+uv sync --group lint
+zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-fifo
+"""
+
+[tasks.workflows-eval]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+eval "$(checkmuxer begin --fifo --eval workflows-eval)"
+uv sync --group lint
+zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
 """

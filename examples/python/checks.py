@@ -140,6 +140,25 @@ def docs_check_fifo() -> None:
     build_docs()
 
 
+def audit_workflows(name: str) -> None:
+    subprocess.run(["uv", "sync", "--group", "lint"], check=True)
+    audit = ["zizmor", "--format", "sarif", ".github/workflows"]
+    with subprocess.Popen(audit, stdout=subprocess.PIPE) as zizmor:
+        subprocess.run(["checkmuxer", "findings", "--format", "sarif", name], stdin=zizmor.stdout, check=True)
+    if zizmor.returncode:
+        raise subprocess.CalledProcessError(zizmor.returncode, audit)
+
+
+@bracketed("workflows")
+def workflows_check() -> None:
+    audit_workflows("workflows")
+
+
+@redirected("workflows-fifo")
+def workflows_check_fifo() -> None:
+    audit_workflows("workflows-fifo")
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     checks: list[tuple[str, Command]] = [
@@ -152,7 +171,7 @@ def main() -> int:
     failed = False
     for name, command in checks:
         failed |= subprocess.run(checked(name, command), check=False).returncode != 0
-    for run_check in [docs_check, docs_check_fifo]:
+    for run_check in [docs_check, docs_check_fifo, workflows_check, workflows_check_fifo]:
         failed |= run_check() != 0
     return 1 if failed else 0
 

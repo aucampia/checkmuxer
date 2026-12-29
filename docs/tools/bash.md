@@ -115,6 +115,47 @@ docs_eval() {
 Its traps replace any the function already has, so a function with its own
 writes the lines itself, as above.
 
+### Findings
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+open check, as [Findings](../integration.md#findings) says. Each method takes
+it the same way. After `--eval`, which unsets `CHECKMUXER_RUN_NAME`, give it
+the check's name:
+
+<!-- snippet: bash/code/checks.sh#findings -->
+```bash
+workflows() {
+    checkmuxer begin workflows
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'checkmuxer end workflows "$?"' EXIT
+    uv sync --group lint 2>&1 | checkmuxer tee workflows
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+}
+
+workflows_fifo() {
+    checkmuxer begin --fifo workflows-fifo
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+    exec 3>&1 4>&2 \
+        >>"$(checkmuxer fifo workflows-fifo stdout)" \
+        2>>"$(checkmuxer fifo workflows-fifo stderr)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-fifo
+}
+
+workflows_eval() {
+    eval "$(checkmuxer begin --fifo --eval workflows-eval)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
+}
+```
+<!-- endSnippet -->
+
 ## Example
 
 [`examples/bash/`](../../examples/bash/) has a `checks.sh` that uses each of

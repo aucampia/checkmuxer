@@ -22,11 +22,12 @@ make one check go in a script of their own, which the check's script wraps:
 {
   "private": true,
   "scripts": {
-    "validate": "run-p --continue-on-error lint test docs docs-eval",
+    "validate": "run-p --continue-on-error lint test docs docs-eval workflows-eval",
     "lint": "checkmuxer run --name \"$npm_lifecycle_event\" -- ruff check .",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
     "docs": "checkmuxer run --name \"$npm_lifecycle_event\" -- npm run -s docs:build",
     "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
+    "workflows-eval": "eval \"$(checkmuxer begin --fifo --eval workflows-eval)\" && uv sync --group lint && zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval",
     "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html"
   },
   "devDependencies": {
@@ -50,6 +51,19 @@ too:
 <!-- snippet: npm/code/package.jsonc#redirect -->
 ```json
 "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
+```
+<!-- endSnippet -->
+
+### Findings
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+open check, as [Findings](../integration.md#findings) says. After `--eval`,
+give it the check's name:
+
+<!-- snippet: npm/code/package.jsonc#findings -->
+```json
+"workflows-eval": "eval \"$(checkmuxer begin --fifo --eval workflows-eval)\" && uv sync --group lint && zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval",
 ```
 <!-- endSnippet -->
 

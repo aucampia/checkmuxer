@@ -29,6 +29,9 @@ tasks:
       - docs
       - docs-fifo
       - docs-eval
+      - workflows
+      - workflows-fifo
+      - workflows-eval
 
   lint:
     desc: Lint, one command as one check
@@ -96,4 +99,31 @@ tasks:
         uv sync --group docs
         sphinx-build -W -b html docs build/html
         sphinx-build -b doctest docs build/doctest
+        SCRIPT
+
+  workflows:
+    desc: Audit the workflows, two commands as one check through tee
+    cmds:
+      - checkmuxer begin
+      - defer: checkmuxer end {{.EXIT_CODE | default 0}}
+      - uv sync --group lint 2>&1 | checkmuxer tee
+      - zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+  workflows-fifo:
+    desc: Audit the workflows, two commands as one check through FIFOs
+    cmds:
+      - checkmuxer begin --fifo
+      - defer: checkmuxer end {{.EXIT_CODE | default 0}}
+      - uv sync --group lint >>"$(checkmuxer fifo stdout)" 2>>"$(checkmuxer fifo stderr)"
+      - zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+  workflows-eval:
+    desc: Audit the workflows, two commands as one check set up by eval
+    cmds:
+      - |
+        bash <<'SCRIPT'
+        set -Eeuo pipefail
+        eval "$(checkmuxer begin --fifo --eval)"
+        uv sync --group lint
+        zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
         SCRIPT
