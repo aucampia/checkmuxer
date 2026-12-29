@@ -192,3 +192,19 @@ func TestWaitForTheKeyringAfterAHangupAsksForTwoInterrupts(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A command that goes on past a wait a second interrupt ended, as keyAtHand's
+// callers do, still fails.
+func TestACommandThatGoesOnAfterAStoppedWaitFails(t *testing.T) {
+	abandoned := make(chan struct{})
+	close(abandoned)
+	s := &appSession{abandoned: abandoned}
+
+	if _, err := s.keyringGet("account"); !errors.Is(err, errSecondInterrupt) {
+		t.Fatalf("err = %v", err)
+	}
+
+	if err := s.withGivenUp(nil); !errors.Is(err, errSecondInterrupt) {
+		t.Errorf("err = %v", err)
+	}
+}

@@ -119,6 +119,8 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 
 	select {
 	case <-s.abandoned:
+		s.gaveUp.Store(true)
+
 		return none, fmt.Errorf("didn't ask %s %w", what, errSecondInterrupt)
 	default:
 	}
@@ -148,6 +150,8 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 
 			s.warnf("still waiting for %s. Interrupt %s to stop waiting.", what, more)
 		case <-s.abandoned:
+			s.gaveUp.Store(true)
+
 			return none, fmt.Errorf("stopped waiting for %s %w", what, errSecondInterrupt)
 		}
 	}

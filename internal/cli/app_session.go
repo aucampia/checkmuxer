@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -60,6 +61,9 @@ type appSession struct {
 	// hungUp says the first interrupt was a SIGHUP, so it takes two more to
 	// abandon; set before interrupted is closed.
 	hungUp bool
+	// gaveUp says a second interrupt ended a wait, so the command fails,
+	// whatever the code that waited made of it.
+	gaveUp atomic.Bool
 	// limits keeps the first rate limit any call hits, which cancels ctx
 	// and refuses every change after it.
 	limits *github.RateLimits
@@ -134,13 +138,23 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 		s.gh.trace = func(line string) { fmt.Fprintln(env.Stderr, env.Err.Dim(line)) }
 	}
 
-	err := s.withRateLimit(fn(s))
+	err := s.withRateLimit(s.withGivenUp(fn(s)))
 
 	if err != nil && s.apply && len(s.steps) > 0 {
 		s.reportStop()
 	}
 
 	s.waitBrowsers()
+
+	return err
+}
+
+// withGivenUp is err, or when a second interrupt ended a wait and nothing
+// says so, errSecondInterrupt.
+func (s *appSession) withGivenUp(err error) error {
+	if err == nil && s.gaveUp.Load() {
+		return fmt.Errorf("stopped %w", errSecondInterrupt)
+	}
 
 	return err
 }
