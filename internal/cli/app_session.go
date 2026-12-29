@@ -45,12 +45,14 @@ type appFlags struct {
 
 // appSession is one run of a `github app` command.
 type appSession struct {
-	env    *Env
-	ctx    context.Context //nolint:containedctx // One per command run.
-	flags  appFlags
-	apply  bool
-	browse bool
-	gh     *ghRunner
+	// downloadDir is --download-dir, when given.
+	downloadDir string
+	env         *Env
+	ctx         context.Context //nolint:containedctx // One per command run.
+	flags       appFlags
+	apply       bool
+	browse      bool
+	gh          *ghRunner
 	// ghClient calls GitHub with gh's token; client makes it.
 	ghClient *gogh.Client
 	// limits keeps the first rate limit any call hits, which cancels ctx

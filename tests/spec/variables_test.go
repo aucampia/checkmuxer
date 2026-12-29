@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -335,4 +336,44 @@ func TestTheStateDirOptionIsPassedOn(t *testing.T) {
 	wantLacks(t, "stdout", res.Stdout, "export CHECKMUXER_STATE_DIR")
 
 	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: work}, "end", "other", "0"), 0)
+}
+
+func TestTheNewKeyIsWaitedForInTheDownloadDir(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		args []string
+		env  bool
+	}{
+		{"the option", []string{"--download-dir", "saved"}, false},
+		{"the variable", nil, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			w.WriteRecord(t, spec.AppRecord(spec.AppUser, "user", spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, "none", ""))
+
+			work := t.TempDir()
+			dir := filepath.Join(work, "saved")
+
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+
+			if tt.env {
+				w.Env = w.Env.With("CHECKMUXER_DOWNLOAD_DIR", dir)
+			}
+
+			opts := w.Options()
+			opts.Dir = work
+
+			args := append([]string{"github", "app", "install", "--repo", spec.UserRepo, "--key-source", "new", "--no-browser"}, tt.args...)
+			res := spec.Checkmuxer(t, opts, args...)
+
+			wantExit(t, res, 0)
+			wantContains(t, "stdout", res.Stdout, "would wait for the key's download in "+dir+",")
+		})
+	}
 }

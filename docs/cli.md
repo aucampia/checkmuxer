@@ -502,7 +502,7 @@ app with the store, and deletes the file.
 checkmuxer github app install (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
   [--key-source auto|repo|org|record|new | --import-key-file PATH] [--force]
   [--client-id ID | --id ID] [--installed] [--no-browser] [--apply]
-  [--hostname HOST] [--data-dir DIR] [-v]
+  [--download-dir DIR] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Installs the owner's app on a repository and gives the repository its
@@ -576,13 +576,15 @@ the credentials.
   - **`record`**: as the App record's `key_store` says.
   - **`new`**: a key generated for this repository alone. It opens the app's
     private keys page, waits for the download, `SLUG.DATE.private-key.pem`
-    in `XDG_DOWNLOAD_DIR` or `~/Downloads`, and moves it at once to
+    in the download directory, `--download-dir`, and moves it at once to
     `keys/HOST/` in the data directory, mode `0600`, since the browser
     saves it readable by all. A path typed on the terminal is taken instead.
 - **`--import-key-file PATH`**: a key to put in the repository's secret, such as
   one just generated.
 - **`--force`**: writes over the repository's own secret, or the
   organization's with `--org`.
+- **`--download-dir DIR`**: where `--key-source new` waits for the key the
+  browser saves, as [`key rotate`](#github-app-key-rotate) takes it.
 - **`--installed`**: the app is installed on the repository already, for when
   there is no key to check it with. A key at hand is still checked with. Not
   with `--org` or `--current-org`.
@@ -671,7 +673,7 @@ fingerprint. It changes nothing on GitHub.
 
 ```console
 checkmuxer github app key rotate [--owner OWNER] [--fingerprint FINGERPRINT] [--import-key-file PATH]
-  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
+  [--forget-key] [--no-browser] [--apply] [--download-dir DIR] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Replaces a key wherever it is held. It takes the new key from
@@ -712,6 +714,9 @@ another key or what isn't a key, naming what it found.
   Defaults to the stored
   key, or the organization's with store `org`.
 - **`--import-key-file PATH`**: the new key.
+- **`--download-dir DIR`**: where the browser saves a new key, for the command
+  to wait for it, a [path](#values). Without it, `CHECKMUXER_DOWNLOAD_DIR`,
+  then `XDG_DOWNLOAD_DIR`, then `~/Downloads`.
 - **`--forget-key`**: drops the old key from the record at once.
 
 ## github app key forget
@@ -944,5 +949,7 @@ the `github app` commands:
   `--no-browser` says.
 - **`CHECKMUXER_DATA_DIR`**, **`XDG_DATA_HOME`**, **`HOME`**: the
   `github app` commands' data directory, as `--data-dir` says.
+- **`CHECKMUXER_DOWNLOAD_DIR`**: `--download-dir` of `install` and
+  `key rotate`, a path.
 - **`XDG_DOWNLOAD_DIR`**: where `--key-source new` and `key rotate` wait for
   the key the browser downloads, or `~/Downloads` when it is unset.

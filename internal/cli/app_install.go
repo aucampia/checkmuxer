@@ -39,12 +39,13 @@ type GitHubAppInstallCmd struct {
 	targetFlags `embed:""`
 	appIDFlags  `embed:""`
 
-	KeySource     string `cmenv:"CHECKMUXER_APP_KEY_SOURCE" exclusive:"keysource" default:"auto" enum:"auto,repo,org,record,new" help:"Where the key comes from: auto, the default, the first of repo, org and record that has one; repo, the repository's own secret; org, the organization's; record, the App record's key store; new, a key generated for this repository alone." placeholder:"auto|repo|org|record|new"`
-	importKeyFlag `embed:"" set:"keyFileHelp=A key to put in the repository's secret, such as one just generated, deleted from disk after."`
-	Force         bool `help:"Write over the repository's own secret, or the organization's with --org; with --key-source org, delete the repository's own secret and variables so the organization's apply."`
-	Installed     bool `help:"The app is installed on the repository already, so don't wait for it where there is no key to check with."`
-	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the install and settings URLs, without opening a browser."`
-	applyFlag     `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
+	KeySource       string `cmenv:"CHECKMUXER_APP_KEY_SOURCE" exclusive:"keysource" default:"auto" enum:"auto,repo,org,record,new" help:"Where the key comes from: auto, the default, the first of repo, org and record that has one; repo, the repository's own secret; org, the organization's; record, the App record's key store; new, a key generated for this repository alone." placeholder:"auto|repo|org|record|new"`
+	importKeyFlag   `embed:"" set:"keyFileHelp=A key to put in the repository's secret, such as one just generated, deleted from disk after."`
+	Force           bool `help:"Write over the repository's own secret, or the organization's with --org; with --key-source org, delete the repository's own secret and variables so the organization's apply."`
+	Installed       bool `help:"The app is installed on the repository already, so don't wait for it where there is no key to check with."`
+	noBrowserFlag   `embed:"" set:"noBrowserHelp=Print the install and settings URLs, without opening a browser."`
+	applyFlag       `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
+	downloadDirFlag `embed:""`
 }
 
 // Validate implements kong's validation hook.
@@ -63,6 +64,8 @@ func (c *GitHubAppInstallCmd) Validate() error {
 // Run implements the command.
 func (c *GitHubAppInstallCmd) Run(env *Env) error {
 	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) error {
+		s.downloadDir = c.DownloadDir
+
 		tgt, err := s.resolveTarget(c.targetFlags)
 		if err != nil {
 			return err
@@ -734,7 +737,7 @@ func (s *appSession) generateKey(app *ghapp.App) (*ghapp.Key, error) {
 		}
 	}
 
-	dir := ghapp.DownloadDir(s.env.Lookup)
+	dir := cmp.Or(s.downloadDir, ghapp.DownloadDir(s.env.Lookup))
 	if !s.apply {
 		s.openPage("the app's private keys", "generate a private key there", page)
 		s.sayf("  would wait for the key's download in %s, and move it to %s", dir, s.keysDir())
