@@ -434,17 +434,23 @@ func (s *appSession) writeFallbackKey(owner string, key *ghapp.Key) (string, err
 // replaces or of nothing, as a change on this computer; it refuses anything
 // else there.
 func (s *appSession) keyringPut(desc, account string, key *ghapp.Key, replaces string) error {
-	return s.local(desc, func() error {
-		return s.keyring(func(kr ghapp.Keyring) error { return kr.Put(account, key, replaces) })
-	})
+	return s.keyringChange(desc, func(kr ghapp.Keyring) error { return kr.Put(account, key, replaces) })
 }
 
 // keyringDelete deletes account's key from the system keyring, as a change
 // on this computer.
 func (s *appSession) keyringDelete(desc, account string) error {
-	return s.local(desc, func() error {
-		return s.keyring(func(kr ghapp.Keyring) error { return kr.Delete(account) })
-	})
+	return s.keyringChange(desc, func(kr ghapp.Keyring) error { return kr.Delete(account) })
+}
+
+// keyringChange makes change to the system keyring, as a change on this
+// computer, counted only when the keyring is asked for it.
+func (s *appSession) keyringChange(desc string, change func(ghapp.Keyring) error) error {
+	if err := s.notAsking(theKeyring); s.apply && err != nil {
+		return err
+	}
+
+	return s.local(desc, func() error { return s.keyring(change) })
 }
 
 // making says a change on this computer is being made, and counts it.

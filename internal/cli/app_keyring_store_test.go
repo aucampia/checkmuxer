@@ -208,3 +208,19 @@ func TestACommandThatGoesOnAfterAStoppedWaitFails(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A keyring that isn't asked isn't reported as changed.
+func TestAKeyringChangeThatIsNotAskedForIsNotCounted(t *testing.T) {
+	s, key, out := keyringSession(t)
+	abandoned := make(chan struct{})
+	close(abandoned)
+	s.abandoned = abandoned
+
+	if err := s.keyringPut("put the key", "account", key, ""); !errors.Is(err, errSecondInterrupt) {
+		t.Errorf("err = %v", err)
+	}
+
+	if s.changes != 0 || out.Len() != 0 {
+		t.Errorf("changes = %d, out = %s", s.changes, out)
+	}
+}

@@ -101,8 +101,22 @@ func watchInterrupts(window time.Duration, first func(os.Signal), second func())
 	}
 }
 
+const theKeyring = "the system keyring"
+
 // errSecondInterrupt is in the errors of a wait that a second interrupt ended.
 var errSecondInterrupt = errors.New("after a second interrupt")
+
+// notAsking is why what is no longer asked, after a second interrupt.
+func (s *appSession) notAsking(what string) error {
+	select {
+	case <-s.abandoned:
+		s.gaveUp.Store(true)
+
+		return fmt.Errorf("didn't ask %s %w", what, errSecondInterrupt)
+	default:
+		return nil
+	}
+}
 
 // waitLocal waits for fn, which waits on something on this computer that no
 // context reaches, such as a keyring's unlock prompt. The first interrupt
@@ -117,12 +131,8 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 
 	var none T
 
-	select {
-	case <-s.abandoned:
-		s.gaveUp.Store(true)
-
-		return none, fmt.Errorf("didn't ask %s %w", what, errSecondInterrupt)
-	default:
+	if err := s.notAsking(what); err != nil {
+		return none, err
 	}
 
 	done := make(chan result, 1)
@@ -159,7 +169,7 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 
 // keyring runs call against the system keyring, as waitLocal waits.
 func (s *appSession) keyring(call func(ghapp.Keyring) error) error {
-	_, err := waitLocal(s, "the system keyring", func() (struct{}, error) {
+	_, err := waitLocal(s, theKeyring, func() (struct{}, error) {
 		return struct{}{}, call(ghapp.Keyring{})
 	})
 
@@ -168,7 +178,7 @@ func (s *appSession) keyring(call func(ghapp.Keyring) error) error {
 
 // keyringGet reads account's key from the system keyring.
 func (s *appSession) keyringGet(account string) (*ghapp.Key, error) {
-	return waitLocal(s, "the system keyring", func() (*ghapp.Key, error) { return ghapp.Keyring{}.Get(account) })
+	return waitLocal(s, theKeyring, func() (*ghapp.Key, error) { return ghapp.Keyring{}.Get(account) })
 }
 
 // waitForGHToken waits for gh auth token, which may itself wait on a keyring.
