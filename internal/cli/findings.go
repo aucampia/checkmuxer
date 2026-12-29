@@ -288,6 +288,11 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 	}
 	describeOne(&completion, sc.cfg, d, "")
 
+	// Nothing came in to show.
+	if d.err != nil && len(d.raw) == 0 {
+		completion.Text = ""
+	}
+
 	if c.CodeScanning && d.err == nil {
 		upload(ctx, sc.cfg, sc.log, sc.reporter, sc.name, d, started)
 	}

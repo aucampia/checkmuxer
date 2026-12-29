@@ -482,3 +482,13 @@ func TestManyUnreadableDocumentsAreCounted(t *testing.T) {
 		t.Errorf("named = %d, want 20", n)
 	}
 }
+
+func TestNoDocumentAtAllShowsNoOutput(t *testing.T) {
+	t.Parallel()
+
+	_, fake := inCheck(t, `: | checkmuxer findings --format sarif lint`)
+
+	if text := onlyCheckRun(t, fake).Output.Text; text != "" {
+		t.Errorf("text = %q", text)
+	}
+}
