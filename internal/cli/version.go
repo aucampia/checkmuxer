@@ -1,6 +1,11 @@
 package cli
 
-import "runtime/debug"
+import (
+	"fmt"
+	"runtime/debug"
+
+	"github.com/alecthomas/kong"
+)
 
 // noVersion is what --version prints for a binary Go recorded no version in,
 // as Go itself spells it.
@@ -14,4 +19,19 @@ func buildVersion(info *debug.BuildInfo, ok bool) string {
 	}
 
 	return info.Main.Version
+}
+
+// versionFlag is --version. Unlike kong.VersionFlag, which prints whatever
+// the flag's value, it lets --version=false run the command.
+type versionFlag bool
+
+// BeforeReset implements kong's hook, which runs before a missing command is
+// an error.
+func (versionFlag) BeforeReset(app *kong.Kong, ctx *kong.Context, path *kong.Path, vars kong.Vars) error {
+	if on, ok := ctx.FlagValue(path.Flag).(versionFlag); ok && bool(on) {
+		fmt.Fprintln(app.Stdout, vars["version"])
+		app.Exit(0)
+	}
+
+	return nil
 }

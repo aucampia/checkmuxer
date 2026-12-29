@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alecthomas/kong"
 	gogh "github.com/google/go-github/v94/github"
 	"golang.org/x/sys/unix"
 
@@ -302,4 +303,9 @@ func whoHolds(vars map[string]string, byHolder map[string]map[string]string, fp 
 	delete(vars, varFingerprint)
 
 	return held, named + vars["CHECKMUXER_APP_ID"]
+}
+
+type versionCases struct {
+	Version kong.VersionFlag // want `kong.VersionFlag exits even for =false`
+	Verbose bool
 }

@@ -326,3 +326,13 @@ func keyringWaits(m dsl.Matcher) {
 		Where(m.File().Name.Matches(`^(app_.*|github)\.go$`) && !m.File().Name.Matches(`^app_interrupt\.go$|_test\.go$`)).
 		Report(`call the keyring through appSession.keyring or keyringGet, which a second interrupt ends`)
 }
+
+// versionFlag refuses kong's VersionFlag, which prints and exits wherever the
+// flag is given, even as --version=false, so the command never runs while
+// checkmuxer exits 0.
+func versionFlag(m dsl.Matcher) {
+	m.Import("github.com/alecthomas/kong")
+
+	m.Match(`kong.VersionFlag`).
+		Report(`kong.VersionFlag exits even for =false: use a flag type that acts only when true, as versionFlag does`)
+}
