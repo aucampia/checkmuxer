@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: '3'
+
+# Included from Taskfile.yml as release: the steps of the Release workflow's
+# publish job, which run in the repository's root.
+
+tasks:
+  check-tag:
+    desc: Check that exactly one release of the repository, drafts included, has the tag TAG
+    requires:
+      vars: [TAG]
+    vars:
+      # gh fills in {owner}/{repo} from the checkout.
+      REPO: '{{.REPO | default .GITHUB_REPOSITORY | default "{owner}/{repo}"}}'
+    cmds:
+      # GitHub lets drafts share a tag, and GoReleaser and the publishing could
+      # then each pick another, publishing one without assets for good.
+      - |
+        count="$(env TAG={{.TAG | q}} gh api --paginate {{print "repos/" .REPO "/releases" | q}} \
+          --jq '.[] | select(.tag_name == env.TAG) | .id' | wc -l)"
+        if [ "${count}" -ne 1 ]; then
+          echo "::error::${count} releases have the tag "{{.TAG | q}}"; see \"Releases\" in CONTRIBUTING.md"
+          exit 1
+        fi
+
+  build:
+    desc: Build the assets of the release of TAG and upload them to its draft, with the token in GITHUB_TOKEN
+    requires:
+      vars: [TAG]
+    cmds:
+      - env GORELEASER_CURRENT_TAG={{.TAG | q}} {{.MISE_EXEC}} goreleaser release --clean
+
+  notes:
+    desc: Print the notes of the release of TAG, how to install it above the body in RELEASE, the JSON of gh release view --json body
+    summary: |
+      Print a release's notes as the Release workflow publishes them
+
+        gh release view v1.2.3 --json body > release.json
+        task release:notes TAG=v1.2.3 RELEASE="$PWD/release.json"
+
+      The body of a release that is published already has the section.
+    requires:
+      vars: [TAG, RELEASE]
+    silent: true
+    cmds:
+      - sed {{shellQuote (print "s/X\\.Y\\.Z/" (trimPrefix "v" .TAG) "/g")}} .github/release-notes-install.md
+      - echo
+      # -j adds no newline, so the body stays as it was.
+      - jq -j .body {{.RELEASE | q}}

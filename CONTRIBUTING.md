@@ -135,7 +135,8 @@ published release's tag and assets can't be changed; its notes can. Above
 release-please's notes, the workflow puts how to install the release, from
 [`release-notes-install.md`](.github/release-notes-install.md), with `X.Y.Z`
 replaced by the version; change it and [docs/installing.md](docs/installing.md)
-together.
+together. `task release:notes` prints the result; `task --summary release:notes`
+shows how to try it.
 
 - **When to merge it**: only once the `Release` workflow and `validate` have
   passed for the newest commit on `main`. Otherwise a PR merged since the

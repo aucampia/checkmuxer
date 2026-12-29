@@ -52,19 +52,10 @@ jobs:
     env:
       TAG: ${{ needs.release-please.outputs.tag_name }}
       MISE_LOCKED: "1"
+      # The tasks run tools through mise exec, which would otherwise install
+      # every tool .mise.toml pins.
+      MISE_EXEC_AUTO_INSTALL: "false"
     steps:
-      # GitHub lets drafts share a tag, and GoReleaser and the publishing below
-      # could then each pick another, publishing one without assets for good.
-      - name: Check that one release has the tag
-        run: |
-          count="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '.[] | select(.tag_name == env.TAG) | .id' | wc -l)"
-          if [ "${count}" -ne 1 ]; then
-            echo "::error::${count} releases have the tag ${TAG}; see \"Releases\" in CONTRIBUTING.md"
-            exit 1
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
       # With full history and tags, from which Go records the version.
       - name: Checkout the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,14 +68,17 @@ jobs:
         uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           cache: false
-          install_args: go goreleaser go:github.com/google/go-licenses/v2
+          install_args: go goreleaser go:github.com/google/go-licenses/v2 task
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Check that one release has the tag
+        run: task release:check-tag TAG="${TAG}"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Build and upload the assets to the draft release
-        run: goreleaser release --clean
+        run: task release:build TAG="${TAG}"
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          GORELEASER_CURRENT_TAG: ${{ env.TAG }}
       - name: Check the version of the released binary
         run: |
           tar -xzf .cache/goreleaser/checkmuxer_*_linux_amd64.tar.gz -C "${RUNNER_TEMP}" checkmuxer
@@ -103,11 +97,7 @@ jobs:
       - name: Publish the release, with how to install it above its notes
         run: |
           gh release view "${TAG}" --json body > "${RUNNER_TEMP}/release.json"
-          {
-            sed "s/X\.Y\.Z/${TAG#v}/g" .github/release-notes-install.md
-            echo
-            jq -j .body "${RUNNER_TEMP}/release.json"
-          } > "${RUNNER_TEMP}/notes.md"
+          task release:notes TAG="${TAG}" RELEASE="${RUNNER_TEMP}/release.json" > "${RUNNER_TEMP}/notes.md"
           gh release edit "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md" --draft=false
         env:
           GH_TOKEN: ${{ github.token }}
