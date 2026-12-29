@@ -556,12 +556,17 @@ func (sc *sessionContext) finish(env *Env, key string) {
 // listUnendedDocuments is for an end that can't report, as without a token:
 // it lists the documents of the check it would have completed.
 func listUnendedDocuments(env *Env, name string) {
-	cfg, log := loadConfig(env)
+	// Its warnings were already given.
+	cfg, _ := config.Load(env.Lookup)
+	if env.stateDir != "" {
+		cfg.StateDirOverride = env.stateDir
+	}
+
 	if !cfg.ReportingEnabled() {
 		return
 	}
 
-	sc := stateContext(cfg, log, name)
+	sc := stateContext(cfg, newLogger(env, cfg), name)
 	if s := state.FindOpen(sc.read(), name, sc.scope); s != nil && s.Members <= 1 {
 		sc.listDocuments(env, name, sc.sessionDocuments(s))
 	}
