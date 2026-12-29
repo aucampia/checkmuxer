@@ -317,7 +317,7 @@ func whoHoldsIsAsked(m dsl.Matcher) {
 func keyringWaits(m dsl.Matcher) {
 	m.Import("github.com/aucampia/checkmuxer/internal/ghapp")
 
-	m.Match(`ghapp.Keyring{}.$_($*_)`, `(ghapp.Keyring{}).$_($*_)`).
+	m.Match(`ghapp.Keyring{}`, `var $_ ghapp.Keyring`).
 		Where(m.File().Name.Matches(`^app_`) && !m.File().Name.Matches(`^app_interrupt\.go$|_test\.go$`)).
 		Report(`call the keyring through appSession.keyring or keyringGet, which a second interrupt ends`)
 }
