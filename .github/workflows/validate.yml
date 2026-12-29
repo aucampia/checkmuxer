@@ -34,12 +34,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install mise and the pinned tools
-        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
-        env:
-          # mise resolves tool versions through the GitHub API, which rate
-          # limits unauthenticated calls almost at once.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Before mise, which builds some tools with Go when its own cache misses:
+      # tar fails to restore over the read-only files that leaves in ~/go/pkg/mod.
       - name: Cache Go modules, Go builds and golangci-lint's results
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -55,6 +51,12 @@ jobs:
             go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-
             go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-
             go-${{ github.job }}-v1-
+      - name: Install mise and the pinned tools
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        env:
+          # mise resolves tool versions through the GitHub API, which rate
+          # limits unauthenticated calls almost at once.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # CI reports with the checkmuxer of the commit under review, so a
       # change to it is tried on its own checks.
       - name: Build checkmuxer
