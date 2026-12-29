@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -130,6 +131,9 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	// one that -run left out or that stopped early.
 	free := make([]*faultFree, len(cases))
 
+	// Says -run left some run without a fault in.
+	var ran atomic.Bool
+
 	// The runs without a fault are one group, which returns once all have
 	// finished: a case waiting for others inside its own test would hold one
 	// of the places -parallel allows, which could leave none for them.
@@ -141,6 +145,7 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 
 			t.Run(c.Name, func(t *testing.T) {
 				t.Parallel()
+				ran.Store(true)
 
 				sweep.makes(c.Name, []string{c.Name + " | base"})
 				sweep.judge(t, c.Name+" | base", c.faultFree(t).problems)
@@ -148,6 +153,7 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 
 			t.Run(on.Name, func(t *testing.T) {
 				t.Parallel()
+				ran.Store(true)
 
 				free[i] = on.faultFree(t)
 				sweep.judge(t, on.Name+" | base", free[i].problems)
@@ -158,6 +164,12 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	swept := sweptFor(free)
 
 	t.Run("faults", func(t *testing.T) {
+		// As with the name go test prints for a fault, which would
+		// otherwise pass, having run nothing.
+		if !ran.Load() {
+			t.Fatal("-run left out every run without a fault, which the faults come from: run one as -run 'TestName//CASE/FAULT'")
+		}
+
 		for i, r := range free {
 			if r == nil {
 				continue
