@@ -220,6 +220,17 @@ func (c Config) NamespacePrefix() string {
 	return c.Namespace + c.Separator
 }
 
+// ToolCategoryPrefix is what a namespace puts in front of a tool's own
+// code-scanning id: always with a /, since code scanning takes the category
+// to end at the id's last one, and to be empty without one.
+func (c Config) ToolCategoryPrefix() string {
+	if c.Namespace == "" {
+		return ""
+	}
+
+	return c.Namespace + "/"
+}
+
 // JobDir is the directory of this job's state: its namespace's, when there
 // is one, else JobRoot.
 func (c Config) JobDir() string {

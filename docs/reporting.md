@@ -138,7 +138,8 @@ branch protection requires. checkmuxer never picks a namespace itself. A name
 over 1,024 bytes is warned of: GitHub keeps only that much, so a required check
 of the full name never matches.
 
-The namespace is part of the code-scanning category too. Adding or changing one
+The namespace is part of the code-scanning category too, followed by `/` in
+the id a tool sets itself, whatever the separator. Adding or changing one
 leaves each alert open under the old category, even once it is fixed, until
 that configuration is deleted on the alert's page, or its analyses through the
 API.

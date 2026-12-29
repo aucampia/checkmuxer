@@ -246,7 +246,8 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 - **`--code-scanning`**: needs `--findings-format sarif`, and also uploads the
   SARIF to code scanning, with NAME and `/` as the category of each run that has
   none. In a [namespace](#the-namespace), that is the full name, and a run's own
-  category gets the namespace and the separator in front of it. Without it,
+  category gets the namespace and `/` in front of it, whatever the separator,
+  since GitHub takes the category to end at the last `/`. Without it,
   `CHECKMUXER_RUN_CODE_SCANNING`, a [boolean](#values), false by default.
 
 ## begin

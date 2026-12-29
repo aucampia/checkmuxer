@@ -361,6 +361,18 @@ func TestRunCodeScanningCategoriesAreTheNamespaces(t *testing.T) {
 	wantCategories(t, fake, "linux/lint/", "linux/TOOLID")
 }
 
+func TestRunCodeScanningPutsASlashAfterTheNamespaceInAToolsOwnID(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake).With("CHECKMUXER_NAMESPACE", "linux", "CHECKMUXER_NAMESPACE_SEPARATOR", ":"))
+	doc := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"a"}},"automationDetails":{"id":"TOOLID"},"results":[]}]}`
+
+	args := append([]string{"run", "--findings-format", "sarif", "--code-scanning", "--name", "lint", "--"}, printing(t, doc, 0)...)
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...), 0)
+	wantCategories(t, fake, "linux/TOOLID")
+}
+
 func wantCategories(t *testing.T, fake *githubfake.Server, want ...string) {
 	t.Helper()
 
