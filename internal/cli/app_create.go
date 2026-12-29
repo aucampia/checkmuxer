@@ -480,6 +480,11 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 		return nil, nil, err
 	}
 
+	// Nor once interrupted.
+	if err := s.ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("nothing was registered: %w", err)
+	}
+
 	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
 	defer cancel()
 
@@ -495,16 +500,19 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 		return nil, nil, err
 	}
 
-	if s.browse {
-		fmt.Fprintf(s.env.Stderr, "Opening the registration page: %s\n", s.env.Err.Notice(start))
-	} else {
-		fmt.Fprintf(s.env.Stderr, "Required user action: go to the registration page: %s\n", s.env.Err.Notice(start))
-	}
+	// An interrupt since the check above leaves Wait to close the listener.
+	if s.ctx.Err() == nil {
+		if s.browse {
+			fmt.Fprintf(s.env.Stderr, "Opening the registration page: %s\n", s.env.Err.Notice(start))
+		} else {
+			fmt.Fprintf(s.env.Stderr, "Required user action: go to the registration page: %s\n", s.env.Err.Notice(start))
+		}
 
-	fmt.Fprintf(s.env.Stderr, "Required user action: register the GitHub App %s on GitHub there.\n", s.env.Err.Bold(reg.name))
+		fmt.Fprintf(s.env.Stderr, "Required user action: register the GitHub App %s on GitHub there.\n", s.env.Err.Bold(reg.name))
 
-	if s.browse {
-		s.openBrowser(start)
+		if s.browse {
+			s.openBrowser(start)
+		}
 	}
 
 	got, err := flow.Wait(ctx)
