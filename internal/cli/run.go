@@ -29,9 +29,10 @@ const (
 	tailBytes = 60_000
 	// With --findings-format, the text holds the findings as well as the tail.
 	formatTailBytes = 30_000
-	listedFindings  = 50
-	maxAnnotations  = 1_000
-	maxDocument     = 64 << 20
+	// The list of findings has formatTailBytes too.
+	listedFindings = 50
+	maxAnnotations = 1_000
+	maxDocument    = 64 << 20
 )
 
 // RunCmd is `checkmuxer run`.

@@ -118,7 +118,7 @@ func describeOne(completion *checks.Completion, cfg config.Config, d *document, 
 	}
 
 	completion.Summary = strings.TrimSpace(completion.Summary + " " + findings.Count(d.findings))
-	completion.Text = strings.TrimSpace(findings.List(d.findings, listedFindings) + tailBlock)
+	completion.Text = strings.TrimSpace(findings.List(d.findings, listedFindings, formatTailBytes) + tailBlock)
 	annotate(completion, cfg, []*document{d})
 }
 

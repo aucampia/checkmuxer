@@ -170,8 +170,10 @@ when the command exited 0. A document over 64 MiB counts as not one.
 - **Files**: a finding's file is taken relative to `GITHUB_WORKSPACE`, or
   outside Actions to the working directory, with a relative location read from
   the directory `run` runs in. A finding with no file, or with one outside the
-  workspace, gets no annotation and shows only in the check run's text, which
-  lists the first 50 findings.
+  workspace, gets no annotation and shows only in the check run's text.
+- **The list**: the check run's text lists the first 50 findings, or as many of
+  them as fit in 30,000 bytes, and says how many it leaves out, so that it stays
+  within GitHub's limit on the text.
 - **Outside Actions**: the findings go to stderr.
 
 Its flags come before `--`, and a flag `run` doesn't know is a usage error:

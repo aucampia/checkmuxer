@@ -80,7 +80,7 @@ func TestPath(t *testing.T) {
 func TestList(t *testing.T) {
 	t.Parallel()
 
-	if got := findings.List(nil, 5); got != "" {
+	if got := findings.List(nil, 5, 100); got != "" {
 		t.Errorf("List of nothing = %q", got)
 	}
 
@@ -91,7 +91,7 @@ func TestList(t *testing.T) {
 	}
 
 	want := "- **warning**: no rule, no place\n- **failure** `R1` a.go: no line\n- and 1 more\n"
-	if got := findings.List(fs, 2); got != want {
+	if got := findings.List(fs, 2, 1000); got != want {
 		t.Errorf("List = %q, want %q", got, want)
 	}
 }
