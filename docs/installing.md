@@ -79,8 +79,8 @@ repository built it:
 
 ```sh
 gh release download -R aucampia/checkmuxer -p '*_linux_amd64.tar.gz'
-gh attestation verify checkmuxer_*_linux_amd64.tar.gz --repo aucampia/checkmuxer
-tar -xzf checkmuxer_*_linux_amd64.tar.gz checkmuxer
+gh attestation verify checkmuxer_*_linux_amd64.tar.gz --repo aucampia/checkmuxer &&
+  tar -xzf checkmuxer_*_linux_amd64.tar.gz checkmuxer
 ```
 
 The other platforms are `linux_arm64`, `darwin_amd64` and `darwin_arm64`. To

@@ -460,7 +460,9 @@ tasks:
       - '{{.MISE_EXEC}} lychee --offline --include-fragments --no-progress {{.LYCHEE_REMAP}} {{.CLI_ARGS | default (.MD_FILES | catLines)}} {{.CM_TEE}}'
       # The release archives hold README.md without the files it links to.
       - |
-        { ! grep -noE '(\]\(|^ {0,3}\[[^]]+\]: +)[^)[:space:]]*' README.md | grep -vE '(\]\(|\]: +)(https?://|mailto:|#)'; } {{.CM_TEE}}
+        { ! grep -noE '(\]\(|^ {0,3}\[[^]]+\]:[[:space:]]*|(href|src)=")[^])[:space:]"]*' README.md |
+          grep -vE '(\]\(|\]:[[:space:]]*|(href|src)=")(https?://|mailto:|#)' |
+          sed 's|^|README.md has a relative link, use a full URL: line |'; } {{.CM_TEE}}
 
   lychee:online:
     desc: Check every link in Markdown, external ones too, given after -- or all of it
