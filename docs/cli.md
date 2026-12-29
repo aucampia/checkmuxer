@@ -131,7 +131,8 @@ others that have the same names. `run`, `begin`, `tee`, `fifo`, `end`,
   usage error, while a bad `CHECKMUXER_NAMESPACE` is warned of and left out, so
   it never fails a job.
 - **`--namespace-separator SEP`**: without it,
-  `CHECKMUXER_NAMESPACE_SEPARATOR`, and `/` when that is unset or blank. A bad
+  `CHECKMUXER_NAMESPACE_SEPARATOR`, and `/` when that is unset or blank. A
+  blank option means `/` too. A bad
   one is a usage error, while a bad variable is warned of and `/` used.
 
 With a namespace, every check is named in full, `NS`, the separator and NAME,

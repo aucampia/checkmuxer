@@ -586,3 +586,11 @@ func TestTheFakeFinalizesEveryNamespace(t *testing.T) {
 		wantContains(t, "stderr", res.Stderr, name+": completed cancelled")
 	}
 }
+
+func TestBeginEvalPassesTheNamespaceOnWhenItCantReport(t *testing.T) {
+	t.Parallel()
+
+	res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, "begin", "--fifo", "--eval", "--namespace", "linux", "lint")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "export CHECKMUXER_NAMESPACE='linux'\n")
+}

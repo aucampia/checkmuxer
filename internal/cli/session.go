@@ -164,6 +164,11 @@ func (c *BeginCmd) Run(env *Env) error {
 	if !ok {
 		recordUnreported(env, c.Name)
 		c.unsetRunVariables(env)
+		// What the script runs later may report, so it needs them still.
+		if c.Eval {
+			fmt.Fprint(env.Stdout, env.exports())
+		}
+
 		return nil
 	}
 

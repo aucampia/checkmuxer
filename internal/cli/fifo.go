@@ -395,6 +395,17 @@ func printUnset(env *Env) {
 	}
 }
 
+// exports is the shell code that passes on what was given as options.
+func (e *Env) exports() string {
+	var b strings.Builder
+
+	for _, kv := range e.passed {
+		fmt.Fprintf(&b, "export %s=%s\n", kv[0], shellQuote(kv[1]))
+	}
+
+	return b.String()
+}
+
 // printEval prints the shell code for begin --fifo --eval: redirects into
 // the session's FIFOs when its collector runs, and a trap that ends the
 // check on exit.
@@ -406,9 +417,7 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 	var b strings.Builder
 
 	// The script's own calls, such as tee, and the end on exit read it.
-	for _, kv := range env.passed {
-		fmt.Fprintf(&b, "export %s=%s\n", kv[0], shellQuote(kv[1]))
-	}
+	b.WriteString(env.exports())
 
 	if s != nil && collectorRunning(s) {
 		fmt.Fprintf(&b, "exec 3>&1 4>&2 >%s 2>%s\n",

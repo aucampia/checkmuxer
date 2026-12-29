@@ -13,9 +13,10 @@ state directory. The design rests on four rules:
   and `end` do nothing, `tee` copies stdin to stdout, `fifo` prints
   `/dev/stdout` or `/dev/stderr`, and `begin --fifo --eval` prints no more than
   an `unset` of [the variables of one check](cli.md#variables-of-one-check) that
-  are set, and `findings` lists the findings and exits by them. Two terminals
-  running the same tasks then share nothing, so they can't get in each other's
-  way.
+  are set and the `export`s of what was
+  [given as options](cli.md#the-namespace), and `findings` lists the findings
+  and exits by them. Two terminals running the same tasks then share nothing, so
+  they can't get in each other's way.
 - **One journal, appended to**: everything that happens is a record in
   `journal.jsonl`, one for each [namespace](cli.md#the-namespace), written with
   one `write()` on a file opened with `O_APPEND`, so parallel writers never
