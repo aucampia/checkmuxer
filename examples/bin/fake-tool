@@ -3,6 +3,8 @@
 # through. It prints something like the real tool would, and fails when its
 # name is in the comma-separated CHECKMUXER_EXAMPLE_FAIL. It takes a minute
 # when named in CHECKMUXER_EXAMPLE_SLOW, to show a cancelled run.
+# `zizmor --format sarif` writes SARIF instead, with a finding when it is
+# named, and exits 0 either way, as zizmor does.
 # `uv run` goes to the real uv, which runs the Python example's script, and
 # so is exempt from both lists.
 set -Eeuo pipefail
@@ -22,6 +24,17 @@ fi
 case ",${CHECKMUXER_EXAMPLE_SLOW:-}," in
 *",${name},"*) sleep 60 ;;
 esac
+
+if [[ ${name} == zizmor && "$*" == "--format sarif "* ]]; then
+    results=""
+    case ",${CHECKMUXER_EXAMPLE_FAIL:-}," in
+    *",zizmor,"*)
+        results='{"ruleId":"unpinned-uses","level":"error","message":{"text":"action is not pinned to a commit"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":".github/workflows/ci.yml"},"region":{"startLine":12}}}]}'
+        ;;
+    esac
+    printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"zizmor"}},"results":[%s]}]}\n' "${results}"
+    exit 0
+fi
 
 case ",${CHECKMUXER_EXAMPLE_FAIL:-}," in
 *",${name},"*)

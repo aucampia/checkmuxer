@@ -47,7 +47,7 @@ tasks:
       - checkmuxer run --name test-integration -- pytest tests/integration
 
   zizmor:
-    desc: Audit the workflows, with SARIF findings; left out of validate, since the fake tools don't write SARIF
+    desc: Audit the workflows, with SARIF findings
     env:
       CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
       CHECKMUXER_RUN_CODE_SCANNING: true
