@@ -276,7 +276,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 	old := []string{"key", "rotate", "--apply", "--no-browser", "--fingerprint", "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
 
 	runCmdCases(t, []cmdCase{
-		{name: "keyring with no stored key", setup: app(spec.AppUser, "keyring"), args: args, exit: 1, unchanged: true, stderr: []string{"no stored key", "give --key"}},
+		{name: "keyring with no stored key", setup: app(spec.AppUser, "keyring"), args: args, exit: 1, unchanged: true, stderr: []string{"no stored key", "give --fingerprint"}},
 		{name: "no key store", setup: app(spec.AppUser, "none"), args: args, exit: 1, unchanged: true, stderr: []string{"keeps no key (key store none)"}},
 		{name: "organization with no fingerprint", setup: app(spec.AppOrg, "org"), args: args, exit: 1, unchanged: true, stderr: []string{spec.AppOrg + " has no " + spec.VarFingerprint}},
 		{
