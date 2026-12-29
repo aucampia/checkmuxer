@@ -59,13 +59,11 @@ var environment = []string{
 	"GITHUB_WORKSPACE",
 	"GOCACHE",
 	"HOME",
-	"MISE_TASK_NAME",
 	"NO_COLOR",
 	"PATH",
 	"RUNNER_TEMP",
 	"XDG_DATA_HOME",
 	"XDG_DOWNLOAD_DIR",
-	"npm_lifecycle_event",
 }
 
 // Environment returns the names of the environment variables checkmuxer

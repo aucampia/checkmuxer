@@ -155,10 +155,10 @@ func TestRunNamesTheCheck(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"--name wins", []string{"MISE_TASK_NAME", "mise", "npm_lifecycle_event", "npm"}, []string{"--name", "given"}, "given"},
-		{"then MISE_TASK_NAME", []string{"MISE_TASK_NAME", "mise", "npm_lifecycle_event", "npm"}, nil, "mise"},
-		{"then npm_lifecycle_event", []string{"npm_lifecycle_event", "npm"}, nil, "npm"},
+		{"--name wins", []string{"CHECKMUXER_RUN_NAME", "variable"}, []string{"--name", "given"}, "given"},
+		{"then CHECKMUXER_RUN_NAME", []string{"CHECKMUXER_RUN_NAME", "variable"}, nil, "variable"},
 		{"then the command's base name", nil, nil, "true"},
+		{"whatever a task runner says", []string{"MISE_TASK_NAME", "mise", "npm_lifecycle_event", "npm"}, nil, "true"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

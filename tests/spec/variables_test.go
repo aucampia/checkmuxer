@@ -166,11 +166,27 @@ func TestABadJobLogVariableIsWarnedOfAndLeftOut(t *testing.T) {
 	t.Parallel()
 
 	fake := spec.Fake(t)
-	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_JOB_LOG", "live")
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_JOB_LOG", "auto")
 
 	res := spec.Checkmuxer(t, spec.Options{Env: env}, "begin", "lint")
 	if res.ExitCode != 0 || !strings.Contains(res.Stderr, "CHECKMUXER_JOB_LOG") {
 		t.Errorf("exit code = %d, stderr = %s", res.ExitCode, res.Stderr)
+	}
+}
+
+func TestTheJobLogVariableTakesBothValues(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"live", "at-end"} {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
+
+			env := spec.ActionsEnv(t, spec.Fake(t)).With("CHECKMUXER_JOB_LOG", value)
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env}, "begin", "lint")
+			wantExit(t, res, 0)
+			wantLacks(t, "stderr", res.Stderr, "CHECKMUXER_JOB_LOG")
+		})
 	}
 }
 

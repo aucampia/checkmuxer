@@ -141,17 +141,22 @@ have put the tool's warnings in the JSON. Without reporting, the command
 gets checkmuxer's stdout and stderr as they are, so a terminal stays a
 terminal.
 
-**FIFO output live, except under mise**: the `begin --fifo` collector
-echoes what it reads to the job log live, through the stdout and stderr
-`begin` was given. Tried with go-task 3.54.0 (also with `output: prefixed`
-and `group`), GNU make 4.4.1, npm 12.2.3 and `sh`, a background process
-holding that output doesn't hold up the tool, which hands its commands its
-own pipe. mise 2026.12.3 running tasks in parallel reads each command's
-output itself and waits for it to close before the next `run` entry, so
-there the collector holds no pipe and `end` prints the output.
-`--job-log` overrides the choice, which is made from `MISE_TASK_NAME`. The
-Actions runner waits up to 5 seconds for a step's pipes after its shell
-exits
+**FIFO output live by default**: the `begin --fifo` collector echoes what it
+reads to the job log live, through the stdout and stderr `begin` was given,
+for every tool. Tried with go-task 3.54.0 (also with `output: prefixed` and
+`group`), GNU make 4.4.1, npm 12.2.3 and `sh`, a background process holding
+that output doesn't hold up the tool, which hands its commands its own pipe.
+mise running tasks in parallel reads each command's output itself and waits
+for it to close before the next `run` entry. Tried with mise 2026.12.3 and
+2026.12.20, that doesn't hang: mise waits 10 seconds and goes on, and what the
+collector echoes after that is missing from the job log, though not from the
+check run. It happens only when `begin` and `end` are separate `run` entries,
+where `CHECKMUXER_JOB_LOG = "at-end"` under `[env]` avoids it; a task that is
+one script has no delay and loses nothing. `at-end` by default was set aside,
+as nothing would show while a long check runs, and every tool would pay for
+one tool's case; an `auto` that looks for mise was set aside as it names a
+tool. The Actions runner waits up to 5 seconds for a step's pipes after its
+shell exits
 ([`ProcessInvoker.cs`](https://github.com/actions/runner/blob/main/src/Runner.Sdk/ProcessInvoker.cs)),
 which only costs time when `end` never ran.
 
@@ -255,3 +260,15 @@ nothing nested takes another check's name or format. A bad findings format or
 code scanning value is a usage error rather than the warning other reporting
 variables give, since leaving a mistyped format out would let a check with
 findings pass.
+
+**No tool known by name**: checkmuxer reads no variable of a task runner's, and
+no option, value or default is named after a tool or chosen for one. What a
+tool needs, its page in [`tools/`](tools/README.md) says, and where a tool
+would work better with behaviour checkmuxer lacks, that becomes a value named
+for what it does, as `at-end` is. So a `run` without `--name` or
+`CHECKMUXER_RUN_NAME` takes the command's base name: a tool that names its
+tasks in a variable can pass it on, as in `--name "$MISE_TASK_NAME"`. A
+variable listing which variables to try, such as
+`CHECKMUXER_RUN_NAME_FROM=MISE_TASK_NAME`, was set aside, as `--name` says the
+same without a new setting, and keeping the mise and npm variables as defaults
+was set aside since each new tool would need a code change.

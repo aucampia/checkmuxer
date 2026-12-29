@@ -89,27 +89,25 @@ func TestBeginFIFOEvalRedirectsTheRestOfAScript(t *testing.T) {
 func TestFIFOOutputAtEndHoldsNoPipe(t *testing.T) {
 	t.Parallel()
 
-	for name, extra := range map[string][]string{
-		"under mise":            {"MISE_TASK_NAME", "docs"},
-		"with --job-log at-end": nil,
+	for name, tt := range map[string]struct {
+		variable []string
+		flag     string
+	}{
+		"with --job-log at-end":   {nil, "--job-log at-end"},
+		"with CHECKMUXER_JOB_LOG": {[]string{"CHECKMUXER_JOB_LOG", "at-end"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			fake := spec.Fake(t)
-			env := spec.ActionsEnv(t, fake).With(extra...)
-
-			flag := ""
-			if extra == nil {
-				flag = "--job-log at-end"
-			}
+			env := spec.ActionsEnv(t, fake).With(tt.variable...)
 
 			res := spec.Shell(t, spec.Options{Env: env}, fmt.Sprintf(`
 				checkmuxer begin --fifo %s docs | cat
 				echo "begin returned"
 				echo built >"$(checkmuxer fifo docs stdout)"
 				checkmuxer end docs 0
-			`, flag))
+			`, tt.flag))
 
 			if res.TimedOut {
 				t.Fatalf("timed out, so something held begin's output: %+v", res)

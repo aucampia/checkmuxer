@@ -39,7 +39,7 @@ const (
 type RunCmd struct {
 	stateFlags
 
-	Name         string   `cmenv:"CHECKMUXER_RUN_NAME" help:"The check run's name. Defaults to MISE_TASK_NAME, then npm_lifecycle_event, then the command's base name." short:"n"`
+	Name         string   `cmenv:"CHECKMUXER_RUN_NAME" help:"The check run's name. Defaults to the command's base name." short:"n"`
 	Format       string   `cmenv:"CHECKMUXER_RUN_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"Read stdout as a SARIF or GitLab Code Quality document: summarise and annotate its findings, and fail on any." name:"findings-format" placeholder:"sarif|gitlab"`
 	FindingsFile string   `cmenv:"CHECKMUXER_RUN_FINDINGS_FILE" help:"With --findings-format, read the document from this file the command writes, rather than from stdout." name:"findings-file" placeholder:"PATH"`
 	CodeScanning bool     `cmenv:"CHECKMUXER_RUN_CODE_SCANNING" help:"With --findings-format sarif, also upload the SARIF to code scanning." name:"code-scanning"`
@@ -92,7 +92,7 @@ func (c *RunCmd) Run(env *Env) error {
 	}
 
 	opts := runner.Options{Stdin: env.Stdin, Stdout: env.Stdout, Stderr: env.Stderr, Env: env.childEnviron()}
-	name := c.checkName(env, argv)
+	name := c.checkName(argv)
 
 	if !cfg.ReportingEnabled() {
 		return c.runUnreported(context.Background(), env, name, argv, opts)
@@ -454,15 +454,9 @@ func summaryOf(res runner.Result, d time.Duration) string {
 	}
 }
 
-func (c *RunCmd) checkName(env *Env, argv []string) string {
+func (c *RunCmd) checkName(argv []string) string {
 	if c.Name != "" {
 		return c.Name
-	}
-
-	for _, v := range []string{"MISE_TASK_NAME", "npm_lifecycle_event"} {
-		if name, ok := env.Lookup(v); ok && name != "" {
-			return name
-		}
 	}
 
 	return filepath.Base(argv[0])

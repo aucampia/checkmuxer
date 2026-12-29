@@ -79,9 +79,12 @@ sphinx-build -W -b html docs build/html
 ```
 <!-- endSnippet -->
 
-Under mise, the FIFOs' output reaches the job log when `end` prints it,
-rather than as it comes: mise waits for a command's output to close before
-going on, which a collector echoing to it would hold open.
+The collector echoes the output to the job log as it reads it. That works in a
+task that is one script, as here. With `begin` and `end` as separate `run`
+entries, mise running tasks in parallel waits for the first entry's output to
+close, goes on after 10 seconds, and leaves what the collector echoes after
+that out of the job log, so set `CHECKMUXER_JOB_LOG = "at-end"` under `[env]`
+there, and `end` prints the output.
 
 ## Example
 

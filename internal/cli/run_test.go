@@ -88,18 +88,6 @@ func TestRunOfACommandKilledByASignal(t *testing.T) {
 	}
 }
 
-func TestRunIgnoresAnEmptyTaskName(t *testing.T) {
-	t.Parallel()
-
-	fake := spec.Fake(t)
-	env := spec.ActionsEnv(t, fake).With("MISE_TASK_NAME", "", "npm_lifecycle_event", "lint")
-	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--", "true"), 0)
-
-	if run := onlyCheckRun(t, fake); run.Name != "lint" {
-		t.Errorf("name = %q, want the next in line", run.Name)
-	}
-}
-
 func TestRunReportsNothingWithoutAUsableCredential(t *testing.T) {
 	t.Parallel()
 

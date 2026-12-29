@@ -30,8 +30,8 @@ An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
 - **Empty**: a variable that is empty or blank counts as unset. Space around
   its value is dropped.
 - **Bad values**: a bad value is named with its variable, and is a usage
-  error, exit 2. A bad `CHECKMUXER_COLOR` is warned of and left out, so it
-  never fails a job.
+  error, exit 2. A bad `CHECKMUXER_COLOR` or `CHECKMUXER_JOB_LOG` is warned
+  of and left out, so it never fails a job.
 - **Conflicts**: of options that can't be given together, such as `--repo`
   and `--org`, an option silences the variables of the others. Two such
   variables without any of the options are a usage error. A false boolean
@@ -166,8 +166,7 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`-n`, `--name NAME`**: the check run's name. Without it,
-  `CHECKMUXER_RUN_NAME`, then `MISE_TASK_NAME`, then `npm_lifecycle_event`,
-  then the command's base name.
+  `CHECKMUXER_RUN_NAME`, then the command's base name.
 - **`--findings-format sarif|gitlab`**: read stdout as a SARIF or GitLab Code
   Quality document, as described above. Without it,
   `CHECKMUXER_RUN_FINDINGS_FORMAT`, and by default no findings are read.
@@ -185,7 +184,7 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 ## begin
 
 ```console
-checkmuxer begin [--state-dir DIR] [--fifo [--eval] [--job-log auto|live|at-end]] [NAME]
+checkmuxer begin [--state-dir DIR] [--fifo [--eval] [--job-log live|at-end]] [NAME]
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
@@ -200,10 +199,11 @@ every command run between them. Their output reaches the check run through
   a script into the FIFOs and runs `end` on exit. It also unsets the
   [variables of one check](#variables-of-one-check) that are set, also without
   reporting.
-- **`--job-log auto|live|at-end`**: with `--fifo`, when the output reaches the
-  job log. With `live` the collector echoes it to the job log as it reads, and
-  with `at-end` `end` prints it instead. `auto`, the default, is `at-end` under
-  mise and `live` elsewhere.
+- **`--job-log live|at-end`**: with `--fifo`, when the output reaches the job
+  log. With `live`, the default, the collector echoes it to the job log as it
+  reads, and with `at-end` `end` prints it instead, for a tool that waits for a
+  command's output to close, such as [mise](tools/mise.md) between the entries
+  of a `run` list.
 
 ## end
 
@@ -972,10 +972,8 @@ the `github app` commands:
   [`install`](#github-app-install) says; `--import-key-file` wins over it.
   `new` makes a key on every install, each a browser step, and `repo` is
   refused with `--org`.
-- **`CHECKMUXER_JOB_LOG`**: `--job-log` of `begin --fifo`, `auto` or `at-end`,
-  `auto` by default. `live` is for the option alone: a tool that waits for a
-  command's output to close would then hang, so as a variable it is warned of
-  and left out.
+- **`CHECKMUXER_JOB_LOG`**: `--job-log` of `begin --fifo`, `live` or `at-end`,
+  `live` by default. A bad value is warned of and left out.
 - **`CHECKMUXER_RUN_NAME`**: `run`'s `--name`, and the NAME of `begin`, `tee`,
   `fifo` and `end`, as
   [the variables of one check](#variables-of-one-check) say.
@@ -1004,8 +1002,6 @@ the `github app` commands:
 - **`NO_COLOR`**, **`FORCE_COLOR`**, **`GITHUB_ACTIONS`**: whether to colour
   the output, as [`--color`](#command-line) says. Under GitHub Actions,
   `github fake run` also wraps the command's output in `::stop-commands::`.
-- **`MISE_TASK_NAME`**, **`npm_lifecycle_event`**: the default name of
-  `run`'s check run. Under mise, `begin --job-log auto` is `at-end`.
 - **`PATH`**: `github fake run` puts checkmuxer first on the command's.
 - **`GOCACHE`**: Go's build cache, so a binary `go run` built there is known
   as one, and a command a `github app` command suggests starts

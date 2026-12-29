@@ -27,7 +27,7 @@ type BeginCmd struct {
 
 	FIFO   bool   `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
 	Eval   bool   `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
-	JobLog string `cmenv:"CHECKMUXER_JOB_LOG" envenum:"auto,at-end" lenient:"" default:"auto"                                                                                                  enum:"auto,live,at-end"      help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end. auto, the default, is at-end under mise, which waits on a command's output, and live elsewhere." name:"job-log"`
+	JobLog string `cmenv:"CHECKMUXER_JOB_LOG" lenient:"" default:"live" enum:"live,at-end" help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end." name:"job-log"`
 	Name   string `arg:"" optional:"" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
 }
 
@@ -163,7 +163,7 @@ func (c *BeginCmd) Run(env *Env) error {
 			Name: c.Name, Scope: sc.scope, Member: member, FIFO: c.FIFO,
 		}
 		if c.FIFO {
-			opened.JobLog = c.jobLog(env)
+			opened.JobLog = c.JobLog
 		}
 
 		return sc.journal.Append(*opened)
@@ -208,19 +208,6 @@ func (c *BeginCmd) Run(env *Env) error {
 	}
 
 	return nil
-}
-
-func (c *BeginCmd) jobLog(env *Env) string {
-	switch c.JobLog {
-	case state.JobLogLive, state.JobLogAtEnd:
-		return c.JobLog
-	}
-
-	if v, ok := env.Lookup("MISE_TASK_NAME"); ok && v != "" {
-		return state.JobLogAtEnd
-	}
-
-	return state.JobLogLive
 }
 
 func scopeStale(scope string) bool {
