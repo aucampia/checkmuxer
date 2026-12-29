@@ -123,14 +123,14 @@ unpushed commits on it. OLD_SHA is what `git rev-parse origin/demo/<x>` prints
 right after the fetch, so the push fails rather than overwriting a change made
 meanwhile. These force-pushes need no sign-off of their own once the operator
 has asked for the rebase. A conflict is usually in `go.sum`, where both sides
-add lines: keep both, and check with `go mod verify`. After
-`git rebase --continue`, run that branch's `git push` line by itself: its
-`switch -C` would discard the rebase.
+add lines: keep both, and check with `go mod verify`. After `git rebase
+--continue`, run that branch's `git push` line by itself: its `switch -C` would
+discard the rebase. Then run the rest of the block.
 
 After the push, wait for CI: every check passes on demo-pass-pr and fails on
 demo-fail-pr. When a new check is added to `task check` or `task validate`, add
-a breakage for it to demo-fail-pr's commit, amending it, after a
-`git fetch origin` and the `switch -C` above.
+a breakage for it to demo-fail-pr's commit, amending it, after a `git fetch
+origin` and the `demo/fail` `switch -C` above.
 
 Never merge them, mark them ready for review, or request reviews on them,
 from Copilot or anyone, and don't use the `ia-pr` skill or command on them.
