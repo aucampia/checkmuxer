@@ -294,21 +294,24 @@ with `gh`'s login, and share these rules:
   it, or prints the URL with `--no-browser`, and says what to do there on a
   line that starts `Required user action:`. A change on this computer is
   echoed as it is made, as in `deleting the key file ...`.
-- A command it suggests acts on the same host and App record as the command
-  that printed it, from whichever directory it runs. It starts the way
-  checkmuxer was run: `checkmuxer` from `PATH`, a path such as `./checkmuxer`
-  as an absolute path, or `go run .` for a binary that `go run` built, which
-  still runs only from the checkout, since `go -C` would run checkmuxer in
-  another working directory than the caller's. It ends with
-  `--hostname HOST`, wherever the host came from, and with
-  `--data-dir DIR`, the data directory as an absolute path, unless that is
-  the default, `~/.local/share/checkmuxer` under an absolute `HOME` that
-  isn't, nor goes through, a symlink, and has no `..`, and neither
-  `CHECKMUXER_DATA_DIR` nor an absolute `XDG_DATA_HOME` is set.
-  A `gh` command it suggests names the host with `--hostname HOST` too. It
-  also carries, as options, the target, owner, app, key store and key source
-  it relies on, whenever their variables are set, so it does the same whatever
-  they say: a personal app's owner is then `--owner` with your own login.
+- A command it suggests acts on the same host and App record as the command that
+  printed it, from whichever directory it runs. It starts the way checkmuxer was
+  run: `checkmuxer` from `PATH`, or a path such as `./checkmuxer` as an absolute
+  path. For a binary that `go run` built from a downloaded or vendored module,
+  as `go run github.com/aucampia/checkmuxer@v1.2.3` does, it starts `go run`
+  with that package and the version that ran, also where a query such as
+  `@latest` or `@main` picked it. Built from a checkout, or from a module that a
+  `go.mod` replaces, it starts `go run .`, which still runs only from the
+  checkout, since `go -C` would run checkmuxer in another working directory than
+  the caller's. It ends with `--hostname HOST`, wherever the host came from, and
+  with `--data-dir DIR`, the data directory as an absolute path, unless that is
+  the default, `~/.local/share/checkmuxer` under an absolute `HOME` that isn't,
+  nor goes through, a symlink, and has no `..`, and neither
+  `CHECKMUXER_DATA_DIR` nor an absolute `XDG_DATA_HOME` is set. A `gh` command
+  it suggests names the host with `--hostname HOST` too. It also carries, as
+  options, the target, owner, app, key store and key source it relies on,
+  whenever their variables are set, so it does the same whatever they say: a
+  personal app's owner is then `--owner` with your own login.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says
   "Stopped before changing anything" only when no change went through.
@@ -1022,8 +1025,8 @@ the `github app` commands:
   `github fake run` also wraps the command's output in `::stop-commands::`.
 - **`PATH`**: `github fake run` puts checkmuxer first on the command's.
 - **`GOCACHE`**: Go's build cache, so a binary `go run` built there is known
-  as one, and a command a `github app` command suggests starts
-  `go run .`.
+  as one, and a command a `github app` command suggests starts with
+  `go run`.
 - **`GH_HOST`**, **`GITHUB_SERVER_URL`**, **`GITHUB_API_URL`**: the
   `github app` commands' server and API, as `--hostname` says.
 - **`GH_REPO`**: the repository `--current-repo` takes, as gh does.
