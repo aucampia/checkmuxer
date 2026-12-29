@@ -68,8 +68,9 @@ resources standing in for the repository.
 
 For a repository that already exists, an `import` block for it takes the
 place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
-Install the release App, as below, before that apply, which makes it a bypass
-actor.
+Register and install the release App, as below, before that apply, which makes
+it a bypass actor; set its variable and secret after it, since the apply
+creates their environment.
 
 ## Settings made by hand
 
