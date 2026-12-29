@@ -225,13 +225,13 @@ every command run between them. Their output reaches the check run through
   script carries on in the first check. A subshell, a child script and another
   terminal are shells of their own, and may begin a check, as may the same shell
   once its check has ended. In a check that other shells share, the shell has to
-  run that `end` itself rather than through a wrapper such as `timeout`, and
-  while a `begin` without `--eval` has no `end` yet, an `end` pairs with that
-  one first, so the error gives no command then. The refusal leaves the
-  [variables of one check](#variables-of-one-check) set, for the check that
-  carries on. A script that the shell `exec`s keeps its process, so it is
-  refused too, although the open check's trap went with the old script. A
-  `begin` with another `--state-dir` than the open check's doesn't see it, and
+  run that `end` itself rather than through a wrapper such as `timeout`, a
+  subshell or a pipeline, and while a `begin` without `--eval` has no `end` yet,
+  an `end` pairs with that one first, so the error gives no command then. The
+  refusal leaves the [variables of one check](#variables-of-one-check) set, for
+  the check that carries on. A script that the shell `exec`s keeps its process,
+  so it is refused too, although the open check's trap went with the old script.
+  A `begin` with another `--state-dir` than the open check's doesn't see it, and
   isn't refused. Nor is one in a `$(...)` with a pipeline, and on macOS one that
   makes the shell fork again, such as with a redirect.
 
