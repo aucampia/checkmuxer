@@ -514,6 +514,28 @@ func TestAppInstallPolls(t *testing.T) {
 	}
 }
 
+// The test below, of x-poll-interval, proves nothing unless the checkmuxer built
+// here polls sooner than it waits.
+func TestAppInstallPollsSoonInTheBuiltCheckmuxer(t *testing.T) {
+	t.Parallel()
+
+	w, _ := orgFileApp(t)
+	w.Fake.Uninstall(spec.OrgAppID)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
+
+	// The check before the wait, and two polls, so two waits of the shipped
+	// five seconds would take ten.
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/repos/" + spec.OrgRepo + "/installation", Times: 3, Status: http.StatusNotFound})
+
+	start := time.Now()
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "record", "--apply", "--no-browser")
+	wantExit(t, res, 0)
+
+	if took := time.Since(start); took >= 10*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
 // A poll waits for the longer of the default interval and x-poll-interval, and
 // an interrupt ends it.
 func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
