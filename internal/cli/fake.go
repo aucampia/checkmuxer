@@ -312,7 +312,8 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		return err
 	}
 
-	// Stop returns once c holds what has arrived.
+	// Stop returns once c holds what has arrived. One that arrives while cmd
+	// starts may reach it from the terminal too: twice is better than not at all.
 	for _, c := range early {
 		signal.Stop(c)
 
