@@ -28,8 +28,7 @@ const (
 type FifoCmd struct {
 	stateFlags
 
-	Name   string `arg:"" help:"The check run's name."`
-	Stream string `arg:"" enum:"stdout,stderr"         help:"stdout or stderr."`
+	Args []string `arg:"" optional:""`
 }
 
 // CollectCmd is the collector `begin --fifo` starts. It isn't for people
@@ -50,7 +49,16 @@ const collectorReady = "ready\n"
 func (c *FifoCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
-	fallback := "/dev/" + c.Stream
+	name, stream, err := env.nameAndLast("fifo", "the stream", c.Args)
+	if err != nil {
+		return err
+	}
+
+	if stream != streamStdout && stream != streamStderr {
+		return usageError(fmt.Sprintf("fifo: stream %q isn't one of stdout, stderr", stream))
+	}
+
+	fallback := "/dev/" + stream
 
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
@@ -61,18 +69,18 @@ func (c *FifoCmd) Run(env *Env) error {
 	journal := state.Journal{Dir: cfg.JobDir()}
 	records, errs := journal.Read()
 	for _, e := range errs {
-		log.warning(c.Name + ": " + e.Error())
+		log.warning(name + ": " + e.Error())
 	}
 
-	s := state.FindOpen(records, c.Name, state.CurrentScope(cfg.Scope).String())
+	s := state.FindOpen(records, name, state.CurrentScope(cfg.Scope).String())
 	if s == nil || !collectorRunning(s) {
-		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", c.Name, c.Stream))
+		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", name, stream))
 		fmt.Fprintln(env.Stdout, fallback)
 
 		return nil
 	}
 
-	fmt.Fprintln(env.Stdout, journal.SessionFIFO(s.Key, c.Stream))
+	fmt.Fprintln(env.Stdout, journal.SessionFIFO(s.Key, stream))
 
 	return nil
 }

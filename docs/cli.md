@@ -69,7 +69,8 @@ A value of the wrong form is a usage error, exit 2, before anything is done:
 ## Options without a variable
 
 Every option has a variable, which its section and `--help` name, except these,
-each for its reason. So do positional arguments, `-h` and `--help`.
+each for its reason. So do `-h`, `--help` and the positional arguments other
+than [NAME](#variables-of-one-check).
 
 - `begin --fifo`, `begin --eval`: they change what `begin` prints, which the
   script around it must expect.
@@ -106,14 +107,20 @@ merging where they are required.
 `CHECKMUXER_RUN_NAME`, `CHECKMUXER_RUN_FINDINGS_FORMAT`,
 `CHECKMUXER_RUN_FINDINGS_FILE` and `CHECKMUXER_RUN_CODE_SCANNING` set up one
 check, so a task runner can say what each task's check is called and how its
-findings are read without another command line. Set them per task: for a whole
+findings are read without another command line. `begin`, `tee`, `fifo` and
+`end` read the name too: with `CHECKMUXER_RUN_NAME` set, their NAME may be left
+out, as in `checkmuxer begin --fifo` and `checkmuxer end "$?"`, and without
+either it is a usage error. One argument to `end` is the exit code, and one to
+`fifo` the stream. Set them per task: for a whole
 job, the name would give every check one name, and the format would fail every
 check whose output isn't a document.
 
 So that a nested `run` doesn't take them for its own, `run` removes all four
 from its command's environment, reporting or not, and
 [`begin --fifo --eval`](#begin) prints an `unset` of those that are set.
-Without `--eval`, commands between `begin` and `end` inherit them.
+Without `--eval`, commands between `begin` and `end` inherit them. After
+`--eval`, the script has to give NAME to `tee` and `fifo`, or set the variable
+again; the trap that `--eval` prints names the check itself.
 
 Unlike the other variables of reporting, a bad
 `CHECKMUXER_RUN_FINDINGS_FORMAT` or `CHECKMUXER_RUN_CODE_SCANNING` is a usage
@@ -178,7 +185,7 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 ## begin
 
 ```console
-checkmuxer begin [--state-dir DIR] [--fifo [--eval] [--job-log auto|live|at-end]] NAME
+checkmuxer begin [--state-dir DIR] [--fifo [--eval] [--job-log auto|live|at-end]] [NAME]
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
@@ -201,7 +208,7 @@ every command run between them. Their output reaches the check run through
 ## end
 
 ```console
-checkmuxer end [--state-dir DIR] NAME EXIT_CODE
+checkmuxer end [--state-dir DIR] [NAME] EXIT_CODE
 ```
 
 Completes the check run NAME, which [`begin`](#begin) opened, with the
@@ -214,7 +221,7 @@ The check run completes once every `begin NAME` has its `end`. `end` prints
 ## tee
 
 ```console
-checkmuxer tee [--state-dir DIR] NAME
+checkmuxer tee [--state-dir DIR] [NAME]
 ```
 
 Copies its stdin to the job log and to the log of the open check run NAME,
@@ -226,7 +233,7 @@ keeps the exact order of their output.
 ## fifo
 
 ```console
-checkmuxer fifo [--state-dir DIR] NAME stdout|stderr
+checkmuxer fifo [--state-dir DIR] [NAME] stdout|stderr
 ```
 
 Prints the path of the FIFO for stdout or stderr of the check run NAME, which
@@ -969,7 +976,8 @@ the `github app` commands:
   `auto` by default. `live` is for the option alone: a tool that waits for a
   command's output to close would then hang, so as a variable it is warned of
   and left out.
-- **`CHECKMUXER_RUN_NAME`**: `run`'s `--name`, as
+- **`CHECKMUXER_RUN_NAME`**: `run`'s `--name`, and the NAME of `begin`, `tee`,
+  `fifo` and `end`, as
   [the variables of one check](#variables-of-one-check) say.
 - **`CHECKMUXER_RUN_FINDINGS_FORMAT`**: `run`'s `--findings-format`, `sarif`
   or `gitlab`.

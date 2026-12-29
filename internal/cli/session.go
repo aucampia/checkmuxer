@@ -28,22 +28,21 @@ type BeginCmd struct {
 	FIFO   bool   `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
 	Eval   bool   `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
 	JobLog string `cmenv:"CHECKMUXER_JOB_LOG" envenum:"auto,at-end" lenient:"" default:"auto"                                                                                                  enum:"auto,live,at-end"      help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end. auto, the default, is at-end under mise, which waits on a command's output, and live elsewhere." name:"job-log"`
-	Name   string `arg:""                                                                                                          help:"The check run's name."`
+	Name   string `arg:"" optional:"" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
 }
 
 // TeeCmd is `checkmuxer tee`.
 type TeeCmd struct {
 	stateFlags
 
-	Name string `arg:"" help:"The check run's name."`
+	Name string `arg:"" optional:"" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
 }
 
 // EndCmd is `checkmuxer end`.
 type EndCmd struct {
 	stateFlags
 
-	Name     string `arg:"" help:"The check run's name."`
-	ExitCode string `arg:"" help:"The exit code of the commands since begin." name:"exit-code"`
+	Args []string `arg:"" optional:""`
 }
 
 // sessionContext is what begin and end share once reporting is on.
@@ -130,6 +129,13 @@ func (c *BeginCmd) Run(env *Env) error {
 		return errors.New("begin: --eval needs --fifo")
 	}
 
+	name, err := env.checkRunName("begin", c.Name)
+	if err != nil {
+		return err
+	}
+
+	c.Name = name
+
 	if c.Eval {
 		printUnset(env)
 	}
@@ -145,7 +151,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	var joined *state.Session
 
-	err := sc.locked(func(records []state.Record) error {
+	err = sc.locked(func(records []state.Record) error {
 		if s := state.FindOpen(records, c.Name, sc.scope); s != nil && !scopeStale(s.Scope) {
 			joined = s
 
@@ -226,6 +232,13 @@ func scopeStale(scope string) bool {
 func (c *TeeCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
+	name, err := env.checkRunName("tee", c.Name)
+	if err != nil {
+		return err
+	}
+
+	c.Name = name
+
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
 		c.copyThrough(env, log)
@@ -270,15 +283,20 @@ func (c *TeeCmd) copyThrough(env *Env, log logger) {
 func (c *EndCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
-	exitCode, parsed := parseExitCode(c.ExitCode)
+	name, code, err := env.nameAndLast("end", "the exit code", c.Args)
+	if err != nil {
+		return err
+	}
 
-	sc, ok := newSessionContext(env, c.Name)
+	exitCode, parsed := parseExitCode(code)
+
+	sc, ok := newSessionContext(env, name)
 	if !ok {
 		return nil
 	}
 
 	if !parsed {
-		sc.warnf("exit code %q isn't a number, so it counts as a failure", c.ExitCode)
+		sc.warnf("exit code %q isn't a number, so it counts as a failure", code)
 	}
 
 	var (
@@ -286,14 +304,14 @@ func (c *EndCmd) Run(env *Env) error {
 		last    bool
 	)
 
-	err := sc.locked(func(records []state.Record) error {
-		session = state.FindOpen(records, c.Name, sc.scope)
+	err = sc.locked(func(records []state.Record) error {
+		session = state.FindOpen(records, name, sc.scope)
 		if session == nil {
-			if other := state.FindOpenElsewhere(records, c.Name, sc.scope); other != nil {
+			if other := state.FindOpenElsewhere(records, name, sc.scope); other != nil {
 				sc.warnf("no open check run from begin in this session, but there is one in another; " +
 					"set CHECKMUXER_SCOPE to the same value for begin and end if a tool runs them in different sessions")
 			} else {
-				sc.log.notice(c.Name + ": no open check run from begin, so there is nothing to end")
+				sc.log.notice(name + ": no open check run from begin, so there is nothing to end")
 			}
 
 			return nil
@@ -315,7 +333,7 @@ func (c *EndCmd) Run(env *Env) error {
 	})
 	if err != nil {
 		sc.warnf("not reported: %v", err)
-		sc.flushUnreported(env, c.Name, session)
+		sc.flushUnreported(env, name, session)
 
 		return nil
 	}

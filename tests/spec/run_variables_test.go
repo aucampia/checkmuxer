@@ -171,3 +171,107 @@ func TestTheFakesCommandGetsNoVariablesOfOneCheck(t *testing.T) {
 
 	wantLacks(t, "environment", string(got), "CHECKMUXER_RUN_")
 }
+
+func TestNameMayBeLeftToTheVariable(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "docs")
+
+	res := spec.Shell(t, spec.Options{Env: env}, `set -e
+		checkmuxer begin --fifo
+		echo piped | checkmuxer tee
+		echo redirected >>"$(checkmuxer fifo stdout)"
+		checkmuxer end 0`)
+	wantExit(t, res, 0)
+
+	run := onlyCheckRun(t, fake)
+	if run.Name != "docs" || run.Conclusion != "success" ||
+		!strings.Contains(run.Output.Text, "piped") || !strings.Contains(run.Output.Text, "redirected") {
+		t.Errorf("check run = %+v", run)
+	}
+}
+
+func TestANameGivenWinsOverTheVariable(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "other")
+
+	wantExit(t, spec.Shell(t, spec.Options{Env: env}, `set -e; checkmuxer begin docs; checkmuxer end docs 0`), 0)
+
+	if run := onlyCheckRun(t, fake); run.Name != "docs" || run.Status != "completed" {
+		t.Errorf("check run = %+v", run)
+	}
+}
+
+func TestBeginEvalEndsTheCheckTheVariableNamed(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "docs")
+
+	wantExit(t, spec.Shell(t, spec.Options{Env: env}, `eval "$(checkmuxer begin --fifo --eval)"; echo built`), 0)
+
+	if run := onlyCheckRun(t, fake); run.Name != "docs" || run.Status != "completed" || !strings.Contains(run.Output.Text, "built") {
+		t.Errorf("check run = %+v", run)
+	}
+}
+
+func TestACheckCommandWithoutANameIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"begin"},
+		{"tee"},
+		{"fifo", "stdout"},
+		{"end", "0"},
+		// One argument to end is the exit code, and to fifo the stream.
+		{"end", "docs"},
+		{"fifo", "docs"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+
+			res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, args...)
+			wantExit(t, res, 2)
+			wantContains(t, "stderr", res.Stderr, "CHECKMUXER_RUN_NAME")
+		})
+	}
+}
+
+func TestEndAndFifoRefuseTheWrongNumberOfArguments(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"end"},
+		{"end", "docs", "0", "extra"},
+		{"fifo"},
+		{"fifo", "docs", "stdin"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+
+			env := spec.LocalEnv(t).With("CHECKMUXER_RUN_NAME", "docs")
+			wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, args...), 2)
+		})
+	}
+}
+
+func TestHelpShowsNameAsOptional(t *testing.T) {
+	t.Parallel()
+
+	for command, usage := range map[string]string{
+		"begin": "checkmuxer begin [<name>]",
+		"tee":   "checkmuxer tee [<name>]",
+		"fifo":  "checkmuxer fifo [<name>] <stream>",
+		"end":   "checkmuxer end [<name>] <exit-code>",
+	} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+
+			res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, command, "--help")
+			wantContains(t, "stdout", res.Stdout, usage)
+		})
+	}
+}
