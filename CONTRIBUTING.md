@@ -132,6 +132,10 @@ published release's tag and assets can't be changed; its notes can.
 - **Choosing the version**: end the description of a PR merged to `main` with a
   `Release-As: X.Y.Z` footer, and the release PR takes that version.
 
+- **A new major version**, from `2.0.0` on: Go needs the module path in
+  `go.mod` and the imports to end in `/v2`, and so on, changed before the
+  release PR is merged.
+
 - **A failed build**: the release stays a draft, which only those with write
   access see. Re-run the `publish` job, which completes it:
 
