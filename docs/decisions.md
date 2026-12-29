@@ -290,7 +290,7 @@ GitHub releases, with no `CHANGELOG.md`.
 
 **Publish last**: a release is a draft until its assets are uploaded and
 attested, since a published one can't be changed. A failed build leaves the
-draft for a re-run of the failed jobs to complete. `publish` runs also when
+draft for a re-run of `publish` to complete. `publish` runs also when
 `release-please` failed after making the release, which a re-run of it wouldn't
 make again.
 
