@@ -149,6 +149,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	sc, ok := newSessionContext(env, c.Name)
 	if !ok {
+		recordUnreported(env, c.Name)
 		c.unsetRunVariables(env)
 		return nil
 	}
@@ -200,6 +201,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	if err != nil {
 		sc.warnf("not reported: %v", err)
+		recordUnreported(env, c.Name)
 		c.printEval(env, sc, nil)
 
 		return nil
@@ -244,6 +246,24 @@ func (c *BeginCmd) Run(env *Env) error {
 	}
 
 	return nil
+}
+
+// recordUnreported records that the begin of name couldn't report, when
+// reporting is on.
+func recordUnreported(env *Env, name string) {
+	cfg, _ := config.Load(env.Lookup)
+	if env.stateDir != "" {
+		cfg.StateDirOverride = env.stateDir
+	}
+
+	if !cfg.ReportingEnabled() {
+		return
+	}
+
+	rec := state.Record{Event: state.EventUnreported, Key: state.NewKey(), Name: name, Scope: state.CurrentScope(cfg.Scope).String()}
+	if err := (state.Journal{Dir: cfg.JobDir()}).Append(rec); err != nil {
+		newLogger(env, cfg).warning(fmt.Sprintf("%s: could not write to the journal: %v", name, err))
+	}
 }
 
 // refuseSecond refuses a begin --eval in a shell that has a check open: its

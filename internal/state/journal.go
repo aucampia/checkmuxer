@@ -32,6 +32,9 @@ const (
 	// EventCollectorStopped is appended by the collector once it has read
 	// everything, or by begin when it couldn't start one.
 	EventCollectorStopped = "collector_stopped"
+	// EventUnreported records a begin that couldn't report, so that findings
+	// makes no check run of its own in its place.
+	EventUnreported = "unreported"
 	// EventFinalized records that `finalize` wrote the step summary.
 	EventFinalized = "finalized"
 )

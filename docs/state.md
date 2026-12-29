@@ -13,8 +13,9 @@ state directory. The design rests on four rules:
   and `end` do nothing, `tee` copies stdin to stdout, `fifo` prints
   `/dev/stdout` or `/dev/stderr`, and `begin --fifo --eval` prints no more than
   an `unset` of [the variables of one check](cli.md#variables-of-one-check) that
-  are set. Two terminals running the same tasks then share nothing, so they
-  can't get in each other's way.
+  are set, and `findings` lists the findings and exits by them. Two terminals
+  running the same tasks then share nothing, so they can't get in each other's
+  way.
 - **One journal, appended to**: everything that happens is a record in
   `journal.jsonl`, written with one `write()` on a file opened with
   `O_APPEND`, so parallel writers never interleave. State is what replaying
@@ -26,7 +27,8 @@ state directory. The design rests on four rules:
 - **Never fail the job**: a state or API problem is logged in the job log,
   and the command carries on unreported. The exit code is the wrapped
   command's, or 0 for `begin`, `tee` and `end`, except that a refused
-  `begin --eval` exits 1.
+  `begin --eval` exits 1. `findings` exits by the findings it read, also when
+  it can't report them.
 
 ## Where state lives
 
@@ -65,6 +67,15 @@ appends `created` (`key`, `check_run_id`), runs the command, completes the
 check run and appends `completed` (`key`, `conclusion`, `exit_code`). All of
 this is keyed by its own random key and needs no lock. Two runs with the
 same name at once get a check run each.
+
+**`findings NAME`**, with no open session for NAME: under the lock, it looks
+for one in another scope, and for a begin of NAME that couldn't report: an
+`unreported` record, or a session with `create_failed`. With either it makes no
+check run. Else it appends the records of a check run of its own, which are
+`run`'s: `start`, `created` and `completed`, without `exit_code`.
+
+A `begin` that can't report, as when it can't get a token or take the lock,
+appends `unreported` (`key`, `name`, `scope`), which only `findings` reads.
 
 **`begin NAME`**: sessions are found by name and scope (see below). Under the
 lock, `begin` looks for an open session with the same name and scope. If

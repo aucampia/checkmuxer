@@ -321,6 +321,35 @@ recipe fails at that command, and [`end`](#end) gets its exit code. In a pipe
 without `pipefail`, its exit code is the pipe's; a tool that fails before it
 writes its document still fails the check, as the document is empty.
 
+When NAME isn't open, `findings` makes a check run of its own, NAME, and
+completes it at once: `failure` with any finding or a document that can't be
+read, else `success`. Its summary, text, annotations and upload are those of
+`run`, without an exit code or output. It prints
+[the result line](output.md#the-result-line), and
+[`finalize`](#finalize)'s step summary lists it. Two such calls with one name
+make two check runs, as two `run`s do, and GitHub goes by the latest; several
+documents as one check need [`begin`](#begin) and `end` around them. After
+`end`, NAME is no longer open. There is no `begin` to compare a `--file` with,
+so a report left from an earlier run is taken as it is. In a command that `run`
+wraps, `run`'s check isn't one that is open, so `findings` makes another there;
+`run --findings-format` is how to give that check its findings.
+
+So a `findings` without its `begin`, or with NAME misspelt, makes a check run of
+its own. Where NAME is a required check, a `begin` that was left out so lets it
+pass on the findings alone, and a `findings` after `end` replaces that check's
+result.
+
+It makes no check run, warning and listing the findings on stderr instead, when
+one of its own could pass under the name of a check that hasn't:
+
+- NAME is open in another scope, as when a tool puts the commands in sessions of
+  their own; the warning names `CHECKMUXER_SCOPE`, as [`end`](#end)'s does.
+- A `begin` of NAME in this job couldn't report, as when the app's token
+  couldn't be had.
+
+Where the findings can't reach the check run, as when it couldn't be created, it
+says so, lists them on stderr, and exits by them all the same.
+
 Without reporting, as outside Actions, it keeps no state and reports nothing: it
 lists the findings on stderr, and prints a document that can't be read to stdout
 when it came from stdin.

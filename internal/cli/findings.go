@@ -1,14 +1,18 @@
 package cli
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
 
 	"github.com/alecthomas/kong"
 
+	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/findings"
+	"github.com/aucampia/checkmuxer/internal/state"
 )
 
 // FindingsCmd is `checkmuxer findings`.
@@ -50,10 +54,129 @@ func (c *FindingsCmd) Run(env *Env) error {
 		return usageError("findings: stdin is a terminal: pipe the document in, or name it with --file")
 	}
 
+	sc, ok := newSessionContext(env, name)
+	if !ok {
+		d := c.read(env, time.Time{})
+		d.printUnreported(env, name)
+
+		return d.exit()
+	}
+
+	return c.report(env, sc)
+}
+
+// report reads the document and reports it.
+func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
 	d := c.read(env, time.Time{})
-	d.printUnreported(env, name)
+
+	var open, elsewhere, failed bool
+
+	err := sc.locked(func(records []state.Record) error {
+		open = state.FindOpen(records, sc.name, sc.scope) != nil
+		elsewhere = state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
+		failed = state.BeginFailed(records, sc.name)
+
+		return nil
+	})
+
+	switch {
+	case err != nil:
+		sc.warnf("not reported: %v", err)
+	case open:
+	case elsewhere:
+		sc.warnf("no open check run from begin in this session, but there is one in another, so no check run is made; " +
+			"set CHECKMUXER_SCOPE to the same value for begin and findings if a tool runs them in different sessions")
+	case failed:
+		sc.warnf("a begin of it couldn't report, so no check run is made")
+	default:
+		c.reportAlone(env, sc, d)
+
+		return d.exit()
+	}
+
+	d.print(env, sc.name)
 
 	return d.exit()
+}
+
+// reportAlone makes a check run of the document's own, and completes it at
+// once. Where it can't, it lists the findings on stderr.
+func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
+	ctx := context.Background()
+	key := state.NewKey()
+	started := time.Now().UTC()
+
+	if err := sc.journal.Append(state.Record{Key: key, Event: state.EventStart, Name: sc.name}); err != nil {
+		sc.warnf("could not write to the journal, so it isn't reported: %v", err)
+		d.print(env, sc.name)
+
+		return
+	}
+
+	appendRecord := func(rec state.Record) {
+		rec.Key = key
+		if err := sc.journal.Append(rec); err != nil {
+			sc.warnf("could not write to the journal: %v", err)
+		}
+	}
+
+	id, err := sc.reporter.Create(ctx, checks.Start{Name: sc.name, StartedAt: started, DetailsURL: sc.cfg.DetailsURL()})
+	if err != nil {
+		sc.warnf("could not create the check run, so it isn't reported: %v", err)
+		d.print(env, sc.name)
+
+		return
+	}
+
+	appendRecord(state.Record{Event: state.EventCreated, CheckRunID: id})
+
+	conclusion, detail := checks.Success, ""
+	if d.failed() {
+		conclusion = checks.Failure
+	}
+
+	if d.err != nil {
+		d.print(env, sc.name)
+	} else if d.failed() {
+		detail = findingsDetail(len(d.findings))
+	}
+
+	completed := time.Now().UTC()
+	duration := completed.Sub(started)
+	completion := checks.Completion{
+		Name: sc.name, Conclusion: conclusion, CompletedAt: completed, Title: sc.name + ": " + conclusion,
+	}
+	describeOne(&completion, sc.cfg, d, "")
+
+	if c.CodeScanning && d.err == nil {
+		upload(ctx, sc.cfg, sc.log, sc.reporter, sc.name, d, started)
+	}
+
+	printResult(env, sc.name, conclusion, detail, duration)
+
+	if err := sc.reporter.Complete(ctx, id, completion); err != nil {
+		sc.warnf("could not complete the check run: %v", err)
+
+		if d.err == nil {
+			d.print(env, sc.name)
+		}
+
+		return
+	}
+
+	appendRecord(state.Record{
+		Event: state.EventCompleted, CheckRunID: id, Conclusion: conclusion,
+		DurationS: duration.Round(time.Millisecond).Seconds(),
+	})
+}
+
+// findingsDetail is a count of findings, for the result line.
+func findingsDetail(n int) string {
+	if n == 1 {
+		return "1 finding"
+	}
+
+	return fmt.Sprintf("%d findings", n)
 }
 
 // read reads the document, from --file or stdin. A file older than since

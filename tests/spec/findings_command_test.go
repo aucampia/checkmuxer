@@ -121,3 +121,162 @@ func TestFindingsUsageErrorsReadNothing(t *testing.T) {
 		})
 	}
 }
+
+func TestFindingsOutsideACheckMakeOneOfTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake))
+	env = env.With("GITHUB_STEP_SUMMARY", filepath.Join(dir, "summary"))
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir, Stdin: oneFinding()},
+		"findings", "--format", "sarif", "--code-scanning", "lint")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "failure (1 finding)")
+	wantLacks(t, "stderr", res.Stderr, "src/a.go:3")
+
+	run := onlyCheckRun(t, fake)
+	if run.Name != "lint" || run.Status != "completed" || run.Conclusion != "failure" ||
+		run.Output.Summary != "1 finding: 1 failure." || len(run.Annotations) != 1 {
+		t.Errorf("check run = %+v", run)
+	}
+
+	wantContains(t, "text", run.Output.Text, "src/a.go:3")
+	wantLacks(t, "text", run.Output.Text, "The tail")
+
+	if ups := fake.SARIFUploads(); len(ups) != 1 || !strings.Contains(string(ups[0].SARIF), `"lint/"`) {
+		t.Errorf("uploads = %+v, want one under the check's name", ups)
+	}
+
+	// Another of the same name is another check run.
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir, Stdin: sarif()}, findingsArgs()...), 0)
+
+	if runs := fake.CheckRuns(); len(runs) != 2 || runs[1].Conclusion != "success" || runs[1].Output.Summary != "No findings." {
+		t.Errorf("check runs = %+v", runs)
+	}
+
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, "finalize"), 0)
+
+	summary, err := os.ReadFile(filepath.Join(dir, "summary"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n := strings.Count(string(summary), "[lint]("); n != 2 {
+		t.Errorf("summary = %s, want both check runs listed", summary)
+	}
+}
+
+func TestFindingsOfAnUnreadableDocumentFailACheckOfTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env, Stdin: "boom\n"}, findingsArgs()...)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "stdin isn't sarif")
+	wantLacks(t, "stdout", res.Stdout, "boom")
+
+	run := onlyCheckRun(t, fake)
+	if run.Conclusion != "failure" || !strings.HasPrefix(run.Output.Summary, "Stdin isn't sarif") {
+		t.Errorf("check run = %+v", run)
+	}
+
+	wantContains(t, "text", run.Output.Text, "boom")
+}
+
+func TestFindingsInACommandThatRunWrapsMakeAnotherCheckRun(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--name", "lint", "--",
+		"sh", "-c", `echo '[]' | checkmuxer findings --format gitlab lint`)
+	wantExit(t, res, 0)
+
+	if runs := fake.CheckRuns(); len(runs) != 2 {
+		t.Errorf("check runs = %+v, want two", runs)
+	}
+}
+
+func TestFindingsMakeNoCheckRunWhileTheNameIsOpenInAnotherScope(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env.With("CHECKMUXER_SCOPE", "one")}, "begin", "lint"), 0)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env.With("CHECKMUXER_SCOPE", "two"), Stdin: oneFinding()}, findingsArgs()...)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "CHECKMUXER_SCOPE", "src/a.go:3")
+
+	if run := onlyCheckRun(t, fake); run.Status != "in_progress" {
+		t.Errorf("check run = %+v, want only the open one", run)
+	}
+}
+
+func TestFindingsMakeNoCheckRunAfterABeginThatCouldntReport(t *testing.T) {
+	t.Parallel()
+
+	// What makes the begin, and it alone, unable to report.
+	for name, begin := range map[string][]string{
+		"without a credential": {"GITHUB_TOKEN", "", "CHECKMUXER_APP_CLIENT_ID", "Iv1", "CHECKMUXER_APP_PRIVATE_KEY", "not a key"},
+		"without a check run":  nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			if begin == nil {
+				refuse := refuseCheckRuns(nil)
+				refuse.Times = 1
+				fake.Fail(refuse)
+			}
+
+			// Each call here is a session of its own.
+			env := spec.ActionsEnv(t, fake).With("CHECKMUXER_SCOPE", "job")
+			wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env.With(begin...)}, "begin", "lint"), 0)
+			wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env.With(begin...)}, "end", "lint", "0"), 0)
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env, Stdin: oneFinding()}, findingsArgs()...)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "couldn't report", "src/a.go:3")
+
+			if runs := fake.CheckRuns(); len(runs) != 0 {
+				t.Errorf("check runs = %+v, want none", runs)
+			}
+		})
+	}
+}
+
+func TestFindingsExitByThemWhenTheCheckRunCantBeCreated(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		doc  string
+		exit int
+	}{"with findings": {oneFinding(), 1}, "without": {sarif(), 0}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			fake.Fail(refuseCheckRuns(nil))
+
+			res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: tt.doc}, findingsArgs()...)
+			wantExit(t, res, tt.exit)
+			wantContains(t, "stderr", res.Stderr, "could not create the check run", "lint: ")
+		})
+	}
+}
+
+func TestFindingsAloneCutTheListOfLongFindingsToFitGitHub(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: longFindings()}, findingsArgs()...), 1)
+
+	wantContains(t, "text", onlyCheckRun(t, fake).Output.Text, "- and 36 more")
+}

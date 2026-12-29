@@ -153,6 +153,13 @@ func FindOpenElsewhere(records []Record, name, scope string) *Session {
 	return nil
 }
 
+// BeginFailed says a begin of the name, in any scope, couldn't report: it
+// couldn't set reporting up, or create the check run.
+func BeginFailed(records []Record, name string) bool {
+	return slices.ContainsFunc(records, func(r Record) bool { return r.Event == EventUnreported && r.Name == name }) ||
+		slices.ContainsFunc(Sessions(records), func(s *Session) bool { return s.CreateFailed && s.Name == name })
+}
+
 // SessionDir is the directory for a session's files.
 func (j Journal) SessionDir(key string) string {
 	return filepath.Join(j.Dir, sessionsDir, key)
