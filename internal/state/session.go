@@ -157,11 +157,11 @@ func FindOpenElsewhere(records []Record, name, scope string) *Session {
 	return nil
 }
 
-// OpenedSince says a session of the name, in any scope, was opened at or
-// after t.
-func OpenedSince(records []Record, name string, t time.Time) bool {
+// EndedSince says a session of the name, in any scope, is no longer open and
+// either was opened at or after t or isn't completed yet.
+func EndedSince(records []Record, name string, t time.Time) bool {
 	return slices.ContainsFunc(Sessions(records), func(s *Session) bool {
-		return s.Name == name && !s.Opened.Before(t)
+		return s.Name == name && !s.Open() && (!s.Completed || !s.Opened.Before(t))
 	})
 }
 

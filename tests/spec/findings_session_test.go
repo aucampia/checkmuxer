@@ -523,3 +523,18 @@ func TestFindingsThatRunPastAWholeCheckMakeNoCheckRun(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestFindingsWhileEndStillCompletesMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	// Without its record, the check run looks as if end were still completing it.
+	res, fake := inCheck(t, `checkmuxer begin lint
+		checkmuxer end lint 1
+		sed -i.bak '/"completed"/d' "$CHECKMUXER_STATE_DIR"/*/journal.jsonl
+		checkmuxer findings --format sarif --file none.sarif lint`)
+	wantContains(t, "stderr", res.Stderr, "the check ended before")
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
+		t.Errorf("check run = %+v", run)
+	}
+}

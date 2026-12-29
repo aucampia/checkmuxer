@@ -108,8 +108,8 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 			key, open = s.Key, true
 		}
 
-		// One begun and ended while the document was read.
-		ended = !open && state.OpenedSince(records, sc.name, started)
+		// One that ended while the document was read, or is still ending.
+		ended = !open && state.EndedSince(records, sc.name, started)
 
 		elsewhere = elsewhere || state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
 		failed = state.BeginFailed(records, sc.name)
