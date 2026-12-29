@@ -113,7 +113,8 @@ var sweepDirs = []string{"data", "downloads", "home", "given"}
 // them.
 //
 // Of a command's worlds that make the same faults and have the same Unseen,
-// Selected and Exit, only the first in cases has its faults made. The runs
+// Selected and Exit, only the first in cases has its faults made, or, under
+// -run, the first of those it left in. The runs
 // without a fault, in the subtest fault-free, all finish before those of the
 // subtest faults start; -run 'TestName//CASE/FAULT' runs one fault.
 //
@@ -190,7 +191,7 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 				t.Parallel()
 
 				if swept[i] != r {
-					t.Logf("makes the faults of %q, which is swept", swept[i].c.Name)
+					t.Logf("not swept: makes the same faults as %q, which is", swept[i].c.Name)
 
 					return
 				}
