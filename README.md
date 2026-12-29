@@ -30,7 +30,7 @@ what each way needs.
 Try it against a fake GitHub API, with no GitHub involved:
 
 ```console
-checkmuxer github fake run -- task validate
+checkmuxer github fake run -- checkmuxer run -- echo hello
 ```
 
 [`docs/reporting.md`](https://github.com/aucampia/checkmuxer/blob/main/docs/reporting.md#workflow)

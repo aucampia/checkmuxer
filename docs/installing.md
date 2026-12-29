@@ -30,9 +30,9 @@ mise exec github:aucampia/checkmuxer@X.Y.Z -- checkmuxer --version
 ```
 
 Without a version, or with `@latest`, mise by default passes over a release
-less than 24 hours old, as its
+less than 24 hours old, and fails when every release is that new, as its
 [`minimum_release_age`](https://mise.jdx.dev/configuration/settings.html#minimum_release_age)
-setting says. Name the version to get a newer one.
+setting says. Name the version to get it sooner.
 
 ## Go
 
@@ -73,8 +73,8 @@ checkmuxer's exit code.
 ## Download
 
 With the [GitHub CLI](https://cli.github.com/), download the archive for your
-platform from the latest release, here Linux on amd64, and check its
-attestation, which shows that this repository's workflow built it:
+platform from the latest release, here Linux on amd64, into an empty directory,
+and check its attestation, which shows that this repository's workflow built it:
 
 ```sh
 gh release download -R aucampia/checkmuxer -p '*_linux_amd64.tar.gz'
@@ -83,6 +83,7 @@ tar -xzf checkmuxer_*_linux_amd64.tar.gz checkmuxer
 ```
 
 The other platforms are `linux_arm64`, `darwin_amd64` and `darwin_arm64`. To
-get another release than the latest, name its tag:
-`gh release download vX.Y.Z`. Then move `checkmuxer` to a directory on `PATH`.
+get another release than the latest, name its tag after `download`, as in
+`gh release download vX.Y.Z -R aucampia/checkmuxer -p '*_linux_amd64.tar.gz'`.
+Then move `checkmuxer` to a directory on `PATH`.
 Each release also has a `checksums.txt`.
