@@ -84,7 +84,7 @@ tasks:
         vars: {EXAMPLE: '{{.EXAMPLE}}', COPY: '{{.COPY}}'}
       - >-
         PATH="$({{.MISE_PATH}})" && cd {{.COPY | q}} &&
-        env -u GITHUB_ACTIONS PATH={{.EXAMPLE_PATH | q}}:{{print .COPY "/node_modules/.bin" | q}}:"${PATH}" MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} npm_config_update_notifier=false {{.COMMAND}}
+        env -u GITHUB_ACTIONS -u CHECKMUXER_RUN_NAME PATH={{.EXAMPLE_PATH | q}}:{{print .COPY "/node_modules/.bin" | q}}:"${PATH}" MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} npm_config_update_notifier=false {{.COMMAND}}
 
   run:
     desc: Run every example whose tools are installed, writing its reports to examples/EXAMPLE/reports/, and fail if any report changed

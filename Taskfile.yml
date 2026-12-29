@@ -16,6 +16,11 @@ includes:
   doc-example:
     taskfile: tasks/doc-examples.yml
 
+# Names each task's check run after the task, for checkmuxer run, begin, tee,
+# fifo and end alike.
+env:
+  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+
 vars:
   # CI sets it to true, to run validate's checks in parallel, so every
   # failing check is reported rather than only the first.
@@ -44,7 +49,7 @@ vars:
   # Under GitHub Actions each check task reports as a check run named after
   # the task, from the checkmuxer the workflow builds from this commit.
   # Elsewhere the commands run as they are. See docs/tools/go-task.md.
-  CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --name {{shellQuote .TASK}} --{{end}}'
+  CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --{{end}}'
   # coverage:branch's command, which coverage runs too: a check run of its own,
   # so its name is spelled out.
   BRANCH_REPORT: >-
@@ -52,11 +57,8 @@ vars:
     {{.GO}} run ./tools/branchcover --profile {{shellQuote (print .COVERAGE_DIR "/merged.out")}}
     --plan {{shellQuote (print .COVERAGE_DIR "/plan.json")}} --config .testcoverage.yml --threshold 80
     --summary-json {{shellQuote (print .COVERAGE_DIR "/branch.json")}}
-  # For tools that write SARIF to stdout under Actions, which checkmuxer turns
-  # into annotations.
-  CM_SARIF: '{{if .GITHUB_ACTIONS}}checkmuxer run --findings-format sarif --name {{shellQuote .TASK}} --{{end}}'
-  CM_BEGIN: '{{if .GITHUB_ACTIONS}}checkmuxer begin {{shellQuote .TASK}}{{end}}'
-  CM_TEE: '{{if .GITHUB_ACTIONS}}2>&1 | checkmuxer tee {{shellQuote .TASK}}{{end}}'
+  CM_BEGIN: '{{if .GITHUB_ACTIONS}}checkmuxer begin{{end}}'
+  CM_TEE: '{{if .GITHUB_ACTIONS}}2>&1 | checkmuxer tee{{end}}'
   # Filters a list of paths down to those not marked linguist-generated in
   # .gitattributes, so the linters and formatters leave generated files be.
   NOT_GENERATED: >-
@@ -137,7 +139,10 @@ tasks:
         [ -s "$dir/spec.out" ] || echo 'mode: atomic' > "$dir/spec.out"
         { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
         {{shellQuote .BRANCHCOVER}} strip --plan "$dir/plan.json" "$dir/cover.out" "$dir/spec.out"
+      # Outside Actions no run removes the task's name, which the tests must
+      # not take for that of the commands they run.
       TEST: >-
+        unset CHECKMUXER_RUN_NAME &&
         {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
         {{.MISE_EXEC}} {{shellQuote .BRANCHCOVER}} prepare --plan {{shellQuote .PLAN}}
         --build-flag=-race --build-flag=-tags=speccover ./... &&
@@ -171,14 +176,14 @@ tasks:
   coverage:
     desc: Run the tests, then report their statement coverage, as .testcoverage.yml configures, and branch coverage, even when the tests fail
     vars:
-      # Both reports run, and either failing fails.
+      # Both reports run, and either failing fails. Their names are spelled
+      # out, as _coverage:test runs them too, under a name of its own.
       REPORT: |
         status=0
-        {{.CM}} {{.MISE_EXEC}} go-test-coverage --config=.testcoverage.yml || status=$?
+        {{if .GITHUB_ACTIONS}}checkmuxer run --name coverage --{{end}} {{.MISE_EXEC}} go-test-coverage --config=.testcoverage.yml || status=$?
         {{.BRANCH_REPORT}} || status=$?
         exit "$status"
     cmds:
-      # Passing REPORT keeps it named after this task, as the coverage check.
       - task: _coverage:test
         vars: {REPORT: '{{.REPORT}}'}
       - '{{.REPORT}}'
@@ -291,8 +296,10 @@ tasks:
 
   golangci-lint:
     desc: Lint Go code
+    env:
+      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
     cmds:
-      - '{{.CM_SARIF}} {{.GOLANGCI_LINT}} run {{if .GITHUB_ACTIONS}}--output.sarif.path=stdout --output.text.path=stderr --show-stats=false {{end}}./...'
+      - '{{.CM}} {{.GOLANGCI_LINT}} run {{if .GITHUB_ACTIONS}}--output.sarif.path=stdout --output.text.path=stderr --show-stats=false {{end}}./...'
 
   golangci-lint:fix:
     desc: Apply lint autofixes and format Go code
@@ -394,7 +401,7 @@ tasks:
       FILES: '{{.CLI_ARGS | default (.MD_FILES | catLines)}}'
     cmds:
       - '{{.CM_BEGIN}}'
-      - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}{{end}}'
+      - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{.EXIT_CODE | default 0}}{{end}}'
       - '{{.MISE_EXEC}} rumdl check {{.FILES}} {{.CM_TEE}}'
       - '{{.MISE_EXEC}} rumdl fmt --check {{.FILES}} {{.CM_TEE}}'
 
@@ -442,10 +449,12 @@ tasks:
 
   zizmor:
     desc: Audit the GitHub Actions workflows for security issues
+    env:
+      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
     cmds:
       # zizmor rejects GH_TOKEN and friends when they are set but empty, and
       # --offline never needs them.
-      - '{{.CM_SARIF}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline .github/workflows'
+      - '{{.CM}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline .github/workflows'
 
   actionlint:
     desc: Lint the GitHub Actions workflows

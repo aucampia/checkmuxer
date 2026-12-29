@@ -275,7 +275,7 @@ func (r *Run) env(user string) []string {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if name == "GH_TOKEN" || name == "GITHUB_TOKEN" || name == "GH_HOST" || name == "GH_REPO" || name == "BROWSER" ||
-			strings.HasPrefix(name, "GITHUB_") || strings.HasPrefix(name, "XDG_") || name == "DBUS_SESSION_BUS_ADDRESS" {
+			strings.HasPrefix(name, "GITHUB_") || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CHECKMUXER_RUN_") || name == "DBUS_SESSION_BUS_ADDRESS" {
 			continue
 		}
 

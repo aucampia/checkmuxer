@@ -6,8 +6,12 @@ version: '3'
 
 set: [errexit, nounset, pipefail]
 
+# Each task's check run is named after the task.
+env:
+  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+
 vars:
-  CM: checkmuxer run --name {{shellQuote .TASK}} --
+  CM: checkmuxer run --
 
 tasks:
   validate:
@@ -48,10 +52,10 @@ tasks:
   docs-tee:
     desc: Build the docs, the commands piped into checkmuxer tee
     vars:
-      TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
+      TEE: 2>&1 | checkmuxer tee
     cmds:
-      - checkmuxer begin {{shellQuote .TASK}}
-      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+      - checkmuxer begin
+      - defer: checkmuxer end {{.EXIT_CODE | default 0}}
       - uv sync --group docs {{.TEE}}
       - sphinx-build -W -b html docs build/html {{.TEE}}
   # end-snippet
@@ -61,10 +65,10 @@ tasks:
     desc: Build the docs, each command redirected into the FIFOs
     vars:
       IO: >-
-        >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
+        >>"$(checkmuxer fifo stdout)" 2>>"$(checkmuxer fifo stderr)"
     cmds:
-      - checkmuxer begin --fifo {{shellQuote .TASK}}
-      - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+      - checkmuxer begin --fifo
+      - defer: checkmuxer end {{.EXIT_CODE | default 0}}
       - uv sync --group docs {{.IO}}
       - sphinx-build -W -b html docs build/html {{.IO}}
   # end-snippet
@@ -76,7 +80,7 @@ tasks:
       - |
         bash <<'SCRIPT'
         set -Eeuo pipefail
-        eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
+        eval "$(checkmuxer begin --fifo --eval)"
         uv sync --group docs
         sphinx-build -W -b html docs build/html
         SCRIPT
