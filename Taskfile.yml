@@ -167,6 +167,11 @@ tasks:
           ln -s "$mem" "$dir/mem"
           rmdir "$dir/spec"
           ln -s mem/spec "$dir/spec"
+          findmnt /dev/shm
+          df -h /dev/shm /tmp "$PWD"
+          (max=0; while s=$(du -sk "$dir/mem/" 2>/dev/null | cut -f1) && [ -L "$dir/mem" ]; do
+            if [ "${s:-0}" -gt "$max" ]; then max=$s; echo "$max" > "$dir/peak"; fi; sleep 0.5
+          done) </dev/null >/dev/null 2>&1 &
         else
           echo '/dev/shm is unusable, so the tests use the disk' >&2
           rm -rf "$mem"
@@ -174,6 +179,7 @@ tasks:
       MEMORY_CLEANUP: |
         dir={{shellQuote .COVERAGE_DIR}}
         [ -L "$dir/mem" ] || exit 0
+        echo "peak KiB in /dev/shm: $(cat "$dir/peak")"
         rm -rf "$(readlink "$dir/mem")"
         rm "$dir/mem" "$dir/spec"
       # Go's build files, which default to TMPDIR, stay on the disk.
