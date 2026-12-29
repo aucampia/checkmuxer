@@ -697,7 +697,7 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 
 	// An app known by its client id alone gets its id from the key.
 	if err := s.wantedApp(p.app); err != nil {
-		return err
+		return deleteGenerated(err, key, p.app)
 	}
 
 	p.key, p.pollKey = key, key
@@ -723,6 +723,12 @@ func (s *appSession) wantedApp(app *ghapp.App) error {
 
 	return fmt.Errorf("%s names the app %s, whose id is %d, not CHECKMUXER_APP_ID's %s; unset the one that is wrong",
 		s.env.option("client-id"), cmp.Or(app.Slug, app.ClientID), app.ID, want)
+}
+
+// deleteGenerated adds to err, which refuses the app, that the key just
+// generated for it is to be deleted.
+func deleteGenerated(err error, key *ghapp.Key, app *ghapp.App) error {
+	return fmt.Errorf("%w; delete the key %s just generated for %s, both on GitHub and in %s", err, key.Fingerprint, app.Slug, key.Path)
 }
 
 // generateKey sends the operator to the app's private keys to generate a
@@ -1065,7 +1071,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		return err
 	}
 
-	if err := s.requireAdminOrg("--org"); err != nil {
+	if err := s.requireAdminOrg(s.env.option("org")); err != nil {
 		return err
 	}
 
@@ -1285,7 +1291,16 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 				return err
 			}
 
-			return s.wantedApp(app)
+			if err := s.wantedApp(app); err != nil {
+				// Another app's than the one asked for, so not one to
+				// finish with.
+				generated := key
+				key = nil
+
+				return deleteGenerated(err, generated, app)
+			}
+
+			return nil
 		}}
 		plan.failed = func(err error) error {
 			s.finishWithNewKey("install --org "+org, key, in)
