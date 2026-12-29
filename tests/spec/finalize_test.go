@@ -262,3 +262,84 @@ func collectorStopped(t *testing.T, env spec.Env) bool {
 
 	return slices.ContainsFunc(records, func(r state.Record) bool { return r.Event == state.EventCollectorStopped })
 }
+
+// leaveNamespacesOpen leaves a check run open without a namespace and in
+// each of linux and macos.
+func leaveNamespacesOpen(t *testing.T, env spec.Env) {
+	t.Helper()
+
+	wantExit(t, spec.Shell(t, spec.Options{Env: env}, `
+		set -e
+		checkmuxer begin lint
+		checkmuxer begin --namespace linux lint
+		checkmuxer begin --namespace macos lint
+	`), 0)
+}
+
+func wantStatuses(t *testing.T, fake *githubfake.Server, statuses map[string]string) {
+	t.Helper()
+
+	for name, status := range statuses {
+		if run := checkRunNamed(t, fake, name); run.Status != status {
+			t.Errorf("%s is %s, want %s", name, run.Status, status)
+		}
+	}
+}
+
+func TestFinalizeStaysInItsNamespace(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	env := spec.ActionsEnv(t, fake).With("GITHUB_STEP_SUMMARY", summary)
+	leaveNamespacesOpen(t, env)
+
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--namespace", "linux"), 0)
+	wantStatuses(t, fake, map[string]string{"lint": "in_progress", "linux/lint": "completed", "macos/lint": "in_progress"})
+
+	text := readFile(t, summary)
+	wantContains(t, "summary", text, "## Checks: linux\n")
+	wantContains(t, "summary", text, "[linux/lint]")
+	wantLacks(t, "summary", text, "macos")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "finalize")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, `"macos"`)
+	wantContains(t, "stderr", res.Stderr, "--all-namespaces")
+	wantLacks(t, "stderr", res.Stderr, `"linux"`)
+	wantStatuses(t, fake, map[string]string{"lint": "completed", "macos/lint": "in_progress"})
+	wantContains(t, "summary", readFile(t, summary), "## Checks\n")
+}
+
+func TestFinalizeAllNamespaces(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	env := spec.ActionsEnv(t, fake).With("GITHUB_STEP_SUMMARY", summary)
+	leaveNamespacesOpen(t, env)
+
+	// The variable is silenced.
+	env = env.With("CHECKMUXER_NAMESPACE", "linux")
+
+	for range 2 {
+		wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--all-namespaces"), 0)
+	}
+
+	wantStatuses(t, fake, map[string]string{"lint": "completed", "linux/lint": "completed", "macos/lint": "completed"})
+
+	var headings []string
+	for line := range strings.Lines(readFile(t, summary)) {
+		if strings.HasPrefix(line, "## ") {
+			headings = append(headings, strings.TrimSpace(line))
+		}
+	}
+
+	want := []string{"## Checks", "## Checks: linux", "## Checks: macos"}
+	if !slices.Equal(headings, want) {
+		t.Errorf("headings = %q, want %q", headings, want)
+	}
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--all-namespaces", "--namespace", "linux")
+	wantExit(t, res, 2)
+}

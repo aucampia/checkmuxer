@@ -5,30 +5,76 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/alecthomas/kong"
 
 	"github.com/aucampia/checkmuxer/internal/capture"
 	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/runner"
 	"github.com/aucampia/checkmuxer/internal/state"
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 // FinalizeCmd is `checkmuxer finalize`.
 type FinalizeCmd struct {
-	stateFlags
+	jobFlags
+
+	AllNamespaces bool `help:"Finalize the checks of every namespace of the job too." name:"all-namespaces"`
+}
+
+// Validate implements kong's validation hook. --all-namespaces silences the
+// variable, so a job that sets it can still finalize all.
+func (c *FinalizeCmd) Validate(kctx *kong.Context) error {
+	if c.AllNamespaces && c.Namespace.Given {
+		if !fromVariable(kctx, "namespace") {
+			return errors.New("--namespace and --all-namespaces can't be used together")
+		}
+
+		c.Namespace = values.Namespace{}
+	}
+
+	return nil
 }
 
 // Run implements the command.
 func (c *FinalizeCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
-	sc, ok := newSessionContext(env, "finalize")
+	sc, ok := newJobContext(env, "finalize")
 	if !ok {
 		return nil
 	}
 
+	sc.finalize(env)
+
+	switch {
+	case c.AllNamespaces:
+		names, err := namespaces(sc.cfg)
+		if err != nil {
+			sc.warnf("could not list the namespaces: %v", err)
+		}
+
+		for _, namespace := range names {
+			of := *sc
+			of.cfg.Namespace = namespace
+			of.label = sc.label + " in namespace " + strconv.Quote(namespace)
+			of.journal = journalOf(sc.cfg, namespace)
+			of.finalize(env)
+		}
+	case sc.cfg.Namespace == "":
+		sc.warnUnfinalized()
+	}
+
+	return nil
+}
+
+// finalize cancels the check runs the journal has open and writes their step
+// summary.
+func (sc *sessionContext) finalize(env *Env) {
 	finalize := func(records []state.Record) error {
 		for _, s := range state.Sessions(records) {
 			if !s.Completed && s.CollectorPID != 0 {
@@ -65,8 +111,31 @@ func (c *FinalizeCmd) Run(env *Env) error {
 	if err != nil {
 		sc.warnf("%v", err)
 	}
+}
 
-	return nil
+// warnUnfinalized warns of each namespace with a check run open that no
+// finalize has reached.
+func (sc *sessionContext) warnUnfinalized() {
+	names, err := namespaces(sc.cfg)
+	if err != nil {
+		sc.warnf("could not list the namespaces: %v", err)
+	}
+
+	var open []string
+
+	for _, namespace := range names {
+		records := sc.readOf(namespace)
+		if !state.Finalized(records) && slices.ContainsFunc(state.CheckRuns(records), func(cr *state.CheckRun) bool {
+			return cr.CheckRunID != 0 && !cr.Completed
+		}) {
+			open = append(open, strconv.Quote(namespace))
+		}
+	}
+
+	if len(open) > 0 {
+		sc.warnf("check runs are left open in the namespaces %s; run finalize --all-namespaces, or finalize in each",
+			strings.Join(open, ", "))
+	}
 }
 
 // cancel completes a check run the job left open as cancelled, with the
@@ -118,7 +187,12 @@ func (sc *sessionContext) writeSummary(runs []*state.CheckRun) {
 
 	var b strings.Builder
 
-	b.WriteString("## Checks\n\n")
+	heading := "## Checks"
+	if sc.cfg.Namespace != "" {
+		heading += ": " + sc.cfg.Namespace
+	}
+
+	b.WriteString(heading + "\n\n")
 
 	for _, cr := range runs {
 		b.WriteString(sc.summaryLine(cr) + "\n")

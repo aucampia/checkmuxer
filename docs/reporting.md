@@ -35,6 +35,10 @@ The environment it reads:
   [`--state-dir`](cli.md#the-state-directory) wins over it.
 - `CHECKMUXER_SCOPE`: replaces the session id that `begin`, `tee`, `fifo`,
   `findings` and `end` use to find each other.
+- `CHECKMUXER_NAMESPACE`: the [namespace](cli.md#the-namespace) every check
+  is named in, none by default.
+- `CHECKMUXER_NAMESPACE_SEPARATOR`: what goes between the namespace and a
+  check's name, `/` by default.
 - `CHECKMUXER_DRY_RUN`: when true, logs each API call instead of making it.
 - `NO_COLOR`, `FORCE_COLOR`: see [Colour](output.md#colour).
 
@@ -110,6 +114,38 @@ checkmuxer reports with `GITHUB_TOKEN`. This repository's own
 checkmuxer can also mint the token itself from `CHECKMUXER_APP_CLIENT_ID` and
 `CHECKMUXER_APP_PRIVATE_KEY`, for a job with no other step to do it, such as
 one in a container; every tool in that step can then read the key.
+
+### Matrix jobs and several jobs
+
+GitHub keeps only the check run created last with a name, so matrix legs, or
+jobs, that run the same checks replace each other's: a failed `lint` is lost to
+a later one that passed. Give each a [namespace](cli.md#the-namespace) of its
+own, on the job, so every check in it is named apart:
+
+```yaml
+jobs:
+  validate:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CHECKMUXER_NAMESPACE: ${{ matrix.os }}
+```
+
+The checks are then `ubuntu-latest/lint` and `macos-latest/lint`, the names
+branch protection requires. checkmuxer never picks a namespace itself. A name
+over 1,024 bytes is warned of: GitHub keeps only that much, so a required check
+of the full name never matches.
+
+The namespace is part of the code-scanning category too, followed by `/` in
+the id a tool sets itself, whatever the separator. Adding or changing one
+leaves each alert open under the old category, even once it is fixed, until
+that configuration is deleted on the alert's page, or its analyses through the
+API.
+
+A namespace that can't be kept in the state directory, as one too long for a
+file name, never fails the job: the check isn't reported, and the command runs.
 
 ## Trying it without GitHub
 

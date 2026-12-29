@@ -625,3 +625,20 @@ func TestFindingsReadWhileAnEndHasNoTokenAreListed(t *testing.T) {
 		wait $!`)
 	wantContains(t, "stderr", res.Stderr, "no check run is made", "src/a.go:3")
 }
+
+func TestFindingsAreReportedByTheOpenCheckOfTheirNamespace(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake).With("CHECKMUXER_NAMESPACE", "linux"))
+
+	res := spec.Shell(t, spec.Options{Env: env, Dir: dir, Stdin: sarif()}, `
+		checkmuxer begin lint
+		checkmuxer findings --format sarif --code-scanning lint
+		checkmuxer end lint 0
+	`)
+	wantExit(t, res, 0)
+
+	wantCheckRuns(t, fake, "linux/lint")
+	wantCategories(t, fake, "linux/lint/")
+}

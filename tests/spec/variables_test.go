@@ -502,3 +502,95 @@ func TestInstalledNamesTheVariableThatChoseAnOrganization(t *testing.T) {
 	wantExit(t, res, 2)
 	wantContains(t, "stderr", res.Stderr, "CHECKMUXER_APP_ORG")
 }
+
+func TestABadNamespaceOptionIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"run", "--namespace", "a\nb", "--", "true"},
+		{"run", "--namespace-separator", "a\tb", "--", "true"},
+		{"finalize", "--namespace=a\rb"},
+	} {
+		fake := spec.Fake(t)
+		res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, args...)
+		wantExit(t, res, 2)
+		wantContains(t, "stderr", res.Stderr, "--namespace")
+	}
+}
+
+func TestABadNamespaceVariableIsWarnedOfAndLeftOut(t *testing.T) {
+	t.Parallel()
+
+	for _, variable := range []string{"CHECKMUXER_NAMESPACE", "CHECKMUXER_NAMESPACE_SEPARATOR"} {
+		fake := spec.Fake(t)
+		env := spec.ActionsEnv(t, fake).With(variable, "a\nb")
+		res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--name", "lint", "--", "true")
+		wantExit(t, res, 0)
+		wantContains(t, "stderr", res.Stderr, variable)
+		wantCheckRuns(t, fake, "lint")
+	}
+}
+
+func TestTheNamespaceOptionsArePassedOn(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_NAMESPACE_SEPARATOR", ":")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--name", "outer", "--",
+		"checkmuxer", "run", "--name", "inner", "--", "true")
+	wantExit(t, res, 0)
+	wantCheckRuns(t, fake, "linux:inner", "linux:outer")
+
+	res = spec.Checkmuxer(t, spec.Options{Env: env}, "begin", "--fifo", "--eval", "--namespace", "linux", "lint")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "export CHECKMUXER_NAMESPACE='linux'\n")
+	// What came from a variable is there already.
+	wantLacks(t, "stdout", res.Stdout, "export CHECKMUXER_NAMESPACE_SEPARATOR")
+
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--namespace", "linux"), 0)
+}
+
+func TestTheFakesCommandDoesNotGetTheNamespace(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With("CHECKMUXER_NAMESPACE", "outer", "CHECKMUXER_NAMESPACE_SEPARATOR", ":", "TMPDIR", t.TempDir())
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "github", "fake", "run", "--no-finalize", "--", "env")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, "CHECKMUXER_NAMESPACE")
+}
+
+func TestASeparatorWithSpacesIsPassedOnIntact(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--namespace-separator", " / ",
+		"--name", "outer", "--", "checkmuxer", "run", "--name", "inner", "--", "true")
+	wantExit(t, res, 0)
+	wantCheckRuns(t, fake, "linux / inner", "linux / outer")
+}
+
+func TestTheFakeFinalizesEveryNamespace(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With("TMPDIR", t.TempDir())
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "github", "fake", "run", "--no-report", "--",
+		"sh", "-c", "checkmuxer begin lint && checkmuxer begin --namespace linux lint")
+	wantExit(t, res, 0)
+
+	for _, name := range []string{`"lint"`, `"linux/lint"`} {
+		wantContains(t, "stderr", res.Stderr, name+": completed cancelled")
+	}
+}
+
+func TestBeginEvalPassesTheNamespaceOnWhenItCantReport(t *testing.T) {
+	t.Parallel()
+
+	res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, "begin", "--fifo", "--eval", "--namespace", "linux", "lint")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "export CHECKMUXER_NAMESPACE='linux'\n")
+}

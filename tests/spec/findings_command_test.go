@@ -280,3 +280,19 @@ func TestFindingsAloneCutTheListOfLongFindingsToFitGitHub(t *testing.T) {
 
 	wantContains(t, "text", onlyCheckRun(t, fake).Output.Text, "- and 36 more")
 }
+
+func TestFindingsAloneNameTheirCheckInTheNamespace(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake))
+
+	// A check of the name in another namespace takes nothing.
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, "begin", "lint"), 0)
+
+	spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir, Stdin: sarif()},
+		"findings", "--namespace", "linux", "--format", "sarif", "--code-scanning", "lint")
+
+	wantCheckRuns(t, fake, "lint", "linux/lint")
+	wantCategories(t, fake, "linux/lint/")
+}

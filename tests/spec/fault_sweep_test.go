@@ -27,6 +27,18 @@ func reportingJobs() []spec.ReportingCase {
 			Conclusions: map[string]string{"test": "failure"},
 		},
 		{
+			Name: "in a namespace",
+			Steps: []spec.ReportingStep{
+				{Script: `checkmuxer run --namespace linux --name lint -- sh -c 'echo lint-out'`},
+				{Script: `checkmuxer begin --namespace linux docs`},
+				{Script: `echo tee-out | checkmuxer tee --namespace linux docs`},
+				{Script: `checkmuxer end --namespace linux docs 0`},
+				{Script: `checkmuxer finalize --namespace linux`},
+			},
+			Output:      []string{"lint-out", "tee-out"},
+			Conclusions: map[string]string{"linux/lint": "success", "linux/docs": "success"},
+		},
+		{
 			Name: "begin, tee and end",
 			Steps: []spec.ReportingStep{
 				{Script: `checkmuxer begin docs`},

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -344,5 +345,60 @@ func TestRunCodeScanningNeedsFormatSARIF(t *testing.T) {
 		if res.ExitCode != 2 || !strings.Contains(res.Stderr, "--findings-format sarif") {
 			t.Errorf("run %v = %+v, want a usage error naming --findings-format sarif", args, res)
 		}
+	}
+}
+
+func TestRunCodeScanningCategoriesAreTheNamespaces(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake).With("CHECKMUXER_NAMESPACE", "linux"))
+	doc := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"a"}},"results":[]},` +
+		`{"tool":{"driver":{"name":"b"}},"automationDetails":{"id":"TOOLID"},"results":[]}]}`
+
+	args := append([]string{"run", "--findings-format", "sarif", "--code-scanning", "--name", "lint", "--"}, printing(t, doc, 0)...)
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...), 0)
+	wantCategories(t, fake, "linux/lint/", "linux/TOOLID")
+}
+
+func TestRunCodeScanningPutsASlashAfterTheNamespaceInAToolsOwnID(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake).With("CHECKMUXER_NAMESPACE", "linux", "CHECKMUXER_NAMESPACE_SEPARATOR", ":"))
+	doc := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"a"}},"automationDetails":{"id":"TOOLID"},"results":[]}]}`
+
+	args := append([]string{"run", "--findings-format", "sarif", "--code-scanning", "--name", "lint", "--"}, printing(t, doc, 0)...)
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...), 0)
+	wantCategories(t, fake, "linux/TOOLID")
+}
+
+func wantCategories(t *testing.T, fake *githubfake.Server, want ...string) {
+	t.Helper()
+
+	ups := fake.SARIFUploads()
+	if len(ups) != 1 {
+		t.Fatalf("SARIF uploads = %+v, want one", ups)
+	}
+
+	var doc struct {
+		Runs []struct {
+			AutomationDetails struct {
+				ID string `json:"id"`
+			} `json:"automationDetails"`
+		} `json:"runs"`
+	}
+
+	if err := json.Unmarshal(ups[0].SARIF, &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, run := range doc.Runs {
+		got = append(got, run.AutomationDetails.ID)
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("categories = %q, want %q", got, want)
 	}
 }

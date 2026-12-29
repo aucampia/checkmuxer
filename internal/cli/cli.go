@@ -34,9 +34,12 @@ type Env struct {
 	used map[string]string
 	// held is the value of each variable that yielded to another.
 	held map[string]string
-	// stateDir is --state-dir, and passStateDir whether to pass it on.
-	stateDir     string
-	passStateDir bool
+	// stateDir, namespace and separator are the job's settings from the
+	// options, and passed the variables to pass on for those given as one.
+	stateDir  string
+	namespace string
+	separator string
+	passed    [][2]string
 
 	// Out and Err paint text for stdout and stderr, once --color and the
 	// environment have decided whether each gets colour.
@@ -284,9 +287,7 @@ func (l logger) error(msg string)   { l.write("error", msg) }
 // loadConfig reads the environment, logging what it had to leave out.
 func loadConfig(env *Env) (config.Config, logger) {
 	cfg, warnings := config.Load(env.Lookup)
-	if env.stateDir != "" {
-		cfg.StateDirOverride = env.stateDir
-	}
+	env.configure(&cfg)
 
 	log := newLogger(env, cfg)
 

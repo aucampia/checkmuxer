@@ -26,7 +26,7 @@ const (
 
 // FifoCmd is `checkmuxer fifo`.
 type FifoCmd struct {
-	stateFlags
+	jobFlags
 
 	First  *string `arg:"" optional:""`
 	Second *string `arg:"" optional:""`
@@ -48,7 +48,7 @@ const collectorReady = "ready\n"
 
 // Run implements the command.
 func (c *FifoCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
 	name, stream, err := env.nameAndLast("fifo", "the stream", c.First, c.Second)
 	if err != nil {
@@ -72,15 +72,16 @@ func (c *FifoCmd) Run(env *Env) error {
 		return nil
 	}
 
+	label := cfg.FullName(name)
 	journal := state.Journal{Dir: cfg.JobDir()}
 	records, errs := journal.Read()
 	for _, e := range errs {
-		log.warning(name + ": " + e.Error())
+		log.warning(label + ": " + e.Error())
 	}
 
 	s := state.FindOpen(records, name, state.CurrentScope(cfg.Scope).String())
 	if s == nil || !collectorRunning(s) {
-		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", name, stream))
+		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", label, stream))
 		fmt.Fprintln(env.Stdout, fallback)
 
 		return nil
@@ -394,6 +395,17 @@ func printUnset(env *Env) {
 	}
 }
 
+// exports is the shell code that passes on what was given as options.
+func (e *Env) exports() string {
+	var b strings.Builder
+
+	for _, kv := range e.passed {
+		fmt.Fprintf(&b, "export %s=%s\n", kv[0], shellQuote(kv[1]))
+	}
+
+	return b.String()
+}
+
 // printEval prints the shell code for begin --fifo --eval: redirects into
 // the session's FIFOs when its collector runs, and a trap that ends the
 // check on exit.
@@ -405,9 +417,7 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 	var b strings.Builder
 
 	// The script's own calls, such as tee, and the end on exit read it.
-	if env.passStateDir {
-		fmt.Fprintf(&b, "export CHECKMUXER_STATE_DIR=%s\n", shellQuote(env.stateDir))
-	}
+	b.WriteString(env.exports())
 
 	if s != nil && collectorRunning(s) {
 		fmt.Fprintf(&b, "exec 3>&1 4>&2 >%s 2>%s\n",

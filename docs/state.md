@@ -13,13 +13,15 @@ state directory. The design rests on four rules:
   and `end` do nothing, `tee` copies stdin to stdout, `fifo` prints
   `/dev/stdout` or `/dev/stderr`, and `begin --fifo --eval` prints no more than
   an `unset` of [the variables of one check](cli.md#variables-of-one-check) that
-  are set, and `findings` lists the findings and exits by them. Two terminals
-  running the same tasks then share nothing, so they can't get in each other's
-  way.
+  are set and the `export`s of what was
+  [given as options](cli.md#the-namespace), and `findings` lists the findings
+  and exits by them. Two terminals running the same tasks then share nothing, so
+  they can't get in each other's way.
 - **One journal, appended to**: everything that happens is a record in
-  `journal.jsonl`, written with one `write()` on a file opened with
-  `O_APPEND`, so parallel writers never interleave. State is what replaying
-  the journal gives. Records are never changed or removed.
+  `journal.jsonl`, one for each [namespace](cli.md#the-namespace), written with
+  one `write()` on a file opened with `O_APPEND`, so parallel writers never
+  interleave. State is what replaying the journal gives. Records are never
+  changed or removed.
 - **A lock for read-then-write**: where a command decides from the journal
   and then appends, such as joining a session,
   it holds an exclusive `flock` on the `lock` file. API calls are never made
@@ -41,7 +43,11 @@ so a self-hosted runner's reused workspace can't carry state from an earlier
 job. Outside Actions it defaults to `.cache/checkmuxer`. Within it, each job
 gets its own directory, `RUN_ID-RUN_ATTEMPT-JOB` from `GITHUB_RUN_ID`,
 `GITHUB_RUN_ATTEMPT` and `GITHUB_JOB`, or `local` outside Actions. All paths
-below are in that directory.
+below are in that directory, or, in a namespace, in
+`ns/ESCAPED_NS/` within it. ESCAPED_NS is the namespace with `/`, every byte
+outside `[A-Za-z0-9._-]` and a leading `.` percent-encoded, so
+`linux/py3.12` is `linux%2Fpy3.12`. `ns/` is the job's list of its
+namespaces.
 
 When the runner runs inside a container, as signalsmith's
 `docker compose run devtools` does, `RUNNER_TEMP` isn't inside the container.
@@ -56,6 +62,10 @@ inside it wrote.
   It holds `log`, the output `tee` and the collector append, the documents
   `findings` adds, and with
   `--fifo` the `stdout` and `stderr` FIFOs.
+
+`start` and `opened` hold the check's `name`, without the namespace, which
+sessions are found by, and in a namespace `check_name`, the full name sent to
+GitHub.
 
 Every record carries `key`, a random id for the check run it's about, and
 `at`, a timestamp. Check run ids come from the API in a record of their own
@@ -192,6 +202,12 @@ the order they started, as in `- ✅ [lint](URL): success in 1.2s`, then
 appends `finalized`. Running `finalize` twice does nothing the second time.
 A check run it couldn't cancel shows as ⏳, and one never created as ➖. It
 logs every failure and exits 0, so it never changes the job's outcome.
+
+All of this is one namespace's, with the heading `## Checks: NS`, and check
+runs named by their `check_name`. With `--all-namespaces` it does it for the
+directory without a namespace, then for each in `ns/`. Without that or a
+namespace, it warns of each in `ns/` that has a check run open and no
+`finalized`, reading their journals without their locks.
 
 ## Scope
 

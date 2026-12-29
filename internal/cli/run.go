@@ -37,7 +37,7 @@ const (
 
 // RunCmd is `checkmuxer run`.
 type RunCmd struct {
-	stateFlags
+	jobFlags
 
 	Name         string   `cmenv:"CHECKMUXER_RUN_NAME" help:"The check run's name, by default the command's base name. A variable can give it too." short:"n"`
 	Format       string   `cmenv:"CHECKMUXER_RUN_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"Read stdout as a SARIF or GitLab Code Quality document: summarise and annotate its findings, and fail on any." name:"findings-format" placeholder:"sarif|gitlab"`
@@ -71,7 +71,7 @@ func (c *RunCmd) Validate(kctx *kong.Context) error {
 
 // Run implements the command.
 func (c *RunCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
 	cfg, log := loadConfig(env)
 
@@ -93,15 +93,16 @@ func (c *RunCmd) Run(env *Env) error {
 
 	opts := runner.Options{Stdin: env.Stdin, Stdout: env.Stdout, Stderr: env.Stderr, Env: env.childEnviron()}
 	name := c.checkName(argv)
+	full := cfg.FullName(name)
 
 	if !cfg.ReportingEnabled() {
-		return c.runUnreported(context.Background(), env, name, argv, opts)
+		return c.runUnreported(context.Background(), env, full, argv, opts)
 	}
 
 	reporter, err := newReporter(context.Background(), cfg, log)
 	if err != nil {
-		log.warning(fmt.Sprintf("%s: reporting is off: %v", name, err))
-		return c.runUnreported(context.Background(), env, name, argv, opts)
+		log.warning(fmt.Sprintf("%s: reporting is off: %v", full, err))
+		return c.runUnreported(context.Background(), env, full, argv, opts)
 	}
 
 	return c.runReported(env, cfg, log, reporter, name, argv, opts)
@@ -181,6 +182,7 @@ func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv 
 
 func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter checks.Reporter, name string, argv []string, opts runner.Options) error {
 	ctx := context.Background()
+	part, name := name, cfg.FullName(name)
 	journal := state.Journal{Dir: cfg.JobDir()}
 	key := state.NewKey()
 	started := time.Now().UTC()
@@ -192,7 +194,7 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 		}
 	}
 
-	if err := journal.Append(state.Record{Key: key, Event: state.EventStart, Name: name}); err != nil {
+	if err := journal.Append(state.Record{Key: key, Event: state.EventStart, Name: part, CheckName: checkName(cfg, part)}); err != nil {
 		log.warning(fmt.Sprintf("%s: could not write to the journal, so it isn't reported: %v", name, err))
 		return c.runUnreported(ctx, env, name, argv, opts)
 	}
@@ -331,7 +333,7 @@ func (c *RunCmd) checkName(argv []string) string {
 
 func newReporter(ctx context.Context, cfg config.Config, log logger) (checks.Reporter, error) {
 	if cfg.DryRun {
-		return &checks.DryRun{Log: log.notice}, nil
+		return warnLongNames{Reporter: &checks.DryRun{Log: log.notice}, log: log}, nil
 	}
 
 	var token string
@@ -371,7 +373,9 @@ func newReporter(ctx context.Context, cfg config.Config, log logger) (checks.Rep
 		return nil, err
 	}
 
-	return checks.GitHub{Client: client, Owner: cfg.Owner(), Repo: cfg.Name(), HeadSHA: cfg.HeadSHA}, nil
+	reporter := checks.GitHub{Client: client, Owner: cfg.Owner(), Repo: cfg.Name(), HeadSHA: cfg.HeadSHA}
+
+	return warnLongNames{Reporter: reporter, log: log}, nil
 }
 
 func exitCode(code int) error {

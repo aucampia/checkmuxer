@@ -35,7 +35,8 @@ An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
 - **Order**: the option, then the variable, then other tools' or XDG's
   variables, then the default. An option wins even when it sets the default.
 - **Empty**: a variable that is empty or blank counts as unset. Space around
-  its value is dropped.
+  its value is dropped, except for `CHECKMUXER_NAMESPACE_SEPARATOR`, which
+  keeps it, as ` / ` needs.
 - **Bad values**: a bad value is named with its variable, and is a usage
   error, exit 2. A bad `CHECKMUXER_COLOR` or `CHECKMUXER_JOB_LOG` is warned
   of and left out, so it never fails a job.
@@ -70,6 +71,8 @@ A value of the wrong form is a usage error, exit 2, before anything is done:
   A short commit isn't one.
 - **sha256**: a SHA-256 hash as `SHA256:` and its base64, with its padding, the
   way GitHub shows a key's fingerprint.
+- **namespace**, **separator**: any text without a newline or other control
+  character.
 - **positive int64**: a whole number from 1 to 9223372036854775807, in decimal
   digits.
 
@@ -91,6 +94,8 @@ than [NAME](#variables-of-one-check).
 - `--import-key-file`: a file that is deleted once used.
 - `create --key-file`, `setup --key-file`: a path for one new app, by default
   `keys/HOST/OWNER.private-key.pem` in the data directory.
+- `finalize --all-namespaces`: it is what one `finalize` does, where
+  [the namespace](#the-namespace) is the whole job's.
 - `--fail`, `-e`, `--env`, `-C`, `--dir`, `--report-dir-name`,
   `serve --env-file`: they describe one run of the fake.
 
@@ -106,11 +111,48 @@ then `.cache/checkmuxer`.
 
 Given as the option, it is passed on as an absolute path: `run` sets the
 variable for its command, and `begin --fifo --eval` exports it in the shell
-code, so checkmuxer calls there use the same directory. Beside that, `--eval`
-only unsets [the variables of one check](#variables-of-one-check). Any other
+code, so checkmuxer calls there use the same directory. Beside that and
+[the namespace](#the-namespace), `--eval` only unsets
+[the variables of one check](#variables-of-one-check). Any other
 call, such as `end` or `finalize`, needs the option given too, and one without
 it reads another journal, so check runs are silently left open, which blocks
 merging where they are required.
+
+## The namespace
+
+A namespace keeps the checks of one matrix leg or job apart from those of
+others that have the same names. `run`, `begin`, `tee`, `fifo`, `end`,
+`findings` and `finalize` take:
+
+- **`--namespace NS`**: without it, `CHECKMUXER_NAMESPACE`, and without that
+  none. An empty one, `--namespace=`, wins over the variable, so there is no
+  namespace. `NS` may hold the separator, for nesting, as in `linux/py3.12`.
+  Spaces and `/` at its ends are dropped, whatever the separator. A bad one is a
+  usage error, while a bad `CHECKMUXER_NAMESPACE` is warned of and left out, so
+  it never fails a job.
+- **`--namespace-separator SEP`**: without it,
+  `CHECKMUXER_NAMESPACE_SEPARATOR`, and `/` when that is unset or blank. A
+  blank option means `/` too. A bad
+  one is a usage error, while a bad variable is warned of and `/` used.
+
+With a namespace, every check is named in full, `NS`, the separator and NAME,
+as in `linux/lint`: its check run and title, the
+[result line](output.md#the-result-line), messages, the step summary and the
+[code-scanning category](#run). `--name`, NAME and `CHECKMUXER_RUN_NAME` give
+the part after the separator, never the namespace.
+
+`begin`, `tee`, `fifo`, `end` and `findings` find an open check only within
+their namespace, so each needs the same one; the separator doesn't matter to
+this. An `end` that finds no open check of NAME while another namespace has one
+says so and names `CHECKMUXER_NAMESPACE`. `finalize` handles only the check
+runs of its namespace, and without one only those without, unless it has
+`--all-namespaces`.
+
+Given as options, the two are passed on as
+[the state directory](#the-state-directory) is: `run` sets the variables for
+its command, so a `run` nested in it joins the namespace, and
+`begin --fifo --eval` exports them in its shell code, for the `end` on exit and
+the script's own calls.
 
 ## Variables of one check
 
@@ -150,7 +192,7 @@ without `sarif`, is ignored, while its option stays a usage error.
 ## run
 
 ```console
-checkmuxer run [--state-dir DIR] [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
+checkmuxer run [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
 ```
 
 Runs the command as the check run NAME, and exits with the command's exit
@@ -185,6 +227,8 @@ when the command exited 0. A document over 64 MiB counts as not one.
 Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--namespace NS`**, **`--namespace-separator SEP`**: [the
+  namespace](#the-namespace).
 - **`-n`, `--name NAME`**: the check run's name. Without it,
   `CHECKMUXER_RUN_NAME`, then the command's base name. An empty one,
   `--name=`, wins over the variable too, so it names the check after the
@@ -200,13 +244,16 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
   left in place. Without it, `CHECKMUXER_RUN_FINDINGS_FILE`, and by default the
   document is stdout.
 - **`--code-scanning`**: needs `--findings-format sarif`, and also uploads the
-  SARIF to code scanning. Without it, `CHECKMUXER_RUN_CODE_SCANNING`, a
-  [boolean](#values), false by default.
+  SARIF to code scanning, with NAME and `/` as the category of each run that has
+  none. In a [namespace](#the-namespace), that is the full name, and a run's own
+  category gets the namespace and `/` in front of it, whatever the separator,
+  since GitHub takes the category to end at the last `/`. Without it,
+  `CHECKMUXER_RUN_CODE_SCANNING`, a [boolean](#values), false by default.
 
 ## begin
 
 ```console
-checkmuxer begin [--state-dir DIR] [--fifo [--eval] [--job-log live|at-end]] [NAME]
+checkmuxer begin [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--fifo [--eval] [--job-log live|at-end]] [NAME]
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
@@ -214,6 +261,9 @@ every command run between them. Their output reaches the check run through
 [`tee`](#tee), or through the FIFOs that `--fifo` opens.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
+- **`--namespace NS`**, **`--namespace-separator SEP`**: [the
+  namespace](#the-namespace).
 
 - **`--fifo`**: opens a FIFO each for stdout and stderr, read by a collector
   in the background. [`fifo`](#fifo) prints their paths, for commands to
@@ -252,7 +302,7 @@ every command run between them. Their output reaches the check run through
 ## end
 
 ```console
-checkmuxer end [--state-dir DIR] [NAME] EXIT_CODE
+checkmuxer end [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [NAME] EXIT_CODE
 ```
 
 Completes the check run NAME, which [`begin`](#begin) opened, with the
@@ -262,11 +312,13 @@ The check run completes once every `begin NAME` has its `end`. `end` prints
 [the result line](output.md#the-result-line) when it completes the check run.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--namespace NS`**, **`--namespace-separator SEP`**: [the
+  namespace](#the-namespace).
 
 ## tee
 
 ```console
-checkmuxer tee [--state-dir DIR] [NAME]
+checkmuxer tee [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [NAME]
 ```
 
 Copies its stdin to the job log and to the log of the open check run NAME,
@@ -276,22 +328,26 @@ still copies piped input to stdout before the usage error, so none is lost,
 and reads nothing from a terminal.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--namespace NS`**, **`--namespace-separator SEP`**: [the
+  namespace](#the-namespace).
 
 ## fifo
 
 ```console
-checkmuxer fifo [--state-dir DIR] [NAME] stdout|stderr
+checkmuxer fifo [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [NAME] stdout|stderr
 ```
 
 Prints the path of the FIFO for stdout or stderr of the check run NAME, which
 [`begin --fifo`](#begin) opened, for commands to redirect into.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--namespace NS`**, **`--namespace-separator SEP`**: [the
+  namespace](#the-namespace).
 
 ## findings
 
 ```console
-checkmuxer findings [--state-dir DIR] --format sarif|gitlab [--file PATH] [--code-scanning] [NAME]
+checkmuxer findings [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] --format sarif|gitlab [--file PATH] [--code-scanning] [NAME]
 ```
 
 Reads one SARIF or GitLab Code Quality document, from stdin or a file, and
@@ -300,6 +356,8 @@ them: the same levels and severities, the same files, and a document over 64 MiB
 counts as not one.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--namespace NS`**, **`--namespace-separator SEP`**: [the
+  namespace](#the-namespace).
 - **`--format sarif|gitlab`**: what the document is. Without it,
   `CHECKMUXER_RUN_FINDINGS_FORMAT`, and it has no default, so without either it
   is a usage error.
@@ -414,7 +472,7 @@ when it came from stdin.
 ## finalize
 
 ```console
-checkmuxer finalize [--state-dir DIR]
+checkmuxer finalize [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--all-namespaces]
 ```
 
 Runs at the end of the job, under `if: always()`. Marks each check run this job
@@ -422,7 +480,16 @@ started and didn't complete as `cancelled`, printing
 [the result line](output.md#the-result-line) for each, and writes a summary of
 all of them to `GITHUB_STEP_SUMMARY`.
 
+It does this for one [namespace](#the-namespace), or for the checks without
+one. Without a namespace, it warns of each namespace that has a check run open
+and no `finalize`, and leaves it as it is.
+
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--namespace NS`**, **`--namespace-separator SEP`**: [the
+  namespace](#the-namespace).
+- **`--all-namespaces`**: finalizes the checks without a namespace, then those
+  of each namespace of the job. It is a usage error with `--namespace`, and
+  silences `CHECKMUXER_NAMESPACE`.
 
 ## github app
 
@@ -1008,7 +1075,8 @@ command runs in the environment that points checkmuxer at the fake, without the
 `GITHUB_*` and `RUNNER_*` variables of a GitHub Actions job it runs in, and
 without `CHECKMUXER_TOKEN`, `CHECKMUXER_APP_CLIENT_ID`,
 `CHECKMUXER_APP_PRIVATE_KEY`, `CHECKMUXER_HEAD_SHA`, `CHECKMUXER_STATE_DIR`,
-`CHECKMUXER_SCOPE`, `CHECKMUXER_DRY_RUN`, `CHECKMUXER_RUN_*` and
+`CHECKMUXER_SCOPE`, `CHECKMUXER_DRY_RUN`, `CHECKMUXER_NAMESPACE`,
+`CHECKMUXER_NAMESPACE_SEPARATOR`, `CHECKMUXER_RUN_*` and
 `CHECKMUXER_FAKE_*`. The other
 `CHECKMUXER_*` variables, such as `CHECKMUXER_COLOR`, reach it.
 `github fake run` exits with the command's exit code. A `SIGINT` or `SIGHUP`
@@ -1027,8 +1095,9 @@ own:
 - the command gets `GITHUB_REPOSITORY` from `--repo`,
   `CHECKMUXER_HEAD_SHA` from `--head-sha`, and `GITHUB_REF=refs/heads/main`,
   without which `run --code-scanning` uploads nothing.
-- `checkmuxer finalize` runs after the command, so check runs it left open are
-  cancelled and the report holds the step summary too.
+- `checkmuxer finalize --all-namespaces` runs after the command, the fake job
+  being one whole job, so check runs it left open in any namespace are
+  cancelled and the report holds the step summaries too.
 
 Under Actions, the command's output is wrapped in `::stop-commands::`, so the
 job doesn't act on workflow commands meant for the fake job.
@@ -1036,7 +1105,8 @@ job doesn't act on workflow commands meant for the fake job.
 Its flags come before the command, or before `--`, so the command's own flags
 reach it. Besides the [fake flags](#fake-flags):
 
-- **`--no-finalize`**: doesn't run `checkmuxer finalize` after the command.
+- **`--no-finalize`**: doesn't run `checkmuxer finalize --all-namespaces` after
+  the command.
 - **`-C`, `--dir DIR`**: runs the command in DIR.
 - **`--report-dir-name NAME`**: the report's header, or its `dir` in JSON,
   names NAME in place of the directory the command ran in, such as the one a

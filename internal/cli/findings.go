@@ -19,7 +19,7 @@ import (
 
 // FindingsCmd is `checkmuxer findings`.
 type FindingsCmd struct {
-	stateFlags
+	jobFlags
 
 	Format       string  `cmenv:"CHECKMUXER_RUN_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"What the document is, SARIF or GitLab Code Quality. Required." placeholder:"sarif|gitlab"`
 	File         string  `cmenv:"CHECKMUXER_RUN_FINDINGS_FILE" help:"The file the document is in. Without it, stdin." placeholder:"PATH"`
@@ -42,7 +42,7 @@ func (c *FindingsCmd) Validate(kctx *kong.Context) error {
 
 // Run implements the command.
 func (c *FindingsCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
 	name, err := env.checkRunName("findings", c.NameArg)
 	if err != nil {
@@ -59,7 +59,7 @@ func (c *FindingsCmd) Run(env *Env) error {
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
 		d := c.read(env)
-		d.printUnreported(env, name)
+		d.printUnreported(env, cfg.FullName(name))
 
 		return d.exit()
 	}
@@ -155,7 +155,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 
 	c.noteNoUpload(sc, d)
 
-	d.printUnreported(env, sc.name)
+	d.printUnreported(env, sc.label)
 
 	return d.exit()
 }
@@ -180,7 +180,7 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 			sc.warnf("no token, so the SARIF isn't uploaded to code scanning")
 		} else {
 			d.uploaded = true
-			upload(context.Background(), sc.cfg, sc.log, sc.reporter, sc.name, d, s.Opened)
+			upload(context.Background(), sc.cfg, sc.log, sc.reporter, s.Shown(), d, s.Opened)
 		}
 	}
 
@@ -219,18 +219,18 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 			sc.warnf("could not write to the journal: %v", err)
 		}
 
-		d.printUnreported(env, sc.name)
+		d.printUnreported(env, sc.label)
 	case s.CreateFailed:
 		sc.warnf("the check run was never created, so the findings aren't reported")
 		c.noteNoUpload(sc, d)
-		d.printUnreported(env, sc.name)
+		d.printUnreported(env, sc.label)
 	case s.CheckRunID == 0:
 		sc.warnf("the check run isn't created yet, so the findings may not reach it")
-		d.printUnreported(env, sc.name)
+		d.printUnreported(env, sc.label)
 	case d.err != nil:
-		d.print(env, sc.name)
+		d.print(env, sc.label)
 	default:
-		fmt.Fprintf(env.Stderr, "checkmuxer: %s: %s\n", sc.name, findings.Count(d.findings))
+		fmt.Fprintf(env.Stderr, "checkmuxer: %s: %s\n", sc.label, findings.Count(d.findings))
 	}
 
 	return true
@@ -293,10 +293,10 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 	key := state.NewKey()
 	started := time.Now().UTC()
 
-	if err := sc.journal.Append(state.Record{Key: key, Event: state.EventStart, Name: sc.name}); err != nil {
+	if err := sc.journal.Append(state.Record{Key: key, Event: state.EventStart, Name: sc.name, CheckName: checkName(sc.cfg, sc.name)}); err != nil {
 		sc.warnf("could not write to the journal, so it isn't reported: %v", err)
 		c.noteNoUpload(sc, d)
-		d.printUnreported(env, sc.name)
+		d.printUnreported(env, sc.label)
 
 		return
 	}
@@ -308,11 +308,11 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 		}
 	}
 
-	id, err := sc.reporter.Create(ctx, checks.Start{Name: sc.name, StartedAt: started, DetailsURL: sc.cfg.DetailsURL()})
+	id, err := sc.reporter.Create(ctx, checks.Start{Name: sc.label, StartedAt: started, DetailsURL: sc.cfg.DetailsURL()})
 	if err != nil {
 		sc.warnf("could not create the check run, so it isn't reported: %v", err)
 		c.noteNoUpload(sc, d)
-		d.printUnreported(env, sc.name)
+		d.printUnreported(env, sc.label)
 
 		return
 	}
@@ -326,7 +326,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 
 	if d.err != nil {
 		detail = unreadableDetail
-		d.print(env, sc.name)
+		d.print(env, sc.label)
 	} else if d.failed() {
 		detail = findingsDetail(len(d.findings))
 	}
@@ -334,7 +334,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 	completed := time.Now().UTC()
 	duration := completed.Sub(started)
 	completion := checks.Completion{
-		Name: sc.name, Conclusion: conclusion, CompletedAt: completed, Title: sc.name + ": " + conclusion,
+		Name: sc.label, Conclusion: conclusion, CompletedAt: completed, Title: sc.label + ": " + conclusion,
 	}
 	describeOne(&completion, sc.cfg, d, "")
 
@@ -344,18 +344,18 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 	}
 
 	if c.CodeScanning && d.err == nil {
-		upload(ctx, sc.cfg, sc.log, sc.reporter, sc.name, d, started)
+		upload(ctx, sc.cfg, sc.log, sc.reporter, sc.label, d, started)
 	}
 
-	printResult(env, sc.name, conclusion, detail, duration)
+	printResult(env, sc.label, conclusion, detail, duration)
 
 	if err := sc.reporter.Complete(ctx, id, completion); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 		// Its problem is already printed, and its stream is yet to be.
 		if d.err == nil {
-			d.print(env, sc.name)
+			d.print(env, sc.label)
 		} else {
-			d.printRaw(env, sc.name)
+			d.printRaw(env, sc.label)
 		}
 
 		return

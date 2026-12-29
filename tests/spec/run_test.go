@@ -386,3 +386,72 @@ func TestRunLeavesTheCommandToDieOfSIGPIPE(t *testing.T) {
 		t.Errorf("the command ignores SIGPIPE: SigIgn = %s", mask)
 	}
 }
+
+func TestRunNamesTheCheckInItsNamespace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		env  []string
+		args []string
+		want string
+	}{
+		{"CHECKMUXER_NAMESPACE", []string{"CHECKMUXER_NAMESPACE", "linux"}, nil, "linux/lint"},
+		{"--namespace over it", []string{"CHECKMUXER_NAMESPACE", "linux"}, []string{"--namespace", "macos"}, "macos/lint"},
+		{"an empty --namespace over it", []string{"CHECKMUXER_NAMESPACE", "linux"}, []string{"--namespace="}, "lint"},
+		{"a blank variable", []string{"CHECKMUXER_NAMESPACE", "  "}, nil, "lint"},
+		{"nested, with its ends trimmed", nil, []string{"--namespace", "/linux/py3.12/"}, "linux/py3.12/lint"},
+		{"its ends trimmed of / whatever the separator", nil, []string{"--namespace", " /linux:/ ", "--namespace-separator", ":"}, "linux::lint"},
+		{"the variable keeps the space around it", []string{"CHECKMUXER_NAMESPACE_SEPARATOR", " / "}, []string{"--namespace", "linux"}, "linux / lint"},
+		{"a blank separator variable", []string{"CHECKMUXER_NAMESPACE_SEPARATOR", "  "}, []string{"--namespace", "linux"}, "linux/lint"},
+		{"a separator of its own", []string{"CHECKMUXER_NAMESPACE_SEPARATOR", ":"}, []string{"--namespace", "linux"}, "linux:lint"},
+		{"--namespace-separator over it", []string{"CHECKMUXER_NAMESPACE_SEPARATOR", ":"}, []string{"--namespace", "linux", "--namespace-separator", " / "}, "linux / lint"},
+		{"a bad variable is left out", []string{"CHECKMUXER_NAMESPACE", "a\nb"}, nil, "lint"},
+		{"a bad separator variable is left out", []string{"CHECKMUXER_NAMESPACE_SEPARATOR", "a\tb"}, []string{"--namespace", "linux"}, "linux/lint"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake).With("CHECKMUXER_COLOR", "never").With(tt.env...)
+			args := append(append([]string{"run", "--name", "lint"}, tt.args...), "--", "/bin/true")
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env}, args...)
+			wantExit(t, res, 0)
+			wantContains(t, "stderr", res.Stderr, " "+tt.want+": success")
+
+			run := onlyCheckRun(t, fake)
+			if run.Name != tt.want || run.Output.Title != tt.want+": success" {
+				t.Errorf("name = %q, title = %q, want %q", run.Name, run.Output.Title, tt.want)
+			}
+		})
+	}
+}
+
+func TestANamespaceOutsideActionsOnlyChangesTheResultLine(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With("CHECKMUXER_NAMESPACE", "linux")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--name", "lint", "--", "true")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "linux/lint: success")
+
+	if files := spec.StateFiles(t, env); len(files) != 0 {
+		t.Errorf("state files = %q, want none", files)
+	}
+}
+
+func TestANameOverGitHubsLimitIsSentAndWarnedOf(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+	name := strings.Repeat("é", 512)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--name", name, "--", "true")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "1024 bytes")
+	wantCheckRuns(t, fake, "linux/"+name)
+}
