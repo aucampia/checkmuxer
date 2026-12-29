@@ -89,6 +89,23 @@ func unseenRepo(owner string, app spec.AppIdentity, key int, unreadable, named b
 	}
 }
 
+// hiddenRepo is unseenRepo, unlisted and answering 404, as GitHub does for a
+// private repository the token can't see.
+func hiddenRepo(owner string, app spec.AppIdentity, key int, named bool) sweepWorld {
+	world := unseenRepo(owner, app, key, false, false)
+	full, setUp := world.unseen.Repo, world.setUp
+
+	world.name = full + " is hidden from the token"
+	world.unseen = spec.Unseen{Repo: full, Unreadable: true, Hidden: true, Named: named}
+	world.setUp = func(t *testing.T, w *spec.AppWorld) {
+		t.Helper()
+		setUp(t, w)
+		w.Hide(full)
+	}
+
+	return world
+}
+
 // selectedUnlisted selects the organization's secret and variables for a
 // repository its listing leaves out too.
 var selectedUnlisted = sweepWorld{
@@ -295,7 +312,7 @@ func cleanWorldCommands() []sweepCommand {
 				cleanWorld, repoCredsWithout(spec.OrgRepo, spec.OrgApp, 1, spec.VarID), unrecordedHolder(spec.OrgSite, spec.OrgApp, 1),
 				leftoverVars(spec.OrgRepo, spec.OrgApp, 1), otherAppsCreds(spec.OrgSite),
 				// The organization holds the key, whatever else does.
-				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, false), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, false),
+				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, false), hiddenRepo(spec.AppOrg, spec.OrgApp, 1, false), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, false),
 			},
 			app: spec.OrgApp,
 		},
@@ -311,7 +328,7 @@ func cleanWorldCommands() []sweepCommand {
 			},
 			worlds: []sweepWorld{
 				cleanWorld, installedOn(spec.OrgApp, spec.AppOrg, "selected", spec.OrgRepo, spec.OrgSite), orgVarMissing(spec.VarClientID), otherAppsCreds(spec.OrgSite), unrecordedHolder(spec.OrgSite, spec.OrgApp, 1),
-				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
+				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), hiddenRepo(spec.AppOrg, spec.OrgApp, 1, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
 				selectedUnlisted,
 			},
 			app: spec.OrgApp,
@@ -342,7 +359,7 @@ func cleanWorldCommands() []sweepCommand {
 			},
 			worlds: []sweepWorld{
 				cleanWorld, selectedUnlisted, unrecordedHolder(spec.OrgSite, spec.OrgApp, 1),
-				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
+				unseenRepo(spec.AppOrg, spec.OrgApp, 1, true, true), hiddenRepo(spec.AppOrg, spec.OrgApp, 1, true), unseenRepo(spec.AppOrg, spec.OrgApp, 1, false, true),
 			},
 			app: spec.OrgApp, given: []string{spec.OrgRepo},
 		},
@@ -360,7 +377,7 @@ func cleanWorldCommands() []sweepCommand {
 			worlds: []sweepWorld{
 				cleanWorld, repoCredsWithout(spec.UserSite, spec.UserApp, 0, spec.VarClientID),
 				storedKeyRefused, storedKeyUnreadable,
-				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), unseenRepo(spec.AppUser, spec.UserApp, 0, false, true),
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), hiddenRepo(spec.AppUser, spec.UserApp, 0, true), unseenRepo(spec.AppUser, spec.UserApp, 0, false, true),
 			},
 			app: spec.UserApp, given: []string{spec.UserRepo, spec.UserSite},
 			// B13: the key store holds what isn't the stored key, which
@@ -380,7 +397,7 @@ func cleanWorldCommands() []sweepCommand {
 			worlds: []sweepWorld{
 				cleanWorld, repoCredsWithout(spec.UserSite, spec.UserApp, 0, spec.VarID), unrecordedHolder(spec.UserRepo, spec.UserApp, 0),
 				otherAppsCreds(spec.UserRepo), storedKeyRefused, storedKeyUnreadable,
-				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), unseenRepo(spec.AppUser, spec.UserApp, 0, false, true),
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), hiddenRepo(spec.AppUser, spec.UserApp, 0, true), unseenRepo(spec.AppUser, spec.UserApp, 0, false, true),
 			},
 			app: spec.UserApp, forgets: true,
 			refuses: []string{storedKeyUnreadable.name},
@@ -551,7 +568,7 @@ func forgetKeyCommands() []sweepCommand {
 			},
 			worlds: []sweepWorld{
 				cleanWorld, unrecordedHolder(spec.UserSite, spec.UserApp, 0), secretOnlyHolder(spec.UserSite, spec.UserApp, 0),
-				unseenRepo(spec.AppUser, spec.UserApp, 0, true, false), unseenRepo(spec.AppUser, spec.UserApp, 0, false, false),
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, false), hiddenRepo(spec.AppUser, spec.UserApp, 0, false), unseenRepo(spec.AppUser, spec.UserApp, 0, false, false),
 			},
 			app: spec.UserApp,
 		},
@@ -580,7 +597,7 @@ func forgetKeyCommands() []sweepCommand {
 			},
 			worlds: []sweepWorld{
 				cleanWorld, unrecordedHolder(spec.UserSite, spec.UserApp, 0), secretOnlyHolder(spec.UserSite, spec.UserApp, 0),
-				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true),
+				unseenRepo(spec.AppUser, spec.UserApp, 0, true, true), hiddenRepo(spec.AppUser, spec.UserApp, 0, true),
 			},
 			app: spec.UserApp, given: []string{spec.UserRepo},
 		},

@@ -123,7 +123,10 @@ Accounts and repositories:
 
 - `GET /users/NAME` gives `type` `User` or `Organization`.
 - `GET /repos/OWNER/NAME` gives `permissions.admin` for gh's user and
-  `archived`, and is 404 when gh's user can't see it.
+  `archived`, and is 404 when gh's user can't see it, as are its Actions
+  variables. A classic token's 404 lists its scopes in `X-OAuth-Scopes`.
+- `GET /user/memberships/orgs/ORG` gives `role`, `admin` for an owner, who
+  sees every repository of the organization, and `state`.
 - `gh repo view` in a checkout with two remotes, no `gh repo set-default` and
   no terminal picks one without asking, so `--current-repo` stops instead.
   `GH_REPO` wins over both.

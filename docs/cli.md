@@ -294,10 +294,13 @@ with `gh`'s login, and share these rules:
   warning.
 - "Couldn't tell" is never "no": a holder or key it can't read, or that GitHub
   refuses, counts as present. It is never called orphaned or deleted on that
-  account, and the output names it and why it couldn't be read. The exception
-  is a holder the App record names that the owner's listing leaves out and
-  that answers 404, which counts as gone, though GitHub also answers 404 for a
-  private repository the token can't see.
+  account, and the output names it and why it couldn't be read. GitHub answers
+  404 both for a repository that is gone and for a private one the token can't
+  see, so a holder the App record names that the owner's listing leaves out and
+  that answers 404 counts as gone only when `gh`'s token sees every repository
+  of the owner: a classic token with the `repo` scope, of the user who owns
+  them or of an owner of the organization. So to have a deleted one dropped,
+  run the command again with such a token.
 - It adds a repository to, or removes one from, the repositories an
   organization's secret or variable is selected for one at a time, so one a
   listing leaves out stays selected. It sets the whole list only with a
@@ -665,13 +668,14 @@ checkmuxer github app key list [--owner OWNER] [--hostname HOST] [--data-dir DIR
 ```
 
 Lists the app's keys by fingerprint, with where each is stored and what holds
-it, as the fingerprint variables of the organization and of each of the owner's
-repositories show, along with each repository the record names as a holder that
-the listing of the owner's repositories leaves out, unless GitHub answers 404
-for it. It warns where GitHub and the record disagree and updates the record to
-match, marks keys held by nothing as orphaned, with the `key forget` command,
-and links the app's private keys page, where GitHub lists the keys by the same
-fingerprint. It changes nothing on GitHub.
+it, as the fingerprint variables of the organization and of each of the
+owner's repositories show, along with each repository the record names as a
+holder that the listing of the owner's repositories leaves out, unless it
+answers 404 and is [gone](#github-app). It warns where GitHub and the record
+disagree and updates the record to match, marks keys held by nothing as
+orphaned, with the `key forget` command, and links the app's private keys
+page, where GitHub lists the keys by the same fingerprint. It changes nothing
+on GitHub.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.
