@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -464,14 +465,39 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		return
 	}
 
-	tail := runner.NewTail(tailLines, tailBytes)
-	if err := capture.ReadTail(sc.journal.SessionLog(key), 2*tailBytes, tail); err != nil {
+	docs := sc.sessionDocuments(session)
+
+	size := tailBytes
+	if len(docs) > 0 {
+		size = formatTailBytes
+	}
+
+	tail := runner.NewTail(tailLines, size)
+	if err := capture.ReadTail(sc.journal.SessionLog(key), 2*int64(size), tail); err != nil {
 		sc.warnf("could not read the output: %v", err)
 	}
 
 	completed := time.Now().UTC()
 	duration := completed.Sub(session.Opened)
 	conclusion := checks.ConclusionOfParts(session.ExitCodes)
+
+	// Where every command succeeded, the documents decide.
+	detail := ""
+
+	switch {
+	case conclusion != checks.Success:
+		detail = exitCodesText(session.ExitCodes)
+	case slices.ContainsFunc(docs, (*document).failed):
+		conclusion = checks.Failure
+
+		n := 0
+		for _, d := range docs {
+			n += len(d.findings)
+		}
+
+		detail = findingsDetail(n)
+	}
+
 	completion := checks.Completion{
 		Name:        session.Name,
 		Conclusion:  conclusion,
@@ -480,13 +506,16 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		Summary:     sessionSummary(session.ExitCodes, duration),
 	}
 
-	if text := tail.String(); text != "" {
-		completion.Text = checks.CodeBlock(text)
-	}
+	switch text := tail.String(); {
+	case len(docs) > 0:
+		tailBlock := ""
+		if text != "" {
+			tailBlock = "\n\nThe tail of the output:\n\n" + checks.CodeBlock(text)
+		}
 
-	detail := ""
-	if conclusion != checks.Success {
-		detail = exitCodesText(session.ExitCodes)
+		describeSession(&completion, sc.cfg, docs, tailBlock)
+	case text != "":
+		completion.Text = checks.CodeBlock(text)
 	}
 
 	printResult(env, session.Name, conclusion, detail, duration)

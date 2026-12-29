@@ -53,7 +53,8 @@ inside it wrote.
 - `lock`: the file `flock` is taken on.
 - `sessions/KEY/`: one directory per `begin` session, named by the
   session's random key, never by the check name, so names need no escaping.
-  It holds `log`, the output `tee` and the collector append, and with
+  It holds `log`, the output `tee` and the collector append, the documents
+  `findings` adds, and with
   `--fifo` the `stdout` and `stderr` FIFOs.
 
 Every record carries `key`, a random id for the check run it's about, and
@@ -67,6 +68,14 @@ appends `created` (`key`, `check_run_id`), runs the command, completes the
 check run and appends `completed` (`key`, `conclusion`, `exit_code`). All of
 this is keyed by its own random key and needs no lock. Two runs with the
 same name at once get a check run each.
+
+**`findings NAME`**, in an open session for NAME: it reads the document, waits
+a few seconds for `created` or `create_failed`, and, under the lock and while
+the session is still open, writes its copy of the document to
+`sessions/KEY/document-RANDOM` and appends `document` (`key`, `format`,
+`source`, `dir`, `file`, and `error` when the document can't be read). The lock
+means the last `end`, which appends `closing` under it, can't miss one. The
+last `end` reads the copies back; `finalize` doesn't.
 
 **`findings NAME`**, with no open session for NAME: under the lock, it looks
 for one in another scope, and for a begin of NAME that couldn't report: an

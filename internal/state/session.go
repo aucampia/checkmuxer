@@ -38,6 +38,8 @@ type Session struct {
 	// Plain counts the begins without --eval not yet ended.
 	EvalShells []string
 	Plain      int
+	// Documents are the document records of findings, in the order added.
+	Documents []Record
 }
 
 // Open says the session can still be joined, left or written to.
@@ -75,6 +77,8 @@ func Sessions(records []Record) []*Session {
 			s.Members--
 			s.ExitCodes = append(s.ExitCodes, r.ExitCode)
 			s.end(r.Shell)
+		case EventDocument:
+			s.Documents = append(s.Documents, r)
 		case EventClosing:
 			s.Closing = true
 		case EventCreated:
@@ -179,6 +183,11 @@ func FindByKey(records []Record, key string) *Session {
 	}
 
 	return nil
+}
+
+// SessionDocument is the path of the copy of a document of findings.
+func (j Journal) SessionDocument(key, file string) string {
+	return filepath.Join(j.SessionDir(key), "document-"+file)
 }
 
 // SessionLog is the path of a session's captured output.

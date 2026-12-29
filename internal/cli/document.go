@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -120,6 +121,44 @@ func describeOne(completion *checks.Completion, cfg config.Config, d *document, 
 	completion.Summary = strings.TrimSpace(completion.Summary + " " + findings.Count(d.findings))
 	completion.Text = strings.TrimSpace(findings.List(d.findings, listedFindings, formatTailBytes) + tailBlock)
 	annotate(completion, cfg, []*document{d})
+}
+
+// describeSession puts the documents of a check of begin and end into the
+// completion, before tailBlock: their count, each that can't be read, the
+// list of findings and the tail of the first unreadable one.
+func describeSession(completion *checks.Completion, cfg config.Config, docs []*document, tailBlock string) {
+	var (
+		all    []findings.Finding
+		broken []*document
+	)
+
+	for _, d := range docs {
+		if d.err != nil {
+			broken = append(broken, d)
+			continue
+		}
+
+		all = append(all, d.findings...)
+	}
+
+	completion.Summary += " " + findings.Count(all)
+	for _, d := range broken {
+		completion.Summary += " " + capitalised(d.problem()) + "."
+	}
+
+	list := findings.List(all, listedFindings, formatTailBytes)
+	raw := ""
+
+	// The list and the document share formatTailBytes, the document getting
+	// at least half when both need more.
+	if i := slices.IndexFunc(broken, func(d *document) bool { return len(d.raw) > 0 }); i >= 0 {
+		size := max(formatTailBytes-len(list), formatTailBytes/2)
+		raw = "\n\nThe tail of " + broken[i].source + ":\n\n" + tailBlockOf(broken[i].raw, size)
+		list = findings.List(all, listedFindings, formatTailBytes-len(raw))
+	}
+
+	completion.Text = strings.TrimSpace(list + raw + tailBlock)
+	annotate(completion, cfg, docs)
 }
 
 // tailBlockOf is the tail of data, at most size bytes of it, as a code block.

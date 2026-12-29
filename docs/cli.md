@@ -256,7 +256,8 @@ checkmuxer end [--state-dir DIR] [NAME] EXIT_CODE
 ```
 
 Completes the check run NAME, which [`begin`](#begin) opened, with the
-conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives.
+conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives,
+and [`findings`](#in-an-open-check) added to it can fail it.
 The check run completes once every `begin NAME` has its `end`. `end` prints
 [the result line](output.md#the-result-line) when it completes the check run.
 
@@ -320,6 +321,50 @@ before anything is read. So a script with `set -e`, a go-task task or a make
 recipe fails at that command, and [`end`](#end) gets its exit code. In a pipe
 without `pipefail`, its exit code is the pipe's; a tool that fails before it
 writes its document still fails the check, as the document is empty.
+
+### In an open check
+
+When NAME is open, from a [`begin`](#begin) in the same scope, `findings` adds
+the document to that check, which the last [`end`](#end) sends. It is the same
+after `begin`, `begin --fifo` and `begin --fifo --eval`, as the document comes
+from `findings`' own stdin or file, never through the check's FIFOs. So a
+document goes neither to the job log nor into the check's output, while what
+`findings` prints goes where the script's stderr goes, which with `--eval` is
+part of the check's output. It prints a line with its count of findings, or why
+the document can't be read.
+
+A check can be given several documents, of either format, one with each
+`findings`, also at the same time. A document's relative paths are taken from
+the directory `findings` ran in, and a `--file` older than the check's opening
+`begin` counts as not written. `findings` neither opens nor ends the check, so
+it needs no `end` of its own, and one that a signal stops adds nothing: its
+exit code fails or cancels the check as any command's does. While a `begin` in
+parallel is still creating the check run, `findings` waits a few seconds for
+it. `--code-scanning` uploads the document at once, under the check's name as
+its category unless it has one; GitHub keeps one upload for a tool and
+category, so two documents from one tool in one check need categories of their
+own.
+
+The check run then holds:
+
+- **Conclusion**: from the exit codes first: `failure` when one is neither 0
+  nor a signal's, else `cancelled` when one is a signal's. With all of them 0,
+  as when a script goes on past `findings`' exit code, `failure` when a
+  document has a finding or can't be read, else `success`. The
+  [result line](output.md#the-result-line) then gives the number of findings in
+  place of the exit code. Output alone never fails a check.
+- **Summary**: the exit code and time, the count of findings over all
+  documents, and each document that couldn't be read, with why.
+- **Text**: the first 50 findings, the tail of the first document that couldn't
+  be read, and the tail of the output, at most 30,000 bytes of it. The list and
+  that document share another 30,000 bytes, the document getting at least half
+  when both need more, and the list says how many findings it leaves out.
+- **Annotations**: from every document that could be read, at most 1,000 in
+  all.
+
+A check that [`finalize`](#finalize) cancels shows its output alone.
+
+### Outside a check
 
 When NAME isn't open, `findings` makes a check run of its own, NAME, and
 completes it at once: `failure` with any finding or a document that can't be

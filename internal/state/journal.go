@@ -35,6 +35,9 @@ const (
 	// EventUnreported records a begin that couldn't report, so that findings
 	// makes no check run of its own in its place.
 	EventUnreported = "unreported"
+	// EventDocument records a document of findings that findings added to a
+	// session.
+	EventDocument = "document"
 	// EventFinalized records that `finalize` wrote the step summary.
 	EventFinalized = "finalized"
 )
@@ -67,7 +70,15 @@ type Record struct {
 	// Error, on collector_stopped, says why the collector couldn't start,
 	// or keep or echo all the output, and on create_failed why there is no
 	// check run.
+	// On document it says why the document can't be read.
 	Error string `json:"error,omitempty"`
+	// Format, Source, Dir and File, on document, are its format, where it
+	// came from, the directory its relative paths are taken from, and its
+	// copy in the session's directory, when one is kept.
+	Format string `json:"format,omitempty"`
+	Source string `json:"source,omitempty"`
+	Dir    string `json:"dir,omitempty"`
+	File   string `json:"file,omitempty"`
 }
 
 // Journal is the append-only journal in a job's state directory.

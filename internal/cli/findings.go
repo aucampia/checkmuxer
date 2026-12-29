@@ -10,6 +10,8 @@ import (
 
 	"github.com/alecthomas/kong"
 
+	"github.com/aucampia/checkmuxer/internal/atomicfile"
+
 	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/findings"
 	"github.com/aucampia/checkmuxer/internal/state"
@@ -65,14 +67,32 @@ func (c *FindingsCmd) Run(env *Env) error {
 	return c.report(env, sc)
 }
 
-// report reads the document and reports it.
+// report reads the document and reports it: in the open check of the name,
+// or as a check run of its own.
 func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
-	d := c.read(env, time.Time{})
+	var (
+		key   string
+		since time.Time
+	)
 
-	var open, elsewhere, failed bool
+	if s := state.FindOpen(sc.read(), sc.name, sc.scope); s != nil {
+		key, since = s.Key, s.Opened
+	}
+
+	d := c.read(env, since)
+
+	if key != "" && c.addToSession(env, sc, key, d) {
+		return d.exit()
+	}
+
+	var elsewhere, failed, open bool
 
 	err := sc.locked(func(records []state.Record) error {
-		open = state.FindOpen(records, sc.name, sc.scope) != nil
+		// One begun since the first read.
+		if s := state.FindOpen(records, sc.name, sc.scope); s != nil {
+			key, open = s.Key, true
+		}
+
 		elsewhere = state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
 		failed = state.BeginFailed(records, sc.name)
 
@@ -82,7 +102,8 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
 	switch {
 	case err != nil:
 		sc.warnf("not reported: %v", err)
-	case open:
+	case open && c.addToSession(env, sc, key, d):
+		return d.exit()
 	case elsewhere:
 		sc.warnf("no open check run from begin in this session, but there is one in another, so no check run is made; " +
 			"set CHECKMUXER_SCOPE to the same value for begin and findings if a tool runs them in different sessions")
@@ -97,6 +118,94 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
 	d.print(env, sc.name)
 
 	return d.exit()
+}
+
+// addToSession adds the document to the session with the key, for its last
+// end to report, and says false when the session is no longer open. A
+// signal that stops it before the record is appended adds nothing.
+func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *document) bool {
+	// The opening begin may run in parallel, still creating the check run.
+	s := sc.waitFor(key, func(s *state.Session) bool { return s.CheckRunID != 0 || s.CreateFailed })
+	if s == nil || !s.Open() {
+		return false
+	}
+
+	seen := s.CheckRunID != 0
+
+	if seen && c.CodeScanning && d.err == nil {
+		upload(context.Background(), sc.cfg, sc.log, sc.reporter, sc.name, d, s.Opened)
+	}
+
+	rec := state.Record{Event: state.EventDocument, Key: key, Format: d.format, Source: d.source, Dir: d.dir}
+	if d.err != nil {
+		rec.Error = d.err.Error()
+	}
+
+	closed := false
+	err := sc.locked(func(records []state.Record) error {
+		if now := state.FindByKey(records, key); now == nil || !now.Open() {
+			closed = true
+			return nil
+		}
+
+		if len(d.raw) > 0 {
+			rec.File = state.NewKey()
+
+			if err := atomicfile.WriteFile(sc.journal.SessionDocument(key, rec.File), d.raw); err != nil {
+				return err
+			}
+		}
+
+		return sc.journal.Append(rec)
+	})
+
+	switch {
+	case closed:
+		return false
+	case err != nil:
+		sc.warnf("could not keep the document for the check run: %v", err)
+		d.print(env, sc.name)
+	case !seen:
+		sc.warnf("the check run was never created, so the findings aren't reported")
+		d.print(env, sc.name)
+	case d.err != nil:
+		d.print(env, sc.name)
+	default:
+		fmt.Fprintf(env.Stderr, "checkmuxer: %s: %s\n", sc.name, findings.Count(d.findings))
+	}
+
+	return true
+}
+
+// sessionDocuments reads back the documents findings added to the session.
+func (sc *sessionContext) sessionDocuments(s *state.Session) []*document {
+	docs := make([]*document, 0, len(s.Documents))
+
+	for _, r := range s.Documents {
+		d := &document{format: r.Format, source: r.Source, dir: r.Dir}
+		if d.dir == "" {
+			d.dirErr = errors.New("findings couldn't read it")
+		}
+
+		if r.File != "" {
+			raw, err := os.ReadFile(sc.journal.SessionDocument(s.Key, r.File))
+			if err != nil {
+				sc.warnf("could not read a document of findings: %v", err)
+				d.err = err
+			}
+
+			d.raw = raw
+		}
+
+		if r.Error != "" {
+			d.err = errors.New(r.Error)
+		}
+
+		d.parse()
+		docs = append(docs, d)
+	}
+
+	return docs
 }
 
 // reportAlone makes a check run of the document's own, and completes it at
