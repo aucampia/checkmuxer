@@ -70,7 +70,8 @@ For a repository that already exists, an `import` block for it takes the
 place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
 Register and install [the release App](../../docs/github.md#release-app) before
 that apply, which makes it a bypass actor; set its secret and variables after
-it, since the apply creates their environment.
+it, since the apply creates their environment. Make the rest of
+[those settings](../../docs/github.md) after that apply too.
 
 ## Secrets
 
