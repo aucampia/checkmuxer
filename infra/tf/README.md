@@ -93,7 +93,11 @@ settings after the first full apply:
   rm PRIVATE_KEY.pem
   ```
 
-  The `release tags` ruleset doesn't let the App create tags yet.
+  The `release tags` ruleset lets the App bypass it, by the App ID in
+  `github.tf`, to create release tags; bypassing covers moving and deleting
+  them too. GitHub takes the App as a bypass actor only once it is installed
+  on the repository, so install it before applying, and for a new repository
+  leave its `bypass_actors` block out until then.
 
 - Turn on private vulnerability reporting, which `SECURITY.md` points
   reporters at

@@ -130,8 +130,8 @@ resource "github_repository_ruleset" "main" {
   depends_on = [github_branch_default.checkmuxer]
 }
 
-# Only admins can create, move or delete release tags, since the Go module
-# proxy keeps each version as it first saw it.
+# Only admins and the release App can create, move or delete release tags,
+# since the Go module proxy keeps each version as it first saw it.
 resource "github_repository_ruleset" "release_tags" {
   name        = "release tags"
   repository  = github_repository.checkmuxer.name
@@ -148,6 +148,14 @@ resource "github_repository_ruleset" "release_tags" {
   bypass_actors {
     actor_type  = "RepositoryRole"
     actor_id    = local.repository_role_ids.admin
+    bypass_mode = "always"
+  }
+
+  # The release App, by its App ID. GitHub only takes it once it is installed
+  # on the repository (see README.md).
+  bypass_actors {
+    actor_type  = "Integration"
+    actor_id    = 6448153
     bypass_mode = "always"
   }
 
