@@ -329,14 +329,14 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 	read := s.variables(owner)
 	switch read.state {
 	case unknown, absent:
-		return nil, false, s.orgCallError(read.why, "--key-store org")
+		return nil, false, s.orgCallError(read.why, s.env.option("key-store")+" org")
 	case present:
 	}
 
 	sec := s.orgSecret(owner)
 	switch sec.state {
 	case unknown:
-		return nil, false, s.orgCallError(sec.why, "--key-store org")
+		return nil, false, s.orgCallError(sec.why, s.env.option("key-store")+" org")
 	case present, absent:
 	}
 

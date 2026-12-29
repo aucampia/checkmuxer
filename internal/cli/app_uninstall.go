@@ -476,7 +476,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 		return err
 	}
 
-	if err := s.requireAdminOrg("--org"); err != nil {
+	if err := s.requireAdminOrg(s.env.option("org")); err != nil {
 		return err
 	}
 
