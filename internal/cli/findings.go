@@ -58,7 +58,7 @@ func (c *FindingsCmd) Run(env *Env) error {
 
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
-		d := c.read(env, time.Time{})
+		d := c.read(env)
 		d.printUnreported(env, name)
 
 		return d.exit()
@@ -68,16 +68,13 @@ func (c *FindingsCmd) Run(env *Env) error {
 	// output, for the last end to report.
 	sc := stateContext(cfg, log, name)
 
-	var (
-		key   string
-		since time.Time
-	)
+	var key string
 
 	// Looked up before the token and the document, which can take long enough
 	// for an end.
 	records := sc.read()
 	if s := state.FindOpen(records, sc.name, sc.scope); s != nil {
-		key, since = s.Key, s.Opened
+		key = s.Key
 	}
 
 	elsewhere := state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
@@ -89,13 +86,13 @@ func (c *FindingsCmd) Run(env *Env) error {
 		sc.reporter = reporter
 	}
 
-	return c.report(env, sc, key, since, elsewhere)
+	return c.report(env, sc, key, elsewhere)
 }
 
 // report reads the document and reports it: in the open check of the name,
 // which key names if one was open at the start, or as a check run of its own.
-func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since time.Time, elsewhere bool) error {
-	d := c.read(env, since)
+func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere bool) error {
+	d := c.read(env)
 
 	if key != "" && c.addToSession(env, sc, key, d) {
 		return d.exit()
@@ -114,13 +111,6 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since tim
 
 		return nil
 	})
-
-	// A file read before its check was found hasn't had its age checked.
-	if open && since.IsZero() && c.File != "" {
-		if s := state.FindByKey(sc.read(), key); s != nil {
-			d = c.read(env, s.Opened)
-		}
-	}
 
 	added := err == nil && open && c.addToSession(env, sc, key, d)
 
@@ -158,6 +148,10 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 	s := sc.waitFor(key, func(s *state.Session) bool { return s.CheckRunID != 0 || s.CreateFailed })
 	if s == nil || !s.Open() {
 		return false
+	}
+
+	if d.fromFile && !d.modTime.IsZero() && before(d.modTime, s.Opened) {
+		d.drop(staleDocument)
 	}
 
 	// An upload needs no check run, so one still being created doesn't stop it.
@@ -331,15 +325,16 @@ func findingsDetail(n int) string {
 	return fmt.Sprintf("%d findings", n)
 }
 
-// read reads the document, from --file or stdin. A file older than since
-// counts as not written.
-func (c *FindingsCmd) read(env *Env, since time.Time) *document {
+const staleDocument = "it is older than the check's begin"
+
+// read reads the document, from --file or stdin.
+func (c *FindingsCmd) read(env *Env) *document {
 	d := &document{format: c.Format, source: "stdin"}
 	d.dir, d.dirErr = os.Getwd()
 
 	if c.File != "" {
 		d.source, d.fromFile = "the findings file "+c.File, true
-		d.readFile(c.File, since, "it doesn't exist", "it is older than the check's begin")
+		d.readFile(c.File, time.Time{}, "it doesn't exist", staleDocument)
 	} else {
 		in := &capped{limit: maxDocument}
 

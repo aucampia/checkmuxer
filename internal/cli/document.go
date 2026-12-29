@@ -23,6 +23,7 @@ type document struct {
 	// source says where it came from, as in "the output".
 	source   string
 	fromFile bool
+	modTime  time.Time
 	// dir is what its relative paths are taken from, or dirErr why that
 	// can't be told.
 	dir    string
@@ -54,13 +55,16 @@ func (d *document) failed() bool { return d.err != nil || len(d.findings) > 0 }
 // earlier run is.
 func (d *document) readFile(path string, since time.Time, missing, stale string) {
 	info, err := os.Stat(path)
+	if err == nil {
+		d.modTime = info.ModTime()
+	}
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		d.err = errors.New(missing)
 	case err != nil:
 		d.err = err
-	case info.ModTime().Before(since.Truncate(time.Second)):
+	case before(info.ModTime(), since):
 		d.err = errors.New(stale)
 	case info.Size() > maxDocument:
 		d.err = tooLarge()
@@ -85,6 +89,12 @@ func readLimited(path string) ([]byte, error) {
 
 	return raw, err
 }
+
+// before says t is before since, to the second that a file's time is good for.
+func before(t, since time.Time) bool { return t.Before(since.Truncate(time.Second)) }
+
+// drop makes the document one that isn't read, for why.
+func (d *document) drop(why string) { d.raw, d.findings, d.err = nil, nil, errors.New(why) }
 
 func tooLarge() error { return fmt.Errorf("it is over %d MiB", maxDocument>>20) }
 
