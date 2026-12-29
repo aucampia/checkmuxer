@@ -2,9 +2,36 @@
 version: '3'
 
 # Included from Taskfile.yml as release: the steps of the Release workflow's
-# publish job, which run in the repository's root.
+# publish job, and what the Merge release PR workflow does. They run in the
+# repository's root.
 
 tasks:
+  merge:
+    desc: Say whether the release pull request would be merged, or with -- --apply merge it, with gh's token
+    summary: |
+      Release as the Merge release PR workflow does, checking the same things
+
+        task release:merge
+        task release:merge -- --apply
+
+      It waits for runs that haven't finished; --wait=0 after -- doesn't.
+      GitHub lets an admin's merge bypass the required checks, so the checks
+      made here are what holds it back.
+    vars:
+      APP_SLUG: '{{.APP_SLUG | default "aucampia-release-please"}}'
+    cmds:
+      - |
+        token="$(gh auth token)"
+        repository="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+        env APP_TOKEN="${token}" ACTIONS_TOKEN="${token}" APP_SLUG={{.APP_SLUG | q}} \
+          GITHUB_REPOSITORY="${repository}" GITHUB_API_URL="${GITHUB_API_URL:-https://api.github.com}" \
+          {{.MISE_EXEC}} uv run --locked --script scripts/merge-release-pr.py {{.CLI_ARGS}}
+
+  merge:check:
+    desc: Lint, type check and test the script release:merge runs
+    cmds:
+      - '{{.CM}} {{.MISE_EXEC}} uv run --locked --script scripts/merge-release-pr.py --devmode lint test'
+
   check-tag:
     desc: Check that exactly one release of the repository, drafts included, has the tag TAG
     requires:

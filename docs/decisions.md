@@ -326,10 +326,14 @@ merged after the release PR's last update would ship without being in the notes.
 It doesn't share the `Release` workflow's concurrency group, as GitHub keeps
 only one waiting run per group, so it could replace the run that was to update
 the release PR. It reads results as workflow runs, with `GITHUB_TOKEN`'s
-`actions: read`, so the release App needs no more access. Its script is in the
-workflow rather than a task, so the job holding the App's key checks out and
-installs nothing, and actionlint's ShellCheck covers the script. GitHub's
-auto-merge was set aside, as it waits only for the PR's own checks.
+`actions: read`, so the release App needs no more access. The logic is in
+[`scripts/merge-release-pr.py`](../scripts/merge-release-pr.py), which the
+workflow and `task release:merge` run. It is one file with its packages, lint
+rules and tests, run with uv, so that other repositories can take it as it is,
+which a Go tool in this module couldn't be; a shell script would have needed a
+test framework of its own. Its packages are locked, and installed before the
+App's token is made. GitHub's auto-merge was set aside, as it waits only for
+the PR's own checks.
 
 **Publish last**: a release is a draft until its assets are uploaded and
 attested, since a published one can't be changed. A failed build leaves the

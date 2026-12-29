@@ -14,7 +14,10 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `renovate-global.json5` — what [Renovate](https://docs.renovatebot.com/)
   updates, and how. `.github/workflows/renovate.yml` runs it every day.
   It can't lock `codespell`, so its update PR fails `validate` until
-  `mise lock pipx:codespell` is run on its branch and committed.
+  `mise lock pipx:codespell` is run on its branch and committed. Nor does it
+  update a script's lock file, so a PR raising a range in
+  `scripts/merge-release-pr.py` needs
+  `uv lock --script scripts/merge-release-pr.py` the same way.
 - `infra/tf/` — the Terraform that manages the GitHub repository, with its
   state in git; see [infra/tf/README.md](./infra/tf/README.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
@@ -23,6 +26,10 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `tools/ruleguard/` — checkmuxer's own lint rules, which golangci-lint's
   `gocritic` runs, with their test cases in `cases/`; a rule that is
   broken on purpose takes a `//nolint:gocritic` that says why.
+- `scripts/merge-release-pr.py` — what merges the release PR; see
+  [Releases](#releases). Its tests are in the file, its packages are locked in
+  `scripts/merge-release-pr.py.lock`, and `task release:merge:check` lints,
+  type checks and tests it.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`, which `internal/cli`'s command tests use too.
@@ -148,11 +155,16 @@ the result; `task --summary release:notes` shows how to try it.
   newest commit on `main`, and `validate` and `pr-title` for the PR. It waits up
   to 45 minutes for those still running.
 
-  - **Release sooner**: run it, which does the same, or merge the release PR
-    yourself:
+  - **Release sooner**: run it, or do the same from a checkout of `main`,
+    which makes the same checks and only says what it would do without
+    `--apply`, as the workflow does with `dry-run`:
 
     ```sh
     gh workflow run merge-release-pr.yml
+    gh workflow run merge-release-pr.yml -f dry-run=true
+
+    task release:merge
+    task release:merge -- --apply
     ```
 
   - **Hold a release back**: make the release PR a draft, with

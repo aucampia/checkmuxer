@@ -26,7 +26,13 @@
                 "gomod",
                 "terraform",
                 "dockerfile",
+                "pep723",
             ],
+            // Off by default, since any Python file can have the metadata. It
+            // doesn't update a script's lock file.
+            "pep723": {
+                "managerFilePatterns": ["/^scripts/.+\\.py$/"],
+            },
             "labels": ["dependencies"],
             // Leaves time to pull a compromised or broken release before it
             // merges. Renovate exempts security updates, but the delays the

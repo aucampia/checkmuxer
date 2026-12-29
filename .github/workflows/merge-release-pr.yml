@@ -5,7 +5,12 @@ on:
   schedule:
     # Mondays, off the full hour, when GitHub's scheduler is busiest.
     - cron: '17 6 * * 1'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only say whether the release pull request would be merged
+        type: boolean
+        default: false
 permissions: {}
 # Not the Release workflow's group: GitHub keeps only one waiting run per group,
 # so this one could replace the run that was to update the release pull request.
@@ -21,7 +26,28 @@ jobs:
     environment: release
     permissions:
       actions: read # Reads the results of the other workflows.
+      contents: read # Checks out the tool.
+    env:
+      MISE_LOCKED: "1"
+      # mise exec would otherwise install every tool .mise.toml pins.
+      MISE_EXEC_AUTO_INSTALL: "false"
     steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache, so that nothing another run saved gets to the App's token.
+      - name: Install mise and uv
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          cache: false
+          install_args: uv
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Before the token is made, so installing gets none. uv brings the Python
+      # and the packages, as the script and its lock file say.
+      - name: Install what the script needs
+        run: mise exec -- uv sync --locked --script scripts/merge-release-pr.py
       # A token of the App, since a merge made with GITHUB_TOKEN starts no
       # Release workflow. It lasts an hour, longer than the job can.
       - name: Make a token for the release App
@@ -34,104 +60,10 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Merge the release pull request once everything has passed
-        shell: bash
+        run: mise exec -- uv run --locked --script scripts/merge-release-pr.py "${APPLY}"
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
           ACTIONS_TOKEN: ${{ github.token }}
-          APP_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
-          WAIT_MINUTES: '45'
-        run: |
-          # Prints "passed", "pending" or "failed", and the URL, of the newest
-          # run of the workflow $1 for the event $2 and commit $3. One that
-          # hasn't started yet is pending.
-          run_state() {
-            GH_TOKEN="${ACTIONS_TOKEN}" gh api \
-              "repos/${GITHUB_REPOSITORY}/actions/workflows/$1/runs?event=$2&head_sha=$3&per_page=100" \
-              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY)][0]
-                | if . == null or .status != "completed" then "pending \(.html_url // "")"
-                  elif .conclusion == "success" then "passed \(.html_url)"
-                  else "failed \(.html_url)" end'
-          }
-          main_sha() {
-            gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha
-          }
-          # Fails the run when the run_state $2 of the check $1 is "failed",
-          # and adds the check to pending when it is "pending".
-          judge() {
-            local state url
-            read -r state url <<< "$2"
-            if [ "${state}" = failed ]; then
-              echo "::error::Nothing was released: $1 didn't pass, see ${url}. Fix or re-run it, then run this workflow again."
-              exit 1
-            fi
-            if [ "${state}" = pending ]; then
-              pending+=("$1")
-            fi
-          }
-
-          trap 'echo "::error::Nothing was released: a command failed, see the log. Run this workflow again."' ERR
-
-          deadline=$((SECONDS + WAIT_MINUTES * 60))
-          while true; do
-            main="$(main_sha)"
-            pending=()
-            # First: until the Release run has passed, the release pull request
-            # may not be open or up to date yet, and a release being published
-            # is still a draft.
-            release="$(run_state release.yml push "${main}")"
-            judge 'Release on main' "${release}"
-
-            if [ "${#pending[@]}" -eq 0 ]; then
-              drafts="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq '.[] | select(.draft) | .tag_name')"
-              if [ -n "${drafts}" ]; then
-                echo "::error::Nothing was released: the release ${drafts//$'\n'/, } is still a draft. Finish it, as \"Releases\" in CONTRIBUTING.md says, then run this workflow again."
-                exit 1
-              fi
-
-              # Only this repository's branch, and only the release App's pull
-              # request: anyone can open one from a fork's branch of that name.
-              prs="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:release-please--branches--main" \
-                --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and .user.login == env.APP_LOGIN)]')"
-              count="$(jq length <<< "${prs}")"
-              if [ "${count}" -eq 0 ]; then
-                echo '::notice::No release pull request is open, so there is nothing to release.'
-                exit 0
-              fi
-              if [ "${count}" -ne 1 ]; then
-                echo "::error::${count} release pull requests are open; close all but one, then run this workflow again."
-                exit 1
-              fi
-              number="$(jq '.[0].number' <<< "${prs}")"
-              head="$(jq -r '.[0].head.sha' <<< "${prs}")"
-              if [ "$(jq '.[0].draft' <<< "${prs}")" = true ]; then
-                echo "::notice::Release pull request #${number} is a draft, so it is held back."
-                exit 0
-              fi
-
-              validate="$(run_state validate.yml push "${main}")"
-              judge 'validate on main' "${validate}"
-              pr_validate="$(run_state validate.yml pull_request "${head}")"
-              judge "validate on #${number}" "${pr_validate}"
-              pr_title="$(run_state pr-title.yml pull_request "${head}")"
-              judge "pr-title on #${number}" "${pr_title}"
-
-              if [ "${#pending[@]}" -eq 0 ]; then
-                # Right before merging, since main can have moved; the pull
-                # request's head is checked by the merge itself.
-                if [ "$(main_sha)" = "${main}" ]; then
-                  gh pr merge "${number}" --repo "${GITHUB_REPOSITORY}" --squash --match-head-commit "${head}"
-                  exit 0
-                fi
-                echo 'main moved; checking its newest commit.'
-              fi
-            fi
-
-            waiting="$(printf '%s, ' "${pending[@]}")"
-            waiting="${waiting%, }"
-            if [ "${SECONDS}" -ge "${deadline}" ]; then
-              echo "::error::Nothing was released: still waiting after ${WAIT_MINUTES} minutes (${waiting:-main kept moving}). Run this workflow again once they have passed."
-              exit 1
-            fi
-            echo "Waiting for: ${waiting:-the newest commit}"
-            sleep 30
-          done
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          # A scheduled run has no inputs, so it merges.
+          APPLY: ${{ inputs.dry-run != true && '--apply' || '--no-apply' }}
