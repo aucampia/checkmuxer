@@ -706,7 +706,7 @@ func TestGitHubAppTakesARecordedHolders404AsGoneOnlyWhenTheTokenSeesEveryReposit
 			}
 
 			if !tt.gone {
-				wantContains(t, "stderr", res.Stderr, "can't read", holder, "a private repository the token can't see")
+				wantContains(t, "stderr", res.Stderr, "can't read", holder, "a private repository the token can't see", "a classic token with the repo scope")
 			}
 		})
 	}

@@ -299,7 +299,8 @@ with `gh`'s login, and share these rules:
   see, so a holder the App record names that the owner's listing leaves out and
   that answers 404 counts as gone only when `gh`'s token sees every repository
   of the owner: a classic token with the `repo` scope, of the user who owns
-  them or of an owner of the organization.
+  them or of an owner of the organization. So to have a deleted one dropped,
+  run the command again with such a token.
 - It adds a repository to, or removes one from, the repositories an
   organization's secret or variable is selected for one at a time, so one a
   listing leaves out stays selected. It sets the whole list only with a

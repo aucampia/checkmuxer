@@ -115,7 +115,8 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 					continue
 				}
 
-				why = fmt.Errorf("%w; GitHub answers that too for a private repository the token can't see", why)
+				why = fmt.Errorf("%w; GitHub answers that too for a private repository the token can't see, "+
+					"and a classic token with the repo scope, of its owner or an organization owner, tells them apart", why)
 			}
 
 			scan.cantRead(name, why)
