@@ -34,3 +34,14 @@ zizmor = "1.33.1"
 actionlint = "1.7.12"
 goreleaser = "2.20.7"
 "go:github.com/google/go-licenses/v2" = "2.0.1"
+
+# The spec tests of the shell integration run busybox sh. busybox.net publishes
+# no releases to list, so new versions are added by hand, with their URLs.
+[tools."http:busybox"]
+version = "1.31.0"
+os = ["linux"]
+bin = "busybox"
+
+[tools."http:busybox".platforms]
+linux-x64 = { url = "https://busybox.net/downloads/binaries/1.31.0-defconfig-multiarch-musl/busybox-x86_64" }
+linux-arm64 = { url = "https://busybox.net/downloads/binaries/1.31.0-defconfig-multiarch-musl/busybox-armv8l" }
