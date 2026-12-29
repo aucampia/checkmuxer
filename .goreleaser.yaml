@@ -1,5 +1,7 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
+# Rather than the name of the repository, which may be a fork.
+project_name: checkmuxer
 # Not dist/: golangci-lint fmt walks every directory that doesn't start with a
 # dot, and fails when GoReleaser removes its output meanwhile. Git has to ignore
 # it, or Go records the version of a build as dirty.
