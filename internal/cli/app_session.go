@@ -213,9 +213,9 @@ func (s *appSession) keepRateLimit(err error) {
 
 // openBrowser opens u in the background, so that the command goes on, such
 // as to serve the page the browser loads, while the browser runs. Once a
-// rate limit stopped the session, it opens nothing.
+// rate limit stopped the session, or once interrupted, it opens nothing.
 func (s *appSession) openBrowser(u string) {
-	if s.limits.Err() != nil {
+	if s.limits.Err() != nil || s.ctx.Err() != nil {
 		return
 	}
 

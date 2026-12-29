@@ -480,6 +480,11 @@ func (s *appSession) register(reg *registration) (*ghapp.App, *ghapp.Key, error)
 		return nil, nil, err
 	}
 
+	// Nor once interrupted.
+	if err := s.ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("nothing was registered: %w", err)
+	}
+
 	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
 	defer cancel()
 
