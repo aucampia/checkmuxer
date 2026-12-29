@@ -30,4 +30,6 @@ func appKeyring(account string, kr ghapp.Keyring) {
 
 	var declared ghapp.Keyring // want `call the keyring through appSession\.keyring`
 	_ = declared.Delete(account)
+
+	_ = new(ghapp.Keyring).Delete(account) // want `call the keyring through appSession\.keyring`
 }
