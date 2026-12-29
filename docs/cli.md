@@ -107,15 +107,16 @@ merging where they are required.
 `CHECKMUXER_RUN_NAME`, `CHECKMUXER_RUN_FINDINGS_FORMAT`,
 `CHECKMUXER_RUN_FINDINGS_FILE` and `CHECKMUXER_RUN_CODE_SCANNING` set up one
 check, so a task runner can say what each task's check is called and how its
-findings are read without another command line. `begin`, `tee`, `fifo` and
-`end` read the name too: with `CHECKMUXER_RUN_NAME` set, their NAME may be left
-out, as in `checkmuxer begin --fifo` and `checkmuxer end "$?"`, and without
-either it is a usage error. A NAME given empty is one too, rather than left
-to the variable, so a script whose own variable is unset doesn't act on another
-check. One argument to `end` is the exit code, and one to
-`fifo` the stream. Set them per task: for a whole
-job, the name would give every check one name, and the format would fail every
-check whose output isn't a document.
+findings are read without another command line. `begin`, `tee`, `fifo` and `end`
+read the name too: with `CHECKMUXER_RUN_NAME` set, their NAME may be left out,
+as in `checkmuxer begin --fifo` and `checkmuxer end "$?"`, and without either it
+is a usage error. A NAME given empty is one too, rather than left to the
+variable, so a script whose own variable is unset doesn't act on another check.
+One argument to `end` is the exit code, and one to `fifo` the stream. A single
+argument to `end` that isn't a number is a usage error, so a NAME whose exit
+code was forgotten fails no check. Set them per task: for a whole job, the name
+would give every check one name, and the format would fail every check whose
+output isn't a document.
 
 So that a nested `run` doesn't take them for its own, `run` removes all four
 from its command's environment, reporting or not, and

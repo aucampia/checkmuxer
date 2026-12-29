@@ -288,6 +288,11 @@ func (c *EndCmd) Run(env *Env) error {
 	}
 
 	exitCode, parsed := parseExitCode(code)
+	// Alone, it is more likely a NAME whose exit code was forgotten, which
+	// would otherwise fail the variable's check.
+	if !parsed && c.Second == nil {
+		return usageError(fmt.Sprintf("end: exit code %q isn't a number, and one argument alone is the exit code", code))
+	}
 
 	sc, ok := newSessionContext(env, name)
 	if !ok {

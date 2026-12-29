@@ -331,3 +331,25 @@ func TestTeeWithoutANameStillPassesItsInputOn(t *testing.T) {
 		})
 	}
 }
+
+func TestALoneArgumentToEndThatIsNotAnExitCodeIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"docs", ""} {
+		t.Run(arg, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "lint")
+			wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "begin"), 0)
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env}, "end", arg)
+			wantExit(t, res, 2)
+			wantContains(t, "stderr", res.Stderr, "isn't a number")
+
+			if run := onlyCheckRun(t, fake); run.Status == "completed" {
+				t.Errorf("check run = %+v, want it left open", run)
+			}
+		})
+	}
+}
