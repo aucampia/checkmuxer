@@ -264,6 +264,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 	}
 
 	if d.err != nil {
+		detail = unreadableDetail
 		d.print(env, sc.name)
 	} else if d.failed() {
 		detail = findingsDetail(len(d.findings))
@@ -297,6 +298,10 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 		DurationS: duration.Round(time.Millisecond).Seconds(),
 	})
 }
+
+// unreadableDetail takes the count's place when there are no findings to
+// count.
+const unreadableDetail = "unreadable findings"
 
 // findingsDetail is a count of findings, for the result line.
 func findingsDetail(n int) string {

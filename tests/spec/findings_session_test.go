@@ -398,3 +398,10 @@ func TestAnOpenCheckTakesFindingsFromACommandWithoutAToken(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestAnUnreadableDocumentAloneSaysSoInItsResult(t *testing.T) {
+	t.Parallel()
+
+	res, _ := inCheck(t, `checkmuxer findings --format sarif lint <bad`)
+	wantContains(t, "job log", res.Stdout+res.Stderr, "failure (unreadable findings)")
+}

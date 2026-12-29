@@ -510,7 +510,7 @@ func (sc *sessionContext) finish(env *Env, key string) {
 
 		detail = findingsDetail(n)
 		if n == 0 {
-			detail = "unreadable findings"
+			detail = unreadableDetail
 		}
 	}
 
