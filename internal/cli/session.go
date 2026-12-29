@@ -544,6 +544,8 @@ func (sc *sessionContext) finish(env *Env, key string) {
 			if len(d.findings) > 0 {
 				d.print(env, session.Name)
 			}
+
+			d.printRaw(env, session.Name)
 		}
 
 		return

@@ -197,7 +197,7 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 		d.printUnreported(env, sc.name)
 	case s.CheckRunID == 0:
 		sc.warnf("the check run isn't created yet, so the findings may not reach it")
-		d.print(env, sc.name)
+		d.printUnreported(env, sc.name)
 	case d.err != nil:
 		d.print(env, sc.name)
 	default:
@@ -212,7 +212,7 @@ func (sc *sessionContext) sessionDocuments(s *state.Session) []*document {
 	docs := make([]*document, 0, len(s.Documents))
 
 	for _, r := range s.Documents {
-		d := &document{format: r.Format, source: r.Source, dir: r.Dir}
+		d := &document{format: r.Format, source: r.Source, dir: r.Dir, fromFile: r.Source != stdinSource}
 		if d.dir == "" {
 			d.dirErr = errors.New("findings couldn't read it")
 		}
@@ -316,6 +316,9 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 // count.
 const unreadableDetail = "unreadable findings"
 
+// stdinSource is what a document piped in is called.
+const stdinSource = "stdin"
+
 // findingsDetail is a count of findings, for the result line.
 func findingsDetail(n int) string {
 	if n == 1 {
@@ -329,7 +332,7 @@ const staleDocument = "it is older than the check's begin"
 
 // read reads the document, from --file or stdin.
 func (c *FindingsCmd) read(env *Env) *document {
-	d := &document{format: c.Format, source: "stdin"}
+	d := &document{format: c.Format, source: stdinSource}
 	d.dir, d.dirErr = os.Getwd()
 
 	if c.File != "" {

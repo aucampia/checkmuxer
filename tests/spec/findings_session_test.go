@@ -455,3 +455,15 @@ func TestFindingsThatOutliveACheckOfAnotherScopeMakeNoCheckRun(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestAStreamInACheckThatCantBeCompletedReachesTheJobLog(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	fake.Fail(githubfake.Failure{Method: http.MethodPatch, PathPrefix: "/repos/octo/repo/check-runs", Status: http.StatusForbidden})
+
+	res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: "fatal: config error\n"}, `checkmuxer begin lint
+		checkmuxer findings --format sarif lint
+		checkmuxer end lint 0`)
+	wantContains(t, "stdout", res.Stdout, "fatal: config error")
+}
