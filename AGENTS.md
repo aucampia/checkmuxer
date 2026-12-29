@@ -88,8 +88,11 @@ Write commit messages as Conventional Commits, such as `feat: ...`,
 
 Push the commits to their branch's remote once they validate, without asking.
 Bring a branch up to date by rebasing it onto its base rather than merging
-the base in, and push it with `--force-with-lease`, without asking. Never
-force-push the default branch, `main`, or rewrite its history.
+the base in. Rebase your own PR branches and push them with
+`--force-with-lease --force-if-includes`, without asking. The demo branches
+follow [Demo PRs](#demo-prs). Any other force-push or history rewrite needs
+the user's sign-off each time. Never force-push the default branch, `main`,
+or rewrite its history.
 
 ## Demo PRs
 
