@@ -41,9 +41,7 @@ The environment it reads:
 ## Workflow
 
 A job that reports each step as its own check installs checkmuxer, runs the
-tool once, and finalizes. checkmuxer has no release yet, so until it does,
-the job builds it from a checkout, as this repository's own workflow does;
-once released, mise installs it:
+tool once, and finalizes. Here mise installs a release:
 
 ```yaml
 env:
@@ -67,9 +65,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
-Once released, `.mise.toml` pins checkmuxer as
-`"github:aucampia/checkmuxer" = "X.Y.Z"`. Each
-check appears on the PR when it starts. When the tool runs inside a container,
+`.mise.toml` pins checkmuxer as
+`"github:aucampia/checkmuxer" = "X.Y.Z"`, and
+[`installing.md`](installing.md) has other ways to install it. Each check
+appears on the PR when it starts. When the tool runs inside a container,
 as `docker compose run` does, the `CHECKMUXER_*` and
 `GITHUB_*` variables have to be passed into the container, and checkmuxer has to
 be installed in the container rather than on the runner.

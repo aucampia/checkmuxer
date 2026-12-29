@@ -232,7 +232,7 @@ tools that only write their report to a file, such as Checkstyle and PMD
 under Maven and Gradle. "Findings" is checkmuxer's word for what it reads
 from the document; "results", SARIF's word, would clash with the result
 line, and "report" is `github fake`'s. `--format` goes without an alias,
-as checkmuxer has no release yet. A file older than the command counts as
+as it was never released. A file older than the command counts as
 not written, so a stale report never decides a check.
 
 **Variables through a resolver of checkmuxer's own**: each option that can has
