@@ -74,7 +74,8 @@ checkmuxer's exit code.
 
 With the [GitHub CLI](https://cli.github.com/), download the archive for your
 platform from the latest release, here Linux on amd64, into an empty directory,
-and check its attestation, which shows that this repository's workflow built it:
+and check its attestation, which shows that a GitHub Actions workflow of this
+repository built it:
 
 ```sh
 gh release download -R aucampia/checkmuxer -p '*_linux_amd64.tar.gz'

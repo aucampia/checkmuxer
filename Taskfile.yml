@@ -453,9 +453,14 @@ tasks:
       - '{{.GO}} run ./tools/snippets -root {{.ROOT_DIR | q}} {{.FILES}}'
 
   lychee:check:
-    desc: Check the links within the repository in Markdown, given after -- or all of it
+    desc: Check the links within the repository in Markdown, given after -- or all of it, and that README.md has no relative links
     cmds:
-      - '{{.CM}} {{.MISE_EXEC}} lychee --offline --include-fragments --no-progress {{.LYCHEE_REMAP}} {{.CLI_ARGS | default (.MD_FILES | catLines)}}'
+      - '{{.CM_BEGIN}}'
+      - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{.EXIT_CODE | default 0}}{{end}}'
+      - '{{.MISE_EXEC}} lychee --offline --include-fragments --no-progress {{.LYCHEE_REMAP}} {{.CLI_ARGS | default (.MD_FILES | catLines)}} {{.CM_TEE}}'
+      # The release archives hold README.md without the files it links to.
+      - |
+        { ! grep -noE '(\]\(|^ {0,3}\[[^]]+\]: +)[^)[:space:]]*' README.md | grep -vE '(\]\(|\]: +)(https?://|mailto:|#)'; } {{.CM_TEE}}
 
   lychee:online:
     desc: Check every link in Markdown, external ones too, given after -- or all of it
