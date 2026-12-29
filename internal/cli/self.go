@@ -47,7 +47,7 @@ func InvokedAs(arg0, exe, goCache string, build *debug.BuildInfo) string {
 // given: downloaded or vendored, not replaced, and not a checkout's, whose
 // version is (devel) or stamped from git.
 func atVersion(build *debug.BuildInfo) bool {
-	if build == nil || build.Main.Replace != nil || build.Main.Version == "" || build.Main.Version == "(devel)" {
+	if build == nil || build.Main.Replace != nil || build.Main.Version == "" || build.Main.Version == noVersion {
 		return false
 	}
 
