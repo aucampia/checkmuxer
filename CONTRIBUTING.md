@@ -157,7 +157,9 @@ the result; `task --summary release:notes` shows how to try it.
 
   - **Hold a release back**: make the release PR a draft, with
     `gh pr ready --undo PR_NUMBER`, and it stays one as release-please updates
-    it. Mark it ready, with `gh pr ready PR_NUMBER`, to release again.
+    it. Mark it ready, with `gh pr ready PR_NUMBER`, to release again. The
+    weekly run still fails, held back or not, when the `Release` workflow failed
+    on `main` or an earlier release is still a draft.
 
   - **A failed run**: nothing was released, and its error annotation says why.
     Fix or re-run the check it names, or finish the draft release, as below,

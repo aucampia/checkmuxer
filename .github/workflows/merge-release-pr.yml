@@ -55,50 +55,29 @@ jobs:
           main_sha() {
             gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha
           }
+          # Fails the run when the run_state $2 of the check $1 is "failed",
+          # and adds the check to pending when it is "pending".
+          judge() {
+            local state url
+            read -r state url <<< "$2"
+            if [ "${state}" = failed ]; then
+              echo "::error::Nothing was released: $1 didn't pass, see ${url}. Fix or re-run it, then run this workflow again."
+              exit 1
+            fi
+            if [ "${state}" = pending ]; then
+              pending+=("$1")
+            fi
+          }
 
           deadline=$((SECONDS + WAIT_MINUTES * 60))
           while true; do
             main="$(main_sha)"
-            # Before the pull request is read: once the Release run has passed,
-            # the pull request is up to date with this commit.
-            release="$(run_state release.yml push "${main}")"
-            validate="$(run_state validate.yml push "${main}")"
-
-            # Only this repository's branch, and only the release App's pull
-            # request: anyone can open one from a fork's branch of that name.
-            prs="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:release-please--branches--main" \
-              --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and .user.login == env.APP_LOGIN)]')"
-            count="$(jq length <<< "${prs}")"
-            if [ "${count}" -eq 0 ]; then
-              echo '::notice::No release pull request is open, so there is nothing to release.'
-              exit 0
-            fi
-            if [ "${count}" -ne 1 ]; then
-              echo "::error::${count} release pull requests are open; close all but one, then run this workflow again."
-              exit 1
-            fi
-            number="$(jq '.[0].number' <<< "${prs}")"
-            head="$(jq -r '.[0].head.sha' <<< "${prs}")"
-            if [ "$(jq '.[0].draft' <<< "${prs}")" = true ]; then
-              echo "::notice::Release pull request #${number} is a draft, so it is held back."
-              exit 0
-            fi
-
-            pr_validate="$(run_state validate.yml pull_request "${head}")"
-            pr_title="$(run_state pr-title.yml pull_request "${head}")"
             pending=()
-            for check in "Release on main|${release}" "validate on main|${validate}" \
-              "validate on #${number}|${pr_validate}" "pr-title on #${number}|${pr_title}"; do
-              name="${check%%|*}"
-              read -r state url <<< "${check#*|}"
-              if [ "${state}" = failed ]; then
-                echo "::error::Nothing was released: ${name} didn't pass, see ${url}. Fix or re-run it, then run this workflow again."
-                exit 1
-              fi
-              if [ "${state}" = pending ]; then
-                pending+=("${name}")
-              fi
-            done
+            # First: until the Release run has passed, the release pull request
+            # may not be open or up to date yet, and a release being published
+            # is still a draft.
+            release="$(run_state release.yml push "${main}")"
+            judge 'Release on main' "${release}"
 
             if [ "${#pending[@]}" -eq 0 ]; then
               drafts="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq '.[] | select(.draft) | .tag_name')"
@@ -106,13 +85,43 @@ jobs:
                 echo "::error::Nothing was released: the release ${drafts//$'\n'/, } is still a draft. Finish it, as \"Releases\" in CONTRIBUTING.md says, then run this workflow again."
                 exit 1
               fi
-              # Right before merging, since main can have moved; the pull
-              # request's head is checked by the merge itself.
-              if [ "$(main_sha)" = "${main}" ]; then
-                gh pr merge "${number}" --repo "${GITHUB_REPOSITORY}" --squash --match-head-commit "${head}"
+
+              # Only this repository's branch, and only the release App's pull
+              # request: anyone can open one from a fork's branch of that name.
+              prs="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:release-please--branches--main" \
+                --jq '[.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY and .user.login == env.APP_LOGIN)]')"
+              count="$(jq length <<< "${prs}")"
+              if [ "${count}" -eq 0 ]; then
+                echo '::notice::No release pull request is open, so there is nothing to release.'
                 exit 0
               fi
-              echo 'main moved; checking its newest commit.'
+              if [ "${count}" -ne 1 ]; then
+                echo "::error::${count} release pull requests are open; close all but one, then run this workflow again."
+                exit 1
+              fi
+              number="$(jq '.[0].number' <<< "${prs}")"
+              head="$(jq -r '.[0].head.sha' <<< "${prs}")"
+              if [ "$(jq '.[0].draft' <<< "${prs}")" = true ]; then
+                echo "::notice::Release pull request #${number} is a draft, so it is held back."
+                exit 0
+              fi
+
+              validate="$(run_state validate.yml push "${main}")"
+              judge 'validate on main' "${validate}"
+              pr_validate="$(run_state validate.yml pull_request "${head}")"
+              judge "validate on #${number}" "${pr_validate}"
+              pr_title="$(run_state pr-title.yml pull_request "${head}")"
+              judge "pr-title on #${number}" "${pr_title}"
+
+              if [ "${#pending[@]}" -eq 0 ]; then
+                # Right before merging, since main can have moved; the pull
+                # request's head is checked by the merge itself.
+                if [ "$(main_sha)" = "${main}" ]; then
+                  gh pr merge "${number}" --repo "${GITHUB_REPOSITORY}" --squash --match-head-commit "${head}"
+                  exit 0
+                fi
+                echo 'main moved; checking its newest commit.'
+              fi
             fi
 
             if [ "${SECONDS}" -ge "${deadline}" ]; then
