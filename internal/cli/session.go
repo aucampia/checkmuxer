@@ -74,17 +74,31 @@ type sessionContext struct {
 
 func newSessionContext(env *Env, name string) (*sessionContext, bool) {
 	cfg, log := loadConfig(env)
+
+	return reportingContext(cfg, log, name, cfg.FullName(name))
+}
+
+// newJobContext is newSessionContext for a command that isn't about one
+// check, so its messages name no namespace.
+func newJobContext(env *Env, command string) (*sessionContext, bool) {
+	cfg, log := loadConfig(env)
+
+	return reportingContext(cfg, log, command, command)
+}
+
+func reportingContext(cfg config.Config, log logger, name, label string) (*sessionContext, bool) {
 	if !cfg.ReportingEnabled() {
 		return nil, false
 	}
 
 	reporter, err := newReporter(context.Background(), cfg, log)
 	if err != nil {
-		log.warning(fmt.Sprintf("%s: reporting is off: %v", cfg.FullName(name), err))
+		log.warning(fmt.Sprintf("%s: reporting is off: %v", label, err))
 		return nil, false
 	}
 
 	sc := stateContext(cfg, log, name)
+	sc.label = label
 	sc.reporter = reporter
 
 	return sc, true

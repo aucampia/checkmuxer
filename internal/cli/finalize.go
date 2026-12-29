@@ -44,13 +44,11 @@ func (c *FinalizeCmd) Validate(kctx *kong.Context) error {
 func (c *FinalizeCmd) Run(env *Env) error {
 	env.useJobFlags(c.jobFlags)
 
-	sc, ok := newSessionContext(env, "finalize")
+	sc, ok := newJobContext(env, "finalize")
 	if !ok {
 		return nil
 	}
 
-	// finalize is no check of the namespace.
-	sc.label = sc.name
 	sc.finalize(env)
 
 	switch {
@@ -63,6 +61,7 @@ func (c *FinalizeCmd) Run(env *Env) error {
 		for _, namespace := range names {
 			of := *sc
 			of.cfg.Namespace = namespace
+			of.label = sc.label + " in namespace " + strconv.Quote(namespace)
 			of.journal = journalOf(sc.cfg, namespace)
 			of.finalize(env)
 		}
