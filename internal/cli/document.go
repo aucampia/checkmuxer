@@ -141,7 +141,11 @@ func describeSession(completion *checks.Completion, cfg config.Config, docs []*d
 		all = append(all, d.findings...)
 	}
 
-	completion.Summary += " " + findings.Count(all)
+	// "No findings." would read as a pass before why one can't be read.
+	if len(all) > 0 || len(broken) == 0 {
+		completion.Summary += " " + findings.Count(all)
+	}
+
 	for _, d := range broken {
 		completion.Summary += " " + capitalised(d.problem()) + "."
 	}

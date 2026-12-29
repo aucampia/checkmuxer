@@ -195,6 +195,11 @@ func (c *BeginCmd) Run(env *Env) error {
 	}
 
 	if already != nil {
+		// The open check's own name stays open to findings.
+		if c.Name != already.Name {
+			recordUnreported(env, c.Name)
+		}
+
 		return c.refuseSecond(env, sc, already)
 	}
 
@@ -496,6 +501,9 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		}
 
 		detail = findingsDetail(n)
+		if n == 0 {
+			detail = "unreadable findings"
+		}
 	}
 
 	completion := checks.Completion{

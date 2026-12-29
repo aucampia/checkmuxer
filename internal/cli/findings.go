@@ -108,7 +108,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
 		sc.warnf("no open check run from begin in this session, but there is one in another, so no check run is made; " +
 			"set CHECKMUXER_SCOPE to the same value for begin and findings if a tool runs them in different sessions")
 	case failed:
-		sc.warnf("a begin of it couldn't report, so no check run is made")
+		sc.warnf("a begin of it couldn't report or was refused, so no check run is made")
 	default:
 		c.reportAlone(env, sc, d)
 

@@ -26,6 +26,14 @@ func inCheck(t *testing.T, script string) (spec.Result, *githubfake.Server) {
 	put(t, dir, "bad", "boom\n")
 	put(t, dir, "long.sarif", longFindings())
 
+	// As written after the check's begin, which the script runs later.
+	later := time.Now().Add(time.Hour)
+	for _, name := range []string{"one.sarif", "none.sarif", "two.json", "bad", "long.sarif"} {
+		if err := os.Chtimes(filepath.Join(dir, name), later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	return spec.Shell(t, spec.Options{Env: env, Dir: dir}, script), fake
 }
 
@@ -97,7 +105,7 @@ func TestACommandThatFailsDecidesBeforeTheFindings(t *testing.T) {
 			checkmuxer end lint 0`, "success", "success"},
 		"a document that can't be read": {`checkmuxer begin lint
 			checkmuxer findings --format sarif lint <bad
-			checkmuxer end lint 0`, "failure", "failure (0 findings)"},
+			checkmuxer end lint 0`, "failure", "failure (unreadable findings)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -333,4 +341,46 @@ func TestFindingsAreListedWhenTheCheckRunCantBeCompleted(t *testing.T) {
 		checkmuxer findings --format sarif lint
 		checkmuxer end lint 0`)
 	wantContains(t, "stderr", res.Stderr, "could not complete the check run", "src/a.go:3")
+}
+
+func TestAnUnreadableDocumentAloneIsNotCountedAsNoFindings(t *testing.T) {
+	t.Parallel()
+
+	_, fake := inCheck(t, `checkmuxer begin lint
+		checkmuxer findings --format sarif lint <bad
+		checkmuxer end lint 0`)
+
+	summary := onlyCheckRun(t, fake).Output.Summary
+	wantContains(t, "summary", summary, "Stdin isn't sarif")
+	wantLacks(t, "summary", summary, "No findings")
+}
+
+func TestFindingsAfterARefusedBeginMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `bash -c 'eval "$(checkmuxer begin --fifo --eval lint)"
+		eval "$(checkmuxer begin --fifo --eval other)"
+		checkmuxer findings --format sarif --file one.sarif other
+		echo "findings $?"'`)
+	wantContains(t, "job log", res.Stdout+res.Stderr, "findings 1", "was refused", "src/a.go:3")
+
+	if run := onlyCheckRun(t, fake); run.Name != "lint" {
+		t.Errorf("check run = %+v, want only lint's", run)
+	}
+}
+
+func TestABeginAfterARefusedOneTakesFindings(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `bash -c 'eval "$(checkmuxer begin --fifo --eval lint)"
+		eval "$(checkmuxer begin --fifo --eval other)"'
+		checkmuxer begin other
+		checkmuxer findings --format sarif --file one.sarif other
+		checkmuxer end other 0`)
+	wantExit(t, res, 0)
+
+	runs := fake.CheckRuns()
+	if len(runs) != 2 || runs[1].Name != "other" || runs[1].Conclusion != "failure" || len(runs[1].Annotations) != 1 {
+		t.Errorf("check runs = %+v", runs)
+	}
 }

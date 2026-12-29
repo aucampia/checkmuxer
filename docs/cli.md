@@ -352,9 +352,11 @@ The check run then holds:
   as when a script goes on past `findings`' exit code, `failure` when a
   document has a finding or can't be read, else `success`. The
   [result line](output.md#the-result-line) then gives the number of findings in
-  place of the exit code. Output alone never fails a check.
+  place of the exit code, or `unreadable findings` when there are none to count.
+  Output alone never fails a check.
 - **Summary**: the exit code and time, the count of findings over all
-  documents, and each document that couldn't be read, with why.
+  documents, and each document that couldn't be read, with why. With no
+  findings and such a document, there is no count.
 - **Text**: the first 50 findings, the tail of the first document that couldn't
   be read, and the tail of the output, at most 30,000 bytes of it. The list and
   that document share another 30,000 bytes, the document getting at least half
@@ -390,7 +392,9 @@ one of its own could pass under the name of a check that hasn't:
 - NAME is open in another scope, as when a tool puts the commands in sessions of
   their own; the warning names `CHECKMUXER_SCOPE`, as [`end`](#end)'s does.
 - A `begin` of NAME in this job couldn't report, as when the app's token
-  couldn't be had.
+  couldn't be had, or was [refused](#begin) while a check of another name was
+  open in the shell. This holds for NAME in every scope for the rest of the
+  job, even after a later `begin` and `end` of it that worked.
 
 Where the findings can't reach the check run, as when it couldn't be created, it
 says so, lists them on stderr, and exits by them all the same.
