@@ -133,11 +133,15 @@ published release's tag and assets can't be changed; its notes can.
   `Release-As: X.Y.Z` footer, and the release PR takes that version.
 
 - **A failed build**: the release stays a draft, which only those with write
-  access see. Re-run the failed jobs, which completes it:
+  access see. Re-run the `publish` job, which completes it:
 
   ```sh
-  gh run rerun RUN_ID --failed
+  gh run view RUN_ID --json jobs --jq '.jobs[] | select(.name == "publish").databaseId'
+  gh run rerun --job JOB_ID
   ```
+
+  Not all the failed jobs: when `release-please` failed too, after making the
+  release, its re-run makes none, and `publish` is skipped.
 
   A re-run builds the tagged commit again, so a fault in the code or the
   workflow there needs a new version.
