@@ -34,8 +34,10 @@ type document struct {
 	dir    string
 	dirErr error
 	raw    []byte
-	// err says why it isn't a document of the format.
+	// err says why it isn't a document of the format, or with lost why it
+	// couldn't be kept.
 	err      error
+	lost     bool
 	findings []findings.Finding
 }
 
@@ -49,6 +51,10 @@ func (d *document) parse() {
 
 // problem says why the document can't be read.
 func (d *document) problem() string {
+	if d.lost {
+		return fmt.Sprintf("%s couldn't be kept: %v", d.source, d.err)
+	}
+
 	return fmt.Sprintf("%s isn't %s: %v", d.source, d.format, d.err)
 }
 

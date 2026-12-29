@@ -75,6 +75,8 @@ type Record struct {
 	// check run.
 	// On document it says why the document can't be read.
 	Error string `json:"error,omitempty"`
+	// Lost, on document, says Error is why its copy couldn't be kept.
+	Lost bool `json:"lost,omitempty"`
 	// Format, Source, Dir and File, on document, are its format, where it
 	// came from, the directory its relative paths are taken from, and its
 	// copy in the session's directory, when one is kept.

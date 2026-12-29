@@ -214,7 +214,7 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 		sc.warnf("could not keep the document for the check run: %v", err)
 
 		// The check still fails for it, where the journal takes that much.
-		rec.File, rec.Error = "", "it couldn't be kept"
+		rec.File, rec.Error, rec.Lost = "", err.Error(), true
 		if err := sc.locked(func([]state.Record) error { return sc.journal.Append(rec) }); err != nil {
 			sc.warnf("could not write to the journal: %v", err)
 		}
@@ -250,14 +250,14 @@ func (sc *sessionContext) sessionDocuments(s *state.Session) []*document {
 			raw, err := os.ReadFile(sc.journal.SessionDocument(s.Key, r.File))
 			if err != nil {
 				sc.warnf("could not read a document of findings: %v", err)
-				d.err = err
+				d.err, d.lost = err, true
 			}
 
 			d.raw = raw
 		}
 
 		if r.Error != "" {
-			d.err = errors.New(r.Error)
+			d.err, d.lost = errors.New(r.Error), r.Lost
 		}
 
 		d.parse()
