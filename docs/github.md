@@ -47,7 +47,7 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   checkmuxer github app install --current-repo --apply
   ```
 
-- **Check**:
+- **Check**: the installation [as above](#github-apps), and:
 
   ```console
   gh variable list
@@ -146,7 +146,7 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
   The workflow uses only the client ID and the private key.
 
-- **Check**:
+- **Check**: the installation [as above](#github-apps), and:
 
   ```console
   gh variable list
@@ -160,7 +160,7 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   the repository.
 - **Why**: it gives Claude access to the repository.
 - **Set**: <https://github.com/apps/claude/installations/new>.
-- **Check**: with the `check-suites` command [above](#github-apps).
+- **Check**: the installation [as above](#github-apps).
 
 ## Private vulnerability reporting
 
