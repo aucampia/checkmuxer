@@ -43,3 +43,15 @@ func TestRunCutsTheListOfLongFindingsToFitGitHub(t *testing.T) {
 	wantContains(t, "text", run.Output.Text, "`E13`", "- and 36 more\n", "The tail of the output:", "stderr from the tool")
 	wantLacks(t, "text", run.Output.Text, "`E14`")
 }
+
+func TestOneHugeMessageDoesntHideTheList(t *testing.T) {
+	t.Parallel()
+
+	doc := sarif(sarifResult{"E1", "error", "a.go", strings.Repeat("x", 40_000), 1, 1}, sarifResult{"E2", "error", "a.go", "short", 2, 1})
+	_, fake := inCheck(t, `checkmuxer begin lint
+		printf %s '`+doc+`' >huge.sarif
+		checkmuxer findings --format sarif --file huge.sarif lint
+		checkmuxer end lint 0`)
+
+	wantContains(t, "text", onlyCheckRun(t, fake).Output.Text, "`E1`", "…", "and 1 more")
+}

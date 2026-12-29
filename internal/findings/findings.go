@@ -308,16 +308,29 @@ func list(fs []Finding, limit, maxBytes int, style Style) string {
 			room -= len(leftOut(rest))
 		}
 
-		if i == limit || item.Len() > room {
+		text := item.String()
+		// A message too long for the list is cut rather than left out with
+		// every finding after it.
+		if i == 0 && limit > 0 && len(text) > room && room > minItemBytes {
+			text = strings.ToValidUTF8(text[:room-len(cutMark)], "") + cutMark
+		}
+
+		if i == limit || len(text) > room {
 			b.WriteString(leftOut(len(fs) - i))
 			break
 		}
 
-		b.WriteString(item.String())
+		b.WriteString(text)
 	}
 
 	return b.String()
 }
+
+const (
+	cutMark = "…\n"
+	// minItemBytes is the least room worth cutting an item into.
+	minItemBytes = 200
+)
 
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
