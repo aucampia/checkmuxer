@@ -48,7 +48,10 @@ ignore:
     reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
   - path: Taskfile.yml
     item: task:lychee:check
-    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
+    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions. It also maps the README's URLs to this repository back to the checkout, and rejects relative links there, since the release archives hold the README alone.
+  - path: Taskfile.yml
+    item: task:lychee:online
+    reason: "Maps the README's URLs to this repository back to the checkout, as task:lychee:check does."
   - path: Taskfile.yml
     item: task:yamlfmt:check
     reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
