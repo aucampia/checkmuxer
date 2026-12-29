@@ -10,3 +10,9 @@ code_spans = false
 tables = false
 headings = false
 reflow = true
+
+# A part of each release's notes rather than a page: it has no title, folds the
+# download away in HTML, and isn't wrapped, since GitHub renders a release
+# note's line breaks.
+[per-file-ignores]
+".github/release-notes-install.md" = ["MD013", "MD033", "MD041"]

@@ -131,7 +131,12 @@ PR open with the next version and its notes, once a `feat`, `fix`, `perf`,
 `feat` bump the minor version, and `fix` the patch version. Merging the release
 PR makes the release: the [`Release` workflow](.github/workflows/release.yml)
 tags the merge commit, builds and attests the assets, and publishes it. A
-published release's tag and assets can't be changed; its notes can.
+published release's tag and assets can't be changed; its notes can. Above
+release-please's notes, the workflow puts how to install the release, from
+[`release-notes-install.md`](.github/release-notes-install.md), with `X.Y.Z`
+replaced by the version; change it and [docs/installing.md](docs/installing.md)
+together. `task release:notes` prints the result; `task --summary release:notes`
+shows how to try it.
 
 - **When to merge it**: only once the `Release` workflow and `validate` have
   passed for the newest commit on `main`. Otherwise a PR merged since the
@@ -144,7 +149,9 @@ published release's tag and assets can't be changed; its notes can.
 
 - **A new major version**, from `2.0.0` on: Go needs the module path in
   `go.mod` and the imports to end in `/v2`, and so on, changed before the
-  release PR is merged.
+  release PR is merged, along with the module path in the `go` commands of
+  [`release-notes-install.md`](.github/release-notes-install.md) and
+  [docs/installing.md](docs/installing.md).
 
 - **A failed build**: the release stays a draft, which only those with write
   access see. Re-run the `publish` job, which completes it:
