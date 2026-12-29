@@ -45,5 +45,6 @@ tasks:
     cmds:
       - sed {{shellQuote (print "s/X\\.Y\\.Z/" (trimPrefix "v" .TAG) "/g")}} .github/release-notes-install.md
       - echo
-      # -j adds no newline, so the body stays as it was.
-      - jq -j .body {{.RELEASE | q}}
+      # -j adds no newline, so the body stays as it was. -e fails when there is
+      # none, rather than printing nothing or null.
+      - jq -ej '.body | strings' {{.RELEASE | q}}
