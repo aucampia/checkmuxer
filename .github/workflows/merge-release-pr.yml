@@ -69,6 +69,8 @@ jobs:
             fi
           }
 
+          trap 'echo "::error::Nothing was released: a command failed, see the log. Run this workflow again."' ERR
+
           deadline=$((SECONDS + WAIT_MINUTES * 60))
           while true; do
             main="$(main_sha)"
@@ -124,10 +126,12 @@ jobs:
               fi
             fi
 
+            waiting="$(printf '%s, ' "${pending[@]}")"
+            waiting="${waiting%, }"
             if [ "${SECONDS}" -ge "${deadline}" ]; then
-              echo "::error::Nothing was released: still waiting after ${WAIT_MINUTES} minutes (${pending[*]:-main kept moving}). Run this workflow again once they have passed."
+              echo "::error::Nothing was released: still waiting after ${WAIT_MINUTES} minutes (${waiting:-main kept moving}). Run this workflow again once they have passed."
               exit 1
             fi
-            echo "Waiting for: ${pending[*]:-the newest commit}"
+            echo "Waiting for: ${waiting:-the newest commit}"
             sleep 30
           done
