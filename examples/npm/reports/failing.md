@@ -1,10 +1,10 @@
-# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build npm run -s validate`
+# Check runs for `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build,zizmor npm run -s validate`
 
-What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build npm run -s validate` ran in
+What checkmuxer reported to the fake GitHub API while `env CHECKMUXER_EXAMPLE_FAIL=sphinx-build,zizmor npm run -s validate` ran in
 `examples/npm`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 1, and made 8 check runs: ✅ 5 success, ❌ 3 failure.
+The command exited with code 1, and made 9 check runs: ✅ 5 success, ❌ 4 failure.
 
 ## ❌ docs
 
@@ -201,6 +201,36 @@ mypy src: all checks passed
 ```
 
 
+## ❌ workflows-eval
+
+- `id`: *set*
+- `name`: `workflows-eval`
+- `head_sha`: `0000000000000000000000000000000000000000`
+- `status`: completed
+- `conclusion`: failure
+- `details_url`: *not set*
+- `started_at`: *set*
+- `completed_at`: *set*
+- `output.title`: workflows-eval: failure
+- `output.annotations[]`: failure at `.github/workflows/ci.yml` line 12: action is not pinned to a commit
+
+`output.summary`:
+
+Exit code 1 after [duration]. 1 finding: 1 failure.
+
+`output.text`:
+
+- **failure** `unpinned-uses` .github/workflows/ci.yml:12: action is not pinned to a commit
+
+
+The tail of the output:
+
+```
+uv sync --group lint: done
+checkmuxer: workflows-eval: 1 finding: 1 failure.
+```
+
+
 ## 📋 Step summary
 
 What `checkmuxer finalize` wrote to the job's step summary, its headings a
@@ -216,3 +246,4 @@ level down.
 - ❌ [docs-eval](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs-fifo](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs](https://github.com/octo/example/runs/[id]): failure in [duration]
+- ❌ [workflows-eval](https://github.com/octo/example/runs/[id]): failure in [duration]

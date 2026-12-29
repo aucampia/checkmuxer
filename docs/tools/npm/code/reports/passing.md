@@ -4,7 +4,7 @@ What checkmuxer reported to the fake GitHub API while `npm run -s validate` ran 
 `docs/tools/npm/code`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 0, and made 5 check runs: ✅ 5 success.
+The command exited with code 0, and made 6 check runs: ✅ 6 success.
 
 ## ✅ docs
 
@@ -128,6 +128,33 @@ pytest tests/unit: all checks passed
 ```
 
 
+## ✅ workflows-eval
+
+- `id`: *set*
+- `name`: `workflows-eval`
+- `head_sha`: `0000000000000000000000000000000000000000`
+- `status`: completed
+- `conclusion`: success
+- `details_url`: *not set*
+- `started_at`: *set*
+- `completed_at`: *set*
+- `output.title`: workflows-eval: success
+- `output.annotations`: *not set*
+
+`output.summary`:
+
+Exit code 0 after [duration]. No findings.
+
+`output.text`:
+
+The tail of the output:
+
+```
+uv sync --group lint: done
+checkmuxer: workflows-eval: No findings.
+```
+
+
 ## 📋 Step summary
 
 What `checkmuxer finalize` wrote to the job's step summary, its headings a
@@ -140,3 +167,4 @@ level down.
 - ✅ [lint](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test-integration](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test-unit](https://github.com/octo/example/runs/[id]): success in [duration]
+- ✅ [workflows-eval](https://github.com/octo/example/runs/[id]): success in [duration]
