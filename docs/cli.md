@@ -399,6 +399,9 @@ one of its own could pass under the name of a check that hasn't:
   open in the shell. This holds for NAME in every scope for the rest of the
   job, even after a later `begin` and `end` of it that worked.
 
+With no check run made, `--code-scanning` uploads nothing, unless the upload
+was already done when the check ended.
+
 Where the findings can't reach the check run, as when it couldn't be created, it
 says so, lists them on stderr, and exits by them all the same.
 

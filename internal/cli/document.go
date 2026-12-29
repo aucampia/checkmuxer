@@ -26,6 +26,8 @@ type document struct {
 	// source says where it came from, as in "the output".
 	source   string
 	fromFile bool
+	// uploaded says its SARIF went to code scanning, or was tried.
+	uploaded bool
 	modTime  time.Time
 	// dir is what its relative paths are taken from, or dirErr why that
 	// can't be told.

@@ -140,6 +140,10 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 		return d.exit()
 	}
 
+	if c.CodeScanning && d.err == nil && !d.uploaded {
+		sc.warnf("the SARIF isn't uploaded to code scanning either")
+	}
+
 	d.printUnreported(env, sc.name)
 
 	return d.exit()
@@ -160,10 +164,11 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 	}
 
 	// An upload needs no check run, so one still being created doesn't stop it.
-	if !s.CreateFailed && c.CodeScanning && d.err == nil {
+	if !s.CreateFailed && c.CodeScanning && d.err == nil && !d.uploaded {
 		if sc.reporter == nil {
 			sc.warnf("no token, so the SARIF isn't uploaded to code scanning")
 		} else {
+			d.uploaded = true
 			upload(context.Background(), sc.cfg, sc.log, sc.reporter, sc.name, d, s.Opened)
 		}
 	}
