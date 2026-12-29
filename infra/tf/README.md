@@ -84,10 +84,10 @@ settings after the first full apply:
   The key stays out of Terraform, so it stays out of the state.
 
 - Register a GitHub App for making releases, with write access to contents,
-  issues and pull requests, generate a private key for it and install it on
-  the repository. Then give the `release` environment its client ID and
-  private key, and delete the key file. Terraform manages the environment,
-  but not its variables or secrets:
+  issues and pull requests, generate a private key for it and install it on the
+  repository. Then give the `release` environment its client ID and private key,
+  and delete the key file. Terraform manages the environment, but not its
+  variables or secrets:
 
   ```console
   gh variable set RELEASE_APP_CLIENT_ID --env release --body CLIENT_ID
@@ -96,11 +96,11 @@ settings after the first full apply:
   ```
 
   The `release tags` ruleset lets the App bypass it, by the App ID in
-  `github.tf`, to create release tags; bypassing covers moving and deleting
-  them too. For a newly registered App, set `actor_id` there to its App ID.
-  GitHub takes the App as a bypass actor only once it is installed
-  on the repository, so install it before applying. For a new repository,
-  restore the block once it is installed, and run `task tf -- apply` again.
+  [`github.tf`](github.tf), to create release tags; bypassing covers moving and
+  deleting them too. For a newly registered App, set `actor_id` there to its App
+  ID. GitHub takes the App as a bypass actor only once it is installed on the
+  repository, so install it before applying. For a new repository, restore the
+  block once it is installed, and run `task tf -- apply` again.
 
 - Turn on private vulnerability reporting, which `SECURITY.md` points
   reporters at
