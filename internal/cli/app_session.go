@@ -545,14 +545,14 @@ func (s *appSession) ownerArg(owner string, isOrg bool) string {
 }
 
 // keyStoreArg is --key-store for a suggested create, when
-// CHECKMUXER_APP_KEY_STORE is set: its store, or keyring for none, which
-// create refuses.
-func (s *appSession) keyStoreArg() string {
-	switch store := s.lookup("CHECKMUXER_APP_KEY_STORE"); store {
-	case ghapp.StoreOrg, ghapp.StoreFile, ghapp.StoreKeyring:
-		return " --key-store " + store
-	case ghapp.StoreNone:
+// CHECKMUXER_APP_KEY_STORE is set: its store, or keyring where create
+// refuses it, as it does none, and org for a personal account.
+func (s *appSession) keyStoreArg(isOrg bool) string {
+	switch store := s.lookup("CHECKMUXER_APP_KEY_STORE"); {
+	case store == ghapp.StoreNone || store == ghapp.StoreOrg && !isOrg:
 		return " --key-store " + ghapp.StoreKeyring
+	case store == ghapp.StoreOrg || store == ghapp.StoreFile || store == ghapp.StoreKeyring:
+		return " --key-store " + store
 	}
 
 	return ""
@@ -574,10 +574,10 @@ func (s *appSession) keySourceArg(source string) string {
 
 // newAppSourceArg is keySourceArg for installing an app just registered,
 // auto in place of a source that can't have its key: no repository has it
-// yet, and only an organization has a secret of its own.
-func (s *appSession) newAppSourceArg(isOrg bool) string {
+// yet, and only key store org put it in the organization's secret.
+func (s *appSession) newAppSourceArg(store string) string {
 	v := s.lookup("CHECKMUXER_APP_KEY_SOURCE")
-	if v == sourceRepo || v == sourceOrg && !isOrg {
+	if v == sourceRepo || v == sourceOrg && store != ghapp.StoreOrg {
 		return s.keySourceArg(sourceAuto)
 	}
 

@@ -52,6 +52,15 @@ func (e *Env) option(name string) string {
 	return "--" + name
 }
 
+// from says, after a value that came from a variable, which one.
+func (e *Env) from(name string) string {
+	if v := e.used[name]; v != "" {
+		return ", from " + v + ","
+	}
+
+	return ""
+}
+
 func (e *Env) environ() []string {
 	if e.Environ == nil {
 		return nil

@@ -194,7 +194,7 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 	}
 
 	if !equalOwner(r.ownerName(), reg.owner) {
-		return fmt.Errorf("%s belongs to %s, not %s, the app's owner; a private app can only be installed on its owner's account", repo, r.ownerName(), reg.owner)
+		return fmt.Errorf("%s belongs to %s, not %s, the app's owner; a private app can only be installed on its owner's account", repo, r.ownerName(), reg.owner+s.env.from("owner"))
 	}
 
 	free := reg.store == ghapp.StoreOrg && r.Visibility != visibilityPublic && s.orgFree(reg.owner)

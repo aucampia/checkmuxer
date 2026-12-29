@@ -330,7 +330,7 @@ func mergeSources(sources []appSource) (appSource, error) {
 }
 
 func (s *appSession) noAppError(owner string, isOrg bool) error {
-	create := s.cmd("create" + s.ownerArg(owner, isOrg) + s.keyStoreArg())
+	create := s.cmd("create" + s.ownerArg(owner, isOrg) + s.keyStoreArg(isOrg))
 
 	return &noAppError{fmt.Sprintf("found no app of %s on %s: create one with `%s`, or name one made elsewhere with --client-id or --id", owner, s.host, create)}
 }
@@ -348,14 +348,14 @@ func (s *appSession) pickApp(rec *appRecord, owner string) (*ghapp.App, error) {
 			return app, nil
 		}
 
-		return nil, fmt.Errorf("the App record has no app of %s on %s", owner, s.host)
+		return nil, fmt.Errorf("the App record has no app of %s on %s", owner+s.env.from("owner"), s.host)
 	}
 
 	apps := rec.Record.OnServer(s.server)
 
 	switch len(apps) {
 	case 0:
-		return nil, fmt.Errorf("the App record has no app on %s; create one with `%s`", s.host, s.cmd("create"+s.keyStoreArg()))
+		return nil, fmt.Errorf("the App record has no app on %s; create one with `%s`", s.host, s.cmd("create"+s.keyStoreArg(false)))
 	case 1:
 		return apps[0], nil
 	}

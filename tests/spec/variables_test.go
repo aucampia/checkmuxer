@@ -421,3 +421,29 @@ func TestASuggestedInstallNamesItsAppOverTheAppIDVariables(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "install --org "+spec.AppOrg+" --client-id "+spec.OrgAppClientID)
 }
+
+func TestAppIDVariablesAreComparedAsNumbers(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+	w.Env = w.Env.With("CHECKMUXER_APP_CLIENT_ID", spec.UserAppClientID, "CHECKMUXER_APP_ID", "0"+strconv.FormatInt(spec.UserAppID, 10))
+
+	wantExit(t, w.App(t, "install", "--repo", spec.UserRepo), 0)
+}
+
+func TestSuggestionsDropAStoreOrSourceThatCannotWork(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Env = w.Env.With("CHECKMUXER_APP_KEY_STORE", "org")
+
+	res := w.App(t, "install", "--repo", spec.UserRepo)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "github app create --key-store keyring ")
+
+	w.Env = w.Env.With("CHECKMUXER_APP_OWNER", spec.OtherUser)
+	res = w.App(t, "key", "list")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "from CHECKMUXER_APP_OWNER")
+}

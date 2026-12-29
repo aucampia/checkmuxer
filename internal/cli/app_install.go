@@ -254,8 +254,10 @@ func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in install
 		args += " --force"
 	}
 
-	// The record may not have the app yet.
+	// The record may not have the app yet. With both app id variables set,
+	// they still name it, and --client-id would leave the id uncompared.
 	switch {
+	case s.env.held["id"] != "":
 	case in.ids.AppClientID != "":
 		args += " --client-id " + shellWord(in.ids.AppClientID)
 	case in.ids.AppID != 0:
@@ -569,7 +571,7 @@ func (s *appSession) cantInstall(app *ghapp.App) error {
 
 	// delete only takes an app the record has.
 	if s.appGone && app == s.unrecorded {
-		create := "create" + s.ownerArg(app.Owner, app.OwnerType == ghapp.OwnerOrganization) + s.keyStoreArg() + " --apply"
+		create := "create" + s.ownerArg(app.Owner, app.OwnerType == ghapp.OwnerOrganization) + s.keyStoreArg(app.OwnerType == ghapp.OwnerOrganization) + " --apply"
 
 		return fmt.Errorf("the app %s, which isn't in the App record, is deleted on GitHub, so it can't be installed; "+
 			"delete the variables and secret that name it, then create a new one with `%s`", app.Slug, s.cmd(create))
@@ -717,7 +719,9 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 // different apps: the client id finds the app, and the id is only compared.
 func (s *appSession) wantedApp(app *ghapp.App) error {
 	want := s.env.held["id"]
-	if want == "" || app.ID == 0 || want == strconv.FormatInt(app.ID, 10) {
+	// The resolver has checked the value's form.
+	id, err := strconv.ParseInt(want, 10, 64)
+	if want == "" || app.ID == 0 || err == nil && id == app.ID {
 		return nil
 	}
 
