@@ -32,6 +32,9 @@ const (
 	fakeToken      = "ghs_githubfake" //nolint:gosec // The fake's own token, which only it accepts.
 	formatJSON     = "json"
 	formatMarkdown = "markdown"
+	// groupSignalDelay is how long after the command's end a SIGTERM is still
+	// taken to be the command's.
+	groupSignalDelay = 100 * time.Millisecond
 )
 
 // GitHubFakeCmd is `checkmuxer github fake`.
@@ -273,7 +276,7 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 		}
 	}()
 
-	//nolint:gocritic // Signals reach the command directly, below; the fake waits for it to end, so its end completes the check runs.
+	//nolint:gocritic // Signals reach the command directly or are passed on to it; the fake waits for it to end, so its end completes the check runs.
 	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(append(outsideTheJob(env.environ()), srv.environ()...), job.environ...)
@@ -330,10 +333,18 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	if !c.NoFinalize {
 		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+"run checkmuxer finalize, as a workflow's last step does")
 
-		//nolint:gocritic // As the command's: finalize runs to its end, as a workflow's last step does.
+		//nolint:gocritic // As the command's: a SIGTERM is passed on to it, below.
 		finalize := exec.CommandContext(context.Background(), job.checkmuxer, "finalize")
 		finalize.Dir, finalize.Env = c.Dir, cmd.Env
 		finalize.Stdout, finalize.Stderr = env.Stdout, env.Stderr
+
+		// A SIGTERM sent to the whole process group, which ended the command,
+		// must not stop finalize too. The fake's copy of it may be handled
+		// after the command's end is seen, so it is given a moment to arrive.
+		select {
+		case <-terms:
+		case <-time.After(groupSignalDelay):
+		}
 
 		err := finalize.Start()
 		if err == nil {
@@ -383,15 +394,7 @@ func waitPassingOn(env *Env, cmd *exec.Cmd, sigs chan os.Signal) error {
 			case <-done:
 				return
 			case sig := <-sigs:
-				if !signalProcess(env, cmd.Process, sig) {
-					// It came too late for cmd, so it is left for what runs next.
-					select {
-					case sigs <- sig:
-					default:
-					}
-
-					return
-				}
+				signalProcess(env, cmd.Process, sig)
 			}
 		}
 	})
@@ -404,18 +407,11 @@ func waitPassingOn(env *Env, cmd *exec.Cmd, sigs chan os.Signal) error {
 	return err
 }
 
-// signalProcess sends p the signal, and reports whether p was still there.
-func signalProcess(env *Env, p *os.Process, sig os.Signal) bool {
-	err := p.Signal(sig)
-	if errors.Is(err, os.ErrProcessDone) {
-		return false
-	}
-
-	if err != nil {
+// signalProcess sends p the signal, unless it has ended.
+func signalProcess(env *Env, p *os.Process, sig os.Signal) {
+	if err := p.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		fmt.Fprintf(env.Stderr, "%scould not pass on %v: %v\n", fakePrefix(env.Err), sig, err)
 	}
-
-	return true
 }
 
 // fakeJob is what a GitHub Actions job gives the command: checkmuxer on

@@ -77,6 +77,27 @@ func TestGitHubFakeRunPassesSIGTERMOnToFinalize(t *testing.T) {
 	}
 }
 
+// As mise does, when another task fails.
+func TestGitHubFakeRunFinalizesAfterASIGTERMToItsProcessGroup(t *testing.T) {
+	t.Parallel()
+
+	ready := filepath.Join(t.TempDir(), "ready")
+	opts := spec.Options{Env: spec.LocalEnv(t), Timeout: 20 * time.Second}
+
+	proc := spec.StartGitHubFake(t, opts, "run", "--no-report", "--",
+		"sh", "-c", `checkmuxer begin lint && touch "$1" && exec sleep 15`, "sh", ready)
+	spec.WaitForFile(t, ready)
+
+	if err := proc.SignalGroup(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	res := proc.Wait()
+	if res.ExitCode != 128+int(syscall.SIGTERM) || !strings.Contains(res.Stderr, `"lint": completed cancelled`) {
+		t.Errorf("result = %+v, want finalize to cancel the check run", res)
+	}
+}
+
 func TestGitHubFakeServeLeavesIgnoredSignalsIgnored(t *testing.T) {
 	t.Parallel()
 
