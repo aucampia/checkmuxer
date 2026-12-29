@@ -52,9 +52,9 @@ go-task's own `::group::` lines also fold each task's output in the job log. A
 task whose tool writes SARIF to stdout sets
 `CHECKMUXER_RUN_FINDINGS_FORMAT: sarif` in its own `env:`, which is for that
 task alone, not for a task it calls, as
-[Findings](../integration.md#wrapping-a-command) says. A variable already set
-in the environment wins over the Taskfile's `env:`, so a `task` started as a
-command of another task takes the outer task's
+[Wrapping a command](../integration.md#wrapping-a-command) says. A variable
+already set in the environment wins over the Taskfile's `env:`, so a `task`
+started as a command of another task takes the outer task's
 [variables of one check](../cli.md#variables-of-one-check), its name and
 findings format among them, unless a `run` around it removed them.
 
