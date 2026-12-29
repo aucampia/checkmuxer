@@ -14,10 +14,7 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `renovate-global.json5` — what [Renovate](https://docs.renovatebot.com/)
   updates, and how. `.github/workflows/renovate.yml` runs it every day.
   It can't lock `codespell`, so its update PR fails `validate` until
-  `mise lock pipx:codespell` is run on its branch and committed. Nor does it
-  update a script's lock file, so a PR raising a range in
-  `scripts/merge-release-pr.py` needs
-  `uv lock --script scripts/merge-release-pr.py` the same way.
+  `mise lock pipx:codespell` is run on its branch and committed.
 - `infra/tf/` — the Terraform that manages the GitHub repository, with its
   state in git; see [infra/tf/README.md](./infra/tf/README.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
@@ -27,9 +24,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `gocritic` runs, with their test cases in `cases/`; a rule that is
   broken on purpose takes a `//nolint:gocritic` that says why.
 - `scripts/merge-release-pr.py` — what merges the release PR; see
-  [Releases](#releases). Its tests are in the file, its packages are locked in
-  `scripts/merge-release-pr.py.lock`, and `task release:merge:check` lints,
-  type checks and tests it.
+  [Releases](#releases). Its tests are in the file, and
+  `task release:merge:check` lints, type checks and tests it.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`, which `internal/cli`'s command tests use too.

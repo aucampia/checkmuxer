@@ -331,9 +331,9 @@ the release PR. It reads results as workflow runs, with `GITHUB_TOKEN`'s
 workflow and `task release:merge` run. It is one file with its packages, lint
 rules and tests, run with uv, so that other repositories can take it as it is,
 which a Go tool in this module couldn't be; a shell script would have needed a
-test framework of its own. Its packages are locked, and installed before the
-App's token is made. GitHub's auto-merge was set aside, as it waits only for
-the PR's own checks.
+test framework of its own. Its packages are pinned to ranges in the file, with
+no lock file, and installed before the App's token is made. GitHub's auto-merge
+was set aside, as it waits only for the PR's own checks.
 
 **Publish last**: a release is a draft until its assets are uploaded and
 attested, since a published one can't be changed. A failed build leaves the

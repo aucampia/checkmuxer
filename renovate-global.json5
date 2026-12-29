@@ -28,8 +28,7 @@
                 "dockerfile",
                 "pep723",
             ],
-            // Off by default, since any Python file can have the metadata. It
-            // doesn't update a script's lock file.
+            // Off by default, since any Python file can have the metadata.
             "pep723": {
                 "managerFilePatterns": ["/^scripts/.+\\.py$/"],
             },
