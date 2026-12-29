@@ -37,7 +37,8 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   `CHECKMUXER_APP_PRIVATE_KEY`.
 
 - **Why**: the [`validate` workflow](../.github/workflows/validate.yml) reports
-  checkmuxer's checks as this App on pull requests.
+  checkmuxer's checks as this App on pull requests from branches of this
+  repository.
 
 - **Set**: with `setup` when the owner has no App yet, and `install` when it
   has (see [`cli.md`](cli.md#github-app)):
