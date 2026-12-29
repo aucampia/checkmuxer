@@ -28,6 +28,8 @@ const (
 	yieldsTag = "yields"
 	// nonEmptyTag marks an option that is refused when given empty.
 	nonEmptyTag = "nonempty"
+	// untrimmedTag marks a variable whose value keeps the space around it.
+	untrimmedTag = "untrimmed"
 )
 
 // resolver gives each option not on the command line its variable's value.
@@ -52,11 +54,15 @@ func (r *resolver) Resolve(kctx *kong.Context, _ *kong.Path, flag *kong.Flag) (a
 		return nil, nil
 	}
 
-	value, _ := r.lookup(name)
+	raw, _ := r.lookup(name)
 
-	value = strings.TrimSpace(value)
+	value := strings.TrimSpace(raw)
 	if value == "" || optionOfGroupGiven(kctx, flag.Tag.Get(exclusiveTag)) {
 		return nil, nil
+	}
+
+	if flag.Tag.Has(untrimmedTag) {
+		value = raw
 	}
 
 	if err := decodes(flag, value); err != nil {

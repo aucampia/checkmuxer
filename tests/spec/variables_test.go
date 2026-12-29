@@ -560,3 +560,29 @@ func TestTheFakesCommandDoesNotGetTheNamespace(t *testing.T) {
 	wantExit(t, res, 0)
 	wantLacks(t, "stdout", res.Stdout, "CHECKMUXER_NAMESPACE")
 }
+
+func TestASeparatorWithSpacesIsPassedOnIntact(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--namespace-separator", " / ",
+		"--name", "outer", "--", "checkmuxer", "run", "--name", "inner", "--", "true")
+	wantExit(t, res, 0)
+	wantCheckRuns(t, fake, "linux / inner", "linux / outer")
+}
+
+func TestTheFakeFinalizesEveryNamespace(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With("TMPDIR", t.TempDir())
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "github", "fake", "run", "--no-report", "--",
+		"sh", "-c", "checkmuxer begin lint && checkmuxer begin --namespace linux lint")
+	wantExit(t, res, 0)
+
+	for _, name := range []string{`"lint"`, `"linux/lint"`} {
+		wantContains(t, "stderr", res.Stderr, name+": completed cancelled")
+	}
+}

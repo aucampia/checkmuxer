@@ -50,22 +50,10 @@ func noControl(s string) error {
 	return nil
 }
 
-// Trimmed is n without the spaces and separators at its ends.
-func (n Namespace) Trimmed(separator string) string {
-	s := n.Value
-
-	for {
-		t := strings.TrimSpace(s)
-		for _, sep := range []string{separator, strings.TrimSpace(separator)} {
-			t = strings.TrimSuffix(strings.TrimPrefix(t, sep), sep)
-		}
-
-		if t == s {
-			return s
-		}
-
-		s = t
-	}
+// Trimmed is n without the spaces and slashes at its ends, whatever the
+// separator, so that the separator never changes the namespace's directory.
+func (n Namespace) Trimmed() string {
+	return strings.TrimFunc(n.Value, func(r rune) bool { return r == '/' || unicode.IsSpace(r) })
 }
 
 // EscapeNamespace is a namespace as a file name: every byte outside

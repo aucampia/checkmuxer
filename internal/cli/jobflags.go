@@ -14,7 +14,7 @@ import (
 type jobFlags struct {
 	StateDir           string           `cmenv:"CHECKMUXER_STATE_DIR" nonempty:"" help:"The directory that keeps the job's state. Defaults to $RUNNER_TEMP/checkmuxer under GitHub Actions, else .cache/checkmuxer." name:"state-dir" placeholder:"DIR" type:"path"`
 	Namespace          values.Namespace `cmenv:"CHECKMUXER_NAMESPACE" lenient:"" help:"Name every check NS/NAME, and keep its state apart from other namespaces'." placeholder:"NS"`
-	NamespaceSeparator values.Separator `cmenv:"CHECKMUXER_NAMESPACE_SEPARATOR" lenient:"" help:"What goes between the namespace and the name, / by default." placeholder:"SEP"`
+	NamespaceSeparator values.Separator `cmenv:"CHECKMUXER_NAMESPACE_SEPARATOR" lenient:"" untrimmed:"" help:"What goes between the namespace and the name, / by default." placeholder:"SEP"`
 }
 
 const defaultSeparator = "/"
@@ -45,7 +45,7 @@ func (e *Env) useJobFlags(f jobFlags) {
 		pass("namespace-separator", "CHECKMUXER_NAMESPACE_SEPARATOR", f.NamespaceSeparator.Value)
 	}
 
-	e.namespace = f.Namespace.Trimmed(e.separator)
+	e.namespace = f.Namespace.Trimmed()
 
 	if f.Namespace.Given {
 		pass("namespace", "CHECKMUXER_NAMESPACE", f.Namespace.Value)

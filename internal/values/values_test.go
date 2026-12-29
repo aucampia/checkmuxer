@@ -94,3 +94,18 @@ func TestForms(t *testing.T) {
 		})
 	}
 }
+
+func TestEscapeNamespace(t *testing.T) {
+	t.Parallel()
+
+	for namespace, want := range map[string]string{
+		"linux/py3.12": "linux%2Fpy3.12",
+		"..":           "%2E.",
+		"Az_09-. é":    "Az_09-.%20%C3%A9",
+		"{`@[:":        "%7B%60%40%5B%3A",
+	} {
+		if got := values.EscapeNamespace(namespace); got != want {
+			t.Errorf("EscapeNamespace(%q) = %q, want %q", namespace, got, want)
+		}
+	}
+}

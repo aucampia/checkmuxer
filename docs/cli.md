@@ -35,7 +35,8 @@ An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
 - **Order**: the option, then the variable, then other tools' or XDG's
   variables, then the default. An option wins even when it sets the default.
 - **Empty**: a variable that is empty or blank counts as unset. Space around
-  its value is dropped.
+  its value is dropped, except for `CHECKMUXER_NAMESPACE_SEPARATOR`, which
+  keeps it, as ` / ` needs.
 - **Bad values**: a bad value is named with its variable, and is a usage
   error, exit 2. A bad `CHECKMUXER_COLOR` or `CHECKMUXER_JOB_LOG` is warned
   of and left out, so it never fails a job.
@@ -126,9 +127,9 @@ others that have the same names. `run`, `begin`, `tee`, `fifo`, `end`,
 - **`--namespace NS`**: without it, `CHECKMUXER_NAMESPACE`, and without that
   none. An empty one, `--namespace=`, wins over the variable, so there is no
   namespace. `NS` may hold the separator, for nesting, as in `linux/py3.12`.
-  Spaces and separators at its ends are dropped. A bad one is a usage error,
-  while a bad `CHECKMUXER_NAMESPACE` is warned of and left out, so it never
-  fails a job.
+  Spaces and `/` at its ends are dropped, whatever the separator. A bad one is a
+  usage error, while a bad `CHECKMUXER_NAMESPACE` is warned of and left out, so
+  it never fails a job.
 - **`--namespace-separator SEP`**: without it,
   `CHECKMUXER_NAMESPACE_SEPARATOR`, and `/` when that is unset or blank. A bad
   one is a usage error, while a bad variable is warned of and `/` used.
@@ -1092,8 +1093,9 @@ own:
 - the command gets `GITHUB_REPOSITORY` from `--repo`,
   `CHECKMUXER_HEAD_SHA` from `--head-sha`, and `GITHUB_REF=refs/heads/main`,
   without which `run --code-scanning` uploads nothing.
-- `checkmuxer finalize` runs after the command, so check runs it left open are
-  cancelled and the report holds the step summary too.
+- `checkmuxer finalize --all-namespaces` runs after the command, the fake job
+  being one whole job, so check runs it left open in any namespace are
+  cancelled and the report holds the step summaries too.
 
 Under Actions, the command's output is wrapped in `::stop-commands::`, so the
 job doesn't act on workflow commands meant for the fake job.
@@ -1101,7 +1103,8 @@ job doesn't act on workflow commands meant for the fake job.
 Its flags come before the command, or before `--`, so the command's own flags
 reach it. Besides the [fake flags](#fake-flags):
 
-- **`--no-finalize`**: doesn't run `checkmuxer finalize` after the command.
+- **`--no-finalize`**: doesn't run `checkmuxer finalize --all-namespaces` after
+  the command.
 - **`-C`, `--dir DIR`**: runs the command in DIR.
 - **`--report-dir-name NAME`**: the report's header, or its `dir` in JSON,
   names NAME in place of the directory the command ran in, such as the one a

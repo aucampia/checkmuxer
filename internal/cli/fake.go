@@ -206,7 +206,7 @@ func (s *fakeServer) writeReport(log io.Writer, ran *ranCommand) error {
 type GitHubFakeRunCmd struct {
 	fakeFlags `embed:""`
 
-	NoFinalize bool `cmenv:"CHECKMUXER_FAKE_NO_FINALIZE" help:"Don't run checkmuxer finalize after the command, as a workflow's last step does."`
+	NoFinalize bool `cmenv:"CHECKMUXER_FAKE_NO_FINALIZE" help:"Don't run checkmuxer finalize --all-namespaces after the command, as a workflow's last step does."`
 
 	Dir           string              `help:"Run the command in this directory."                                                     placeholder:"DIR"                                      short:"C"`
 	ReportDirName string              `help:"Name NAME in the report as the directory the command ran in." placeholder:"NAME"`
@@ -332,10 +332,10 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	}
 
 	if !c.NoFinalize {
-		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+"run checkmuxer finalize, as a workflow's last step does")
+		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+"run checkmuxer finalize --all-namespaces, as a workflow's last step does")
 
 		//nolint:gocritic // As the command's: a SIGTERM is passed on to it, below.
-		finalize := exec.CommandContext(context.Background(), job.checkmuxer, "finalize")
+		finalize := exec.CommandContext(context.Background(), job.checkmuxer, "finalize", "--all-namespaces")
 		finalize.Dir, finalize.Env = c.Dir, cmd.Env
 		finalize.Stdout, finalize.Stderr = env.Stdout, env.Stderr
 
