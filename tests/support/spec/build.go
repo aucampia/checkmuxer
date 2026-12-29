@@ -32,6 +32,9 @@ const CoverDirVar = "CHECKMUXER_SPEC_COVERDIR"
 // tools/branchcover is, to count conditions too.
 const toolExecVar = "CHECKMUXER_SPEC_TOOLEXEC"
 
+// specTag is the build tag of the binaries built for the tests.
+const specTag = "-tags=speccover"
+
 var sourcesRead sync.Once
 
 // Build builds checkmuxer into a temporary directory, for TestMain, and
@@ -74,13 +77,14 @@ func Build() (func() error, error) {
 	return func() error { return os.RemoveAll(dir) }, nil
 }
 
-// buildCheckmuxer builds checkmuxer as binary, for coverage when coverDir is
-// set, with speccover, so that each run has a GOCOVERDIR of its own.
+// buildCheckmuxer builds checkmuxer as binary, with speccover, which shortens
+// its waits and, when built for coverage, which it is when coverDir is set,
+// gives each run a GOCOVERDIR of its own.
 func buildCheckmuxer() error {
 	// Not with -race even when the tests are: a race-built checkmuxer starts
 	// so slowly that the spec tests, which run it hundreds of times, take
 	// minutes in CI.
-	args := append([]string{"build", "-o", binary}, CoverFlags()...)
+	args := append([]string{"build", "-o", binary, specTag}, CoverFlags()...)
 
 	return goBuild(append(args, ".")...)
 }
@@ -93,7 +97,7 @@ func CoverFlags() []string {
 		return nil
 	}
 
-	flags := []string{"-tags=speccover", "-cover", "-covermode=atomic", "-coverpkg=./..."}
+	flags := []string{specTag, "-cover", "-covermode=atomic", "-coverpkg=./..."}
 
 	// Unset, one in GOFLAGS stays.
 	if toolExec := os.Getenv(toolExecVar); toolExec != "" {

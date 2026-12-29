@@ -14,7 +14,7 @@ import (
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
-// installTimeout covers the poll's wait of five seconds and more.
+// installTimeout is for an install that waits, polling, for the installation.
 const installTimeout = 45 * time.Second
 
 func TestGitHubAppInstallWithoutApplyChangesNothing(t *testing.T) {

@@ -514,8 +514,8 @@ func TestAppInstallPolls(t *testing.T) {
 	}
 }
 
-// A poll waits for the longer of five seconds and x-poll-interval, and an
-// interrupt ends it.
+// A poll waits for the longer of the default interval and x-poll-interval, and
+// an interrupt ends it.
 func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 	t.Parallel()
 
@@ -546,8 +546,9 @@ func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 		}
 	}
 
-	// Longer than the five seconds it would wait without the header.
-	time.Sleep(6 * time.Second)
+	// Several times the 100ms that the checkmuxer built here would wait without
+	// the header.
+	time.Sleep(500 * time.Millisecond)
 
 	if err := proc.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 // Package speccover gives each process of a checkmuxer built for the tests'
 // coverage a GOCOVERDIR of its own. main imports it only with the
-// speccover build tag, which tests/support/spec builds with. So does
-// tools/branchcover, for its own tests.
+// speccover build tag, which tests/support/spec always builds with, for
+// coverage or not. So does tools/branchcover, for its own tests.
 //
 // A coverage-built program writes its meta-data file on every run, as Go's
 // check for an existing one never matches, through a temporary file named
