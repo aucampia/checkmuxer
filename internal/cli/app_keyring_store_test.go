@@ -163,3 +163,32 @@ func TestOpenPageAfterAnInterruptDoesNothing(t *testing.T) {
 		t.Errorf("out = %s", out)
 	}
 }
+
+// After a hangup, which counts for neither interrupt, it takes two more.
+func TestWaitForTheKeyringAfterAHangupAsksForTwoInterrupts(t *testing.T) {
+	stderr := make(written, 8)
+	interrupted, abandoned := make(chan struct{}), make(chan struct{})
+	close(interrupted)
+
+	s := &appSession{env: &Env{Stderr: stderr}, interrupted: interrupted, abandoned: abandoned, hungUp: true}
+	release := make(chan struct{})
+
+	t.Cleanup(func() { close(release) })
+
+	go func() {
+		if got := <-stderr; !strings.Contains(got, "Interrupt twice to stop waiting") {
+			t.Errorf("the warning = %q", got)
+		}
+
+		close(abandoned)
+	}()
+
+	_, err := waitLocal(s, "the system keyring", func() (bool, error) {
+		<-release
+
+		return true, nil
+	})
+	if !errors.Is(err, errSecondInterrupt) {
+		t.Errorf("err = %v", err)
+	}
+}

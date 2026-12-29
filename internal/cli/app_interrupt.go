@@ -141,7 +141,12 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 		case <-interrupted:
 			interrupted, notice = nil, time.After(samePress)
 		case <-notice:
-			s.warnf("still waiting for %s. Interrupt again to stop waiting.", what)
+			more := "again"
+			if s.hungUp {
+				more = "twice"
+			}
+
+			s.warnf("still waiting for %s. Interrupt %s to stop waiting.", what, more)
 		case <-s.abandoned:
 			return none, fmt.Errorf("stopped waiting for %s %w", what, errSecondInterrupt)
 		}

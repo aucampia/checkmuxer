@@ -57,6 +57,9 @@ type appSession struct {
 	// interrupted is closed on the first interrupt, which cancels ctx, and
 	// abandoned on the second, which ends the waits ctx doesn't reach.
 	interrupted, abandoned <-chan struct{}
+	// hungUp says the first interrupt was a SIGHUP, so it takes two more to
+	// abandon; set before interrupted is closed.
+	hungUp bool
 	// limits keeps the first rate limit any call hits, which cancels ctx
 	// and refuses every change after it.
 	limits *github.RateLimits
@@ -111,18 +114,19 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 
 	interrupted, abandoned := make(chan struct{}), make(chan struct{})
 
-	stop := watchInterrupts(samePress, func(os.Signal) {
-		close(interrupted)
-		cancel()
-	}, func() { close(abandoned) })
-	defer stop()
-
 	ctx, limits := github.NewRateLimits(ctx)
 
 	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self, limits: limits, interrupted: interrupted, abandoned: abandoned}
 	if s.self == "" {
 		s.self = "checkmuxer"
 	}
+	stop := watchInterrupts(samePress, func(sig os.Signal) {
+		s.hungUp = sig == syscall.SIGHUP
+		close(interrupted)
+		cancel()
+	}, func() { close(abandoned) })
+	defer stop()
+
 	s.echo = echoer{w: env.Stdout, paint: env.Out.Notice}
 	s.gh = &ghRunner{environ: env.environ(), limits: limits}
 
