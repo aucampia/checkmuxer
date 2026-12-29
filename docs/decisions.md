@@ -314,7 +314,22 @@ from the squash commits' subjects, and merging it releases; GoReleaser builds
 the assets. semantic-release was set aside, as it releases on every `fix` or
 `feat`, dependency updates included, and can't start at `0.x`, and tagging by
 hand, as the maintainer would pick and type each version. The notes are only in
-GitHub releases, with no `CHANGELOG.md`.
+GitHub releases, with no `CHANGELOG.md`. `docs` and `refactor` changes make
+releases too, along with release-please's default types, so documentation and
+restructuring reach users without waiting for a `feat` or `fix`.
+
+**Weekly releases**: a scheduled workflow merges the release PR on Mondays, so
+releases don't wait for the maintainer, who holds one back by making the PR a
+draft; a weekly release goes out without anyone looking at it first. It waits
+for the `Release` workflow and `validate` on `main`'s newest commit, since a PR
+merged after the release PR's last update would ship without being in the notes.
+It doesn't share the `Release` workflow's concurrency group, as GitHub keeps
+only one waiting run per group, so it could replace the run that was to update
+the release PR. It reads results as workflow runs, with `GITHUB_TOKEN`'s
+`actions: read`, so the release App needs no more access. Its script is in the
+workflow rather than a task, so the job holding the App's key checks out and
+installs nothing, and actionlint's ShellCheck covers the script. GitHub's
+auto-merge was set aside, as it waits only for the PR's own checks.
 
 **Publish last**: a release is a draft until its assets are uploaded and
 attested, since a published one can't be changed. A failed build leaves the
@@ -323,11 +338,12 @@ draft for a re-run of `publish` to complete. `publish` runs also when
 make again.
 
 **A GitHub App for releases**: an App used only for releases opens the release
-PR and tags, with its key in the `release` environment, which only `main` can
-use. CI doesn't run on a PR opened with `GITHUB_TOKEN` without approval, and a
-ruleset can't let only one workflow's `GITHUB_TOKEN` create release tags.
-`publish`, which runs the repository's build, gets only `GITHUB_TOKEN`, which
-can upload to the draft and publish it but not create a release tag.
+PR, merges it each week and tags, with its key in the `release` environment,
+which only `main` can use. CI doesn't run on a PR opened with `GITHUB_TOKEN`
+without approval, and a ruleset can't let only one workflow's `GITHUB_TOKEN`
+create release tags. `publish`, which runs the repository's build, gets only
+`GITHUB_TOKEN`, which can upload to the draft and publish it but not create a
+release tag.
 
 **PR titles checked by a workflow of its own**: it runs again when a title is
 edited, without rerunning `validate`, and is one bash pattern, so it needs no

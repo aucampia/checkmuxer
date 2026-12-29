@@ -115,7 +115,10 @@ A PR's title becomes the subject of its squash commit, from which
 `fix(end): print the output`. The `pr-title` check refuses any other:
 
 - **Type**: one of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
-  `refactor`, `revert`, `style` and `test`, in lower case.
+  `refactor`, `revert`, `style` and `test`, in lower case. `feat`, `fix`,
+  `perf`, `revert`, `docs` and `refactor` [make a release](#releases), so title
+  a change to internal documentation only, such as `AGENTS.md` or
+  `CONTRIBUTING.md`, `chore: ...` rather than `docs: ...`.
 - **Scope**: optional, in parentheses.
 - **Breaking change**: a `!` before the colon.
 - **Description**: after a colon and one space.
@@ -127,18 +130,40 @@ button titles a PR `Revert "..."`: retitle it `revert: ...`.
 
 [release-please](https://github.com/googleapis/release-please) keeps a release
 PR open with the next version and its notes, once a `feat`, `fix`, `perf`,
-`revert` or breaking change is on `main`. Below `1.0.0`, a breaking change and
-`feat` bump the minor version, and `fix` the patch version. Merging the release
-PR makes the release: the [`Release` workflow](.github/workflows/release.yml)
-tags the merge commit, builds and attests the assets, and publishes it. A
-published release's tag and assets can't be changed; its notes can. Above
-release-please's notes, the workflow puts how to install the release, from
+`revert`, `docs`, `refactor` or breaking change is on `main`. Below `1.0.0`, a
+breaking change and `feat` bump the minor version, and the others the patch
+version. Merging the release PR, each week or by hand, makes the release: the
+[`Release` workflow](.github/workflows/release.yml) tags the merge commit,
+builds and attests the assets, and publishes it. A published release's tag and
+assets can't be changed; its notes can. Above release-please's notes, the
+workflow puts how to install the release, from
 [`release-notes-install.md`](.github/release-notes-install.md), with `X.Y.Z`
-replaced by the version; change it and [docs/installing.md](docs/installing.md)
-together. `task release:notes` prints the result; `task --summary release:notes`
-shows how to try it.
+replaced by the version; change it and
+[docs/installing.md](docs/installing.md) together. `task release:notes` prints
+the result; `task --summary release:notes` shows how to try it.
 
-- **When to merge it**: only once the `Release` workflow and `validate` have
+- **Weekly releases**: every Monday at about 06:00 UTC, the
+  [`Merge release PR` workflow](.github/workflows/merge-release-pr.yml) merges
+  the release PR, once the `Release` workflow and `validate` have passed for the
+  newest commit on `main`, and `validate` and `pr-title` for the PR. It waits up
+  to 45 minutes for those still running.
+
+  - **Release sooner**: run it, which does the same, or merge the release PR
+    yourself:
+
+    ```sh
+    gh workflow run merge-release-pr.yml
+    ```
+
+  - **Hold a release back**: make the release PR a draft, with
+    `gh pr ready --undo PR_NUMBER`, and it stays one as release-please updates
+    it. Mark it ready, with `gh pr ready PR_NUMBER`, to release again.
+
+  - **A failed run**: nothing was released, and its error annotation says why.
+    Fix or re-run the check it names, or finish the draft release, as below,
+    then run the workflow again, or leave it to the next Monday.
+
+- **Merging by hand**: only once the `Release` workflow and `validate` have
   passed for the newest commit on `main`. Otherwise a PR merged since the
   release PR was last updated ships without being in the notes or counting
   towards the version, and no later release lists it.
