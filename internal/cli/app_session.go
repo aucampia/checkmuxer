@@ -452,8 +452,10 @@ func (s *appSession) keyringDelete(desc, account string) error {
 // keyringChange makes change to the system keyring, as a change on this
 // computer, counted only when the keyring is asked for it.
 func (s *appSession) keyringChange(desc string, change func(ghapp.Keyring) error) error {
-	if err := s.notAsking(theKeyring); s.apply && err != nil {
-		return err
+	if s.apply {
+		if err := s.notAsking(theKeyring); err != nil {
+			return err
+		}
 	}
 
 	return s.local(desc, func() error { return s.keyring(change) })
