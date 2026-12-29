@@ -245,12 +245,16 @@ func (c *BeginCmd) Run(env *Env) error {
 // eval of nothing succeeds, so it prints false, and annotates the job for a
 // script without set -e.
 func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session) error {
-	end := selfCommand() + " end " + endName(open.Name) + ` "$?"`
+	// The status is saved before anything overwrites it, and the trap would
+	// otherwise end the check again.
+	end := "rc=$?; trap - EXIT; "
 	if collectorRunning(open) {
-		end = "exec >&3 2>&4 3>&- 4>&-; " + end
+		end += "exec >&3 2>&4 3>&- 4>&-; "
 	}
 
-	sc.log.error(fmt.Sprintf("%s: not started, as this shell already has the check %q open, which ends when the shell exits. "+
+	end += selfCommand() + " end " + endName(open.Name) + ` "$rc"`
+
+	sc.log.error(fmt.Sprintf("%s: not started, as this shell already has the check %q open. "+
 		"To end it sooner, run: %s. To run both at once, begin this one in a subshell, ( ... )", c.Name, open.Name, end))
 	fmt.Fprintln(env.Stdout, "false")
 
