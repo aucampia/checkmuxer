@@ -128,19 +128,7 @@ tasks:
   test:
     desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads
     vars:
-      # CI's tests are faster with their files in memory: a directory of the
-      # run's own in /dev/shm, when programs can run from it, as the tests run
-      # those they build, and it has 2 GiB free, about twice what a run uses.
-      # Empty, for the disk, otherwise.
-      MEMORY:
-        sh: >-
-          if [ "${GITHUB_ACTIONS:-}" = true ] && [ -w /dev/shm ] &&
-          findmnt -no OPTIONS /dev/shm | tail -n 1 | grep -qvw noexec &&
-          [ "$(df -Pk /dev/shm | awk 'NR == 2 {print $4}')" -ge 2097152 ];
-          then mktemp -d /dev/shm/checkmuxer-test.XXXXXX; fi
-      # Not under COVERAGE_DIR in memory, as PROFILES' hard links can't cross
-      # file systems.
-      SPEC_COVERDIR: '{{.MEMORY | default (print .ROOT_DIR "/" .COVERAGE_DIR)}}/spec'
+      SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
       BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
       PLAN: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/plan.json'
       # go splits it on spaces, but for quoted parts.
@@ -159,10 +147,9 @@ tasks:
       # have to fail.
       PROFILES: |
         dir={{shellQuote .COVERAGE_DIR}}
-        spec={{shellQuote .SPEC_COVERDIR}}
-        find "$spec" -mindepth 2 -type f -name 'covcounters.*' -exec sh -c 'exec ln -f "$@" "$0"' "$spec/" {} +
-        find "$spec" -mindepth 2 -type f -name 'covmeta.*' | awk -F/ '!seen[$NF]++' | xargs -r sh -c 'exec ln -f "$@" "$0"' "$spec/"
-        {{.GO}} tool covdata textfmt -i="$spec" -o="$dir/spec.out"
+        find "$dir/spec" -mindepth 2 -type f -name 'covcounters.*' -exec sh -c 'exec ln -f "$@" "$0"' "$dir/spec/" {} +
+        find "$dir/spec" -mindepth 2 -type f -name 'covmeta.*' | awk -F/ '!seen[$NF]++' | xargs -r sh -c 'exec ln -f "$@" "$0"' "$dir/spec/"
+        {{.GO}} tool covdata textfmt -i="$dir/spec" -o="$dir/spec.out"
         [ -s "$dir/spec.out" ] || echo 'mode: atomic' > "$dir/spec.out"
         { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
         {{shellQuote .BRANCHCOVER}} strip --plan "$dir/plan.json" "$dir/cover.out" "$dir/spec.out"
@@ -173,7 +160,6 @@ tasks:
         {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
         {{.MISE_EXEC}} {{shellQuote .BRANCHCOVER}} prepare --plan {{shellQuote .PLAN}}
         --build-flag=-race --build-flag=-tags=speccover ./... &&
-        {{if .MEMORY}}export TMPDIR={{shellQuote .MEMORY}} GOTMPDIR="${RUNNER_TEMP:-/tmp}" &&{{end}}
         {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./...
         -parallel={{shellQuote .TEST_PARALLEL}}
         -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}}
@@ -183,9 +169,7 @@ tasks:
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
-      - mkdir -p {{shellQuote .COVERAGE_DIR}} {{shellQuote .SPEC_COVERDIR}}
-      # Deferred before PROFILES, so it runs after it.
-      - defer: '{{if .MEMORY}}rm -rf {{shellQuote .MEMORY}}{{end}}'
+      - mkdir -p {{shellQuote .SPEC_COVERDIR}}
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
