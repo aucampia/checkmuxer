@@ -45,18 +45,22 @@ with local state, and the state moves into git once the repository and its
    git switch main
    ```
 
-3. Move the local state into git and apply the rest.
-   `task tf:migrate-state` drops `task tf`'s record of its last backend, so
-   `init -migrate-state -force-copy` takes the local state as the one to
-   move rather than a stale `tfstate` branch, runs a full `apply`, then
+3. Move the local state into git and apply the rest. `task tf:migrate-state`
+   drops `task tf`'s record of its last backend, so
+   `init -migrate-state -force-copy` takes the local state as the one to move
+   rather than a stale `tfstate` branch, runs a full `apply`, then
    `plan -detailed-exitcode`, and deletes the local state files only when
-   nothing is left to change:
+   nothing is left to change. The release App isn't installed yet, and GitHub
+   refuses it as a bypass actor until it is, so first comment out its
+   `bypass_actors` block, the `"Integration"` one, in [`github.tf`](github.tf).
+   Step 4 restores it:
 
    ```console
    GITHUB_TOKEN="$(gh auth token)" task tf:migrate-state
    ```
 
-4. Make the settings Terraform can't, listed below.
+4. Make the settings Terraform can't, listed below, then restore the
+   `bypass_actors` block and run `task tf -- apply` again.
 
 This was tried with Terraform 1.17.3 and terraform-backend-git 0.1.12,
 against a local bare repository standing in for GitHub and `terraform_data`
@@ -64,6 +68,9 @@ resources standing in for the repository.
 
 For a repository that already exists, an `import` block for it takes the
 place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
+Register and install the release App, as below, before that apply, which makes
+it a bypass actor; set its variable and secret after it, since the apply
+creates their environment.
 
 ## Settings made by hand
 
@@ -82,10 +89,10 @@ settings after the first full apply:
   The key stays out of Terraform, so it stays out of the state.
 
 - Register a GitHub App for making releases, with write access to contents,
-  issues and pull requests, generate a private key for it and install it on
-  the repository. Then give the `release` environment its client ID and
-  private key, and delete the key file. Terraform manages the environment,
-  but not its variables or secrets:
+  issues and pull requests, generate a private key for it and install it on the
+  repository. Then give the `release` environment its client ID and private key,
+  and delete the key file. Terraform manages the environment, but not its
+  variables or secrets:
 
   ```console
   gh variable set RELEASE_APP_CLIENT_ID --env release --body CLIENT_ID
@@ -93,7 +100,11 @@ settings after the first full apply:
   rm PRIVATE_KEY.pem
   ```
 
-  The `release tags` ruleset doesn't let the App create tags yet.
+  The `release tags` ruleset lets the App bypass it, by the App ID in
+  [`github.tf`](github.tf), to create release tags; bypassing covers moving and
+  deleting them too. For a newly registered App, set `actor_id` there to its App
+  ID. GitHub takes the App as a bypass actor only once it is installed on the
+  repository, so install it before applying.
 
 - Turn on private vulnerability reporting, which `SECURITY.md` points
   reporters at
