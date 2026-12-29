@@ -20,7 +20,7 @@ import (
 )
 
 // createdWait is how long the last `end` waits for the opening `begin` to
-// record its check run.
+// record its check run, or that it couldn't create one.
 const createdWait = 10 * time.Second
 
 // BeginCmd is `checkmuxer begin`.
@@ -211,6 +211,12 @@ func (c *BeginCmd) Run(env *Env) error {
 	})
 	if err != nil {
 		sc.warnf("could not create the check run, so it isn't reported: %v", err)
+
+		failed := state.Record{Event: state.EventCreateFailed, Key: opened.Key, Error: err.Error()}
+		if err := sc.journal.Append(failed); err != nil {
+			sc.warnf("could not write to the journal: %v", err)
+		}
+
 		return nil
 	}
 
@@ -365,13 +371,13 @@ func (c *EndCmd) Run(env *Env) error {
 
 // finish stops the session's collector, prints its output when it was kept
 // for the end, and completes the check run once the opening begin has
-// recorded it.
+// recorded it, unless it records that it couldn't create one.
 func (sc *sessionContext) finish(env *Env, key string) {
 	if s := state.FindByKey(sc.read(), key); s != nil {
 		sc.flush(env, s)
 	}
 
-	session := sc.waitFor(key, func(s *state.Session) bool { return s.CheckRunID != 0 })
+	session := sc.waitFor(key, func(s *state.Session) bool { return s.CheckRunID != 0 || s.CreateFailed })
 	if session == nil || session.CheckRunID == 0 {
 		sc.warnf("the check run was never created, so it isn't completed")
 		return

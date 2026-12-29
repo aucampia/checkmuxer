@@ -17,13 +17,16 @@ const journalFile = "journal.jsonl"
 
 // Events in the journal.
 const (
-	EventStart     = "start"
-	EventCreated   = "created"
-	EventCompleted = "completed"
-	EventOpened    = "opened"
-	EventJoined    = "joined"
-	EventLeft      = "left"
-	EventClosing   = "closing"
+	EventStart   = "start"
+	EventCreated = "created"
+	// EventCreateFailed records that a session's check run couldn't be
+	// created.
+	EventCreateFailed = "create_failed"
+	EventCompleted    = "completed"
+	EventOpened       = "opened"
+	EventJoined       = "joined"
+	EventLeft         = "left"
+	EventClosing      = "closing"
 	// EventCollector records the collector `begin --fifo` started.
 	EventCollector = "collector"
 	// EventCollectorStopped is appended by the collector once it has read
@@ -56,7 +59,8 @@ type Record struct {
 	ExitCode   *int      `json:"exit_code,omitempty"`
 	DurationS  float64   `json:"duration_s,omitempty"`
 	// Error, on collector_stopped, says why the collector couldn't keep
-	// or echo all the output.
+	// or echo all the output, and on create_failed why there is no check
+	// run.
 	Error string `json:"error,omitempty"`
 }
 

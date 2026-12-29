@@ -20,9 +20,12 @@ type Session struct {
 	ExitCodes  []*int
 	Closing    bool
 	CheckRunID int64
-	Completed  bool
-	JobLog     string
-	FIFO       bool
+	// CreateFailed says the check run couldn't be created, so there is
+	// never a CheckRunID to wait for.
+	CreateFailed bool
+	Completed    bool
+	JobLog       string
+	FIFO         bool
 	// CollectorPID and CollectorHost are set once begin --fifo has started
 	// the collector.
 	CollectorPID     int
@@ -69,6 +72,8 @@ func Sessions(records []Record) []*Session {
 			s.Closing = true
 		case EventCreated:
 			s.CheckRunID = r.CheckRunID
+		case EventCreateFailed:
+			s.CreateFailed = true
 		case EventCompleted:
 			s.Completed = true
 		case EventCollector:
