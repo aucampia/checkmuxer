@@ -97,7 +97,8 @@ settings after the first full apply:
 
   The `release tags` ruleset lets the App bypass it, by the App ID in
   `github.tf`, to create release tags; bypassing covers moving and deleting
-  them too. GitHub takes the App as a bypass actor only once it is installed
+  them too. For a newly registered App, set `actor_id` there to its App ID.
+  GitHub takes the App as a bypass actor only once it is installed
   on the repository, so install it before applying. For a new repository,
   restore the block once it is installed, and run `task tf -- apply` again.
 
