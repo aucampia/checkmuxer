@@ -11,18 +11,14 @@ import (
 	"time"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/signals"
 )
 
 // interrupts are the signals a `github app` command stops on rather than
-// dies of: Ctrl-C, SIGTERM and the SIGHUP of a closed terminal. A SIGHUP
-// ignored, as under nohup, stays ignored, since catching it would undo that.
+// dies of: Ctrl-C, SIGTERM and the SIGHUP of a closed terminal. Catch them
+// with signals.Notify, which leaves one that is ignored, as under nohup, so.
 func interrupts() []os.Signal {
-	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) {
-		signals = append(signals, syscall.SIGHUP)
-	}
-
-	return signals
+	return []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 }
 
 // samePress is how soon after an interrupt another is taken for the same
@@ -55,8 +51,8 @@ func (s *appSession) holdInterruptsFor(window time.Duration, abort context.Cance
 // one that someone meant at least window after the first such. A SIGHUP never
 // counts as meant: a closing terminal can send several. done ends the watch.
 func watchInterrupts(window time.Duration, first func(os.Signal), second func()) (done func()) {
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, interrupts()...)
+	caught := make(chan os.Signal, 2)
+	signals.Notify(caught, interrupts()...)
 
 	stop := make(chan struct{})
 
@@ -67,7 +63,7 @@ func watchInterrupts(window time.Duration, first func(os.Signal), second func())
 		var meant time.Time
 
 		select {
-		case sig := <-signals:
+		case sig := <-caught:
 			if sig != syscall.SIGHUP {
 				meant = time.Now()
 			}
@@ -79,7 +75,7 @@ func watchInterrupts(window time.Duration, first func(os.Signal), second func())
 
 		for {
 			select {
-			case sig := <-signals:
+			case sig := <-caught:
 				switch {
 				case sig == syscall.SIGHUP:
 				case meant.IsZero():
@@ -95,7 +91,7 @@ func watchInterrupts(window time.Duration, first func(os.Signal), second func())
 	})
 
 	return func() {
-		signal.Stop(signals)
+		signal.Stop(caught)
 		close(stop)
 		watching.Wait()
 	}

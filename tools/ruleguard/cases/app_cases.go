@@ -16,7 +16,8 @@ func appHangup(c chan os.Signal, interrupts []os.Signal) {
 	signal.Notify(c, syscall.SIGHUP)                // want `a github app command catches interrupts`
 	signals.Notify(c, os.Interrupt, syscall.SIGHUP) // want `a github app command catches interrupts`
 	signal.Notify(c, syscall.SIGTERM)
-	signal.Notify(c, interrupts...)
+	signals.Notify(c, interrupts...)
+	signal.Notify(c, interrupts...) // want `catch interrupts\(\) with internal/signals' Notify`
 }
 
 // The keyring rule's cases.

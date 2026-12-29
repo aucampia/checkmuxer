@@ -328,14 +328,15 @@ with `gh`'s login, and share these rules:
   key, since its code works only once; on a longer one, the command says
   GitHub may have registered the app, and where to delete it.
 - Ctrl-C, `SIGTERM` and closing the terminal, which sends `SIGHUP`, interrupt
-  it rather than kill it, so it can still keep a new app's key. A `SIGHUP`
-  that is ignored, as under `nohup`, stays ignored. An interrupt during the
-  call that gets a newly registered app's id and key doesn't stop that call:
-  the command says it is waiting for the key, and goes on to keep it as after
-  any interrupt that comes once the app is registered. A second interrupt,
-  half a second or more after the first, aborts the call, and the command says
-  the same as on a longer rate limit. Closing the terminal never aborts it,
-  however often `SIGHUP` comes, nor counts as the first interrupt of two.
+  it rather than kill it, so it can still keep a new app's key. A `SIGINT` or
+  `SIGHUP` that is ignored, as under `nohup` or in a script's background job,
+  stays ignored. An interrupt during the call that gets a newly registered
+  app's id and key doesn't stop that call: the command says it is waiting for
+  the key, and goes on to keep it as after any interrupt that comes once the
+  app is registered. A second interrupt, half a second or more after the first,
+  aborts the call, and the command says the same as on a longer rate limit.
+  Closing the terminal never aborts it, however often `SIGHUP` comes, nor
+  counts as the first interrupt of two.
 - An interrupt can't stop a wait for the system keyring, such as on its unlock
   prompt, or for `gh auth token`. The command says it is still waiting, and a
   second interrupt, counted the same way, stops the wait: the command then goes

@@ -260,7 +260,7 @@ func hangup(ctx context.Context, c chan os.Signal, interrupts []os.Signal) {
 	signals.Notify(c, os.Interrupt)                                // want `catch SIGHUP wherever Ctrl-C is caught`
 	signals.Notify(c, syscall.SIGINT, syscall.SIGHUP)
 	signal.Notify(c, syscall.SIGTERM)
-	signal.Notify(c, interrupts...)
+	signals.Notify(c, interrupts...)
 }
 
 func isNotFound(error) bool { return false }

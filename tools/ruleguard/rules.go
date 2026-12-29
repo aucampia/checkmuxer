@@ -267,14 +267,19 @@ func cutOffMessage(m dsl.Matcher) {
 // that was ignored, as under nohup: internal/signals' Notify leaves it out. It
 // also refuses catching Ctrl-C without SIGHUP, which a closed terminal sends
 // and which would kill checkmuxer part way, losing such as a new app's key.
-// The github app commands catch internal/cli's interrupts().
+// The github app commands catch internal/cli's interrupts(), and with
+// signals.Notify too: signal.Notify would catch those of them that are ignored.
 func hangup(m dsl.Matcher) {
 	m.Import("github.com/aucampia/checkmuxer/internal/signals")
 
 	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`, `signals.Notify($_, $*sigs)`).
 		Where(m.File().Name.Matches(`^(app_.*|github)\.go$`) &&
 			m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIG(INT|HUP))\b`)).
-		Report(`a github app command catches interrupts()..., which leaves an ignored SIGHUP ignored`)
+		Report(`a github app command catches interrupts()..., with internal/signals' Notify`)
+
+	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`).
+		Where(m["sigs"].Text.Matches(`\binterrupts\b`)).
+		Report(`leave an ignored Ctrl-C or SIGHUP ignored: catch interrupts() with internal/signals' Notify`)
 
 	m.Match(`signal.Notify($_, $*sigs)`, `signal.NotifyContext($_, $*sigs)`, `signals.Notify($_, $*sigs)`).
 		Where(m["sigs"].Text.Matches(`\b(os\.Interrupt|(syscall|unix)\.SIGINT)\b`) && !m["sigs"].Text.Matches(`\bSIGHUP\b`)).

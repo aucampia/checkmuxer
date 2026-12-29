@@ -299,6 +299,14 @@ func (w *AppWorld) StartAppIgnoringHangups(t *testing.T, args ...string) *Proces
 	return Start(t, w.Options(), append([]string{"sh", "-c", `trap '' HUP; exec "$0" "$@"`}, w.argv(args)...)...)
 }
 
+// StartAppIgnoringInterrupts is StartApp with SIGINT ignored, as a script's
+// background job has it.
+func (w *AppWorld) StartAppIgnoringInterrupts(t *testing.T, args ...string) *Process {
+	t.Helper()
+
+	return Start(t, w.Options(), append([]string{"sh", "-c", `trap '' INT; exec "$0" "$@"`}, w.argv(args)...)...)
+}
+
 func (w *AppWorld) argv(args []string) []string {
 	return append([]string{cmp.Or(w.arg0, binary), githubCmd, "app"}, args...)
 }
