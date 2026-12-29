@@ -1,13 +1,13 @@
 # Command line
 
 ```console
-checkmuxer [--color auto|always|never] COMMAND ...
+checkmuxer [--color auto|always|never] [--version] COMMAND ...
 ```
 
 `checkmuxer`, `checkmuxer github`, `checkmuxer github app`,
 `checkmuxer github app key` and `checkmuxer github fake` alone show their help
-and subcommands, and exit 0. Every command takes `-h` or `--help`, and
-`--color`:
+and subcommands, and exit 0. Every command takes `-h` or `--help`, `--version`
+and `--color`:
 
 - **`--color auto|always|never`**: whether to colour the output, decided for
   stdout and stderr apart. With `auto`, the default, a stream gets colour when
@@ -15,6 +15,11 @@ and subcommands, and exit 0. Every command takes `-h` or `--help`, and
   `0`, `GITHUB_ACTIONS` is `true`, or the stream is a terminal. `always` and
   `never` win over the environment. [`output.md`](output.md) says what is
   coloured. Without it, `CHECKMUXER_COLOR` takes the same values.
+
+- **`--version`**: print the version of checkmuxer, alone on a line, and exit
+  0, without running the command. It is the version Go records in the binary,
+  such as `v1.2.3` for a release or `go install` of one, a longer form naming
+  the commit for a build from a checkout, and `(devel)` when Go recorded none.
 
 [`integration.md`](integration.md) has how a tool's steps reach
 checkmuxer, and [`tools/`](tools/README.md) how to use it with each tool.
@@ -72,6 +77,8 @@ Every option has a variable, which its section and `--help` name, except these,
 each for its reason. So do `-h`, `--help` and the positional arguments other
 than [NAME](#variables-of-one-check).
 
+- `--version`: it asks a question of one call, rather than setting how
+  checkmuxer behaves.
 - `begin --fifo`, `begin --eval`: they change what `begin` prints, which the
   script around it must expect.
 - `--apply`, `--force`, `--forget-key`, `--remove-credentials`, `--installed`:

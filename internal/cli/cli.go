@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -72,6 +73,8 @@ func (e *Env) environ() []string {
 // CLI is the command line.
 type CLI struct {
 	Color string `cmenv:"CHECKMUXER_COLOR" lenient:"" default:"auto" enum:"auto,always,never" help:"Colour the output: auto, on a terminal or under GitHub Actions unless NO_COLOR is set or FORCE_COLOR is; always; or never." placeholder:"auto|always|never"`
+
+	Version kong.VersionFlag `help:"Print the version of checkmuxer and exit."`
 
 	Run      RunCmd      `cmd:"" help:"Run a command as a check run."`
 	Begin    BeginCmd    `cmd:"" help:"Open the check run NAME, for the commands until end NAME."`
@@ -193,6 +196,7 @@ func newParser(cli *CLI, options ...kong.Option) (*kong.Kong, error) {
 	return kong.New(cli, append([]kong.Option{
 		kong.Name("checkmuxer"), kong.Description(description),
 		kong.ValueFormatter(helpValue),
+		kong.Vars{"version": buildVersion(debug.ReadBuildInfo())},
 		kong.KindMapper(reflect.Bool, boolMapper{}),
 		kong.NamedMapper("path", kong.MapperFunc(pathMapper)),
 	}, options...)...)

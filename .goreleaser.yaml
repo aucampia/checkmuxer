@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+# Not dist/: golangci-lint fmt walks every directory that doesn't start with a
+# dot, and fails when GoReleaser removes its output meanwhile. Git has to ignore
+# it, or Go records the version of a build as dirty.
+dist: .cache/goreleaser
+builds:
+  - env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    # Without it, GoReleaser sets variables for the version, which checkmuxer
+    # takes from what Go records instead.
+    ldflags:
+      - -s -w
+    hooks:
+      post:
+        # The licences of what is built into this platform's binary: its
+        # modules, and Go's own standard library and runtime.
+        - cmd: >-
+            sh -c 'go-licenses save . --ignore github.com/aucampia/checkmuxer
+            --save_path=.cache/goreleaser/licenses/{{ .Os }}_{{ .Arch }} &&
+            mkdir .cache/goreleaser/licenses/{{ .Os }}_{{ .Arch }}/go &&
+            cp "$(go env GOROOT)/LICENSE" .cache/goreleaser/licenses/{{ .Os }}_{{ .Arch }}/go/'
+          env:
+            - CGO_ENABLED=0
+            - GOOS={{ .Os }}
+            - GOARCH={{ .Arch }}
+archives:
+  - formats:
+      - tar.gz
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files:
+      - LICENSE
+      - README.md
+      - src: .cache/goreleaser/licenses/{{ .Os }}_{{ .Arch }}/**/*
+        dst: licenses
+        # The module cache's files are read-only.
+        info:
+          mode: 0o644
+checksum:
+  name_template: checksums.txt
+changelog:
+  disable: true
+release:
+  # The release exists already, as a draft, and is published only once the
+  # assets are attested.
+  draft: true
+  use_existing_draft: true
+  replace_existing_artifacts: true

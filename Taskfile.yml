@@ -95,7 +95,7 @@ tasks:
     desc: Run every static check without changing files, in parallel with VALIDATE_PARALLEL=true
     vars:
       CHECKS: >-
-        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check mise:lock:check go:mod:tidy:check renovate:validate
+        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check mise:lock:check go:mod:tidy:check renovate:validate goreleaser:check
       # Exactly one is non-empty, and an empty for var runs nothing.
       CHECK_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.CHECKS}}{{end}}'
       CHECK_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.CHECKS}}{{end}}'
@@ -256,9 +256,9 @@ tasks:
         sh: '{{.GO}} env GOVERSION | sed -E ''s/^go([0-9]+\.[0-9]+).*/\1/'''
     cmds:
       - '{{.GO}} mod edit -go={{printf "%s.0" .GO_MINOR | q}}'
-      # mise builds govulncheck and deadcode with the Go it had then, and
+      # mise builds govulncheck, deadcode and go-licenses with the Go it had then, and
       # they fail to load a newer Go's packages when built with an older one.
-      - mise install --force 'go:golang.org/x/vuln/cmd/govulncheck' 'go:golang.org/x/tools/cmd/deadcode'
+      - mise install --force 'go:golang.org/x/vuln/cmd/govulncheck' 'go:golang.org/x/tools/cmd/deadcode' 'go:github.com/google/go-licenses/v2'
 
   go:update:pins:
     desc: Raise the Go dependencies to their newest minor and patch versions
@@ -291,6 +291,15 @@ tasks:
         trap 'rm -rf "$dir"' EXIT
         MISE_DATA_DIR="$dir/data" MISE_CONFIG_DIR="$dir/config" MISE_GLOBAL_CONFIG_FILE="$dir/config.toml" \
           MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_LOCKED=1 MISE_OFFLINE=1 MISE_DISABLE_TOOLS= mise install --dry-run
+    cmds:
+      - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
+
+  goreleaser:check:
+    desc: Check .goreleaser.yaml, and build the release archives of every platform into .cache/goreleaser/, publishing nothing
+    vars:
+      SCRIPT: >-
+        {{.MISE_EXEC}} goreleaser check &&
+        {{.MISE_EXEC}} goreleaser release --snapshot --clean
     cmds:
       - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
