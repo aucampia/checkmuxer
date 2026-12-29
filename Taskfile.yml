@@ -30,10 +30,10 @@ vars:
   GOLANGCI_LINT_CACHE:
     sh: echo "${XDG_CACHE_HOME:-$HOME/.cache}/golangci-lint/rules-$(git hash-object tools/ruleguard/rules.go)"
   GOLANGCI_LINT: '{{.GOLANGCI_LINT | default (print "env GOLANGCI_LINT_CACHE=" (shellQuote .GOLANGCI_LINT_CACHE) " " .MISE_EXEC " golangci-lint")}}'
-  # The version the workflow runs, which Renovate keeps up to date.
+  # The image the workflow runs, which Renovate keeps up to date.
   RENOVATE_IMAGE:
     sh: >-
-      sed -n 's|^ *renovate-version: *|ghcr.io/renovatebot/renovate:|p' .github/workflows/renovate.yml
+      sed -n 's|^ *renovate-image: *||p' .github/workflows/renovate.yml
   # Where test writes its coverage profiles, which .testcoverage.yml and CI's
   # coverage-badge job read: cover.out for the code the tests run themselves,
   # spec.out for the binaries they run: the checkmuxer the spec tests and

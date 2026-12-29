@@ -113,13 +113,6 @@
                     "minimumReleaseAge": null,
                 },
                 {
-                    // Renovate releases several times a day. It can't update
-                    // the version in its workflow once that has a digest.
-                    "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
-                    "pinDigests": false,
-                    "schedule": ["* * * * 1"],
-                },
-                {
                     // Their tags start with a v, which Renovate would otherwise
                     // write into .mise.toml, where the pins have none.
                     "matchManagers": ["mise"],
