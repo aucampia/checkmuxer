@@ -110,11 +110,16 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
 		return nil
 	})
 
+	added := err == nil && open && c.addToSession(env, sc, key, d)
+
 	switch {
+	case added:
+		return d.exit()
 	case err != nil:
 		sc.warnf("not reported: %v", err)
-	case open && c.addToSession(env, sc, key, d):
-		return d.exit()
+	// A check run of its own could pass in place of one that just ended.
+	case key != "":
+		sc.warnf("the check ended before the findings could be added, so no check run is made")
 	case elsewhere:
 		sc.warnf("no open check run from begin in this session, but there is one in another, so no check run is made; " +
 			"set CHECKMUXER_SCOPE to the same value for begin and findings if a tool runs them in different sessions")

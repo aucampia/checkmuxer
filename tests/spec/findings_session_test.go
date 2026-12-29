@@ -405,3 +405,23 @@ func TestAnUnreadableDocumentAloneSaysSoInItsResult(t *testing.T) {
 	res, _ := inCheck(t, `checkmuxer findings --format sarif lint <bad`)
 	wantContains(t, "job log", res.Stdout+res.Stderr, "failure (unreadable findings)")
 }
+
+func TestFindingsThatOutliveTheirCheckMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `checkmuxer begin lint
+		mkfifo pipe
+		checkmuxer findings --format sarif lint <pipe &
+		exec 5>pipe
+		sleep 1
+		checkmuxer end lint 1
+		cat none.sarif >&5
+		exec 5>&-
+		wait $!; echo "findings $?"`)
+	wantContains(t, "stderr", res.Stderr, "the check ended before")
+	wantContains(t, "stdout", res.Stdout, "findings 0")
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
+		t.Errorf("check run = %+v", run)
+	}
+}
