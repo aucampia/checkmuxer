@@ -31,9 +31,10 @@ vars:
   TEST_PARALLEL: '{{.TEST_PARALLEL | default (ternary (mul numCPU 4) (max 1 (div numCPU 2)) (eq .GITHUB_ACTIONS "true"))}}'
   MISE_EXEC: '{{.MISE_EXEC | default "mise exec --"}}'
   # README.md links to this repository's files by URL, to work from the release
-  # archives, which don't hold them: lychee checks the file in the checkout.
+  # archives, which don't hold them: lychee checks the file in the checkout,
+  # as it does for the release notes' template, at vX.Y.Z.
   LYCHEE_REMAP: >-
-    --remap {{shellQuote (print "https://github.com/aucampia/checkmuxer/(?:blob|tree)/main/(.*) file://" (.ROOT_DIR | replace "%" "%25" | replace " " "%20" | replace "#" "%23" | replace "?" "%3F" | replace "$" "$$") "/$1")}}
+    --remap {{shellQuote (print "https://github.com/aucampia/checkmuxer/(?:blob|tree)/(?:main|vX[.]Y[.]Z)/(.*) file://" (.ROOT_DIR | replace "%" "%25" | replace " " "%20" | replace "#" "%23" | replace "?" "%3F" | replace "$" "$$") "/$1")}}
   # Coding agents' names, which commits mustn't contain (agent-names:*).
   AGENT_NAMES: claude|opencode|codex|copilot
   GO: '{{.GO | default (print .MISE_EXEC " go")}}'

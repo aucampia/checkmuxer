@@ -98,8 +98,16 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: .cache/goreleaser/checksums.txt
-      # Last, since a published release can't be changed.
-      - name: Publish the release
-        run: gh release edit "${TAG}" --draft=false
+      # Last, since a published release's assets can't be changed. One request
+      # writes the notes and publishes, so a re-run can't add the section twice.
+      - name: Publish the release, with how to install it above its notes
+        run: |
+          gh release view "${TAG}" --json body > "${RUNNER_TEMP}/release.json"
+          {
+            sed "s/X\.Y\.Z/${TAG#v}/g" .github/release-notes-install.md
+            echo
+            jq -j .body "${RUNNER_TEMP}/release.json"
+          } > "${RUNNER_TEMP}/notes.md"
+          gh release edit "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md" --draft=false
         env:
           GH_TOKEN: ${{ github.token }}

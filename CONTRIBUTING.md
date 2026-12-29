@@ -131,7 +131,11 @@ PR open with the next version and its notes, once a `feat`, `fix`, `perf`,
 `feat` bump the minor version, and `fix` the patch version. Merging the release
 PR makes the release: the [`Release` workflow](.github/workflows/release.yml)
 tags the merge commit, builds and attests the assets, and publishes it. A
-published release's tag and assets can't be changed; its notes can.
+published release's tag and assets can't be changed; its notes can. Above
+release-please's notes, the workflow puts how to install the release, from
+[`release-notes-install.md`](.github/release-notes-install.md), with `X.Y.Z`
+replaced by the version; change it and [docs/installing.md](docs/installing.md)
+together.
 
 - **When to merge it**: only once the `Release` workflow and `validate` have
   passed for the newest commit on `main`. Otherwise a PR merged since the
