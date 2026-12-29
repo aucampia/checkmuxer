@@ -110,7 +110,9 @@ check, so a task runner can say what each task's check is called and how its
 findings are read without another command line. `begin`, `tee`, `fifo` and
 `end` read the name too: with `CHECKMUXER_RUN_NAME` set, their NAME may be left
 out, as in `checkmuxer begin --fifo` and `checkmuxer end "$?"`, and without
-either it is a usage error. One argument to `end` is the exit code, and one to
+either it is a usage error. A NAME given empty is one too, rather than left
+to the variable, so a script whose own variable is unset doesn't act on another
+check. One argument to `end` is the exit code, and one to
 `fifo` the stream. Set them per task: for a whole
 job, the name would give every check one name, and the format would fail every
 check whose output isn't a document.

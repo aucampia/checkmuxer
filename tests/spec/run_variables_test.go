@@ -275,3 +275,43 @@ func TestHelpShowsNameAsOptional(t *testing.T) {
 		})
 	}
 }
+
+func TestFlagsMayComeBetweenTheArgumentsOfEndAndFifo(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	res := spec.Shell(t, spec.Options{Env: env}, `set -e
+		checkmuxer begin --fifo docs
+		echo built >>"$(checkmuxer fifo docs --color=never stdout)"
+		checkmuxer end docs --color=never 0`)
+	wantExit(t, res, 0)
+
+	if run := onlyCheckRun(t, fake); run.Status != "completed" || !strings.Contains(run.Output.Text, "built") {
+		t.Errorf("check run = %+v", run)
+	}
+
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "end", "docs", "--", "0"), 0)
+}
+
+func TestAnEmptyNameIsNotLeftToTheVariable(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"begin", ""},
+		{"tee", " "},
+		{"fifo", "", "stdout"},
+		{"end", "", "0"},
+	} {
+		t.Run(strings.Join(args, ","), func(t *testing.T) {
+			t.Parallel()
+
+			env := spec.LocalEnv(t).With("CHECKMUXER_RUN_NAME", "docs")
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env}, args...)
+			wantExit(t, res, 2)
+			wantContains(t, "stderr", res.Stderr, "NAME is empty")
+		})
+	}
+}

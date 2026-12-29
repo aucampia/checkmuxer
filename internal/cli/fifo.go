@@ -28,7 +28,8 @@ const (
 type FifoCmd struct {
 	stateFlags
 
-	Args []string `arg:"" optional:""`
+	First  *string `arg:"" optional:""`
+	Second *string `arg:"" optional:""`
 }
 
 // CollectCmd is the collector `begin --fifo` starts. It isn't for people
@@ -49,7 +50,7 @@ const collectorReady = "ready\n"
 func (c *FifoCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
-	name, stream, err := env.nameAndLast("fifo", "the stream", c.Args)
+	name, stream, err := env.nameAndLast("fifo", "the stream", c.First, c.Second)
 	if err != nil {
 		return err
 	}

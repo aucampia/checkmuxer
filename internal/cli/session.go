@@ -25,24 +25,31 @@ const createdWait = 10 * time.Second
 type BeginCmd struct {
 	stateFlags
 
-	FIFO   bool   `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
-	Eval   bool   `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
-	JobLog string `cmenv:"CHECKMUXER_JOB_LOG" lenient:"" default:"live" enum:"live,at-end" help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end." name:"job-log"`
-	Name   string `arg:"" optional:"" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+	FIFO    bool    `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
+	Eval    bool    `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
+	JobLog  string  `cmenv:"CHECKMUXER_JOB_LOG" lenient:"" default:"live" enum:"live,at-end" help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end." name:"job-log"`
+	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+
+	// Name is NameArg, or the variable's.
+	Name string `kong:"-"`
 }
 
 // TeeCmd is `checkmuxer tee`.
 type TeeCmd struct {
 	stateFlags
 
-	Name string `arg:"" optional:"" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+
+	// Name is NameArg, or the variable's.
+	Name string `kong:"-"`
 }
 
 // EndCmd is `checkmuxer end`.
 type EndCmd struct {
 	stateFlags
 
-	Args []string `arg:"" optional:""`
+	First  *string `arg:"" optional:""`
+	Second *string `arg:"" optional:""`
 }
 
 // sessionContext is what begin and end share once reporting is on.
@@ -129,7 +136,7 @@ func (c *BeginCmd) Run(env *Env) error {
 		return errors.New("begin: --eval needs --fifo")
 	}
 
-	name, err := env.checkRunName("begin", c.Name)
+	name, err := env.checkRunName("begin", c.NameArg)
 	if err != nil {
 		return err
 	}
@@ -219,7 +226,7 @@ func scopeStale(scope string) bool {
 func (c *TeeCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
-	name, err := env.checkRunName("tee", c.Name)
+	name, err := env.checkRunName("tee", c.NameArg)
 	if err != nil {
 		return err
 	}
@@ -270,7 +277,7 @@ func (c *TeeCmd) copyThrough(env *Env, log logger) {
 func (c *EndCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
-	name, code, err := env.nameAndLast("end", "the exit code", c.Args)
+	name, code, err := env.nameAndLast("end", "the exit code", c.First, c.Second)
 	if err != nil {
 		return err
 	}
