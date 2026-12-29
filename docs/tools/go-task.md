@@ -54,8 +54,9 @@ task whose tool writes SARIF to stdout sets
 task alone, not for a task it calls, as
 [Findings](../integration.md#wrapping-a-command) says. A variable already set
 in the environment wins over the Taskfile's `env:`, so a `task` started as a
-command of another task takes the outer task's name, unless a `run` around it
-removed it.
+command of another task takes the outer task's
+[variables of one check](../cli.md#variables-of-one-check), its name and
+findings format among them, unless a `run` around it removed them.
 
 A pipeline or a script goes to `bash` on stdin through a heredoc, as one
 command. It starts with `set -Eeuo pipefail`, since the Taskfile's `set:`
