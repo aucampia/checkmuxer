@@ -31,7 +31,7 @@ tasks:
       - env GORELEASER_CURRENT_TAG={{.TAG | q}} {{.MISE_EXEC}} goreleaser release --clean
 
   notes:
-    desc: Print the notes of the release of TAG, how to install it above the body in RELEASE, the JSON of gh release view --json body
+    desc: Print the notes of the release of TAG, how to install it above the body in RELEASE, the JSON of gh release view --json body; needs jq
     summary: |
       Print a release's notes as the Release workflow publishes them
 
