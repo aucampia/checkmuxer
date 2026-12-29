@@ -111,6 +111,13 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since tim
 		return nil
 	})
 
+	// A file read before its check was found hasn't had its age checked.
+	if open && since.IsZero() && c.File != "" {
+		if s := state.FindByKey(sc.read(), key); s != nil {
+			d = c.read(env, s.Opened)
+		}
+	}
+
 	added := err == nil && open && c.addToSession(env, sc, key, d)
 
 	switch {
