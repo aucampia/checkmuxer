@@ -135,15 +135,16 @@ tasks:
       # ln takes them in batches, as one process per file is slow. The
       # processes of one binary name their covmeta file alike, and ln refuses
       # two of a name in one call, so one of each name is linked. The tmp.*
-      # files that killed processes leave are left out.
+      # files that killed processes leave are left out. sh puts the directory
+      # last, as macOS's ln has no -t.
       # merged.out has the blocks of both, which branchcover sums, with the
       # counts of the conditions toolexec added, which strip takes out of the
       # other two. Without a cover.out, no tests were built, and the reports
       # have to fail.
       PROFILES: |
         dir={{shellQuote .COVERAGE_DIR}}
-        find "$dir/spec" -mindepth 2 -type f -name 'covcounters.*' -exec ln -f -t "$dir/spec" {} +
-        find "$dir/spec" -mindepth 2 -type f -name 'covmeta.*' | awk -F/ '!seen[$NF]++' | xargs -r ln -f -t "$dir/spec"
+        find "$dir/spec" -mindepth 2 -type f -name 'covcounters.*' -exec sh -c 'exec ln -f "$@" "$0"' "$dir/spec/" {} +
+        find "$dir/spec" -mindepth 2 -type f -name 'covmeta.*' | awk -F/ '!seen[$NF]++' | xargs -r sh -c 'exec ln -f "$@" "$0"' "$dir/spec/"
         {{.GO}} tool covdata textfmt -i="$dir/spec" -o="$dir/spec.out"
         [ -s "$dir/spec.out" ] || echo 'mode: atomic' > "$dir/spec.out"
         { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
