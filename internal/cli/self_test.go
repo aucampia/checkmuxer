@@ -72,16 +72,27 @@ func TestInvokedAsNamesTheModuleGoRunDownloaded(t *testing.T) {
 
 	const exe, path = "/tmp/go-build123/b001/exe/checkmuxer", "example.com/checkmuxer"
 
+	const module = "go run example.com/checkmuxer@v1.2.3"
+
 	for _, tt := range []struct {
 		module debug.Module
+		vcs    bool
 		want   string
 	}{
-		{debug.Module{Version: "v1.2.3", Sum: "h1:x"}, "go run example.com/checkmuxer@v1.2.3"},
-		{debug.Module{Version: "(devel)"}, "go run ."},
+		{debug.Module{Version: "v1.2.3", Sum: "h1:x"}, false, module},
+		// Vendored.
+		{debug.Module{Version: "v1.2.3"}, false, module},
+		{debug.Module{Version: "v1.2.3", Replace: &debug.Module{Path: "../checkmuxer"}}, false, "go run ."},
+		{debug.Module{Version: "(devel)"}, false, "go run ."},
 		// A checkout's, with -buildvcs=true.
-		{debug.Module{Version: "v0.0.0-20260101000000-0123456789ab"}, "go run ."},
+		{debug.Module{Version: "v1.2.3"}, true, "go run ."},
 	} {
-		if got := InvokedAs(exe, exe, "", &debug.BuildInfo{Path: path, Main: tt.module}); got != tt.want {
+		build := &debug.BuildInfo{Path: path, Main: tt.module}
+		if tt.vcs {
+			build.Settings = []debug.BuildSetting{{Key: "vcs", Value: "git"}}
+		}
+
+		if got := InvokedAs(exe, exe, "", build); got != tt.want {
 			t.Errorf("InvokedAs of %+v = %q, want %q", tt.module, got, tt.want)
 		}
 	}

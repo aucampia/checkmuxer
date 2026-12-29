@@ -3,21 +3,20 @@ package cli
 import (
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 )
 
 // InvokedAs is how to run checkmuxer again the way it was run, for the
 // commands it suggests: for a binary go run built, "go run PACKAGE@VERSION"
-// when build says its module was downloaded, and else "go run .", which only
+// when build says its module came at a version, and else "go run .", which only
 // runs from the checkout since "go -C" would change the working directory
 // checkmuxer runs in; the absolute path of the executable, exe, for a path
 // such as ./checkmuxer, and arg0 as typed otherwise, such as checkmuxer
 // from PATH. goCache is $GOCACHE, if set.
 func InvokedAs(arg0, exe, goCache string, build *debug.BuildInfo) string {
 	if builtByGoRun(exe, goCache) {
-		// Only a downloaded module has a checksum: a checkout's version,
-		// (devel) or stamped from git, isn't one go run can be given.
-		if build != nil && build.Main.Sum != "" {
+		if atVersion(build) {
 			return "go run " + shellWord(build.Path+"@"+build.Main.Version)
 		}
 
@@ -42,6 +41,17 @@ func InvokedAs(arg0, exe, goCache string, build *debug.BuildInfo) string {
 	}
 
 	return shellWord(arg0)
+}
+
+// atVersion says whether build's main module came at a version go run can be
+// given: downloaded or vendored, not replaced, and not a checkout's, whose
+// version is (devel) or stamped from git.
+func atVersion(build *debug.BuildInfo) bool {
+	if build == nil || build.Main.Replace != nil || build.Main.Version == "" || build.Main.Version == "(devel)" {
+		return false
+	}
+
+	return !slices.ContainsFunc(build.Settings, func(s debug.BuildSetting) bool { return s.Key == "vcs" })
 }
 
 // builtByGoRun says whether exe is a binary go run built: in a temporary
