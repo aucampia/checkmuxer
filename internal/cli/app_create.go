@@ -557,7 +557,7 @@ func (s *appSession) storeKey(reg *registration, app *ghapp.App, key *ghapp.Key,
 
 	// With store none there is nothing to store, and with store file or
 	// keyring the key is where it was to go: the app is recorded, and an
-	// interrupt stops setup's install, which with store none writes the key to
+	// interrupt, unless it stopped a wait for the keyring, stops setup's install, which with store none writes the key to
 	// a file.
 	if err == nil && s.ctx.Err() != nil && reg.store == ghapp.StoreOrg {
 		err = s.ctx.Err()

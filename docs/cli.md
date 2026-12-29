@@ -493,7 +493,8 @@ when it is taken, records the app with store `file` and as `unfinished`, names
 the `create` command that finishes the job, or `setup`'s, and exits 1, so the
 key is never lost. With store `file` or `keyring`, an interrupt isn't a failure:
 the key is written there as usual, the app is recorded as finished, and `setup`
-stops before installing it. Run again for an owner whose app is `unfinished`,
+stops before installing it. A second interrupt that stops a wait for the keyring
+is a failure to store the key. Run again for an owner whose app is `unfinished`,
 `create` registers nothing: it puts the key from that file in the store, which
 defaults to the one it was going to, as it would a new app's key, writing over
 the variables that name the app, and the organization's secret when the record
