@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"runtime/debug"
+	"slices"
 
 	"github.com/alecthomas/kong"
 )
@@ -26,9 +27,10 @@ func buildVersion(info *debug.BuildInfo, ok bool) string {
 type versionFlag bool
 
 // BeforeReset implements kong's hook, which runs before a missing command is
-// an error.
+// an error, once for each time the flag is given.
 func (versionFlag) BeforeReset(app *kong.Kong, ctx *kong.Context, path *kong.Path, vars kong.Vars) error {
-	if on, ok := ctx.FlagValue(path.Flag).(versionFlag); ok && bool(on) {
+	first := slices.IndexFunc(ctx.Path, func(p *kong.Path) bool { return p.Flag == path.Flag })
+	if on, ok := ctx.FlagValue(path.Flag).(versionFlag); ok && bool(on) && ctx.Path[first] == path {
 		fmt.Fprintln(app.Stdout, vars["version"])
 		app.Exit(0)
 	}

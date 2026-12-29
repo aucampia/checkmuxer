@@ -215,12 +215,18 @@ func Model() (*kong.Application, error) {
 
 // namesAGroup says whether args are only the names of commands down from
 // node, ending at one that has subcommands, such as none at all. A --color
-// among them is passed over.
+// or a false --version among them is passed over.
 func namesAGroup(node *kong.Node, args []string) bool {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "--color=") {
 			continue
+		}
+
+		if value, ok := strings.CutPrefix(arg, "--version="); ok {
+			if on, ok := config.ParseBool(value); ok && !on {
+				continue
+			}
 		}
 
 		if arg == "--color" {
