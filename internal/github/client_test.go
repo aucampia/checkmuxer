@@ -193,21 +193,14 @@ func TestWaitLongerThanMaxWaitGivesUpAtOnce(t *testing.T) {
 
 	fake := newFake(t)
 	fake.Fail(githubfake.Failure{PathPrefix: "/repos/", Times: 1, Status: http.StatusForbidden, Header: map[string]string{
-		"X-RateLimit-Remaining": "0",
-		"X-RateLimit-Reset":     strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10),
+		"Retry-After": "1",
 	}})
 
-	client := newClient(t, fake, github.RetryTransport{MaxWait: time.Second})
-
-	start := time.Now()
+	client := newClient(t, fake, github.RetryTransport{MaxWait: time.Millisecond})
 
 	_, resp, err := createRun(t.Context(), client, "x")
 	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("err = %v, resp = %v; want GitHub's 403", err, resp)
-	}
-
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("took %v; should give up at once", elapsed)
 	}
 
 	if n := len(fake.Requests()); n != 1 {

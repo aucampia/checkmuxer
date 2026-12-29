@@ -381,13 +381,20 @@ func TestASecondaryRateLimitWaitsAMinute(t *testing.T) {
 	})
 
 	// A minute is longer than MaxWait, so the client gives up at once
-	// rather than retrying sooner.
-	client, err := github.NewClient(github.Options{APIURL: srv.URL, Retry: github.RetryTransport{InitialInterval: time.Millisecond, MaxWait: 59 * time.Second}})
+	// rather than retrying sooner. Were it to wait, Notify would cancel the
+	// call, so that the test fails without sleeping the minute.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	client, err := github.NewClient(github.Options{APIURL: srv.URL, Retry: github.RetryTransport{
+		InitialInterval: time.Millisecond, MaxWait: 59 * time.Second,
+		Notify: func(error, time.Duration) { cancel() },
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, err := client.Users.Get(t.Context(), "octo"); github.Status(err) != http.StatusForbidden || calls.Load() != 1 {
+	if _, _, err := client.Users.Get(ctx, "octo"); github.Status(err) != http.StatusForbidden || calls.Load() != 1 {
 		t.Errorf("Get = %v after %d calls, want the 403 after 1", err, calls.Load())
 	}
 }
