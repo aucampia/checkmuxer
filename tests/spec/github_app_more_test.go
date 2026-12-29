@@ -783,7 +783,7 @@ func TestGitHubAppKeyCommandsRefuse(t *testing.T) {
 		{"rotate an orphaned key", "none", func(w *spec.AppWorld) []spec.KeyRecord {
 			return []spec.KeyRecord{{FP: spec.Fingerprint(t, w.Keys[2]), Orphaned: true}}
 		}, []string{"key", "rotate", "--fingerprint", "ORPHAN"}, "is orphaned, so nothing holds it"},
-		{"rotate a key nothing holds", "none", nil, []string{"key", "rotate", "--fingerprint", "SHA256:x"}, "nothing holds the key SHA256:x"},
+		{"rotate a key nothing holds", "none", nil, []string{"key", "rotate", "--fingerprint", "SHA256:xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}, "nothing holds the key SHA256:xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
 		{"forget the stored key", "file", func(w *spec.AppWorld) []spec.KeyRecord {
 			return []spec.KeyRecord{{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true}}
 		}, []string{"key", "forget", "--fingerprint", "STORED"}, "is the one in key store file"},

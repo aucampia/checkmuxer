@@ -40,17 +40,13 @@ func (c *GitHubAppSetupCmd) Validate() error {
 		return err
 	}
 
-	if c.Repo != "" && !repoPattern.MatchString(c.Repo) {
-		return fmt.Errorf("--repo %q isn't OWNER/NAME", c.Repo)
-	}
-
 	return nil
 }
 
 // Run implements the command.
 func (c *GitHubAppSetupCmd) Run(env *Env) error {
 	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) error {
-		repo := c.Repo
+		repo := string(c.Repo)
 
 		if c.CurrentRepo {
 			r, host, err := s.currentRepo()

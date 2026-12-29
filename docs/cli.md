@@ -21,6 +21,23 @@ checkmuxer, and [`tools/`](tools/README.md) how to use it with each tool.
 When it reports to GitHub, the environment it reads, and how it is wired into
 a workflow, is in [`reporting.md`](reporting.md).
 
+## Values
+
+A value of the wrong form is a usage error, exit 2, before anything is done:
+
+- **repository**: `OWNER/NAME`, each of letters, digits, `_`, `.` and `-`.
+- **host**: a server's name, with a port if it has one, as in `github.com`. No
+  `https://` and no path.
+- **address**: `HOST:PORT`, as in `127.0.0.1:0` or `[::1]:8080`. The port is a
+  number from 0 to 65535, with 0 for a free one, and an empty host listens on
+  every interface.
+- **sha1**: a SHA-1 hash, 40 lower case hex digits, as a commit's full name is.
+  A short commit isn't one.
+- **sha256**: a SHA-256 hash as `SHA256:` and its base64, with its padding, the
+  way GitHub shows a key's fingerprint.
+- **positive int64**: a whole number from 1 to 9223372036854775807, in decimal
+  digits.
+
 ## run
 
 ```console
@@ -240,20 +257,19 @@ with `gh`'s login, and share these rules:
 
 Every `github app` command takes these, beside `--color`:
 
-- **`--hostname HOST`**: the GitHub server, for every call to GitHub and for
-  `gh`. Without it, the host is `GH_HOST`, then the host of the working
-  directory's repository with `--current-repo` or `--current-org`, then
+- **`--hostname HOST`**: the GitHub server, a [host](#values), for every call to
+  GitHub and for `gh`. Without it, the host is `GH_HOST`, then the host of the
+  working directory's repository with `--current-repo` or `--current-org`, then
   `gh`'s host: `github.com`, unless gh is logged in to one other host alone.
-  When `GITHUB_SERVER_URL` names another host, it stops, naming both, and
-  when gh isn't logged in to the host, it stops, printing
+  When `GITHUB_SERVER_URL` names another host, it stops, naming both, and when
+  gh isn't logged in to the host, it stops, printing
   `gh auth login --hostname HOST`. The API is at `GITHUB_API_URL` when set,
-  `https://api.github.com` for `github.com`, `https://api.HOST` for
-  `*.ghe.com`, and `https://HOST/api/v3` otherwise. Calls that aren't
-  signed as the app are made with `gh`'s token for the host, as
-  `gh auth token --hostname HOST` gives it, `GH_TOKEN` and
-  `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST` set to it, and
-  the changes are echoed as `GH_HOST=HOST gh api ...` when it isn't
-  `github.com`.
+  `https://api.github.com` for `github.com`, `https://api.HOST` for `*.ghe.com`,
+  and `https://HOST/api/v3` otherwise. Calls that aren't signed as the app are
+  made with `gh`'s token for the host, as `gh auth token --hostname HOST` gives
+  it, `GH_TOKEN` and `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST`
+  set to it, and the changes are echoed as `GH_HOST=HOST gh api ...` when it
+  isn't `github.com`.
 - **`--data-dir DIR`**: the data directory, which holds the
   [App record](#the-app-record) and the key files. Without it, it is
   `CHECKMUXER_DATA_DIR`, then `$XDG_DATA_HOME/checkmuxer`, then
@@ -496,7 +512,7 @@ the credentials.
   there is no key to check it with. A key at hand is still checked with. Not
   with `--org` or `--current-org`.
 - **`--client-id ID`**, **`--id ID`**: the app, for one this computer
-  has no record of.
+  has no record of. `--id` is a [positive int64](#values).
 
 ## github app uninstall
 
@@ -617,7 +633,8 @@ another key or what isn't a key, naming what it found.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.
-- **`--fingerprint FINGERPRINT`**: the key to replace. Defaults to the stored
+- **`--fingerprint FINGERPRINT`**: the key to replace, a [sha256](#values).
+  Defaults to the stored
   key, or the organization's with store `org`.
 - **`--import-key-file PATH`**: the new key.
 - **`--forget-key`**: drops the old key from the record at once.
@@ -635,7 +652,8 @@ can't be read may hold.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.
-- **`--fingerprint FINGERPRINT`**: the orphaned key to forget.
+- **`--fingerprint FINGERPRINT`**: the orphaned key to forget, a
+  [sha256](#values).
 
 ## github app setup
 
@@ -759,7 +777,9 @@ compared.
   default.
 - **`-q`, `--quiet`**: doesn't log each request the fake gets.
 
-A malformed `--repo`, `--head-sha` or `--fail` is a usage error.
+`--addr` takes an [address](#values), `--repo` a repository and `--head-sha` a
+sha1. A malformed one, or a malformed `--fail`, is a usage error, as is a `-e`
+without `=`.
 
 ## Environment
 

@@ -60,9 +60,9 @@ func TestGitHubAppKeyForgetDropsAnOrphanedKeyOnly(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "still held by octo-user/tools")
 
-	res = w.App(t, "key", "forget", "--fingerprint", "SHA256:unknown", "--apply")
+	res = w.App(t, "key", "forget", "--fingerprint", "SHA256:unknownAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "has no key SHA256:unknown")
+	wantContains(t, "stderr", res.Stderr, "has no key SHA256:unknownAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 
 	res = w.App(t, "key", "forget", "--fingerprint", fp3)
 	wantExit(t, res, 0)
@@ -200,7 +200,7 @@ func TestGitHubAppCommandsNeedOwnerWithSeveralApps(t *testing.T) {
 		strings.TrimPrefix(spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", ""), "apps:\n")
 	w.WriteRecord(t, two)
 
-	for _, args := range [][]string{{"delete"}, {"key", "list"}, {"key", "rotate"}, {"key", "forget", "--fingerprint", "SHA256:x"}} {
+	for _, args := range [][]string{{"delete"}, {"key", "list"}, {"key", "rotate"}, {"key", "forget", "--fingerprint", "SHA256:xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}} {
 		res := w.App(t, args...)
 		wantExit(t, res, 1)
 		wantContains(t, "stderr", res.Stderr, "pick one with --owner: octo-user, acme")

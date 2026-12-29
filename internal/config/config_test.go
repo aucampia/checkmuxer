@@ -24,7 +24,7 @@ func actionsEnv(extra map[string]string) map[string]string {
 		"GITHUB_RUN_ATTEMPT":  "2",
 		"GITHUB_JOB":          "validate",
 		"GITHUB_TOKEN":        "ghs_actions",
-		"CHECKMUXER_HEAD_SHA": "abc123",
+		"CHECKMUXER_HEAD_SHA": "0123456789abcdef0123456789abcdef01234567",
 		"RUNNER_TEMP":         "/runner/_temp",
 	}
 	maps.Copy(kv, extra)

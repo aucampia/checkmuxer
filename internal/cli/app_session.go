@@ -26,6 +26,7 @@ import (
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 const (
@@ -37,9 +38,9 @@ const (
 
 // appFlags are the flags every `github app` command takes.
 type appFlags struct {
-	Hostname string  `help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
-	DataDir  *string `help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
-	Verbose  bool    `help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
+	Hostname values.Host `help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
+	DataDir  *string     `help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
+	Verbose  bool        `help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
 }
 
 // appSession is one run of a `github app` command.
@@ -620,7 +621,7 @@ func (s *appSession) waitEnter(prompt string) error {
 // gh is logged in to it. repoHint is the working directory's repository's
 // host, when --current-repo or --current-org found it.
 func (s *appSession) resolveHost(repoHint string) error {
-	host := s.flags.Hostname
+	host := string(s.flags.Hostname)
 	if host == "" {
 		host = s.lookup("GH_HOST")
 	}
@@ -926,7 +927,7 @@ func (s *appSession) orgCallError(err error, why string) error {
 // says.
 func (s *appSession) currentRepo() (string, string, error) {
 	if s.flags.Hostname != "" {
-		s.gh.host = s.flags.Hostname
+		s.gh.host = string(s.flags.Hostname)
 	}
 
 	out, err := s.gh.read(s.ctx, gh("repo", "view", "--json", "nameWithOwner,url"))

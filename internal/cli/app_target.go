@@ -3,10 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"regexp"
 )
-
-var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // targetFlags are the flags that name a repository or an organization.
 type targetFlags struct {
@@ -27,10 +24,6 @@ func (t targetFlags) validate() error {
 		return errors.New("give one of --repo, --current-repo, --org or --current-org")
 	}
 
-	if t.Repo != "" && !repoPattern.MatchString(t.Repo) {
-		return fmt.Errorf("--repo %q isn't OWNER/NAME", t.Repo)
-	}
-
 	return nil
 }
 
@@ -48,7 +41,7 @@ func (s *appSession) resolveTarget(t targetFlags) (target, error) {
 			return target{}, err
 		}
 
-		return target{repo: t.Repo, org: t.Org}, nil
+		return target{repo: string(t.Repo), org: t.Org}, nil
 	}
 
 	repo, host, err := s.currentRepo()

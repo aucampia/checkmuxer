@@ -204,7 +204,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 		t.Helper()
 		storeApp(t, w, spec.AppOrg, "none", "")
 		w.SetOrgCreds(t)
-		w.Fake.SetOrgVariable(spec.AppOrg, spec.VarFingerprint, githubfake.OrgItem{Value: "SHA256:old", Visibility: "all"})
+		w.Fake.SetOrgVariable(spec.AppOrg, spec.VarFingerprint, githubfake.OrgItem{Value: "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Visibility: "all"})
 		w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 	}
 
@@ -218,7 +218,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 	}{
 		{
 			name: "a secret written over without --force", setup: stale, exit: 1,
-			stderr: []string{"has the app's secret already, with the key SHA256:old", "give --force"},
+			stderr: []string{"has the app's secret already, with the key SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "give --force"},
 			check:  wantNoAppChanges,
 		},
 		{
@@ -269,7 +269,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 				stale(t, w)
 				failChange(w, http.MethodPut, secretPath, 0)
 			},
-			stderr: []string{"broken change", "SHA256:old"},
+			stderr: []string{"broken change", "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
 			check: func(t *testing.T, w *spec.AppWorld) {
 				t.Helper()
 
@@ -277,7 +277,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 					t.Errorf("the fingerprint variable is still %q", v.Value)
 				}
 
-				wantHolders(t, w, "SHA256:old", spec.AppOrg)
+				wantHolders(t, w, "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", spec.AppOrg)
 			},
 		},
 		{

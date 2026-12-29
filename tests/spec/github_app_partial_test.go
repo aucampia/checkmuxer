@@ -1090,8 +1090,8 @@ func TestGitHubAppKeyRotateRefusesAMistypedOldKeyWithForgetKey(t *testing.T) {
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 	newKey := w.WriteKey(t, "new.pem", w.Keys[1])
 
-	res := w.App(t, "key", "rotate", "--fingerprint", "SHA256:mistyped", "--forget-key", "--import-key-file", newKey, "--apply")
+	res := w.App(t, "key", "rotate", "--fingerprint", "SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "--forget-key", "--import-key-file", newKey, "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistyped")
+	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	wantNoChanges(t, w)
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 // GitHubAppKeyCmd is `checkmuxer github app key`.
@@ -161,7 +162,7 @@ func (s *appSession) warnUnreadable(scan *holderScan) {
 type GitHubAppKeyForgetCmd struct {
 	appFlags    `embed:""`
 	ownerFlag   `embed:"" kong:"set='ownerHelp=The app\\'s owner. Can be left out when only one app is recorded.',set='ownerPlaceholder=OWNER'"`
-	Fingerprint string `help:"The orphaned key to forget." placeholder:"FINGERPRINT" required:""`
+	Fingerprint values.SHA256 `help:"The orphaned key to forget." placeholder:"FINGERPRINT" required:""`
 	applyFlag   `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
 }
 
@@ -183,13 +184,15 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 			return err
 		}
 
-		k := app.Key(c.Fingerprint)
+		fp := string(c.Fingerprint)
+
+		k := app.Key(fp)
 		if k == nil {
-			return fmt.Errorf("the App record has no key %s for the app %s", c.Fingerprint, app.Slug)
+			return fmt.Errorf("the App record has no key %s for the app %s", fp, app.Slug)
 		}
 
 		if k.Stored {
-			return fmt.Errorf("the key %s is the one in key store %s; rotate it first with `%s`", c.Fingerprint, app.KeyStore, s.cmd("key rotate"))
+			return fmt.Errorf("the key %s is the one in key store %s; rotate it first with `%s`", fp, app.KeyStore, s.cmd("key rotate"))
 		}
 
 		scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
@@ -197,22 +200,22 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 			return err
 		}
 
-		who := scan.holdersOf(app, c.Fingerprint)
+		who := scan.holdersOf(app, fp)
 		if len(who.named) > 0 {
-			return fmt.Errorf("the key %s is still held by %s", c.Fingerprint, joinNames(who.named))
+			return fmt.Errorf("the key %s is still held by %s", fp, joinNames(who.named))
 		}
 
 		if len(who.unnamed) > 0 {
 			return fmt.Errorf("the App record says %s holds the key %s, and no %s there says otherwise; give it a key there first, with install --force and --import-key-file or --key-source",
-				joinNames(who.unnamed), c.Fingerprint, varFingerprint)
+				joinNames(who.unnamed), fp, varFingerprint)
 		}
 
 		if len(scan.unreadable) > 0 {
-			return fmt.Errorf("can't read %s, which may hold the key %s", scan.reasons(scan.unreadable), c.Fingerprint)
+			return fmt.Errorf("can't read %s, which may hold the key %s", scan.reasons(scan.unreadable), fp)
 		}
 
-		if err := s.local("drop the key "+c.Fingerprint+" from the App record, taking your word that it is deleted on GitHub", func() error {
-			app.DropKey(c.Fingerprint)
+		if err := s.local("drop the key "+fp+" from the App record, taking your word that it is deleted on GitHub", func() error {
+			app.DropKey(fp)
 
 			return s.saveRecord(rec)
 		}); err != nil {
@@ -231,7 +234,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 type GitHubAppKeyRotateCmd struct {
 	appFlags      `embed:""`
 	ownerFlag     `embed:"" kong:"set='ownerHelp=The app\\'s owner. Can be left out when only one app is recorded.',set='ownerPlaceholder=OWNER'"`
-	Fingerprint   string `help:"The key to replace. Defaults to the stored key, or the organization's with key store org." placeholder:"FINGERPRINT"`
+	Fingerprint   values.SHA256 `help:"The key to replace. Defaults to the stored key, or the organization's with key store org." placeholder:"FINGERPRINT"`
 	importKeyFlag `embed:"" set:"keyFileHelp=The new key, already generated; deleted from disk after unless it goes to a file store."`
 	forgetKeyFlag `embed:"" set:"forgetKeyHelp=Drop the old key from the App record at once, rather than tracking it as orphaned."`
 	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the settings URL, without opening a browser."`
@@ -402,7 +405,7 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 // readRotation reads what key rotate needs, and refuses before anything
 // changes.
 func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotateCmd) (*rotation, error) {
-	old, err := s.oldKey(app, c.Fingerprint)
+	old, err := s.oldKey(app, string(c.Fingerprint))
 	if err != nil {
 		return nil, err
 	}

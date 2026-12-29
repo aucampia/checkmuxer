@@ -273,7 +273,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 		}
 	}
 	args := []string{"key", "rotate", "--apply", "--no-browser"}
-	old := []string{"key", "rotate", "--apply", "--no-browser", "--fingerprint", "SHA256:old"}
+	old := []string{"key", "rotate", "--apply", "--no-browser", "--fingerprint", "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
 
 	runCmdCases(t, []cmdCase{
 		{name: "keyring with no stored key", setup: app(spec.AppUser, "keyring"), args: args, exit: 1, unchanged: true, stderr: []string{"no stored key", "give --key"}},
@@ -290,10 +290,10 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 			},
 			args: args, exit: 1, unchanged: true, stderr: []string{"broken read"},
 		},
-		{name: "a key nothing holds", setup: app(spec.AppUser, "none"), args: old, exit: 1, unchanged: true, stderr: []string{"nothing holds the key SHA256:old"}},
+		{name: "a key nothing holds", setup: app(spec.AppUser, "none"), args: old, exit: 1, unchanged: true, stderr: []string{"nothing holds the key SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
 		{
-			name: "an orphaned key", setup: app(spec.AppUser, "none", spec.KeyRecord{FP: "SHA256:old", Orphaned: true}),
-			args: old, exit: 1, unchanged: true, stderr: []string{"is orphaned", "key forget --fingerprint SHA256:old"},
+			name: "an orphaned key", setup: app(spec.AppUser, "none", spec.KeyRecord{FP: "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Orphaned: true}),
+			args: old, exit: 1, unchanged: true, stderr: []string{"is orphaned", "key forget --fingerprint SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
 		},
 		{
 			name: "a key only an unreadable holder may hold",
@@ -310,7 +310,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 			name: "a holder with no fingerprint",
 			setup: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
-				storeApp(t, w, spec.AppUser, "none", "", spec.KeyRecord{FP: "SHA256:old", Holders: []string{spec.UserSite}})
+				storeApp(t, w, spec.AppUser, "none", "", spec.KeyRecord{FP: "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Holders: []string{spec.UserSite}})
 				w.Fake.SetRepoSecret(spec.UserSite, spec.SecretKey, w.Keys[0].KeyPEM)
 
 				return nil
@@ -751,10 +751,10 @@ func TestAppKeyRotateRefusesAMistypedKeyWithForgetKey(t *testing.T) {
 	repoCreds(t, w, spec.UserRepo)
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 
-	res := w.App(t, "key", "rotate", "--fingerprint", "SHA256:mistyped", "--forget-key", "--apply",
+	res := w.App(t, "key", "rotate", "--fingerprint", "SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "--forget-key", "--apply",
 		"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]))
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistyped")
+	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	wantNoAppChanges(t, w)
 }
 

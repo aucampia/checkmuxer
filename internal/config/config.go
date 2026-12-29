@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 const (
@@ -90,7 +92,6 @@ func Load(lookup func(string) (string, bool)) (Config, []string) {
 		RunAttempt:       get("GITHUB_RUN_ATTEMPT"),
 		Job:              get("GITHUB_JOB"),
 		Ref:              get("GITHUB_REF"),
-		HeadSHA:          get("CHECKMUXER_HEAD_SHA"),
 		RunnerTemp:       get("RUNNER_TEMP"),
 		StepSummary:      get("GITHUB_STEP_SUMMARY"),
 		Workspace:        get("GITHUB_WORKSPACE"),
@@ -106,6 +107,14 @@ func Load(lookup func(string) (string, bool)) (Config, []string) {
 	if (cfg.AppClientID == "") != (cfg.AppPrivateKey == "") {
 		warnings = append(warnings, "only one of CHECKMUXER_APP_CLIENT_ID and CHECKMUXER_APP_PRIVATE_KEY is set; the GitHub App isn't used")
 		cfg.AppClientID, cfg.AppPrivateKey = "", ""
+	}
+
+	if sha := get("CHECKMUXER_HEAD_SHA"); sha != "" {
+		if err := new(values.SHA1).UnmarshalText([]byte(sha)); err != nil {
+			warnings = append(warnings, fmt.Sprintf("CHECKMUXER_HEAD_SHA %v; reporting is off", err))
+		} else {
+			cfg.HeadSHA = sha
+		}
 	}
 
 	dryRun, ok := parseBool(get("CHECKMUXER_DRY_RUN"))

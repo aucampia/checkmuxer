@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,17 +25,13 @@ import (
 	"github.com/aucampia/checkmuxer/internal/colour"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/internal/signals"
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 const (
 	fakeToken      = "ghs_githubfake" //nolint:gosec // The fake's own token, which only it accepts.
 	formatJSON     = "json"
 	formatMarkdown = "markdown"
-)
-
-var (
-	headSHAPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	failTimesFormat = regexp.MustCompile(`^x([1-9]\d*|\*)$`)
 )
 
 // GitHubFakeCmd is `checkmuxer github fake`.
@@ -47,95 +42,48 @@ type GitHubFakeCmd struct {
 
 // fakeFlags are the flags run and serve share.
 type fakeFlags struct {
-	Addr         string   `default:"127.0.0.1:0"                                                                                                                                              help:"Address to listen on."`
-	Repo         string   `default:"octo/example"                                                                                                                                             help:"The repository the fake poses as, and the only one it answers for; octo/example by default." placeholder:"OWNER/NAME"`
-	HeadSHA      string   `default:"0000000000000000000000000000000000000000"                                                                                                                 help:"The commit the check runs go on, as CHECKMUXER_HEAD_SHA; forty zeros by default."            name:"head-sha"             placeholder:"SHA"`
-	Fail         []string `help:"Fail matching requests: METHOD PATH STATUS [xTIMES], as in 'PATCH check-runs 502 x2'. PATH is below /repos/OWNER/NAME/ unless it starts with /. Repeatable." placeholder:"SPEC"                                                                                 sep:"none"`
-	Report       string   `help:"Write the report to FILE rather than to a new temporary file."                                                                                               placeholder:"FILE"                                                                                 type:"path"                 xor:"report"`
-	NoReport     bool     `help:"Write no report."                                                                                                                                            xor:"report"`
-	ReportFormat string   `default:"markdown"                                                                                                                                                 enum:"markdown,json"                                                                               help:"The report's format." placeholder:"markdown|json"`
-	Quiet        bool     `help:"Don't log each request the fake gets."                                                                                                                       short:"q"`
-
-	failures []githubfake.Failure
+	Addr         values.Address    `default:"127.0.0.1:0"                                                                                                                                              help:"Address to listen on."`
+	Repo         values.Repository `default:"octo/example"                                                                                                                                             help:"The repository the fake poses as, and the only one it answers for; octo/example by default." placeholder:"OWNER/NAME"`
+	HeadSHA      values.SHA1       `default:"0000000000000000000000000000000000000000"                                                                                                                 help:"The commit the check runs go on, as CHECKMUXER_HEAD_SHA; forty zeros by default."            name:"head-sha"             placeholder:"SHA"`
+	Fail         []values.Failure  `help:"Fail matching requests: METHOD PATH STATUS [xTIMES], as in 'PATCH check-runs 502 x2'. PATH is below /repos/OWNER/NAME/ unless it starts with /. Repeatable." placeholder:"SPEC"                                                                                 sep:"none"`
+	Report       string            `help:"Write the report to FILE rather than to a new temporary file."                                                                                               placeholder:"FILE"                                                                                 type:"path"                 xor:"report"`
+	NoReport     bool              `help:"Write no report."                                                                                                                                            xor:"report"`
+	ReportFormat string            `default:"markdown"                                                                                                                                                 enum:"markdown,json"                                                                               help:"The report's format." placeholder:"markdown|json"`
+	Quiet        bool              `help:"Don't log each request the fake gets."                                                                                                                       short:"q"`
 }
 
 // Validate implements kong's validation hook.
 func (f *fakeFlags) Validate() error {
-	if !repoPattern.MatchString(f.Repo) {
-		return fmt.Errorf("--repo %q isn't OWNER/NAME", f.Repo)
-	}
-
-	if !headSHAPattern.MatchString(f.HeadSHA) {
-		return fmt.Errorf("--head-sha %q isn't 40 lowercase hex digits", f.HeadSHA)
-	}
-
-	f.failures = nil
-
-	for _, spec := range f.Fail {
-		failure, err := parseFail(spec, f.Repo)
-		if err != nil {
-			return err
-		}
-
-		f.failures = append(f.failures, failure)
+	if f.Repo == "" {
+		return errors.New("--repo is empty")
 	}
 
 	return nil
 }
 
-// parseFail parses a --fail SPEC, METHOD PATH STATUS [xTIMES].
-func parseFail(spec, repository string) (githubfake.Failure, error) {
-	bad := func(why string) error {
-		return fmt.Errorf("--fail %q: %s; want METHOD PATH STATUS [xTIMES], as in 'PATCH check-runs 502 x2'", spec, why)
-	}
-
-	fields := strings.Fields(spec)
-	if len(fields) != 3 && len(fields) != 4 {
-		return githubfake.Failure{}, bad("wrong number of fields")
-	}
-
-	method, path := fields[0], fields[1]
-	if method == "*" {
-		method = ""
-	} else if method != strings.ToUpper(method) {
-		return githubfake.Failure{}, bad("the method isn't upper case")
-	}
-
+// failure is a --fail as the fake takes it, with its path below repository.
+func failure(f values.Failure, repository string) githubfake.Failure {
+	path := f.Path
 	if !strings.HasPrefix(path, "/") {
 		path = "/repos/" + repository + "/" + path
 	}
 
-	status, err := strconv.Atoi(fields[2])
-	if err != nil || status < 100 || status > 599 {
-		return githubfake.Failure{}, bad("the status isn't an HTTP status")
+	times := f.Times
+	if times < 0 {
+		times = math.MaxInt
 	}
 
-	times := 1
+	out := githubfake.Failure{Method: f.Method, PathPrefix: path, Times: times, Status: f.Status}
 
-	if len(fields) == 4 {
-		m := failTimesFormat.FindStringSubmatch(fields[3])
-		if m == nil {
-			return githubfake.Failure{}, bad("the times aren't x and a number, or x*")
-		}
-
-		if m[1] == "*" {
-			times = math.MaxInt
-		} else if times, err = strconv.Atoi(m[1]); err != nil {
-			return githubfake.Failure{}, bad("the times aren't a number")
-		}
-	}
-
-	failure := githubfake.Failure{Method: method, PathPrefix: path, Times: times, Status: status}
-
-	switch status {
+	switch f.Status {
 	case http.StatusTooManyRequests:
-		failure.Header = map[string]string{"Retry-After": "1"}
+		out.Header = map[string]string{"Retry-After": "1"}
 	case http.StatusForbidden:
-		failure.Body = "API rate limit exceeded"
-		failure.ResetIn = time.Second
+		out.Body = "API rate limit exceeded"
+		out.ResetIn = time.Second
 	}
 
-	return failure, nil
+	return out
 }
 
 // fakeServer is a running fake and what it was started with.
@@ -151,14 +99,14 @@ type fakeServer struct {
 func fakePrefix(p colour.Painter) string { return p.Dim("checkmuxer: fake:") + " " }
 
 func startFake(flags *fakeFlags, log io.Writer, paint colour.Painter) (*fakeServer, error) {
-	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", flags.Addr)
+	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", string(flags.Addr))
 	if err != nil {
 		return nil, err
 	}
 
 	var mu sync.Mutex
 
-	cfg := githubfake.Config{Token: fakeToken, Repository: flags.Repo}
+	cfg := githubfake.Config{Token: fakeToken, Repository: string(flags.Repo)}
 	if !flags.Quiet {
 		cfg.OnRequest = func(a githubfake.Answer) {
 			mu.Lock()
@@ -169,8 +117,8 @@ func startFake(flags *fakeFlags, log io.Writer, paint colour.Painter) (*fakeServ
 	}
 
 	fake := githubfake.NewUnstarted(cfg)
-	for _, f := range flags.failures {
-		fake.Fail(f)
+	for _, f := range flags.Fail {
+		fake.Fail(failure(f, string(flags.Repo)))
 	}
 
 	return &fakeServer{fake: fake, addr: l.Addr().String(), stop: fake.Start(l), flags: flags, paint: paint}, nil
@@ -200,10 +148,10 @@ func (s *fakeServer) environ() []string {
 	return []string{
 		"GITHUB_ACTIONS=true",
 		"GITHUB_API_URL=http://" + s.addr,
-		"GITHUB_REPOSITORY=" + s.flags.Repo,
+		"GITHUB_REPOSITORY=" + string(s.flags.Repo),
 		"GITHUB_REF=refs/heads/main",
 		"GITHUB_TOKEN=" + fakeToken,
-		"CHECKMUXER_HEAD_SHA=" + s.flags.HeadSHA,
+		"CHECKMUXER_HEAD_SHA=" + string(s.flags.HeadSHA),
 	}
 }
 
@@ -257,10 +205,10 @@ type GitHubFakeRunCmd struct {
 
 	NoFinalize bool `help:"Don't run checkmuxer finalize after the command, as a workflow's last step does."`
 
-	Dir           string   `help:"Run the command in this directory."                                                     placeholder:"DIR"                                      short:"C"`
-	ReportDirName string   `help:"Name NAME in the report as the directory the command ran in." placeholder:"NAME"`
-	Env           []string `help:"Set an environment variable for the command, expanding $$VAR in its value. Repeatable." placeholder:"VAR=VAL"                                  sep:"none"     short:"e"`
-	Command       []string `arg:""                                                                                        help:"The command to run and its arguments, after --." passthrough:""`
+	Dir           string              `help:"Run the command in this directory."                                                     placeholder:"DIR"                                      short:"C"`
+	ReportDirName string              `help:"Name NAME in the report as the directory the command ran in." placeholder:"NAME"`
+	Env           []values.Assignment `help:"Set an environment variable for the command, expanding $$VAR in its value. Repeatable." placeholder:"VAR=VAL"                                  sep:"none"     short:"e"`
+	Command       []string            `arg:""                                                                                        help:"The command to run and its arguments, after --." passthrough:""`
 }
 
 // Run implements the command.
@@ -311,12 +259,12 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 	}
 
 	for _, kv := range c.Env {
-		cmd.Env = append(cmd.Env, os.Expand(kv, lookup))
+		cmd.Env = append(cmd.Env, os.Expand(string(kv), lookup))
 	}
 
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = env.Stdin, env.Stdout, env.Stderr
 
-	for _, kv := range slices.Concat(srv.environ(), job.environ, c.Env) {
+	for _, kv := range slices.Concat(srv.environ(), job.environ, assignments(c.Env)) {
 		name, value, _ := strings.Cut(kv, "=")
 		fmt.Fprintln(env.Stderr, fakePrefix(env.Err)+env.Err.Dim("env")+" "+name+"="+env.Err.Notice(value))
 	}
@@ -492,6 +440,15 @@ func pauseWorkflowCommands(env *Env) func() {
 	return func() {
 		once.Do(func() { fmt.Fprintf(env.Stdout, "\n::%s::\n", resumeToken) })
 	}
+}
+
+func assignments(a []values.Assignment) []string {
+	out := make([]string, len(a))
+	for i, v := range a {
+		out[i] = string(v)
+	}
+
+	return out
 }
 
 func exitCodeOf(err error) (int, error) {

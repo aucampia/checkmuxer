@@ -255,7 +255,7 @@ func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in install
 	case in.ids.AppClientID != "":
 		args += " --client-id " + shellWord(in.ids.AppClientID)
 	case in.ids.AppID != 0:
-		args += " --id " + strconv.FormatInt(in.ids.AppID, 10)
+		args += " --id " + strconv.FormatInt(int64(in.ids.AppID), 10)
 	}
 
 	s.warnf("finish with `%s`, also where the error below says to run this again, which would ask for another key", s.cmd(args+" --apply"))

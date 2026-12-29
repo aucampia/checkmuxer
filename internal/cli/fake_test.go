@@ -15,9 +15,10 @@ import (
 
 	"github.com/aucampia/checkmuxer/internal/colour"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
-func TestParseFail(t *testing.T) {
+func TestFailureBelowTheRepository(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
@@ -28,27 +29,18 @@ func TestParseFail(t *testing.T) {
 		{"GET /app 429 x*", "GET", "/app", math.MaxInt},
 		{"PATCH check-runs 403 x2", "PATCH", "/repos/o/r/check-runs", 2},
 	} {
-		got, err := parseFail(tt.spec, "o/r")
-		if err != nil || got.Method != tt.method || got.PathPrefix != tt.path || got.Times != tt.times {
-			t.Errorf("parseFail(%q) = %+v, %v", tt.spec, got, err)
+		var parsed values.Failure
+		if err := parsed.UnmarshalText([]byte(tt.spec)); err != nil {
+			t.Fatal(err)
+		}
+
+		got := failure(parsed, "o/r")
+		if got.Method != tt.method || got.PathPrefix != tt.path || got.Times != tt.times {
+			t.Errorf("failure(%q) = %+v", tt.spec, got)
 		}
 
 		if limited := got.Status == 429 || got.Status == 403; limited != (got.Header != nil || got.ResetIn != 0) {
-			t.Errorf("parseFail(%q) = %+v, want only a rate limit to say when it lifts", tt.spec, got)
-		}
-	}
-
-	for spec, want := range map[string]string{
-		"GET x":                           "wrong number of fields",
-		"get x 500":                       "the method isn't upper case",
-		"GET x many":                      "the status isn't",
-		"GET x 99":                        "the status isn't",
-		"GET x 600":                       "the status isn't",
-		"GET x 500 2":                     "the times aren't x",
-		"GET x 500 x99999999999999999999": "the times aren't a number",
-	} {
-		if _, err := parseFail(spec, "o/r"); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("parseFail(%q) = %v, want %q", spec, err, want)
+			t.Errorf("failure(%q) = %+v, want only a rate limit to say when it lifts", tt.spec, got)
 		}
 	}
 }

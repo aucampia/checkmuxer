@@ -153,7 +153,7 @@ func TestGitHubAppKeyRotateFinishesAfterForgettingTheOldKey(t *testing.T) {
 	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
-	wantExit(t, w.App(t, "key", "rotate", "--fingerprint", "SHA256:forgotten", "--forget-key",
+	wantExit(t, w.App(t, "key", "rotate", "--fingerprint", "SHA256:forgottenAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "--forget-key",
 		"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"), 0)
 }
 

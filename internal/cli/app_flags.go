@@ -1,5 +1,7 @@
 package cli
 
+import "github.com/aucampia/checkmuxer/internal/values"
+
 // The options that several `github app` commands take, each defined once.
 // What differs between commands is filled in with kong's set: tag on the
 // embedded struct.
@@ -15,8 +17,8 @@ type newAppFlags struct {
 }
 
 type repoFlags struct {
-	Repo        string `help:"${repoHelp}" placeholder:"OWNER/NAME" xor:"target"`
-	CurrentRepo bool   `help:"${currentRepoHelp}" xor:"target"`
+	Repo        values.Repository `help:"${repoHelp}" placeholder:"OWNER/NAME" xor:"target"`
+	CurrentRepo bool              `help:"${currentRepoHelp}" xor:"target"`
 }
 
 type noBrowserFlag struct {
