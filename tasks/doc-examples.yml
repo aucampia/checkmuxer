@@ -166,6 +166,6 @@ tasks:
     internal: true
     cmds:
       - >-
-        for v in $(env | sed -n 's/^\(CHECKMUXER_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done;
+        for v in $(env | sed -n 's/^\(CHECKMUXER_[A-Za-z0-9_]*\)=.*/\1/p' | grep -v '^CHECKMUXER_EXAMPLE_'); do unset "$v"; done;
         PATH="$({{.MISE_PATH}})" &&
         {{if .EXPECT_FAILURE}}! {{end}}{{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name docs/tools/{{.TOOL}}/code {{if .REPORT}}--report {{.REPORT | q}}{{end}} -e {{print "PATH=" .EXAMPLE_PATH ":" .COPY "/node_modules/.bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -e npm_config_update_notifier=false -- {{.COMMAND}}{{if .REPORT}} || { cat {{.REPORT | q}} >&2; exit 1; }{{end}}
