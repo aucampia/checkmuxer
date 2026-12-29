@@ -1195,6 +1195,26 @@ func TestGitHubAppSetupGoesOnThroughAHangupItIsToldToIgnore(t *testing.T) {
 	wantRepoCreds(t, w, spec.UserRepo, 33, spec.NewAppSlug, spec.NewAppClientID, spec.Keys(t)[3])
 }
 
+// In a script's background job, Ctrl-C stops nothing.
+func TestGitHubAppSetupGoesOnThroughAnInterruptItIsToldToIgnore(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewRegistrationWorld(t, spec.AppUser, "User")
+	proc := w.StartAppIgnoringInterrupts(t, "setup", "--repo", spec.UserRepo, "--apply", "--no-browser")
+	reg := w.PlayRegistration(t, proc)
+	reg.Register(t)
+	proc.WaitForStdout(t, installMsg)
+
+	if err := proc.SignalGroup(syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+
+	w.Fake.Install(33, spec.AppUser, "selected", spec.UserRepo)
+
+	wantExit(t, proc.Wait(), 0)
+	wantRepoCreds(t, w, spec.UserRepo, 33, spec.NewAppSlug, spec.NewAppClientID, spec.Keys(t)[3])
+}
+
 func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
 	t.Parallel()
 
