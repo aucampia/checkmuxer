@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -621,4 +622,19 @@ func TestAppInstallRefusesAGeneratedKeysAppThatTheIDVariableDoesNotName(t *testi
 			}
 		})
 	}
+}
+
+// With no slug the key is generated from the list of apps, so the action names
+// the app: one known only by App ID has no client id to name it by.
+func TestAppInstallNamesAnAppKnownByIDWhenGeneratingItsKey(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
+	id := strconv.FormatInt(spec.UserAppID, 10)
+
+	res := runWithKey(t, w, spec.UserAppSlug, w.Keys[0], "install", "--repo", spec.UserRepo, "--key-source", "new", "--id", id, "--no-browser", "--apply")
+
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "Required user action: pick the app with the App ID "+id+" there, and generate a private key on its page.\n")
 }
