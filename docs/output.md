@@ -6,7 +6,9 @@ When `run`, `end` or `findings` completes a check, or `run` runs a command it
 doesn't report, checkmuxer prints one line on its result to stderr, such as
 `checkmuxer: ✅ lint: success in 1.2s` or
 `checkmuxer: ❌ test: failure (exit code 2) in 3.4s`, so the job log and a
-terminal show where each check ended and how. After a check of `end` or
+terminal show where each check ended and how. NAME there is the full name,
+with its [namespace](cli.md#the-namespace), as in
+`checkmuxer: ✅ linux/lint: success in 1.2s`. After a check of `end` or
 `findings` that failed on its findings alone, with every exit code 0, the number
 of them takes the place of the exit code, as in
 `checkmuxer: ❌ workflows: failure (2 findings) in 0.4s`, or

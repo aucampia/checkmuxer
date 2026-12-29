@@ -298,7 +298,7 @@ func upload(ctx context.Context, cfg config.Config, log logger, reporter checks.
 		log.warning(fmt.Sprintf("%s: could not upload the SARIF to code scanning: %v", name, err))
 	}
 
-	sarif, err := findings.WithCategory(d.raw, name+"/")
+	sarif, err := findings.WithCategory(d.raw, name+"/", cfg.NamespacePrefix())
 	if err != nil {
 		failed(err)
 		return

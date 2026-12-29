@@ -1,6 +1,9 @@
 package state
 
-import "time"
+import (
+	"cmp"
+	"time"
+)
 
 // CheckRun is one of the job's check runs, from `run` or a `begin` session,
 // as replaying the journal gives it.
@@ -25,7 +28,7 @@ func CheckRuns(records []Record) []*CheckRun {
 	for _, r := range records {
 		switch r.Event {
 		case EventStart, EventOpened:
-			cr := &CheckRun{Key: r.Key, Name: r.Name, Started: r.At, Session: r.Event == EventOpened}
+			cr := &CheckRun{Key: r.Key, Name: cmp.Or(r.CheckName, r.Name), Started: r.At, Session: r.Event == EventOpened}
 			byKey[r.Key] = cr
 			order = append(order, cr)
 		case EventCreated:

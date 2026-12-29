@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 	"time"
@@ -10,10 +11,12 @@ const sessionsDir = "sessions"
 
 // Session is a `begin` session, as replaying the journal gives it.
 type Session struct {
-	Key    string
-	Name   string
-	Scope  string
-	Opened time.Time
+	Key  string
+	Name string
+	// CheckName is the check run's name, when it isn't Name.
+	CheckName string
+	Scope     string
+	Opened    time.Time
 	// Members is how many `begin`s have no `end` yet.
 	Members int
 	// ExitCodes are those `end` was given, nil for one that wasn't a number.
@@ -44,6 +47,9 @@ type Session struct {
 	Documents []Record
 }
 
+// Shown is the name of the session's check run.
+func (s *Session) Shown() string { return cmp.Or(s.CheckName, s.Name) }
+
 // Open says the session can still be joined, left or written to.
 func (s *Session) Open() bool { return !s.Closing }
 
@@ -56,7 +62,7 @@ func Sessions(records []Record) []*Session {
 	for _, r := range records {
 		if r.Event == EventOpened {
 			s := &Session{
-				Key: r.Key, Name: r.Name, Scope: r.Scope, Opened: r.At, Members: 1,
+				Key: r.Key, Name: r.Name, CheckName: r.CheckName, Scope: r.Scope, Opened: r.At, Members: 1,
 				JobLog: r.JobLog, FIFO: r.FIFO,
 			}
 			s.addShell(r)

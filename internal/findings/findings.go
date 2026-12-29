@@ -339,8 +339,9 @@ func oneLine(s string) string {
 }
 
 // WithCategory sets each SARIF run's automationDetails.id to category where
-// the tool left it out, so code scanning keeps each check's alerts apart.
-func WithCategory(data []byte, category string) ([]byte, error) {
+// the tool left it out, and puts prefix in front of one the tool gave, so
+// code scanning keeps each check's, and each namespace's, alerts apart.
+func WithCategory(data []byte, category, prefix string) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, err
@@ -360,6 +361,8 @@ func WithCategory(data []byte, category string) ([]byte, error) {
 
 		if id, _ := details["id"].(string); id == "" {
 			details["id"] = category
+		} else if prefix != "" {
+			details["id"] = prefix + id
 		}
 
 		run["automationDetails"] = details

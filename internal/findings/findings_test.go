@@ -100,7 +100,7 @@ func TestWithCategory(t *testing.T) {
 	t.Parallel()
 
 	got, err := findings.WithCategory([]byte(
-		`{"runs":[{},{"automationDetails":{"guid":"g"}},{"automationDetails":{"id":"own"}},"not a run"]}`), "lint")
+		`{"runs":[{},{"automationDetails":{"guid":"g"}},{"automationDetails":{"id":"own"}},"not a run"]}`), "lint", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +119,11 @@ func TestWithCategory(t *testing.T) {
 		t.Errorf("WithCategory = %s", got)
 	}
 
-	if got, err := findings.WithCategory([]byte(`{"version":"2.1.0"}`), "lint"); err != nil || string(got) != `{"version":"2.1.0"}` {
+	if got, err := findings.WithCategory([]byte(`{"version":"2.1.0"}`), "lint", ""); err != nil || string(got) != `{"version":"2.1.0"}` {
 		t.Errorf("WithCategory without runs = %s, %v", got, err)
 	}
 
-	if _, err := findings.WithCategory([]byte("{"), "lint"); err == nil {
+	if _, err := findings.WithCategory([]byte("{"), "lint", ""); err == nil {
 		t.Error("took a broken document")
 	}
 }
@@ -134,5 +134,19 @@ func TestListKeepsEachFindingOnOneLine(t *testing.T) {
 	got := findings.List([]findings.Finding{{Level: "failure", Rule: "a\n::error::b", Location: "c\n::error::d", StartLine: 1, Message: "e"}}, 1, 1000)
 	if strings.Count(got, "\n") != 1 {
 		t.Errorf("list = %q", got)
+	}
+}
+
+func TestWithCategoryPrefixesTheToolsOwn(t *testing.T) {
+	t.Parallel()
+
+	got, err := findings.WithCategory([]byte(`{"runs":[{},{"automationDetails":{"id":"own"}}]}`), "linux/lint/", "linux/")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := `{"runs":[{"automationDetails":{"id":"linux/lint/"}},{"automationDetails":{"id":"linux/own"}}]}`
+	if string(got) != want {
+		t.Errorf("WithCategory = %s, want %s", got, want)
 	}
 }

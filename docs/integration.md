@@ -95,6 +95,9 @@ with `set -e`, so that failure's exit code is what the trap passes on.
 
 Each command between them sends its output to the check one of two ways.
 
+A [namespace](cli.md#the-namespace) applies to `begin`, the calls between and
+`end` alike.
+
 **Piped into `tee`**: the commands pipe their output into
 `checkmuxer tee NAME`, which puts it in the check run. One pipe keeps stdout
 and stderr in the order they were written, and `set -o pipefail` keeps the
@@ -198,6 +201,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'rc=$?; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc"' EXIT
 ```
+
+In a namespace given as `--namespace`, it exports it for the `end` it runs on
+exit.
 
 Since `$(...)` captures `begin`'s stdout, the collector writes both streams
 to the job log through `begin`'s stderr, or `$(...)` would wait for it to

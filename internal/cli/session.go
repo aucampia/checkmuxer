@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +27,7 @@ const createdWait = 10 * time.Second
 
 // BeginCmd is `checkmuxer begin`.
 type BeginCmd struct {
-	stateFlags
+	jobFlags
 
 	FIFO    bool    `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
 	Eval    bool    `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
@@ -39,7 +40,7 @@ type BeginCmd struct {
 
 // TeeCmd is `checkmuxer tee`.
 type TeeCmd struct {
-	stateFlags
+	jobFlags
 
 	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
 
@@ -49,7 +50,7 @@ type TeeCmd struct {
 
 // EndCmd is `checkmuxer end`.
 type EndCmd struct {
-	stateFlags
+	jobFlags
 
 	First  *string `arg:"" optional:""`
 	Second *string `arg:"" optional:""`
@@ -63,6 +64,8 @@ type sessionContext struct {
 	journal  state.Journal
 	scope    string
 	name     string
+	// label is what messages call the check: name in full.
+	label string
 	// warned holds the journal's unreadable lines read warned of already.
 	warned map[string]bool
 	// alive stands in for collectorAlive in tests.
@@ -77,7 +80,7 @@ func newSessionContext(env *Env, name string) (*sessionContext, bool) {
 
 	reporter, err := newReporter(context.Background(), cfg, log)
 	if err != nil {
-		log.warning(fmt.Sprintf("%s: reporting is off: %v", name, err))
+		log.warning(fmt.Sprintf("%s: reporting is off: %v", cfg.FullName(name), err))
 		return nil, false
 	}
 
@@ -96,11 +99,12 @@ func stateContext(cfg config.Config, log logger, name string) *sessionContext {
 		journal: state.Journal{Dir: cfg.JobDir()},
 		scope:   state.CurrentScope(cfg.Scope).String(),
 		name:    name,
+		label:   cfg.FullName(name),
 	}
 }
 
 func (sc *sessionContext) warnf(format string, args ...any) {
-	sc.log.warning(sc.name + ": " + fmt.Sprintf(format, args...))
+	sc.log.warning(sc.label + ": " + fmt.Sprintf(format, args...))
 }
 
 // locked runs f under the job's lock, with the journal as it stands.
@@ -141,7 +145,7 @@ func (sc *sessionContext) read() []state.Record {
 
 // Run implements the command.
 func (c *BeginCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
 	if c.Eval && !c.FIFO {
 		fmt.Fprintln(env.Stdout, "false")
@@ -174,9 +178,23 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	var joined, already *state.Session
 
+	var alreadyIn string
+
+	if c.Eval {
+		already, alreadyIn = sc.elsewhere(func(records []state.Record) *state.Session {
+			return state.FindOpenInShell(records, shell)
+		})
+	}
+
+	elsewhere := already != nil
+
 	err = sc.locked(func(records []state.Record) error {
 		if c.Eval {
-			if already = state.FindOpenInShell(records, shell); already != nil {
+			if already == nil {
+				already, alreadyIn = state.FindOpenInShell(records, shell), sc.cfg.Namespace
+			}
+
+			if already != nil {
 				return nil
 			}
 		}
@@ -189,7 +207,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 		opened = &state.Record{
 			Event: state.EventOpened, Key: state.NewKey(), At: time.Now().UTC(),
-			Name: c.Name, Scope: sc.scope, Member: member, Shell: shell, FIFO: c.FIFO,
+			Name: c.Name, CheckName: checkName(sc.cfg, c.Name), Scope: sc.scope, Member: member, Shell: shell, FIFO: c.FIFO,
 		}
 		if c.FIFO {
 			opened.JobLog = c.JobLog
@@ -198,17 +216,17 @@ func (c *BeginCmd) Run(env *Env) error {
 		return sc.journal.Append(*opened)
 	})
 	// Without the lock, the journal as it stands still tells.
-	if errors.Is(err, errNoLock) {
-		already = state.FindOpenInShell(sc.read(), shell)
+	if errors.Is(err, errNoLock) && already == nil {
+		already, alreadyIn = state.FindOpenInShell(sc.read(), shell), sc.cfg.Namespace
 	}
 
 	if already != nil {
 		// The open check's own name stays open to findings.
-		if c.Name != already.Name {
+		if elsewhere || c.Name != already.Name {
 			recordUnreported(env, c.Name)
 		}
 
-		return c.refuseSecond(env, sc, already)
+		return c.refuseSecond(env, sc, already, alreadyIn)
 	}
 
 	c.unsetRunVariables(env)
@@ -242,7 +260,7 @@ func (c *BeginCmd) Run(env *Env) error {
 	}
 
 	id, err := sc.reporter.Create(context.Background(), checks.Start{
-		Name: c.Name, StartedAt: opened.At, DetailsURL: sc.cfg.DetailsURL(),
+		Name: sc.label, StartedAt: opened.At, DetailsURL: sc.cfg.DetailsURL(),
 	})
 	if err != nil {
 		sc.warnf("could not create the check run, so it isn't reported: %v", err)
@@ -266,9 +284,7 @@ func (c *BeginCmd) Run(env *Env) error {
 // reporting is on.
 func recordUnreported(env *Env, name string) {
 	cfg, _ := config.Load(env.Lookup)
-	if env.stateDir != "" {
-		cfg.StateDirOverride = env.stateDir
-	}
+	env.configure(&cfg)
 
 	if !cfg.ReportingEnabled() {
 		return
@@ -276,7 +292,7 @@ func recordUnreported(env *Env, name string) {
 
 	rec := state.Record{Event: state.EventUnreported, Key: state.NewKey(), Name: name, Scope: state.CurrentScope(cfg.Scope).String()}
 	if err := (state.Journal{Dir: cfg.JobDir()}).Append(rec); err != nil {
-		newLogger(env, cfg).warning(fmt.Sprintf("%s: could not write to the journal: %v", name, err))
+		newLogger(env, cfg).warning(fmt.Sprintf("%s: could not write to the journal: %v", cfg.FullName(name), err))
 	}
 }
 
@@ -284,7 +300,7 @@ func recordUnreported(env *Env, name string) {
 // EXIT trap would replace the open check's, which would then never end. An
 // eval of nothing succeeds, so it prints false, and annotates the job for a
 // script without set -e.
-func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session) error {
+func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session, namespace string) error {
 	// The status is saved before anything overwrites it, and the trap would
 	// otherwise end the check again.
 	end := "rc=$?; trap - EXIT; "
@@ -298,6 +314,11 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 		end += "CHECKMUXER_SCOPE=" + shellWord(scope.Override) + " "
 	}
 
+	// Nor does end look outside its own namespace.
+	if namespace != sc.cfg.Namespace {
+		end += "CHECKMUXER_NAMESPACE=" + shellWord(namespace) + " "
+	}
+
 	end += selfCommand() + " end " + endName(open.Name) + ` "$rc"`
 
 	// The command comes last, so copying it takes no punctuation with it.
@@ -308,7 +329,7 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 	}
 
 	sc.log.error(fmt.Sprintf("%s: not started, as this shell already has the check %q open. "+
-		"To run both at once, begin this one in a subshell, ( ... ). %s", c.Name, open.Name, sooner))
+		"To run both at once, begin this one in a subshell, ( ... ). %s", sc.label, open.Shown(), sooner))
 	fmt.Fprintln(env.Stdout, "false")
 
 	return exitCodeError(1)
@@ -327,7 +348,7 @@ func scopeStale(scope string) bool {
 
 // Run implements the command.
 func (c *TeeCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
 	cfg, log := loadConfig(env)
 
@@ -337,16 +358,17 @@ func (c *TeeCmd) Run(env *Env) error {
 		// to lose, and would only hold the error back.
 		if !isTerminal(env.Stdin) {
 			c.Name = "tee"
-			c.copyThrough(env, log)
+			c.copyThrough(env, log, c.Name)
 		}
 
 		return err
 	}
 
 	c.Name = name
+	label := cfg.FullName(name)
 
 	if !cfg.ReportingEnabled() {
-		c.copyThrough(env, log)
+		c.copyThrough(env, log, label)
 		return nil
 	}
 
@@ -354,24 +376,24 @@ func (c *TeeCmd) Run(env *Env) error {
 	scope := state.CurrentScope(cfg.Scope).String()
 	records, errs := journal.Read()
 	for _, e := range errs {
-		log.warning(c.Name + ": " + e.Error())
+		log.warning(label + ": " + e.Error())
 	}
 
 	s := state.FindOpen(records, c.Name, scope)
 	if s == nil {
-		log.warning(c.Name + ": no open check run from begin, so this output only goes to the job log")
-		c.copyThrough(env, log)
+		log.warning(label + ": no open check run from begin, so this output only goes to the job log")
+		c.copyThrough(env, log, label)
 
 		return nil
 	}
 
 	outErr, logErr := capture.Tee(env.Stdin, env.Stdout, journal.SessionLog(s.Key))
 	if outErr != nil {
-		log.warning(fmt.Sprintf("%s: some of the output didn't reach the job log: %v", c.Name, outErr))
+		log.warning(fmt.Sprintf("%s: some of the output didn't reach the job log: %v", label, outErr))
 	}
 
 	if logErr != nil {
-		log.warning(fmt.Sprintf("%s: could not keep the output for the check run: %v", c.Name, logErr))
+		log.warning(fmt.Sprintf("%s: could not keep the output for the check run: %v", label, logErr))
 	}
 
 	return nil
@@ -383,15 +405,15 @@ func isTerminal(r io.Reader) bool {
 }
 
 // copyThrough copies stdin to the job log alone.
-func (c *TeeCmd) copyThrough(env *Env, log logger) {
+func (c *TeeCmd) copyThrough(env *Env, log logger, label string) {
 	if _, err := io.Copy(env.Stdout, env.Stdin); err != nil {
-		log.warning(fmt.Sprintf("%s: some of the output didn't reach the job log: %v", c.Name, err))
+		log.warning(fmt.Sprintf("%s: some of the output didn't reach the job log: %v", label, err))
 	}
 }
 
 // Run implements the command.
 func (c *EndCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
 	name, code, err := env.nameAndLast("end", "the exit code", c.First, c.Second)
 	if err != nil {
@@ -425,11 +447,19 @@ func (c *EndCmd) Run(env *Env) error {
 	err = sc.locked(func(records []state.Record) error {
 		session = state.FindOpen(records, name, sc.scope)
 		if session == nil {
-			if other := state.FindOpenElsewhere(records, name, sc.scope); other != nil {
+			other, _ := sc.elsewhere(func(records []state.Record) *state.Session {
+				return cmp.Or(state.FindOpen(records, name, sc.scope), state.FindOpenElsewhere(records, name, sc.scope))
+			})
+
+			switch {
+			case state.FindOpenElsewhere(records, name, sc.scope) != nil:
 				sc.warnf("no open check run from begin in this session, but there is one in another; " +
 					"set CHECKMUXER_SCOPE to the same value for begin and end if a tool runs them in different sessions")
-			} else {
-				sc.log.notice(name + ": no open check run from begin, so there is nothing to end")
+			case other != nil:
+				sc.warnf("no open check run from begin in this namespace, but there is one in another; " +
+					"set CHECKMUXER_NAMESPACE to the same value for begin and end")
+			default:
+				sc.log.notice(sc.label + ": no open check run from begin, so there is nothing to end")
 			}
 
 			return nil
@@ -516,10 +546,10 @@ func (sc *sessionContext) finish(env *Env, key string) {
 	}
 
 	completion := checks.Completion{
-		Name:        session.Name,
+		Name:        session.Shown(),
 		Conclusion:  conclusion,
 		CompletedAt: completed,
-		Title:       session.Name + ": " + conclusion,
+		Title:       session.Shown() + ": " + conclusion,
 		Summary:     sessionSummary(session.ExitCodes, duration),
 	}
 
@@ -535,12 +565,12 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		completion.Text = checks.CodeBlock(text)
 	}
 
-	printResult(env, session.Name, conclusion, detail, duration)
+	printResult(env, session.Shown(), conclusion, detail, duration)
 
 	if err := sc.reporter.Complete(context.Background(), session.CheckRunID, completion); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 
-		sc.listDocuments(env, session.Name, docs)
+		sc.listDocuments(env, session.Shown(), docs)
 
 		return
 	}
@@ -558,9 +588,7 @@ func (sc *sessionContext) finish(env *Env, key string) {
 func listUnendedDocuments(env *Env, name string) {
 	// Its warnings were already given.
 	cfg, _ := config.Load(env.Lookup)
-	if env.stateDir != "" {
-		cfg.StateDirOverride = env.stateDir
-	}
+	env.configure(&cfg)
 
 	if !cfg.ReportingEnabled() {
 		return
@@ -569,7 +597,7 @@ func listUnendedDocuments(env *Env, name string) {
 	sc := stateContext(cfg, newLogger(env, cfg), name)
 	// Such an end records no leaving, so each of several lists them.
 	if s := state.FindOpen(sc.read(), name, sc.scope); s != nil {
-		sc.listDocuments(env, name, sc.sessionDocuments(s))
+		sc.listDocuments(env, sc.label, sc.sessionDocuments(s))
 
 		if err := sc.journal.Append(state.Record{Event: state.EventEndUnreported, Key: s.Key}); err != nil {
 			sc.warnf("could not write to the journal: %v", err)
@@ -588,7 +616,7 @@ func (sc *sessionContext) flushUnreported(env *Env, name string, s *state.Sessio
 
 	if s != nil && s.Members <= 1 {
 		sc.flush(env, s)
-		sc.listDocuments(env, name, sc.sessionDocuments(s))
+		sc.listDocuments(env, sc.label, sc.sessionDocuments(s))
 	}
 
 	// The journal may still take this where it took nothing else.

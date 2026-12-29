@@ -340,3 +340,23 @@ making it. `gh attestation verify --repo` still passes; one given the tag's
 commit as `--source-digest` fails. Failing `publish` on a mismatch was set
 aside, as the draft would then need a new version, and building from a run
 started at the tag, as more than so rare a case is worth.
+
+## Namespaces
+
+GitHub lists, rolls up and protects only the check run created last with a name
+in a suite, so matrix legs running the same checks replaced each other's. A
+step gets no environment variable with its matrix values or the job's display
+name, and legs differ only in `RUNNER_NAME` and `RUNNER_TRACKING_ID`, so
+there is **no default**: the job sets the namespace. A namespace is given as an
+option or a variable on each reporting command, rather than as a flag before the
+command, which the `github app` commands would show too.
+
+**`/` by default, settable**: GitHub shows a name as given and sorts an App's
+check runs by it, so a prefix groups them. `/` is short, as in
+`codecov/patch`, and nests. ` / ` reads as a workflow and job, and is awkward
+in shells and branch protection; `:` reads as a message.
+
+**A journal per namespace**: the namespace is part of the job's state
+directory, so no `finalize` or `end` can touch another's checks, and sessions
+are found as before. A `namespace` field in one journal was set aside, as one
+lock would serve all, and a `finalize` could still see every namespace.

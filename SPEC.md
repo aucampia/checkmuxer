@@ -77,7 +77,8 @@ Commands that report append records to a journal in the state directory, one
 `write()` each on a file opened with `O_APPEND`, and take a `flock` where they
 decide from the journal before appending. `begin`, `tee`, `fifo`, `findings` and
 `end` find their session by check name and the process's session id, so two
-terminals running the same tasks don't touch each other's checks. Without
+terminals running the same tasks don't touch each other's checks. Each
+[namespace](docs/cli.md#the-namespace) has a journal of its own. Without
 reporting, nothing is read or written. [`docs/state.md`](docs/state.md) has the
 records and each command's case.
 

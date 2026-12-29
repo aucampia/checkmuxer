@@ -43,6 +43,9 @@ type ReportingStep struct {
 	Exit int
 }
 
+// summaryHeading is finalize's heading, with a namespace's or without.
+var summaryHeading = regexp.MustCompile(`^## Checks(: [^\n]+)?\n`)
+
 // finalizeStep ends every job, as the action's post step does.
 var finalizeStep = ReportingStep{Script: "checkmuxer finalize", Exit: 0}
 
@@ -296,7 +299,7 @@ func (c ReportingCase) left(r reportingRun) []string {
 	}
 
 	// A check whose creation failed has no check run, but still a line.
-	if len(started) > 0 && !strings.HasPrefix(r.summary, "## Checks\n") {
+	if len(started) > 0 && !summaryHeading.MatchString(r.summary) {
 		problems = append(problems, fmt.Sprintf("B16 state: the step summary is %q, want a ## Checks heading", r.summary))
 	}
 

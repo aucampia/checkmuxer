@@ -53,16 +53,18 @@ const (
 
 // Record is one line of the journal.
 type Record struct {
-	Event  string    `json:"event"`
-	Key    string    `json:"key"`
-	At     time.Time `json:"at"`
-	Name   string    `json:"name,omitempty"`
-	Scope  string    `json:"scope,omitempty"`
-	Member string    `json:"member,omitempty"`
-	JobLog string    `json:"job_log,omitempty"`
-	FIFO   bool      `json:"fifo,omitempty"`
-	PID    int       `json:"pid,omitempty"`
-	Host   string    `json:"host,omitempty"`
+	Event string    `json:"event"`
+	Key   string    `json:"key"`
+	At    time.Time `json:"at"`
+	Name  string    `json:"name,omitempty"`
+	// CheckName, on start and opened in a namespace, is the check run's name.
+	CheckName string `json:"check_name,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	Member    string `json:"member,omitempty"`
+	JobLog    string `json:"job_log,omitempty"`
+	FIFO      bool   `json:"fifo,omitempty"`
+	PID       int    `json:"pid,omitempty"`
+	Host      string `json:"host,omitempty"`
 	// Shell, on opened and joined by a begin --eval, is the shell that runs
 	// its code, and on left the parent of end.
 	Shell      string  `json:"shell,omitempty"`

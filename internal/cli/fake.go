@@ -483,6 +483,7 @@ func (j *fakeJob) remove() error { return os.RemoveAll(j.dir) }
 var jobVariables = []string{
 	"CHECKMUXER_TOKEN", "CHECKMUXER_APP_CLIENT_ID", "CHECKMUXER_APP_PRIVATE_KEY",
 	"CHECKMUXER_HEAD_SHA", "CHECKMUXER_STATE_DIR", "CHECKMUXER_SCOPE", "CHECKMUXER_DRY_RUN",
+	"CHECKMUXER_NAMESPACE", "CHECKMUXER_NAMESPACE_SEPARATOR",
 }
 
 // outsideTheJob drops the variables of a GitHub Actions job the fake runs

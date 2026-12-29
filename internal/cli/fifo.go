@@ -26,7 +26,7 @@ const (
 
 // FifoCmd is `checkmuxer fifo`.
 type FifoCmd struct {
-	stateFlags
+	jobFlags
 
 	First  *string `arg:"" optional:""`
 	Second *string `arg:"" optional:""`
@@ -48,7 +48,7 @@ const collectorReady = "ready\n"
 
 // Run implements the command.
 func (c *FifoCmd) Run(env *Env) error {
-	env.useStateDir(c.StateDir)
+	env.useJobFlags(c.jobFlags)
 
 	name, stream, err := env.nameAndLast("fifo", "the stream", c.First, c.Second)
 	if err != nil {
@@ -72,15 +72,16 @@ func (c *FifoCmd) Run(env *Env) error {
 		return nil
 	}
 
+	label := cfg.FullName(name)
 	journal := state.Journal{Dir: cfg.JobDir()}
 	records, errs := journal.Read()
 	for _, e := range errs {
-		log.warning(name + ": " + e.Error())
+		log.warning(label + ": " + e.Error())
 	}
 
 	s := state.FindOpen(records, name, state.CurrentScope(cfg.Scope).String())
 	if s == nil || !collectorRunning(s) {
-		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", name, stream))
+		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", label, stream))
 		fmt.Fprintln(env.Stdout, fallback)
 
 		return nil
@@ -405,8 +406,8 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 	var b strings.Builder
 
 	// The script's own calls, such as tee, and the end on exit read it.
-	if env.passStateDir {
-		fmt.Fprintf(&b, "export CHECKMUXER_STATE_DIR=%s\n", shellQuote(env.stateDir))
+	for _, kv := range env.passed {
+		fmt.Fprintf(&b, "export %s=%s\n", kv[0], shellQuote(kv[1]))
 	}
 
 	if s != nil && collectorRunning(s) {

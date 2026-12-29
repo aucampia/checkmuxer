@@ -66,6 +66,10 @@ type Config struct {
 	StateDirOverride string
 	Scope            string
 	DryRun           bool
+	// Namespace and Separator come from the options of the reporting
+	// commands, which Load leaves to them.
+	Namespace string
+	Separator string
 }
 
 // Load reads the config through lookup, which is os.LookupEnv outside tests.
@@ -201,8 +205,36 @@ func (c Config) StateDir() string {
 	}
 }
 
-// JobDir is this job's directory in the state directory.
+// FullName is a check's name as GitHub gets it: with its namespace, when
+// there is one.
+func (c Config) FullName(name string) string {
+	return c.NamespacePrefix() + name
+}
+
+// NamespacePrefix is what a namespace puts in front of a name.
+func (c Config) NamespacePrefix() string {
+	if c.Namespace == "" {
+		return ""
+	}
+
+	return c.Namespace + c.Separator
+}
+
+// JobDir is the directory of this job's state: its namespace's, when there
+// is one, else JobRoot.
 func (c Config) JobDir() string {
+	if c.Namespace == "" {
+		return c.JobRoot()
+	}
+
+	return filepath.Join(c.NamespacesDir(), values.EscapeNamespace(c.Namespace))
+}
+
+// NamespacesDir holds a directory for each of the job's namespaces.
+func (c Config) NamespacesDir() string { return filepath.Join(c.JobRoot(), "ns") }
+
+// JobRoot is this job's directory in the state directory.
+func (c Config) JobRoot() string {
 	name := localJobDir
 	if c.Actions && c.RunID != "" {
 		name = sanitize(c.RunID + "-" + orDefault(c.RunAttempt, "1") + "-" + orDefault(c.Job, "job"))

@@ -393,3 +393,80 @@ func TestEndWarnsOfAJournalLineItCantReadOnce(t *testing.T) {
 		t.Errorf("stderr = %q, want end to warn of the line it can't read once", res.Stderr)
 	}
 }
+
+func TestSessionsMatchWithinANamespace(t *testing.T) {
+	t.Parallel()
+
+	t.Run("begin, tee and end in one namespace make one check run", func(t *testing.T) {
+		t.Parallel()
+
+		fake := spec.Fake(t)
+		env := spec.ActionsEnv(t, fake).With("CHECKMUXER_NAMESPACE", "linux", "CHECKMUXER_COLOR", "never")
+
+		res := spec.Shell(t, spec.Options{Env: env}, `
+			checkmuxer begin lint
+			echo shipped | checkmuxer tee lint
+			checkmuxer end --namespace-separator : lint 0
+		`)
+		wantExit(t, res, 0)
+		wantContains(t, "stderr", res.Stderr, "linux/lint: success")
+
+		run := onlyCheckRun(t, fake)
+		if run.Name != "linux/lint" || run.Conclusion != "success" || !strings.Contains(run.Output.Text, "shipped") {
+			t.Errorf("check run = %+v", run)
+		}
+	})
+
+	for _, tt := range []struct{ name, begin, end string }{
+		{"another namespace", "--namespace linux", "--namespace macos"},
+		{"one without", "--namespace linux", ""},
+		{"only end has one", "", "--namespace linux"},
+	} {
+		t.Run("end in "+tt.name+" finds none and says why", func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake)
+
+			res := spec.Shell(t, spec.Options{Env: env},
+				"checkmuxer begin "+tt.begin+" lint; checkmuxer end "+tt.end+" lint 0")
+			wantExit(t, res, 0)
+			wantContains(t, "stderr", res.Stderr, "CHECKMUXER_NAMESPACE")
+
+			if run := onlyCheckRun(t, fake); run.Status != "in_progress" {
+				t.Errorf("status = %q, want in_progress", run.Status)
+			}
+		})
+	}
+
+	t.Run("begin --eval passes its options on to the end on exit", func(t *testing.T) {
+		t.Parallel()
+
+		fake := spec.Fake(t)
+		env := spec.ActionsEnv(t, fake)
+
+		res := spec.Shell(t, spec.Options{Env: env},
+			`eval "$(checkmuxer begin --fifo --eval --namespace linux --namespace-separator : lint)"; echo "in $CHECKMUXER_NAMESPACE"; checkmuxer run --name nested -- true`)
+		wantExit(t, res, 0)
+		wantCheckRuns(t, fake, "linux:lint", "linux:nested")
+
+		if run := checkRunNamed(t, fake, "linux:lint"); run.Conclusion != "success" || !strings.Contains(run.Output.Text, "in linux") {
+			t.Errorf("check run = %+v", run)
+		}
+	})
+
+	t.Run("a second begin --eval in a shell is refused whatever the namespaces", func(t *testing.T) {
+		t.Parallel()
+
+		fake := spec.Fake(t)
+		env := spec.ActionsEnv(t, fake)
+
+		res := spec.Shell(t, spec.Options{Env: env}, `
+			eval "$(checkmuxer begin --fifo --eval --namespace linux lint)"
+			eval "$(checkmuxer begin --fifo --eval --namespace macos test)"
+		`)
+		wantExit(t, res, 1)
+		wantContains(t, "stderr", res.Stderr+fake.CheckRuns()[0].Output.Text, "CHECKMUXER_NAMESPACE=linux")
+		wantCheckRuns(t, fake, "linux/lint")
+	})
+}
