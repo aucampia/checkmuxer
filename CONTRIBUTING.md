@@ -130,7 +130,8 @@ published release's tag and assets can't be changed; its notes can.
   towards the version, and no later release lists it.
 
 - **Choosing the version**: end the description of a PR merged to `main` with a
-  `Release-As: X.Y.Z` footer, and the release PR takes that version.
+  `Release-As: X.Y.Z` footer, and the release PR takes that version. Not one
+  with a suffix, such as `-rc.1`: nothing marks a release as a prerelease.
 
 - **A new major version**, from `2.0.0` on: Go needs the module path in
   `go.mod` and the imports to end in `/v2`, and so on, changed before the
