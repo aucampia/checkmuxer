@@ -233,7 +233,9 @@ checkmuxer tee [--state-dir DIR] [NAME]
 
 Copies its stdin to the job log and to the log of the open check run NAME,
 whose tail [`end`](#end) sends. Commands pipe into it with `2>&1 |`, which
-keeps the exact order of their output.
+keeps the exact order of their output. Without a NAME from either place it
+still copies piped input to stdout before the usage error, so none is lost,
+and reads nothing from a terminal.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 
