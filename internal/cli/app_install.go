@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/alecthomas/kong"
 	"maps"
 	"net/http"
 	"net/url"
@@ -49,12 +50,18 @@ type GitHubAppInstallCmd struct {
 }
 
 // Validate implements kong's validation hook.
-func (c *GitHubAppInstallCmd) Validate() error {
+func (c *GitHubAppInstallCmd) Validate(kctx *kong.Context) error {
 	if c.ImportKeyFile != "" && c.KeySource != sourceAuto {
 		return errors.New("--key-source and --import-key-file can't be used together")
 	}
 
 	if c.Installed && (c.Org != "" || c.CurrentOrg) {
+		for _, p := range kctx.Path {
+			if p.Flag != nil && p.Resolved && p.Flag.Name == "org" {
+				return errors.New("--installed is for one repository, and CHECKMUXER_APP_ORG names an organization")
+			}
+		}
+
 		return errors.New("--installed is for one repository")
 	}
 

@@ -476,3 +476,13 @@ func TestSuggestionsStandInForABadOrUnworkableVariable(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "install --org "+spec.AppOrg+" --key-source auto ")
 }
+
+func TestInstalledNamesTheVariableThatChoseAnOrganization(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With("CHECKMUXER_APP_ORG", "acme")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "github", "app", "install", "--installed")
+	wantExit(t, res, 2)
+	wantContains(t, "stderr", res.Stderr, "CHECKMUXER_APP_ORG")
+}

@@ -350,9 +350,15 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 			which = "the app " + slug + "'s credentials"
 		}
 
+		// With no client id there to carry, a variable would pick the app.
+		unset := ""
+		if own[varClientID] == "" && (s.lookup("CHECKMUXER_APP_CLIENT_ID") != "" || s.lookup("CHECKMUXER_APP_ID") != "") {
+			unset = ", with CHECKMUXER_APP_CLIENT_ID and CHECKMUXER_APP_ID unset"
+		}
+
 		return nil, false, fmt.Errorf("%s holds %s already, which %s org would write over: "+
-			"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
-			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner+s.appArg(own[varClientID])+s.newAppSourceArg(ghapp.StoreOrg, true)))
+			"to use that app, run `%s`%s; otherwise take them away first, or pick another key store with --key-store",
+			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner+s.appArg(own[varClientID])+s.newAppSourceArg(ghapp.StoreOrg, true)), unset)
 	}
 
 	return vars, has && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil
