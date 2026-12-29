@@ -80,20 +80,18 @@ lock, appends what it reads to the session's `log`, a whole line per
 to stdout. With no open session it only copies, and says so once in the job
 log when reporting is on.
 
-**`end NAME EXIT_CODE`**: under the lock, finds the open session for its
-name and scope, and appends `left` (`key`, `member`, `exit_code`), where
-`member` is a random id for this `end`. When that leaves no
-members, it also appends `closing`, so no later `begin` joins. After the
-lock, the last `end` stops the collector if there is one, reads the tail of
-`log`, completes the check run, and appends `completed`. The conclusion
-covers every member: `failure` if any exit code is non-zero other than a
-signal, else `cancelled` if any is 129, 130 or 143, from SIGHUP, SIGINT or
-SIGTERM, else
-`success`. An `EXIT_CODE` that isn't a number counts as a failure, and
-says so. When the opening `begin` hasn't appended `created` yet, because it
-runs in parallel and is still creating the check run, the last `end` waits
-a few seconds for it, then reports nothing. With no open session it does
-nothing and says so.
+**`end NAME EXIT_CODE`**: under the lock, finds the open session for its name
+and scope, and appends `left` (`key`, `member`, `exit_code`), where `member` is
+a random id for this `end`. When that leaves no members, it also appends
+`closing`, so no later `begin` joins. After the lock, the last `end` stops the
+collector if there is one, reads the tail of `log`, completes the check run, and
+appends `completed`. The conclusion covers every member: `failure` if any exit
+code is non-zero other than a signal, else `cancelled` if any is 129, 130 or
+143, from SIGHUP, SIGINT or SIGTERM, else `success`. An `EXIT_CODE` given after
+NAME that isn't a number counts as a failure, and says so. When the opening
+`begin` hasn't appended `created` yet, because it runs in parallel and is still
+creating the check run, the last `end` waits a few seconds for it, then reports
+nothing. With no open session it does nothing and says so.
 
 When the lock can't be taken, as on a filesystem without `flock`, `begin`
 and `end` say so in the job log and report nothing, like any other state
