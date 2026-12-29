@@ -140,12 +140,12 @@ func TestListKeepsEachFindingOnOneLine(t *testing.T) {
 func TestWithCategoryPrefixesTheToolsOwn(t *testing.T) {
 	t.Parallel()
 
-	got, err := findings.WithCategory([]byte(`{"runs":[{},{"automationDetails":{"id":"own"}}]}`), "linux/lint/", "linux/")
+	got, err := findings.WithCategory([]byte(`{"runs":[{},{"automationDetails":{"id":"own"}},{"automationDetails":{"id":"/language:go/"}}]}`), "linux/lint/", "linux/")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := `{"runs":[{"automationDetails":{"id":"linux/lint/"}},{"automationDetails":{"id":"linux/own"}}]}`
+	want := `{"runs":[{"automationDetails":{"id":"linux/lint/"}},{"automationDetails":{"id":"linux/own"}},{"automationDetails":{"id":"linux/language:go/"}}]}`
 	if string(got) != want {
 		t.Errorf("WithCategory = %s, want %s", got, want)
 	}

@@ -362,7 +362,8 @@ func WithCategory(data []byte, category, prefix string) ([]byte, error) {
 		if id, _ := details["id"].(string); id == "" {
 			details["id"] = category
 		} else if prefix != "" {
-			details["id"] = prefix + id
+			// CodeQL's, such as /language:go/, start with a slash of their own.
+			details["id"] = prefix + strings.TrimPrefix(id, "/")
 		}
 
 		run["automationDetails"] = details
