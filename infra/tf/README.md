@@ -81,6 +81,20 @@ settings after the first full apply:
 
   The key stays out of Terraform, so it stays out of the state.
 
+- Register a GitHub App for making releases, with write access to contents,
+  issues and pull requests, generate a private key for it and install it on
+  the repository. Then give the `release` environment its client ID and
+  private key, and delete the key file. Terraform manages the environment,
+  but not its variables or secrets:
+
+  ```console
+  gh variable set RELEASE_APP_CLIENT_ID --env release --body CLIENT_ID
+  gh secret set RELEASE_APP_PRIVATE_KEY --env release < PRIVATE_KEY.pem
+  rm PRIVATE_KEY.pem
+  ```
+
+  The `release tags` ruleset doesn't let the App create tags yet.
+
 - Turn on private vulnerability reporting, which `SECURITY.md` points
   reporters at
   ([integrations/terraform-provider-github#2399](https://github.com/integrations/terraform-provider-github/issues/2399)).
