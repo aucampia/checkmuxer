@@ -209,8 +209,8 @@ every command run between them. Their output reaches the check run through
 - **`--job-log live|at-end`**: with `--fifo`, when the output reaches the job
   log. With `live`, the default, the collector echoes it to the job log as it
   reads, and with `at-end` `end` prints it instead, for a tool that waits for a
-  command's output to close, such as [mise](tools/mise.md) between the entries
-  of a `run` list.
+  command's output to close, as [mise](tools/mise.md) does between the entries
+  of a `run` list, and for a check that parallel tasks share.
 
 ## end
 

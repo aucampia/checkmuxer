@@ -84,12 +84,14 @@ sphinx-build -W -b html docs build/html
 ```
 <!-- endSnippet -->
 
-The collector echoes the output to the job log as it reads it. That works in a
-task that is one script, as here. With `begin` and `end` as separate `run`
-entries, mise running tasks in parallel waits for the first entry's output to
-close, goes on after 10 seconds, and leaves what the collector echoes after
-that out of the job log, so set `CHECKMUXER_JOB_LOG = "at-end"` under `[env]`
-there, and `end` prints the output.
+The collector echoes the output to the job log as it reads it, through the
+output of the `begin` that opened the check. That works in a task that is one
+script and has its check to itself, as here. With `begin` and `end` as separate
+`run` entries, or with tasks running in parallel sharing one check, mise waits
+for that output to close, goes on after 10 seconds, and leaves what the
+collector echoes after that out of the job log, so set
+`CHECKMUXER_JOB_LOG = "at-end"` under `[env]` there, and `end` prints the
+output.
 
 ## Example
 

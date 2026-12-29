@@ -144,21 +144,21 @@ gets checkmuxer's stdout and stderr as they are, so a terminal stays a
 terminal.
 
 **FIFO output live by default**: the `begin --fifo` collector echoes what it
-reads to the job log live, through the stdout and stderr `begin` was given,
-for every tool. Tried with go-task 3.54.0 (also with `output: prefixed` and
-`group`), GNU make 4.4.1, npm 12.2.3 and `sh`, a background process holding
-that output doesn't hold up the tool, which hands its commands its own pipe.
-mise running tasks in parallel reads each command's output itself and waits
-for it to close before the next `run` entry. Tried with mise 2026.12.3 and
-2026.12.20, that doesn't hang: mise waits 10 seconds and goes on, and what the
-collector echoes after that is missing from the job log, though not from the
-check run. It happens only when `begin` and `end` are separate `run` entries,
-where `CHECKMUXER_JOB_LOG = "at-end"` under `[env]` avoids it; a task that is
-one script has no delay and loses nothing. `at-end` by default was set aside,
-as nothing would show while a long check runs, and every tool would pay for
-one tool's case; an `auto` that looks for mise was set aside as it names a
-tool. The Actions runner waits up to 5 seconds for a step's pipes after its
-shell exits
+reads to the job log live, through the stdout and stderr `begin` was given, for
+every tool. Tried with go-task 3.54.0 (also with `output: prefixed` and
+`group`), GNU make 4.4.1, npm 12.2.3 and `sh`, a background process holding that
+output doesn't hold up the tool, which hands its commands its own pipe. mise
+running tasks in parallel reads each command's output itself and waits for it to
+close before the next `run` entry. Tried with mise 2026.12.3 and 2026.12.20,
+that doesn't hang: mise waits 10 seconds and goes on, and what the collector
+echoes after that is missing from the job log, though not from the check run. It
+happens when `begin` and `end` are separate `run` entries, and when tasks
+running in parallel share one check, where `CHECKMUXER_JOB_LOG = "at-end"` under
+`[env]` avoids it; a task that is one script with a check of its own has no
+delay and loses nothing. `at-end` by default was set aside, as nothing would
+show while a long check runs, and every tool would pay for one tool's case; an
+`auto` that looks for mise was set aside as it names a tool. The Actions runner
+waits up to 5 seconds for a step's pipes after its shell exits
 ([`ProcessInvoker.cs`](https://github.com/actions/runner/blob/main/src/Runner.Sdk/ProcessInvoker.cs)),
 which only costs time when `end` never ran.
 
