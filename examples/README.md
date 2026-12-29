@@ -23,8 +23,10 @@ The last two build a real Java project, and differ from the others (see
 ## What they do
 
 Each example's `validate`, or its script run without arguments, but for Maven's
-and Gradle's, makes the same eight checks, with the same names, running the same
-commands, except Python's, which makes seven, without `docs-eval`:
+and Gradle's, makes checks with the same names, running the same commands:
+eleven in go-task, make, mise and bash, and nine in Python, which has no
+`docs-eval` or `workflows-eval`, and in npm, whose one `workflows` check is
+`workflows-eval`:
 
 - **`lint`**: `ruff check .`, one command, the simplest case.
 - **`typecheck`**: `mypy src`, likewise.
@@ -42,21 +44,27 @@ commands, except Python's, which makes seven, without `docs-eval`:
 - **`docs-eval`**: the same again, set up in one line with
   `eval "$(checkmuxer begin --fifo --eval NAME)"`. Python redirects in
   process instead, so it has none.
+- **`workflows`**, **`workflows-fifo`** and **`workflows-eval`**:
+  `uv sync --group lint`, with its output through `tee`, the FIFOs or
+  `--eval` as in the three above, then `zizmor`'s SARIF piped into
+  `checkmuxer findings`.
 
-So `reports/passing.md` is the same in every example but for its first
-lines, which name the command run and its exit code, and so is
-`reports/failing.md`, where `sphinx-build` fails and so the docs checks
-fail. Python's also hold the `INFO:root:building the docs` line that its docs
-checks log. Where a tool can't express something directly, the example does it
-the nearest way it can, such as handing a script to `bash`, and its page in
-[`docs/tools/`](../docs/tools/README.md) explains each.
+So `reports/passing.md` is the same in every example that makes the same checks,
+but for its first lines, which name the command run and its exit code, and so is
+`reports/failing.md`, where `sphinx-build` fails, so the docs checks fail, and
+`zizmor` reports a finding, so the workflows checks do. npm's and Python's have
+fewer checks, and Python's also hold the `INFO:root:building the docs` line that
+its docs checks log. Where a tool can't express something directly, the example
+does it the nearest way it can, such as handing a script to `bash`, and its page
+in [`docs/tools/`](../docs/tools/README.md) explains each.
 
 They do no real work. The tools they call, such as `ruff`, `uv` and
 `sphinx-build`, are the fake script [`bin/fake-tool`](bin/fake-tool), linked
 under each tool's name, which prints something like the real tool would;
 only `uv run`, which runs the Python example, goes to the real uv.
 Naming tools in `CHECKMUXER_EXAMPLE_FAIL`, separated by commas, makes them
-fail, to show failing checks, and naming them in `CHECKMUXER_EXAMPLE_SLOW`
+fail, to show failing checks, `zizmor` with a finding and exit code 0 as the
+real one does, and naming them in `CHECKMUXER_EXAMPLE_SLOW`
 makes them take a minute, to show a cancelled run. `task examples` runs
 them, as [Reports](#reports) says; checkmuxer's spec tests don't, but test
 each way of using checkmuxer with fixtures of their own.
