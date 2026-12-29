@@ -68,7 +68,17 @@ jobs:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           LOG_FILE: /tmp/renovate-log.ndjson
           LOG_FILE_LEVEL: info
+          RENOVATE_REPORT_TYPE: file
+          RENOVATE_REPORT_PATH: /tmp/renovate-report.json
           RENOVATE_DRY_RUN: ${{ inputs.dryRun != 'disabled' && inputs.dryRun || '' }}
+      # `x-renovate pending` and `x-renovate errors` read it.
+      - name: Upload Renovate's report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: renovate-report
+          path: /tmp/renovate-report.json
+          if-no-files-found: ignore
       # Renovate exits with success even when it crashes, and logs "Repository
       # finished" even when it gave up, with the error as the result. The
       # extract and lookup dry runs have no result.
