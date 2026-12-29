@@ -205,7 +205,7 @@ func TestAppKeyForgetRefuses(t *testing.T) {
 	forget := func(t *testing.T, w *spec.AppWorld) []string {
 		t.Helper()
 
-		return []string{"--key", spec.Fingerprint(t, w.Keys[0])}
+		return []string{"--fingerprint", spec.Fingerprint(t, w.Keys[0])}
 	}
 	// with records the user's app, its key held by UserSite, and spoils it.
 	with := func(spoil func(t *testing.T, w *spec.AppWorld)) func(t *testing.T, w *spec.AppWorld) []string {
@@ -261,7 +261,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 	newKey := func(t *testing.T, w *spec.AppWorld) []string {
 		t.Helper()
 
-		return []string{"--key-file", w.WriteKey(t, "new.pem", w.Keys[2])}
+		return []string{"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2])}
 	}
 	app := func(owner, store string, keys ...spec.KeyRecord) func(t *testing.T, w *spec.AppWorld) []string {
 		t.Helper()
@@ -273,10 +273,10 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 		}
 	}
 	args := []string{"key", "rotate", "--apply", "--no-browser"}
-	old := []string{"key", "rotate", "--apply", "--no-browser", "--key", "SHA256:old"}
+	old := []string{"key", "rotate", "--apply", "--no-browser", "--fingerprint", "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
 
 	runCmdCases(t, []cmdCase{
-		{name: "keyring with no stored key", setup: app(spec.AppUser, "keyring"), args: args, exit: 1, unchanged: true, stderr: []string{"no stored key", "give --key"}},
+		{name: "keyring with no stored key", setup: app(spec.AppUser, "keyring"), args: args, exit: 1, unchanged: true, stderr: []string{"no stored key", "give --fingerprint"}},
 		{name: "no key store", setup: app(spec.AppUser, "none"), args: args, exit: 1, unchanged: true, stderr: []string{"keeps no key (key store none)"}},
 		{name: "organization with no fingerprint", setup: app(spec.AppOrg, "org"), args: args, exit: 1, unchanged: true, stderr: []string{spec.AppOrg + " has no " + spec.VarFingerprint}},
 		{
@@ -290,10 +290,10 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 			},
 			args: args, exit: 1, unchanged: true, stderr: []string{"broken read"},
 		},
-		{name: "a key nothing holds", setup: app(spec.AppUser, "none"), args: old, exit: 1, unchanged: true, stderr: []string{"nothing holds the key SHA256:old"}},
+		{name: "a key nothing holds", setup: app(spec.AppUser, "none"), args: old, exit: 1, unchanged: true, stderr: []string{"nothing holds the key SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
 		{
-			name: "an orphaned key", setup: app(spec.AppUser, "none", spec.KeyRecord{FP: "SHA256:old", Orphaned: true}),
-			args: old, exit: 1, unchanged: true, stderr: []string{"is orphaned", "key forget --key SHA256:old"},
+			name: "an orphaned key", setup: app(spec.AppUser, "none", spec.KeyRecord{FP: "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Orphaned: true}),
+			args: old, exit: 1, unchanged: true, stderr: []string{"is orphaned", "key forget --owner octo-user --fingerprint SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
 		},
 		{
 			name: "a key only an unreadable holder may hold",
@@ -310,7 +310,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 			name: "a holder with no fingerprint",
 			setup: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
-				storeApp(t, w, spec.AppUser, "none", "", spec.KeyRecord{FP: "SHA256:old", Holders: []string{spec.UserSite}})
+				storeApp(t, w, spec.AppUser, "none", "", spec.KeyRecord{FP: "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Holders: []string{spec.UserSite}})
 				w.Fake.SetRepoSecret(spec.UserSite, spec.SecretKey, w.Keys[0].KeyPEM)
 
 				return nil
@@ -336,7 +336,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 				t.Helper()
 				w.UserAppFileStore(t)
 
-				return []string{"--key-file", filepath.Join(w.Downloads(), "none.pem")}
+				return []string{"--import-key-file", filepath.Join(w.Downloads(), "none.pem")}
 			},
 			args: args, exit: 1, unchanged: true, stderr: []string{"none.pem"},
 		},
@@ -362,7 +362,7 @@ func orgHolding(t *testing.T, w *spec.AppWorld) []string {
 	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected", Repos: []int64{201}})
 	w.Fake.AddAppKey(spec.OrgAppID, &w.Keys[3].Key.PublicKey)
 
-	return []string{"--key-file", w.WriteKey(t, "new.pem", w.Keys[3])}
+	return []string{"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[3])}
 }
 
 func TestAppKeyRotateOfTheOrganizationsSecret(t *testing.T) {
@@ -457,7 +457,7 @@ func TestAppKeyRotateThatNotEveryHolderTakes(t *testing.T) {
 			repoCreds(t, w, spec.UserRepo, spec.UserSite)
 			spoil(t, w)
 
-			return []string{"--key-file", w.WriteKey(t, "new.pem", w.Keys[2])}
+			return []string{"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2])}
 		}
 	}
 	secretOf := func(repo string) string { return "/repos/" + repo + "/actions/secrets/" }
@@ -508,7 +508,7 @@ func TestAppKeyRotateThatNotEveryHolderTakes(t *testing.T) {
 				w.Fake.SetRepoSecret(spec.UserRepo, spec.SecretKey, w.Keys[0].KeyPEM)
 				w.Unreadable(spec.UserSite)
 
-				return []string{"--key-file", w.WriteKey(t, "new.pem", w.Keys[2])}
+				return []string{"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2])}
 			},
 			args: args,
 			stderr: []string{
@@ -547,7 +547,7 @@ func TestAppKeyRotateThatNotEveryHolderTakes(t *testing.T) {
 				t.Helper()
 				w.UserAppFileStore(t)
 
-				return []string{"--key-file", w.WriteKey(t, "new.pem", w.Keys[0])}
+				return []string{"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[0])}
 			},
 			args: args, exit: 1, stderr: []string{"is the old one"}, unchanged: true,
 		},
@@ -573,7 +573,7 @@ func TestAppKeyRotateRestoresTheVariablesNamingTheApp(t *testing.T) {
 				failChange(w, http.MethodPost, "/repos/"+spec.UserRepo+"/actions/variables", 0)
 			}
 
-			res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+			res := w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
 
 			if fail {
 				wantExit(t, res, 1)
@@ -612,7 +612,7 @@ func TestAppKeyRotateAgainAfterForgettingTheOldKey(t *testing.T) {
 			w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 			newKey := w.WriteKey(t, "new.pem", w.Keys[2])
 
-			res := w.App(t, "key", "rotate", "--key", fp0, "--key-file", newKey, "--forget-key", "--apply")
+			res := w.App(t, "key", "rotate", "--fingerprint", fp0, "--import-key-file", newKey, "--forget-key", "--apply")
 			wantExit(t, res, 0)
 
 			if _, err := os.Stat(newKey); !os.IsNotExist(err) {
@@ -657,7 +657,7 @@ func TestAppKeyRotateThatCannotDeleteTheKeyFile(t *testing.T) {
 	})
 
 	// Only the key store holds the key, so no holder takes the new one.
-	res := w.App(t, "key", "rotate", "--key-file", newKey, "--apply")
+	res := w.App(t, "key", "rotate", "--import-key-file", newKey, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "the rotation is done but for the new key's file")
 	wantLacks(t, "stderr", res.Stderr, "Finish rotating the key with")
@@ -679,7 +679,7 @@ func TestAppKeyRotateStoppedNamesTheCommandToFinishIt(t *testing.T) {
 	// A key got in the browser is left on disk even with nothing changed.
 	res := runWithKey(t, w, spec.UserAppSlug, w.Keys[2], "key", "rotate", "--forget-key", "--apply", "--no-browser")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "Finish rotating the key with", "--key-file ", "--forget-key")
+	wantContains(t, "stderr", res.Stderr, "Finish rotating the key with", "--import-key-file ", "--forget-key")
 
 	wantNamedKeyFile(t, res.Stderr)
 }
@@ -717,7 +717,7 @@ func TestAppKeyRotateRestoresTheOrganizationsVariables(t *testing.T) {
 				failChange(w, tt.method, "/orgs/"+spec.AppOrg+"/actions/variables", 0)
 			}
 
-			res := w.App(t, append([]string{"key", "rotate", "--key", spec.Fingerprint(t, w.Keys[1]), "--no-browser", "--apply"}, more...)...)
+			res := w.App(t, append([]string{"key", "rotate", "--fingerprint", spec.Fingerprint(t, w.Keys[1]), "--no-browser", "--apply"}, more...)...)
 
 			if tt.method != "" {
 				wantExit(t, res, 1)
@@ -751,10 +751,10 @@ func TestAppKeyRotateRefusesAMistypedKeyWithForgetKey(t *testing.T) {
 	repoCreds(t, w, spec.UserRepo)
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 
-	res := w.App(t, "key", "rotate", "--key", "SHA256:mistyped", "--forget-key", "--apply",
-		"--key-file", w.WriteKey(t, "new.pem", w.Keys[2]))
+	res := w.App(t, "key", "rotate", "--fingerprint", "SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "--forget-key", "--apply",
+		"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]))
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistyped")
+	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	wantNoAppChanges(t, w)
 }
 

@@ -54,7 +54,7 @@ func TestGitHubAppUninstallRemovesAllTracesFromTheRepository(t *testing.T) {
 
 	// B18: its key, held by nothing now, is orphaned, and its page opened.
 	wantContains(t, "stderr", res.Stderr, "the key "+fp+" is now held by nothing")
-	wantContains(t, "stdout", res.Stdout, "checkmuxer github app key forget --owner octo-user --key "+fp+" --apply")
+	wantContains(t, "stdout", res.Stdout, "checkmuxer github app key forget --owner octo-user --fingerprint "+fp+" --apply")
 
 	if opened := w.Opened(t); !slices.Contains(opened, spec.AppServer+"/settings/apps/"+spec.UserAppSlug+"/key_pairs") {
 		t.Errorf("opened %v", opened)

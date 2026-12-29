@@ -26,6 +26,7 @@ import (
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 const (
@@ -37,19 +38,21 @@ const (
 
 // appFlags are the flags every `github app` command takes.
 type appFlags struct {
-	Hostname string  `help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
-	DataDir  *string `help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
-	Verbose  bool    `help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
+	Hostname values.Host `cmenv:"CHECKMUXER_APP_HOSTNAME" help:"The GitHub server, as gh's --hostname. Defaults to GH_HOST, then the remote of the working directory's repository with --current-repo or --current-org, then gh's default host." placeholder:"HOST"`
+	DataDir  *string     `cmenv:"CHECKMUXER_DATA_DIR" help:"The directory of the App record and key files. Defaults to CHECKMUXER_DATA_DIR, then $XDG_DATA_HOME/checkmuxer, then ~/.local/share/checkmuxer." placeholder:"DIR"`
+	Verbose  bool        `cmenv:"CHECKMUXER_APP_VERBOSE" help:"Also show the commands and calls that only read."                                                                                                                                short:"v"`
 }
 
 // appSession is one run of a `github app` command.
 type appSession struct {
-	env    *Env
-	ctx    context.Context //nolint:containedctx // One per command run.
-	flags  appFlags
-	apply  bool
-	browse bool
-	gh     *ghRunner
+	// downloadDir is --download-dir, when given.
+	downloadDir string
+	env         *Env
+	ctx         context.Context //nolint:containedctx // One per command run.
+	flags       appFlags
+	apply       bool
+	browse      bool
+	gh          *ghRunner
 	// ghClient calls GitHub with gh's token; client makes it.
 	ghClient *gogh.Client
 	// limits keeps the first rate limit any call hits, which cancels ctx
@@ -528,6 +531,79 @@ func (s *appSession) cmd(args string) string {
 	return s.self + " github app " + args
 }
 
+// A suggested command carries, as options, what it relies on that a set
+// variable could change, so it does the same whatever the variables say.
+
+// ownerArg is --owner for a suggested command about owner's app: always for
+// an organization's. For a personal account's, when CHECKMUXER_APP_OWNER is
+// set, it is your own login, the only one create takes.
+func (s *appSession) ownerArg(owner string, isOrg bool) string {
+	switch {
+	case isOrg:
+		return " --owner " + owner
+	case s.lookup("CHECKMUXER_APP_OWNER") != "":
+		return " --owner " + cmp.Or(s.login, owner)
+	}
+
+	return ""
+}
+
+// keyStoreArg is --key-store for a suggested create, when
+// CHECKMUXER_APP_KEY_STORE is set: its store, or keyring where create
+// refuses it, as it does none, and org for a personal account.
+func (s *appSession) keyStoreArg(isOrg bool) string {
+	switch store := s.lookup("CHECKMUXER_APP_KEY_STORE"); {
+	case store == ghapp.StoreNone || store == ghapp.StoreOrg && !isOrg:
+		return " --key-store " + ghapp.StoreKeyring
+	case store == ghapp.StoreOrg || store == ghapp.StoreFile || store == ghapp.StoreKeyring:
+		return " --key-store " + store
+	case store != "":
+		return " --key-store " + ghapp.StoreKeyring
+	}
+
+	return ""
+}
+
+// keySourceArg is --key-source for a suggested install, when
+// CHECKMUXER_APP_KEY_SOURCE is set: source, or when source is empty, the
+// variable's own.
+func (s *appSession) keySourceArg(source string) string {
+	v := s.lookup("CHECKMUXER_APP_KEY_SOURCE")
+
+	switch v {
+	case "":
+		return ""
+	case sourceAuto, sourceRepo, sourceOrg, sourceRecord, sourceNew:
+		return " --key-source " + cmp.Or(source, v)
+	}
+
+	// Not one install takes, so the suggestion mustn't read it.
+	return " --key-source " + sourceAuto
+}
+
+// newAppSourceArg is keySourceArg for installing an app just registered,
+// auto in place of a source that can't have its key: no repository has it
+// yet, only key store org put it in the organization's secret, and new is
+// refused where installing the organization would write over that one.
+func (s *appSession) newAppSourceArg(store string, wholeOrg bool) string {
+	v := s.lookup("CHECKMUXER_APP_KEY_SOURCE")
+	if v == sourceRepo || v == sourceOrg && store != ghapp.StoreOrg || v == sourceNew && store == ghapp.StoreOrg && wholeOrg {
+		return s.keySourceArg(sourceAuto)
+	}
+
+	return s.keySourceArg("")
+}
+
+// appArg is --client-id for a suggested install of the app, when a variable
+// that names an app is set, and could name another.
+func (s *appSession) appArg(clientID string) string {
+	if clientID == "" || s.lookup("CHECKMUXER_APP_CLIENT_ID") == "" && s.lookup("CHECKMUXER_APP_ID") == "" {
+		return ""
+	}
+
+	return " --client-id " + shellWord(clientID)
+}
+
 // doing turns a change's description, which starts with a verb, as in
 // "delete the key", into what is being done, as in "deleting the key".
 func doing(desc string) string {
@@ -620,7 +696,7 @@ func (s *appSession) waitEnter(prompt string) error {
 // gh is logged in to it. repoHint is the working directory's repository's
 // host, when --current-repo or --current-org found it.
 func (s *appSession) resolveHost(repoHint string) error {
-	host := s.flags.Hostname
+	host := string(s.flags.Hostname)
 	if host == "" {
 		host = s.lookup("GH_HOST")
 	}
@@ -670,7 +746,11 @@ func (s *appSession) resolveDataDir() error {
 	sep := string(filepath.Separator)
 
 	fromEnv := s.lookup("CHECKMUXER_DATA_DIR")
-	if xdg := s.lookup("XDG_DATA_HOME"); fromEnv == "" && xdg != "" {
+
+	lookup := func(name string) (string, bool) { return s.lookup(name), true }
+	// With neither, the error below names every way to say where.
+	xdg, set, err := ghapp.XDGDir(lookup, "XDG_DATA_HOME", ".local"+sep+"share")
+	if err == nil && set && fromEnv == "" {
 		fromEnv = xdg + sep + "checkmuxer"
 	}
 
@@ -926,7 +1006,7 @@ func (s *appSession) orgCallError(err error, why string) error {
 // says.
 func (s *appSession) currentRepo() (string, string, error) {
 	if s.flags.Hostname != "" {
-		s.gh.host = s.flags.Hostname
+		s.gh.host = string(s.flags.Hostname)
 	}
 
 	out, err := s.gh.read(s.ctx, gh("repo", "view", "--json", "nameWithOwner,url"))

@@ -50,7 +50,7 @@ func runWithKey(t *testing.T, w *spec.AppWorld, slug string, key spec.App, args 
 func wantNamedKeyFile(t *testing.T, stderr string) {
 	t.Helper()
 
-	named := regexp.MustCompile(`--key-file (\S+)`).FindStringSubmatch(stderr)
+	named := regexp.MustCompile(`--import-key-file (\S+)`).FindStringSubmatch(stderr)
 	if named == nil {
 		t.Fatalf("no key file named:\n%s", stderr)
 	}
@@ -122,7 +122,7 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 				})
 			},
 			exit:   1,
-			stderr: []string{"finish with `", "install --repo " + spec.UserRepo + " --key-file ", "broken change"},
+			stderr: []string{"finish with `", "install --repo " + spec.UserRepo + " --import-key-file ", "broken change"},
 			check: func(t *testing.T, w *spec.AppWorld) {
 				t.Helper()
 				wantHolders(t, w, spec.Fingerprint(t, w.Keys[2]), spec.UserRepo)
@@ -204,7 +204,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 		t.Helper()
 		storeApp(t, w, spec.AppOrg, "none", "")
 		w.SetOrgCreds(t)
-		w.Fake.SetOrgVariable(spec.AppOrg, spec.VarFingerprint, githubfake.OrgItem{Value: "SHA256:old", Visibility: "all"})
+		w.Fake.SetOrgVariable(spec.AppOrg, spec.VarFingerprint, githubfake.OrgItem{Value: "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Visibility: "all"})
 		w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 	}
 
@@ -218,7 +218,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 	}{
 		{
 			name: "a secret written over without --force", setup: stale, exit: 1,
-			stderr: []string{"has the app's secret already, with the key SHA256:old", "give --force"},
+			stderr: []string{"has the app's secret already, with the key SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "give --force"},
 			check:  wantNoAppChanges,
 		},
 		{
@@ -269,7 +269,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 				stale(t, w)
 				failChange(w, http.MethodPut, secretPath, 0)
 			},
-			stderr: []string{"broken change", "SHA256:old"},
+			stderr: []string{"broken change", "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
 			check: func(t *testing.T, w *spec.AppWorld) {
 				t.Helper()
 
@@ -277,7 +277,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 					t.Errorf("the fingerprint variable is still %q", v.Value)
 				}
 
-				wantHolders(t, w, "SHA256:old", spec.AppOrg)
+				wantHolders(t, w, "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", spec.AppOrg)
 			},
 		},
 		{
@@ -318,7 +318,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 			tt.setup(t, w)
 			keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
 
-			res := w.App(t, append(append(install, "--key-file", keyFile), tt.args...)...)
+			res := w.App(t, append(append(install, "--import-key-file", keyFile), tt.args...)...)
 			wantExit(t, res, tt.exit)
 			wantContains(t, "stdout", res.Stdout, tt.stdout...)
 			wantContains(t, "stderr", res.Stderr, tt.stderr...)
@@ -340,7 +340,7 @@ func TestAppInstallOrgWithItsStoredKeyFile(t *testing.T) {
 
 	w, keyFile := orgFileApp(t)
 
-	res := w.App(t, "install", "--org", spec.AppOrg, "--key-file", keyFile, "--apply", "--no-browser")
+	res := w.App(t, "install", "--org", spec.AppOrg, "--import-key-file", keyFile, "--apply", "--no-browser")
 	wantExit(t, res, 0)
 
 	if _, err := os.Stat(keyFile); err != nil {
@@ -374,7 +374,7 @@ func TestAppInstallOrgWithANewKey(t *testing.T) {
 		stderr []string
 	}{
 		{name: "set", exit: 0},
-		{name: "no variables", fail: "/orgs/" + spec.AppOrg + "/actions/variables", exit: 1, stderr: []string{"finish with `", "install --org " + spec.AppOrg + " --key-file "}},
+		{name: "no variables", fail: "/orgs/" + spec.AppOrg + "/actions/variables", exit: 1, stderr: []string{"finish with `", "install --org " + spec.AppOrg + " --import-key-file "}},
 		{name: "no secret", fail: "/orgs/" + spec.AppOrg + "/actions/secrets/", exit: 1, stderr: []string{"broken change"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -439,11 +439,11 @@ func TestAppInstallNamesTheDownloadedKeyToFinishWith(t *testing.T) {
 		args  []string
 		want  []string
 	}{
-		{name: "the key can't be checked", setup: unchecked, want: []string{"finish with `", "--key-file "}},
+		{name: "the key can't be checked", setup: unchecked, want: []string{"finish with `", "--import-key-file "}},
 		{
 			name: "the app is only named by a flag", setup: unrecorded,
-			args: []string{"--app-client-id", spec.UserAppClientID},
-			want: []string{"--key-file ", "--app-client-id " + spec.UserAppClientID},
+			args: []string{"--client-id", spec.UserAppClientID},
+			want: []string{"--import-key-file ", "--client-id " + spec.UserAppClientID},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -560,5 +560,42 @@ func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 
 	if n := polls(); n != 2 {
 		t.Errorf("polled %d times", n-1)
+	}
+}
+
+// An app known by its client id alone gets its id from the new key, so the
+// refusal of the other variable's id comes once the key is made.
+func TestAppInstallRefusesAGeneratedKeysAppThatTheIDVariableDoesNotName(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		target []string
+		slug   string
+		client string
+		key    int
+	}{
+		{[]string{"--repo", spec.UserRepo}, spec.UserAppSlug, spec.UserAppClientID, 2},
+		{[]string{"--org", spec.AppOrg}, spec.OrgAppSlug, spec.OrgAppClientID, 3},
+	} {
+		t.Run(tt.target[0], func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			w.Env = w.Env.With("CHECKMUXER_APP_CLIENT_ID", tt.client, "CHECKMUXER_APP_ID", "999")
+
+			if tt.target[0] == "--org" {
+				w.Fake.AddAppKey(spec.OrgAppID, &w.Keys[3].Key.PublicKey)
+			}
+
+			args := append([]string{"install", "--key-source", "new", "--apply", "--no-browser"}, tt.target...)
+			res := runWithKey(t, w, tt.slug, w.Keys[tt.key], args...)
+
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "CHECKMUXER_APP_ID", "delete the key "+spec.Fingerprint(t, w.Keys[tt.key]))
+			wantLacks(t, "stderr", res.Stderr, "finish with")
+			if got := w.Changes(); len(got) != 0 {
+				t.Errorf("changes: %v", got)
+			}
+		})
 	}
 }

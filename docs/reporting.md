@@ -27,9 +27,12 @@ The environment it reads:
   GitHub Actions sets them.
 - `CHECKMUXER_HEAD_SHA`: the sha the check runs go on, which is the PR head,
   `github.event.pull_request.head.sha || github.sha`. `GITHUB_SHA` is the
-  merge commit on `pull_request`, whose checks the PR doesn't show.
+  merge commit on `pull_request`, whose checks the PR doesn't show. One that
+  isn't 40 lower case hex digits, such as a short sha, is warned of, and
+  reporting is off.
 - `CHECKMUXER_STATE_DIR`: the state directory, `${RUNNER_TEMP}/checkmuxer`
   under Actions and `.cache/checkmuxer` otherwise.
+  [`--state-dir`](cli.md#the-state-directory) wins over it.
 - `CHECKMUXER_SCOPE`: replaces the session id that `begin`, `tee`, `fifo` and
   `end` use to find each other.
 - `CHECKMUXER_DRY_RUN`: when true, logs each API call instead of making it.

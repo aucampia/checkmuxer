@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 const (
@@ -90,7 +92,6 @@ func Load(lookup func(string) (string, bool)) (Config, []string) {
 		RunAttempt:       get("GITHUB_RUN_ATTEMPT"),
 		Job:              get("GITHUB_JOB"),
 		Ref:              get("GITHUB_REF"),
-		HeadSHA:          get("CHECKMUXER_HEAD_SHA"),
 		RunnerTemp:       get("RUNNER_TEMP"),
 		StepSummary:      get("GITHUB_STEP_SUMMARY"),
 		Workspace:        get("GITHUB_WORKSPACE"),
@@ -108,7 +109,15 @@ func Load(lookup func(string) (string, bool)) (Config, []string) {
 		cfg.AppClientID, cfg.AppPrivateKey = "", ""
 	}
 
-	dryRun, ok := parseBool(get("CHECKMUXER_DRY_RUN"))
+	if sha := get("CHECKMUXER_HEAD_SHA"); sha != "" {
+		if err := new(values.SHA1).UnmarshalText([]byte(sha)); err != nil {
+			warnings = append(warnings, fmt.Sprintf("CHECKMUXER_HEAD_SHA %v; reporting is off", err))
+		} else {
+			cfg.HeadSHA = sha
+		}
+	}
+
+	dryRun, ok := ParseBool(get("CHECKMUXER_DRY_RUN"))
 	if !ok {
 		// An unreadable value errs towards making no API calls.
 		warnings = append(warnings, fmt.Sprintf("CHECKMUXER_DRY_RUN %q isn't a boolean; taking it as true", get("CHECKMUXER_DRY_RUN")))
@@ -207,7 +216,9 @@ func validRepository(s string) bool {
 	return ok && owner != "" && name != "" && !strings.Contains(name, "/")
 }
 
-func parseBool(s string) (bool, bool) {
+// ParseBool reads a boolean: 1, true, yes, on or t, and 0, false, no, off
+// or f, in any case. Empty is false.
+func ParseBool(s string) (bool, bool) {
 	switch strings.ToLower(s) {
 	case "", "0", "false", "no", "off":
 		return false, true

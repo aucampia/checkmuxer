@@ -31,7 +31,7 @@ func TestGitHubAppKeyListReadsHoldersFromGitHub(t *testing.T) {
 	wantContains(t, "stdout", res.Stdout, fp2+", held by octo-user/tools", fp0+", held by nothing, orphaned",
 		spec.AppServer+"/settings/apps/"+spec.UserAppSlug+"/key_pairs")
 	wantContains(t, "stderr", res.Stderr, "the key "+fp2+" is held by octo-user/tools but isn't in the App record",
-		"says octo-user/tools holds the key "+fp0, "the key "+fp3+" is orphaned", "key forget --owner octo-user --key "+fp3)
+		"says octo-user/tools holds the key "+fp0, "the key "+fp3+" is orphaned", "key forget --owner octo-user --fingerprint "+fp3)
 	wantNoChanges(t, w)
 
 	apps := w.Record(t)
@@ -56,22 +56,22 @@ func TestGitHubAppKeyForgetDropsAnOrphanedKeyOnly(t *testing.T) {
 		spec.KeyRecord{FP: fp3, Orphaned: true}))
 	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 
-	res := w.App(t, "key", "forget", "--key", fp2, "--apply")
+	res := w.App(t, "key", "forget", "--fingerprint", fp2, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "still held by octo-user/tools")
 
-	res = w.App(t, "key", "forget", "--key", "SHA256:unknown", "--apply")
+	res = w.App(t, "key", "forget", "--fingerprint", "SHA256:unknownAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "has no key SHA256:unknown")
+	wantContains(t, "stderr", res.Stderr, "has no key SHA256:unknownAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 
-	res = w.App(t, "key", "forget", "--key", fp3)
+	res = w.App(t, "key", "forget", "--fingerprint", fp3)
 	wantExit(t, res, 0)
 
 	if apps := w.Record(t); len(apps[0].Keys) != 2 {
 		t.Error("forgot without --apply")
 	}
 
-	res = w.App(t, "key", "forget", "--key", fp3, "--apply")
+	res = w.App(t, "key", "forget", "--fingerprint", fp3, "--apply")
 	wantExit(t, res, 0)
 
 	if apps := w.Record(t); len(apps[0].Keys) != 1 || apps[0].Keys[0].Fingerprint != fp2 {
@@ -90,7 +90,7 @@ func TestGitHubAppKeyRotateGivesTheNewKeyToEveryHolder(t *testing.T) {
 	newKey := w.WriteKey(t, "new.pem", w.Keys[2])
 	fp0, fp2 := spec.Fingerprint(t, w.Keys[0]), spec.Fingerprint(t, w.Keys[2])
 
-	res := w.App(t, "key", "rotate", "--key-file", newKey, "--apply")
+	res := w.App(t, "key", "rotate", "--import-key-file", newKey, "--apply")
 	wantExit(t, res, 0)
 
 	// B17: every holder and the store get the new key.
@@ -140,11 +140,11 @@ func TestGitHubAppKeyRotateRefusesTheSameKeyAndAnotherAppsKey(t *testing.T) {
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
 	w.UserAppFileStore(t)
 
-	res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "same.pem", w.Keys[0]), "--apply")
+	res := w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "same.pem", w.Keys[0]), "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "is the old one")
 
-	res = w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "other.pem", w.Keys[1]), "--apply")
+	res = w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "other.pem", w.Keys[1]), "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "isn't the app checkmuxer-octo's")
 	wantNoChanges(t, w)
@@ -180,7 +180,7 @@ func TestGitHubAppKeyRotateNeverWritesOverWhatTheStoreHolds(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+			res := w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
 			wantExit(t, res, 1)
 			wantContains(t, "stderr", res.Stderr, keyFile+" "+tt.want(t, w), spec.Fingerprint(t, w.Keys[0]), "move it elsewhere")
 			wantNoChanges(t, w)
@@ -200,7 +200,7 @@ func TestGitHubAppCommandsNeedOwnerWithSeveralApps(t *testing.T) {
 		strings.TrimPrefix(spec.AppRecord(spec.AppOrg, "organization", spec.OrgAppID, spec.OrgAppSlug, spec.OrgAppClientID, "none", ""), "apps:\n")
 	w.WriteRecord(t, two)
 
-	for _, args := range [][]string{{"delete"}, {"key", "list"}, {"key", "rotate"}, {"key", "forget", "--key", "SHA256:x"}} {
+	for _, args := range [][]string{{"delete"}, {"key", "list"}, {"key", "rotate"}, {"key", "forget", "--fingerprint", "SHA256:xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}} {
 		res := w.App(t, args...)
 		wantExit(t, res, 1)
 		wantContains(t, "stderr", res.Stderr, "pick one with --owner: octo-user, acme")
@@ -292,7 +292,7 @@ func TestGitHubAppExitStatus(t *testing.T) {
 		{[]string{"setup", "--repo", "not-a-repo"}, 2},
 		{[]string{"setup", "--key-store", "file", "--key-file", "/k.pem"}, 2},
 		{[]string{"create", "--key-store", "file", "--key-file", "/k.pem"}, 2},
-		{[]string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--key-file", "/k.pem"}, 2},
+		{[]string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--import-key-file", "/k.pem"}, 2},
 		{[]string{"uninstall"}, 2},
 		{[]string{"install", "--repo", spec.UserRepo, "--key-source", "repo"}, 1},
 		{[]string{"install", "--repo", spec.UserRepo}, 0},

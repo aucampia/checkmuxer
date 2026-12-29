@@ -13,12 +13,11 @@ import (
 
 // GitHubAppDeleteCmd is `checkmuxer github app delete`.
 type GitHubAppDeleteCmd struct {
-	appFlags `embed:""`
-
-	Owner             string `help:"The app's owner. Can be left out when only one app is recorded."                                                   placeholder:"OWNER"`
-	RemoveCredentials bool   `help:"First take the app's variables and secret away from every repository, or the organization, that still holds them."`
-	NoBrowser         bool   `help:"Print the settings URL, without opening a browser."`
-	Apply             bool   `help:"Do it, rather than only saying what it would do."`
+	appFlags          `embed:""`
+	ownerFlag         `embed:"" kong:"set='ownerHelp=The app\\'s owner. Can be left out when only one app is recorded.',set='ownerPlaceholder=OWNER'"`
+	RemoveCredentials bool `help:"First take the app's variables and secret away from every repository, or the organization, that still holds them."`
+	noBrowserFlag     `embed:"" set:"noBrowserHelp=Print the settings URL, without opening a browser."`
+	applyFlag         `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
 }
 
 // Run implements the command.

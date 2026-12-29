@@ -20,14 +20,11 @@ const suffixBytes = 3
 
 // GitHubAppCreateCmd is `checkmuxer github app create`.
 type GitHubAppCreateCmd struct {
-	appFlags `embed:""`
-
-	Owner     string `help:"Register the app for the organization ORG rather than for you."                                       placeholder:"ORG"`
-	Name      string `help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
-	KeyStore  string `default:""                                                                                                  enum:",org,file,keyring" help:"Where the key goes: org, the organization's secret; file; or keyring, the system keyring. Defaults to org for an organization on a paid plan, and keyring otherwise." placeholder:"org|file|keyring"`
-	KeyFile   string `help:"Store the key in a file at PATH, rather than the default path."                                       placeholder:"PATH"       type:"path"`
-	NoBrowser bool   `help:"Print the URL to open, without opening a browser."`
-	Apply     bool   `help:"Register the app and store its key, rather than only saying what it would do."`
+	appFlags      `embed:""`
+	ownerFlag     `embed:"" kong:"set='ownerHelp=Register the app for the organization ORG rather than for you.',set='ownerPlaceholder=ORG'"`
+	newAppFlags   `embed:"" kong:"set='keyStores=,org,file,keyring',set='keyStorePlaceholder=org|file|keyring',set='keyStoreHelp=Where the key goes: org, the organization\\'s secret; file; or keyring, the system keyring. Defaults to org for an organization on a paid plan, and keyring otherwise.'"`
+	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the URL to open, without opening a browser."`
+	applyFlag     `embed:"" set:"applyHelp=Register the app and store its key, rather than only saying what it would do."`
 }
 
 // Validate implements kong's validation hook.
@@ -116,7 +113,7 @@ func (s *appSession) installHint(app *ghapp.App) {
 	s.sayf("\nInstall it next, with one of:\n")
 
 	for _, t := range targets {
-		s.sayf("  %s", s.notice(s.cmd("install "+t)))
+		s.sayf("  %s", s.notice(s.cmd("install "+t+s.appArg(app.ClientID)+s.newAppSourceArg(app.KeyStore, strings.HasPrefix(t, "--org") || t == "--current-org"))))
 	}
 
 	s.sayf("")
@@ -176,9 +173,7 @@ func (s *appSession) finishCmd(app *ghapp.App, keyFile, repo string) string {
 		args = "setup --repo " + repo
 	}
 
-	if app.OwnerType == ghapp.OwnerOrganization {
-		args += " --owner " + app.Owner
-	}
+	args += s.ownerArg(app.Owner, app.OwnerType == ghapp.OwnerOrganization)
 
 	if keyFile != "" {
 		args += " --key-file " + shellWord(keyFile)
@@ -205,7 +200,7 @@ func (s *appSession) recordWritable(rec *appRecord) error {
 func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registration, error) {
 	reg := &registration{owner: o.owner, store: o.store, keyFile: o.keyFile, repo: o.repo}
 
-	if reg.owner == "" {
+	if reg.owner == "" || equalOwner(reg.owner, s.login) {
 		reg.owner = s.login
 	} else {
 		acct, err := s.account(reg.owner)
@@ -214,7 +209,7 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 		}
 
 		if acct.Type != ghTypeOrganization {
-			return nil, fmt.Errorf("--owner %s is a personal account, not an organization; leave --owner out to register the app for %s", reg.owner, s.login)
+			return nil, fmt.Errorf("%[1]s %[2]s is a personal account, not an organization; leave %[1]s out to register the app for %[3]s", s.env.option("owner"), reg.owner, s.login)
 		}
 
 		reg.isOrg = true
@@ -265,21 +260,21 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 	switch reg.store {
 	case ghapp.StoreNone:
 		if repo == "" {
-			return errors.New("--key-store none needs a repository to put the key in; give --repo or --current-repo, or another key store")
+			return fmt.Errorf("%s none needs a repository to put the key in; give --repo or --current-repo, or another key store", s.env.option("key-store"))
 		}
 
 		// Finishing deletes the key file, which would leave the key in
 		// memory alone, and lost when the install fails.
 		if reg.unfinished != nil {
-			return fmt.Errorf("the app %s is unfinished, with its key in %s, which --key-store none would delete; leave --key-store out to put it in key store %s",
-				reg.unfinished.Slug, reg.unfinished.KeyFile, reg.unfinished.Unfinished)
+			return fmt.Errorf("the app %[1]s is unfinished, with its key in %[2]s, which %[4]s none would delete; leave %[4]s out to put it in key store %[3]s",
+				reg.unfinished.Slug, reg.unfinished.KeyFile, reg.unfinished.Unfinished, s.env.option("key-store"))
 		}
 	case ghapp.StoreOrg:
 		if !reg.isOrg {
-			return fmt.Errorf("--key-store org is for an organization's app, and %s is a personal account", reg.owner)
+			return fmt.Errorf("%s org is for an organization's app, and %s is a personal account", s.env.option("key-store"), reg.owner)
 		}
 
-		if err := s.requireAdminOrg("--key-store org"); err != nil {
+		if err := s.requireAdminOrg(s.env.option("key-store") + " org"); err != nil {
 			return err
 		}
 
@@ -334,14 +329,14 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 	read := s.variables(owner)
 	switch read.state {
 	case unknown, absent:
-		return nil, false, s.orgCallError(read.why, "--key-store org")
+		return nil, false, s.orgCallError(read.why, s.env.option("key-store")+" org")
 	case present:
 	}
 
 	sec := s.orgSecret(owner)
 	switch sec.state {
 	case unknown:
-		return nil, false, s.orgCallError(sec.why, "--key-store org")
+		return nil, false, s.orgCallError(sec.why, s.env.option("key-store")+" org")
 	case present, absent:
 	}
 
@@ -355,9 +350,15 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 			which = "the app " + slug + "'s credentials"
 		}
 
-		return nil, false, fmt.Errorf("%s holds %s already, which --key-store org would write over: "+
-			"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
-			owner, which, s.cmd("install --org "+owner))
+		// With no client id there to carry, a variable would pick the app.
+		unset := ""
+		if own[varClientID] == "" && (s.lookup("CHECKMUXER_APP_CLIENT_ID") != "" || s.lookup("CHECKMUXER_APP_ID") != "") {
+			unset = ", with CHECKMUXER_APP_CLIENT_ID and CHECKMUXER_APP_ID unset"
+		}
+
+		return nil, false, fmt.Errorf("%s holds %s already, which %s org would write over: "+
+			"to use that app, run `%s`%s; otherwise take them away first, or pick another key store with --key-store",
+			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner+s.appArg(own[varClientID])+s.newAppSourceArg(ghapp.StoreOrg, true)), unset)
 	}
 
 	return vars, has && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil

@@ -249,7 +249,7 @@ func TestRepositorySecretKeptWithoutForce(t *testing.T) {
 
 	keyFile := integration.WriteKey(t, integration.Key(t))
 
-	res := w.App(t, "install", "--repo", it.UserRepo, "--key-file", keyFile, "--apply")
+	res := w.App(t, "install", "--repo", it.UserRepo, "--import-key-file", keyFile, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, held.Fingerprint, "--force")
 

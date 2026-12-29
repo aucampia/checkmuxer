@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
+	"github.com/aucampia/checkmuxer/internal/values"
 )
 
 // appSource is what one place says about the app.
@@ -45,10 +46,10 @@ func infoSource(from string, info ghapp.AppInfo) appSource {
 
 func (a appSource) empty() bool { return a.id == 0 && a.slug == "" && a.clientID == "" }
 
-// appFlagsGiven are --app-client-id and --app-id.
+// appFlagsGiven are --client-id and --id.
 type appIDFlags struct {
-	AppClientID string `help:"The app's client id, for an app this computer has no record of; the slug and id are looked up as the app, with the key from --key-file or --key-source new." name:"app-client-id" placeholder:"ID" xor:"appid"`
-	AppID       int64  `help:"The app's numeric id, as --app-client-id."                                                                                                                   name:"app-id"        placeholder:"ID" xor:"appid"`
+	AppClientID string    `cmenv:"CHECKMUXER_APP_CLIENT_ID" help:"The app's client id, for an app this computer has no record of; the slug and id are looked up as the app, with the key from --import-key-file or --key-source new." name:"client-id" placeholder:"ID" exclusive:"appid"`
+	AppID       values.ID `cmenv:"CHECKMUXER_APP_ID" yields:"CHECKMUXER_APP_CLIENT_ID" help:"The app's numeric id, as --client-id."                                                                                                                   name:"id"        placeholder:"ID" exclusive:"appid"`
 }
 
 func (f appIDFlags) given() bool { return f.AppClientID != "" || f.AppID != 0 }
@@ -58,7 +59,7 @@ func (f appIDFlags) issuer() string {
 		return f.AppClientID
 	}
 
-	return strconv.FormatInt(f.AppID, 10)
+	return strconv.FormatInt(int64(f.AppID), 10)
 }
 
 // findOpts say whose app to find, as B13 says.
@@ -68,7 +69,7 @@ type findOpts struct {
 	// repo, OWNER/NAME, when the command is for one repository.
 	repo  string
 	flags appIDFlags
-	// key, when one is at hand from --key-file or new, looks the rest up.
+	// key, when one is at hand from --import-key-file or new, looks the rest up.
 	key *ghapp.Key
 	// partial returns an app that lacks its slug or id rather than
 	// stopping, for --key-source new to look them up.
@@ -83,7 +84,7 @@ type foundApp struct {
 	missing  []string
 }
 
-// findApp finds the owner's app from, in order, --app-client-id or --app-id,
+// findApp finds the owner's app from, in order, --client-id or --id,
 // the App record, the organization's and the repository's variables, and the
 // organization's installations, and adds it to rec when it came from
 // elsewhere.
@@ -91,9 +92,9 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	var sources []appSource
 
 	if o.flags.given() {
-		src := appSource{from: "--app-client-id", clientID: o.flags.AppClientID, id: o.flags.AppID}
+		src := appSource{from: s.env.option("client-id"), clientID: o.flags.AppClientID, id: int64(o.flags.AppID)}
 		if o.flags.AppID != 0 {
-			src.from = "--app-id"
+			src.from = s.env.option("id")
 		}
 
 		if o.key != nil {
@@ -204,7 +205,7 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	}
 
 	if len(found.missing) > 0 && !o.partial {
-		return nil, fmt.Errorf("found the app from %s, but not its %s, which can only be looked up as the app: give --key-file or --key-source new",
+		return nil, fmt.Errorf("found the app from %s, but not its %s, which can only be looked up as the app: give --import-key-file or --key-source new",
 			sources[0].from, strings.Join(found.missing, " or "))
 	}
 
@@ -329,14 +330,9 @@ func mergeSources(sources []appSource) (appSource, error) {
 }
 
 func (s *appSession) noAppError(owner string, isOrg bool) error {
-	args := "create"
-	if isOrg {
-		args += " --owner " + owner
-	}
+	create := s.cmd("create" + s.ownerArg(owner, isOrg) + s.keyStoreArg(isOrg))
 
-	create := s.cmd(args)
-
-	return &noAppError{fmt.Sprintf("found no app of %s on %s: create one with `%s`, or name one made elsewhere with --app-client-id or --app-id", owner, s.host, create)}
+	return &noAppError{fmt.Sprintf("found no app of %s on %s: create one with `%s`, or name one made elsewhere with --client-id or --id", owner, s.host, create)}
 }
 
 // noAppError is no app found for an owner.
@@ -352,14 +348,14 @@ func (s *appSession) pickApp(rec *appRecord, owner string) (*ghapp.App, error) {
 			return app, nil
 		}
 
-		return nil, fmt.Errorf("the App record has no app of %s on %s", owner, s.host)
+		return nil, fmt.Errorf("the App record has no app of %s on %s", owner+s.env.from("owner"), s.host)
 	}
 
 	apps := rec.Record.OnServer(s.server)
 
 	switch len(apps) {
 	case 0:
-		return nil, fmt.Errorf("the App record has no app on %s; create one with `%s`", s.host, s.cmd("create"))
+		return nil, fmt.Errorf("the App record has no app on %s; create one with `%s`", s.host, s.cmd("create"+s.keyStoreArg(false)))
 	case 1:
 		return apps[0], nil
 	}

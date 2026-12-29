@@ -216,7 +216,7 @@ func TestGitHubAppInstallCompletesTheAppFromTheOldClientIDVariableWithTheKey(t *
 
 	// The old setup's variable names the app by client id alone; the key
 	// signs GET /app, which gives the rest.
-	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "key.pem", w.Keys[0]), "--apply")
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", w.WriteKey(t, "key.pem", w.Keys[0]), "--apply")
 	wantExit(t, res, 0)
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
@@ -228,7 +228,7 @@ func TestGitHubAppInstallCompletesTheAppFromTheOldClientIDVariableWithTheKey(t *
 	other := spec.NewAppWorld(t, spec.WorldOptions{})
 	other.Fake.SetRepoVariable(spec.UserRepo, spec.VarClientID, spec.UserAppClientID)
 
-	res = other.App(t, "install", "--repo", spec.UserRepo, "--key-file", other.WriteKey(t, "other.pem", other.Keys[1]), "--apply")
+	res = other.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", other.WriteKey(t, "other.pem", other.Keys[1]), "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "isn't the app "+spec.UserAppClientID+"'s")
 	wantNoChanges(t, other)
@@ -261,7 +261,7 @@ func TestGitHubAppInstallForAWholeOrganizationRefusesASecretItCantWiden(t *testi
 
 	res := w.App(t, "install", "--org", spec.AppOrg, "--key-source", "org", "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "acme's secret is visible to private repositories", "--key-file or --key-source new")
+	wantContains(t, "stderr", res.Stderr, "acme's secret is visible to private repositories", "--import-key-file or --key-source new")
 	wantNoChanges(t, w)
 }
 
@@ -378,7 +378,7 @@ func TestGitHubAppKeyRotateKeepsTheNewKeyWhenNoHolderTakesIt(t *testing.T) {
 
 	newKey := w.WriteKey(t, "new.pem", w.Keys[2])
 
-	res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", newKey, "--apply")
+	res := w.App(t, "key", "rotate", "--fingerprint", spec.Fingerprint(t, w.Keys[0]), "--import-key-file", newKey, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "octo-user/tools keeps the old key", "no holder took the new key", "kept in "+newKey)
 
@@ -411,7 +411,7 @@ func TestGitHubAppKeyRotateCountsAHolderWhoseSecretTookTheNewKey(t *testing.T) {
 
 		newKey := w.WriteKey(t, "new.pem", w.Keys[2])
 
-		res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", newKey, "--apply")
+		res := w.App(t, "key", "rotate", "--fingerprint", spec.Fingerprint(t, w.Keys[0]), "--import-key-file", newKey, "--apply")
 		wantExit(t, res, tt.code)
 		wantContains(t, "stderr", res.Stderr, "octo-user/tools's secret holds the new key "+fp2, "set it to "+fp2)
 
@@ -506,7 +506,7 @@ func TestGitHubAppInstallRefusesAnAppOfAnotherOwnerNamedByFlag(t *testing.T) {
 	// The flag names acme's app for octo-user's repository, and the browser
 	// downloads a new key of acme's app.
 	proc := spec.StartCheckmuxer(t, opts, "github", "app", "install", "--repo", spec.UserRepo,
-		"--app-client-id", spec.OrgAppClientID, "--key-source", "new", "--apply")
+		"--client-id", spec.OrgAppClientID, "--key-source", "new", "--apply")
 	proc.WaitForStdout(t, regexpQuote("Waiting for the key's download"))
 
 	download := filepath.Join(w.Downloads(), spec.OrgAppSlug+".2026-12-19.private-key.pem")
@@ -737,7 +737,7 @@ func TestGitHubAppSetupWritesTheKeyWhenRecordingTheAppFails(t *testing.T) {
 		t.Errorf("the key isn't in %s", keyFile)
 	}
 
-	wantContains(t, "stderr", res.Stderr, "--key-file "+keyFile)
+	wantContains(t, "stderr", res.Stderr, "--import-key-file "+keyFile)
 }
 
 func TestGitHubAppDryRunsShowPlaceholdersForValuesNotKnownYet(t *testing.T) {
@@ -794,7 +794,7 @@ func TestGitHubAppInstallKeepsTheStoredKeyWhenTheKeyFileNamesItAnotherWay(t *tes
 	// The key store's own file, by another path to it.
 	alias := filepath.Dir(keyFile) + "/./" + filepath.Base(keyFile)
 
-	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", alias, "--apply")
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", alias, "--apply")
 	wantExit(t, res, 0)
 	wantLacks(t, "stdout", res.Stdout, "deleting the key file")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
@@ -821,7 +821,7 @@ func TestGitHubAppKeyRotateKeepsTheStoredKeyWhenTheNewKeyFileIsALinkToIt(t *test
 		t.Fatal(err)
 	}
 
-	res := w.App(t, "key", "rotate", "--key-file", link, "--apply")
+	res := w.App(t, "key", "rotate", "--import-key-file", link, "--apply")
 	wantExit(t, res, 0)
 	wantLacks(t, "stdout", res.Stdout, "deleting the key file")
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
@@ -993,7 +993,7 @@ func TestGitHubAppKeyRotateDoesntCountAStepDoneAfterARateLimit(t *testing.T) {
 	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, PathPrefix: "/repos/octo-user/", Times: 1,
 		Status: http.StatusForbidden, Body: "API rate limit exceeded for user ID 1.", ResetIn: time.Hour})
 
-	res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
+	res := w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply")
 	wantExit(t, res, 1)
 
 	// B1: no holder took the new key, so giving it to them is only partly
@@ -1080,7 +1080,7 @@ func TestGitHubAppCreateSaysTheAppIsRegisteredWhenGitHubsAnswerIsUnusable(t *tes
 	}
 }
 
-// A --key that names no key of the app isn't taken for a rotation to finish.
+// A --fingerprint that names no key of the app isn't taken for a rotation to finish.
 func TestGitHubAppKeyRotateRefusesAMistypedOldKeyWithForgetKey(t *testing.T) {
 	t.Parallel()
 
@@ -1090,8 +1090,8 @@ func TestGitHubAppKeyRotateRefusesAMistypedOldKeyWithForgetKey(t *testing.T) {
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 	newKey := w.WriteKey(t, "new.pem", w.Keys[1])
 
-	res := w.App(t, "key", "rotate", "--key", "SHA256:mistyped", "--forget-key", "--key-file", newKey, "--apply")
+	res := w.App(t, "key", "rotate", "--fingerprint", "SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "--forget-key", "--import-key-file", newKey, "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistyped")
+	wantContains(t, "stderr", res.Stderr, "nothing holds the key SHA256:mistypedAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	wantNoChanges(t, w)
 }

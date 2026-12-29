@@ -26,16 +26,12 @@ type GitHubAppCmd struct {
 
 // GitHubAppSetupCmd is `checkmuxer github app setup`.
 type GitHubAppSetupCmd struct {
-	appFlags `embed:""`
-
-	Owner       string `help:"Register the app for the organization ORG rather than for you."                                       placeholder:"ORG"`
-	Name        string `help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
-	KeyStore    string `default:""                                                                                                  enum:",none,org,file,keyring" help:"Where the key goes: none, the repository's secret alone; org; file; or keyring, as for create. Defaults as for create, except none for a personal account's repository." placeholder:"none|org|file|keyring"`
-	KeyFile     string `help:"Store the key in a file at PATH, rather than the default path."                                       placeholder:"PATH"            type:"path"`
-	Repo        string `help:"The repository to install the app on, OWNER/NAME."                                                    placeholder:"OWNER/NAME"      xor:"target"`
-	CurrentRepo bool   `help:"Install the app on the working directory's repository."                                               xor:"target"`
-	NoBrowser   bool   `help:"Print the URLs to open, without opening a browser."`
-	Apply       bool   `help:"Do it; without it, setup registers no app."`
+	appFlags      `embed:""`
+	ownerFlag     `embed:"" kong:"set='ownerHelp=Register the app for the organization ORG rather than for you.',set='ownerPlaceholder=ORG'"`
+	newAppFlags   `embed:"" kong:"set='keyStores=,none,org,file,keyring',set='keyStorePlaceholder=none|org|file|keyring',set='keyStoreHelp=Where the key goes: none, the repository\\'s secret alone; org; file; or keyring, as for create. Defaults as for create, except none for a personal account\\'s repository.'"`
+	repoFlags     `embed:"" kong:"set='repoHelp=The repository to install the app on, OWNER/NAME.',set='currentRepoHelp=Install the app on the working directory\\'s repository.'"`
+	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the URLs to open, without opening a browser."`
+	applyFlag     `embed:"" set:"applyHelp=Do it; without it, setup registers no app."`
 }
 
 // Validate implements kong's validation hook.
@@ -44,17 +40,13 @@ func (c *GitHubAppSetupCmd) Validate() error {
 		return err
 	}
 
-	if c.Repo != "" && !repoPattern.MatchString(c.Repo) {
-		return fmt.Errorf("--repo %q isn't OWNER/NAME", c.Repo)
-	}
-
 	return nil
 }
 
 // Run implements the command.
 func (c *GitHubAppSetupCmd) Run(env *Env) error {
 	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) error {
-		repo := c.Repo
+		repo := string(c.Repo)
 
 		if c.CurrentRepo {
 			r, host, err := s.currentRepo()
@@ -202,7 +194,7 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 	}
 
 	if !equalOwner(r.ownerName(), reg.owner) {
-		return fmt.Errorf("%s belongs to %s, not %s, the app's owner; a private app can only be installed on its owner's account", repo, r.ownerName(), reg.owner)
+		return fmt.Errorf("%s belongs to %s, not %s, the app's owner; a private app can only be installed on its owner's account", repo, r.ownerName(), reg.owner+s.env.from("owner"))
 	}
 
 	free := reg.store == ghapp.StoreOrg && r.Visibility != visibilityPublic && s.orgFree(reg.owner)
@@ -237,15 +229,17 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 // key to check the installation with, so it is told when that is done.
 func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string, recorded, installed bool) error {
 	target := "--repo " + repo
-	if !recorded {
-		target += " --app-client-id " + shellWord(app.ClientID)
+	if recorded {
+		target += s.appArg(app.ClientID)
+	} else {
+		target += " --client-id " + shellWord(app.ClientID)
 	}
 
 	if reg.store == ghapp.StoreOrg && installed {
 		target += " --installed"
 	}
 
-	finish := s.cmd("install " + target + " --apply")
+	finish := s.cmd("install " + target + s.keySourceArg(sourceAuto) + " --apply")
 
 	if reg.store == ghapp.StoreNone {
 		path, ferr := s.writeFallbackKey(app.Owner, key)
@@ -254,7 +248,7 @@ func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp
 				s.appSettingsURL(app, "key_pairs"), ferr))
 		}
 
-		finish = s.cmd("install " + target + " --key-file " + shellWord(path) + " --apply")
+		finish = s.cmd("install " + target + " --import-key-file " + shellWord(path) + " --apply")
 	}
 
 	fmt.Fprintf(s.env.Stderr, "Finish the install with:\n\n  %s\n\n", finish)

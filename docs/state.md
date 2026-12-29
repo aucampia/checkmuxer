@@ -28,7 +28,8 @@ state directory. The design rests on four rules:
 
 ## Where state lives
 
-The state directory is `CHECKMUXER_STATE_DIR`. Under GitHub Actions it defaults
+The state directory is [`--state-dir`](cli.md#the-state-directory), or else
+`CHECKMUXER_STATE_DIR`. Under GitHub Actions it defaults
 to `${RUNNER_TEMP}/checkmuxer`, which the runner empties at the start and end of
 each job
 ([variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)),

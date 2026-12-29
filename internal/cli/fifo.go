@@ -26,6 +26,8 @@ const (
 
 // FifoCmd is `checkmuxer fifo`.
 type FifoCmd struct {
+	stateFlags
+
 	Name   string `arg:"" help:"The check run's name."`
 	Stream string `arg:"" enum:"stdout,stderr"         help:"stdout or stderr."`
 }
@@ -46,6 +48,8 @@ const collectorReady = "ready\n"
 
 // Run implements the command.
 func (c *FifoCmd) Run(env *Env) error {
+	env.useStateDir(c.StateDir)
+
 	fallback := "/dev/" + c.Stream
 
 	cfg, log := loadConfig(env)
@@ -354,6 +358,11 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 	}
 
 	var b strings.Builder
+
+	// The script's own calls, such as tee, and the end on exit read it.
+	if env.passStateDir {
+		fmt.Fprintf(&b, "export CHECKMUXER_STATE_DIR=%s\n", shellQuote(env.stateDir))
+	}
 
 	if s != nil && collectorRunning(s) {
 		fmt.Fprintf(&b, "exec 3>&1 4>&2 >%s 2>%s\n",

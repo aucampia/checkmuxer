@@ -14,9 +14,9 @@ type GitHubAppUninstallCmd struct {
 	appFlags    `embed:""`
 	targetFlags `embed:""`
 
-	ForgetKey bool `help:"Drop a key the uninstall leaves orphaned from the App record at once, rather than tracking it."`
-	NoBrowser bool `help:"Print the installation's and private keys' settings URLs, when needed, without opening a browser."`
-	Apply     bool `help:"Do it, rather than only saying what it would do."`
+	forgetKeyFlag `embed:"" set:"forgetKeyHelp=Drop a key the uninstall leaves orphaned from the App record at once, rather than tracking it."`
+	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the installation's and private keys' settings URLs, when needed, without opening a browser."`
+	applyFlag     `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
 }
 
 // Validate implements kong's validation hook.
@@ -468,7 +468,7 @@ func (s *appSession) orphan(app *ghapp.App, fingerprint string, forget bool) {
 	})
 
 	s.sayf("Required user action: once it is deleted there, drop it from the App record with:\n\n  %s\n",
-		s.notice(s.cmd("key forget --owner "+app.Owner+" --key "+fingerprint+" --apply")))
+		s.notice(s.cmd("key forget --owner "+app.Owner+" --fingerprint "+fingerprint+" --apply")))
 }
 
 func (s *appSession) uninstallOrg(org string, forget bool) error {
@@ -476,7 +476,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 		return err
 	}
 
-	if err := s.requireAdminOrg("--org"); err != nil {
+	if err := s.requireAdminOrg(s.env.option("org")); err != nil {
 		return err
 	}
 

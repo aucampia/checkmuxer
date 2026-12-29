@@ -52,6 +52,8 @@ type Options struct {
 	// StdoutUntailed keeps stdout out of the tail, for a document such as
 	// SARIF that is read whole instead.
 	StdoutUntailed bool
+	// Env is the command's environment; nil is this process's own.
+	Env []string
 }
 
 // Run runs argv and waits for it. SIGTERM and SIGHUP sent to checkmuxer are
@@ -66,6 +68,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdin = opts.Stdin
+	cmd.Env = opts.Env
 
 	var p *pipes
 

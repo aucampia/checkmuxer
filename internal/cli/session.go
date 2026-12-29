@@ -23,19 +23,25 @@ const createdWait = 10 * time.Second
 
 // BeginCmd is `checkmuxer begin`.
 type BeginCmd struct {
+	stateFlags
+
 	FIFO   bool   `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
 	Eval   bool   `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
-	JobLog string `default:"auto"                                                                                                  enum:"auto,live,at-end"      help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end. auto is at-end under mise, which waits on a command's output, and live elsewhere." name:"job-log"`
+	JobLog string `cmenv:"CHECKMUXER_JOB_LOG" envenum:"auto,at-end" lenient:"" default:"auto"                                                                                                  enum:"auto,live,at-end"      help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end. auto, the default, is at-end under mise, which waits on a command's output, and live elsewhere." name:"job-log"`
 	Name   string `arg:""                                                                                                          help:"The check run's name."`
 }
 
 // TeeCmd is `checkmuxer tee`.
 type TeeCmd struct {
+	stateFlags
+
 	Name string `arg:"" help:"The check run's name."`
 }
 
 // EndCmd is `checkmuxer end`.
 type EndCmd struct {
+	stateFlags
+
 	Name     string `arg:"" help:"The check run's name."`
 	ExitCode string `arg:"" help:"The exit code of the commands since begin." name:"exit-code"`
 }
@@ -118,6 +124,8 @@ func (sc *sessionContext) read() []state.Record {
 
 // Run implements the command.
 func (c *BeginCmd) Run(env *Env) error {
+	env.useStateDir(c.StateDir)
+
 	if c.Eval && !c.FIFO {
 		return errors.New("begin: --eval needs --fifo")
 	}
@@ -212,6 +220,8 @@ func scopeStale(scope string) bool {
 
 // Run implements the command.
 func (c *TeeCmd) Run(env *Env) error {
+	env.useStateDir(c.StateDir)
+
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
 		c.copyThrough(env, log)
@@ -254,6 +264,8 @@ func (c *TeeCmd) copyThrough(env *Env, log logger) {
 
 // Run implements the command.
 func (c *EndCmd) Run(env *Env) error {
+	env.useStateDir(c.StateDir)
+
 	exitCode, parsed := parseExitCode(c.ExitCode)
 
 	sc, ok := newSessionContext(env, c.Name)

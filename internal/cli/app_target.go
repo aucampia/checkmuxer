@@ -3,17 +3,13 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"regexp"
 )
-
-var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // targetFlags are the flags that name a repository or an organization.
 type targetFlags struct {
-	Repo        string `help:"The repository, OWNER/NAME."                                                placeholder:"OWNER/NAME" xor:"target"`
-	CurrentRepo bool   `help:"The working directory's repository, as gh repo view finds it."              xor:"target"`
-	Org         string `help:"The organization ORG as a whole."                                           placeholder:"ORG"        xor:"target"`
-	CurrentOrg  bool   `help:"The organization that owns the working directory's repository, as a whole." xor:"target"`
+	repoFlags  `embed:"" kong:"set='repoHelp=The repository, OWNER/NAME.',set='currentRepoHelp=The working directory\\'s repository, as gh repo view finds it.'"`
+	Org        string `cmenv:"CHECKMUXER_APP_ORG" help:"The organization ORG as a whole." placeholder:"ORG" exclusive:"target"`
+	CurrentOrg bool   `help:"The organization that owns the working directory's repository, as a whole." exclusive:"target"`
 }
 
 func (t targetFlags) validate() error {
@@ -26,10 +22,6 @@ func (t targetFlags) validate() error {
 
 	if n == 0 {
 		return errors.New("give one of --repo, --current-repo, --org or --current-org")
-	}
-
-	if t.Repo != "" && !repoPattern.MatchString(t.Repo) {
-		return fmt.Errorf("--repo %q isn't OWNER/NAME", t.Repo)
 	}
 
 	return nil
@@ -49,7 +41,7 @@ func (s *appSession) resolveTarget(t targetFlags) (target, error) {
 			return target{}, err
 		}
 
-		return target{repo: t.Repo, org: t.Org}, nil
+		return target{repo: string(t.Repo), org: t.Org}, nil
 	}
 
 	repo, host, err := s.currentRepo()
@@ -88,7 +80,7 @@ func (s *appSession) requireOrg(org string) (int64, error) {
 	}
 
 	if acct.Type != ghTypeOrganization {
-		return 0, fmt.Errorf("--org %s is a personal account, which has no account-wide secrets or installation; use --repo", org)
+		return 0, fmt.Errorf("%s %s is a personal account, which has no account-wide secrets or installation; use --repo", s.env.option("org"), org)
 	}
 
 	return acct.ID, nil

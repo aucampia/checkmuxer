@@ -14,17 +14,100 @@ and subcommands, and exit 0. Every command takes `-h` or `--help`, and
   `NO_COLOR` is unset or empty and either `FORCE_COLOR` is neither empty nor
   `0`, `GITHUB_ACTIONS` is `true`, or the stream is a terminal. `always` and
   `never` win over the environment. [`output.md`](output.md) says what is
-  coloured.
+  coloured. Without it, `CHECKMUXER_COLOR` takes the same values.
 
 [`integration.md`](integration.md) has how a tool's steps reach
 checkmuxer, and [`tools/`](tools/README.md) how to use it with each tool.
 When it reports to GitHub, the environment it reads, and how it is wired into
 a workflow, is in [`reporting.md`](reporting.md).
 
+## Variables
+
+An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
+
+- **Order**: the option, then the variable, then other tools' or XDG's
+  variables, then the default. An option wins even when it sets the default.
+- **Empty**: a variable that is empty or blank counts as unset. Space around
+  its value is dropped.
+- **Bad values**: a bad value is named with its variable, and is a usage
+  error, exit 2. A bad `CHECKMUXER_COLOR` is warned of and left out, so it
+  never fails a job.
+- **Conflicts**: of options that can't be given together, such as `--repo`
+  and `--org`, an option silences the variables of the others. Two such
+  variables without any of the options are a usage error. A false boolean
+  counts as not given.
+
+A relative path in `XDG_DATA_HOME` or `XDG_DOWNLOAD_DIR` is ignored, as the
+[XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
+says, since it would mean another directory in each working directory, and could
+put a key file in a checkout. A relative path in an option or a `CHECKMUXER_*`
+variable is taken from the working directory.
+
+## Values
+
+A value of the wrong form is a usage error, exit 2, before anything is done:
+
+- **boolean**: true is `1`, `true`, `yes`, `on` or `t`, and false `0`,
+  `false`, `no`, `off` or `f`, in any case. As an option, the value comes after
+  `=`, as in `--no-browser=off`, and the option alone means true.
+- **path**: a file or directory, a relative one taken from the working
+  directory. A leading `~/` isn't expanded, which is the shell's job, so
+  `--report=~/x`, which bash passes as it is, needs `--report ~/x`.
+- **repository**: `OWNER/NAME`, each of letters, digits, `_`, `.` and `-`.
+- **host**: a server's name, with a port if it has one, as in `github.com`. No
+  `https://` and no path.
+- **address**: `HOST:PORT`, as in `127.0.0.1:0` or `[::1]:8080`. The port is a
+  number from 0 to 65535, with 0 for a free one, and an empty host listens on
+  every interface.
+- **sha1**: a SHA-1 hash, 40 lower case hex digits, as a commit's full name is.
+  A short commit isn't one.
+- **sha256**: a SHA-256 hash as `SHA256:` and its base64, with its padding, the
+  way GitHub shows a key's fingerprint.
+- **positive int64**: a whole number from 1 to 9223372036854775807, in decimal
+  digits.
+
+## Options without a variable
+
+Every option has a variable, which its section and `--help` name, except these,
+each for its reason. So do positional arguments, `-h` and `--help`.
+
+- `run --name`: a `run` nested in the command would inherit it. It defaults to
+  `MISE_TASK_NAME`, `npm_lifecycle_event` or the command's name.
+- `run --findings-format`, `run --findings-file`, `run --code-scanning`: they
+  describe one command's output.
+- `begin --fifo`, `begin --eval`: they change what `begin` prints, which the
+  script around it must expect.
+- `--apply`, `--force`, `--forget-key`, `--remove-credentials`, `--installed`:
+  consent to a change, or a claim about GitHub, given each time.
+- `--current-repo`, `--current-org`: they say to look at the working directory.
+- `--fingerprint`: the key of one run. `key rotate` takes the stored key, or
+  the organization's for key store `org`, and `key forget` requires it.
+- `--import-key-file`: a file that is deleted once used.
+- `create --key-file`, `setup --key-file`: a path for one new app, by default
+  `keys/HOST/OWNER.private-key.pem` in the data directory.
+- `--fail`, `-e`, `--env`, `-C`, `--dir`, `--report-dir-name`,
+  `serve --env-file`: they describe one run of the fake.
+
+## The state directory
+
+`run`, `begin`, `tee`, `fifo`, `end` and `finalize` take `--state-dir DIR`, a
+[path](#values): the directory that keeps the job's state, described in
+[`state.md`](state.md#where-state-lives). An empty one is
+refused. Without it, it is
+`CHECKMUXER_STATE_DIR`, then `$RUNNER_TEMP/checkmuxer` under GitHub Actions,
+then `.cache/checkmuxer`.
+
+Given as the option, it is passed on as an absolute path: `run` sets the
+variable for its command, and `begin --fifo --eval` exports it in the shell
+code, so checkmuxer calls there use the same directory. `--eval` changes no
+other variable. Any other call, such as `end` or `finalize`, needs the option
+given too, and one without it reads another journal, so check runs are silently
+left open, which blocks merging where they are required.
+
 ## run
 
 ```console
-checkmuxer run [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
+checkmuxer run [--state-dir DIR] [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
 ```
 
 Runs the command as the check run NAME, and exits with the command's exit
@@ -56,6 +139,7 @@ when the command exited 0. A document over 64 MiB counts as not one.
 
 Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`-n`, `--name NAME`**: the check run's name. Defaults to `MISE_TASK_NAME`,
   then `npm_lifecycle_event`, then the command's base name.
 - **`--findings-format sarif|gitlab`**: read stdout as a SARIF or GitLab Code
@@ -72,13 +156,14 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 ## begin
 
 ```console
-checkmuxer begin [--fifo [--eval] [--job-log auto|live|at-end]] NAME
+checkmuxer begin [--state-dir DIR] [--fifo [--eval] [--job-log auto|live|at-end]] NAME
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
 every command run between them. Their output reaches the check run through
 [`tee`](#tee), or through the FIFOs that `--fifo` opens.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--fifo`**: opens a FIFO each for stdout and stderr, read by a collector
   in the background. [`fifo`](#fifo) prints their paths, for commands to
   redirect into.
@@ -92,7 +177,7 @@ every command run between them. Their output reaches the check run through
 ## end
 
 ```console
-checkmuxer end NAME EXIT_CODE
+checkmuxer end [--state-dir DIR] NAME EXIT_CODE
 ```
 
 Completes the check run NAME, which [`begin`](#begin) opened, with the
@@ -100,35 +185,43 @@ conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives.
 The check run completes once every `begin NAME` has its `end`. `end` prints
 [the result line](output.md#the-result-line) when it completes the check run.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
 ## tee
 
 ```console
-checkmuxer tee NAME
+checkmuxer tee [--state-dir DIR] NAME
 ```
 
 Copies its stdin to the job log and to the log of the open check run NAME,
 whose tail [`end`](#end) sends. Commands pipe into it with `2>&1 |`, which
 keeps the exact order of their output.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
 ## fifo
 
 ```console
-checkmuxer fifo NAME stdout|stderr
+checkmuxer fifo [--state-dir DIR] NAME stdout|stderr
 ```
 
 Prints the path of the FIFO for stdout or stderr of the check run NAME, which
 [`begin --fifo`](#begin) opened, for commands to redirect into.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
 ## finalize
 
 ```console
-checkmuxer finalize
+checkmuxer finalize [--state-dir DIR]
 ```
 
 Runs at the end of the job, under `if: always()`. Marks each check run this job
 started and didn't complete as `cancelled`, printing
 [the result line](output.md#the-result-line) for each, and writes a summary of
 all of them to `GITHUB_STEP_SUMMARY`.
+
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
 
 ## github app
 
@@ -162,8 +255,11 @@ with `gh`'s login, and share these rules:
   `--data-dir DIR`, the data directory as an absolute path, unless that is
   the default, `~/.local/share/checkmuxer` under an absolute `HOME` that
   isn't, nor goes through, a symlink, and has no `..`, and neither
-  `CHECKMUXER_DATA_DIR` nor `XDG_DATA_HOME` is set.
-  A `gh` command it suggests names the host with `--hostname HOST` too.
+  `CHECKMUXER_DATA_DIR` nor an absolute `XDG_DATA_HOME` is set.
+  A `gh` command it suggests names the host with `--hostname HOST` too. It
+  also carries, as options, the target, owner, app, key store and key source
+  it relies on, whenever their variables are set, so it does the same whatever
+  they say: a personal app's owner is then `--owner` with your own login.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says
   "Stopped before changing anything" only when no change went through.
@@ -240,20 +336,20 @@ with `gh`'s login, and share these rules:
 
 Every `github app` command takes these, beside `--color`:
 
-- **`--hostname HOST`**: the GitHub server, for every call to GitHub and for
-  `gh`. Without it, the host is `GH_HOST`, then the host of the working
-  directory's repository with `--current-repo` or `--current-org`, then
+- **`--hostname HOST`**: the GitHub server, a [host](#values), for every call to
+  GitHub and for `gh`. Without it, the host is `CHECKMUXER_APP_HOSTNAME`, then
+  `GH_HOST`, then the host of the
+  working directory's repository with `--current-repo` or `--current-org`, then
   `gh`'s host: `github.com`, unless gh is logged in to one other host alone.
-  When `GITHUB_SERVER_URL` names another host, it stops, naming both, and
-  when gh isn't logged in to the host, it stops, printing
+  When `GITHUB_SERVER_URL` names another host, it stops, naming both, and when
+  gh isn't logged in to the host, it stops, printing
   `gh auth login --hostname HOST`. The API is at `GITHUB_API_URL` when set,
-  `https://api.github.com` for `github.com`, `https://api.HOST` for
-  `*.ghe.com`, and `https://HOST/api/v3` otherwise. Calls that aren't
-  signed as the app are made with `gh`'s token for the host, as
-  `gh auth token --hostname HOST` gives it, `GH_TOKEN` and
-  `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST` set to it, and
-  the changes are echoed as `GH_HOST=HOST gh api ...` when it isn't
-  `github.com`.
+  `https://api.github.com` for `github.com`, `https://api.HOST` for `*.ghe.com`,
+  and `https://HOST/api/v3` otherwise. Calls that aren't signed as the app are
+  made with `gh`'s token for the host, as `gh auth token --hostname HOST` gives
+  it, `GH_TOKEN` and `GH_ENTERPRISE_TOKEN` included. `gh` runs with `GH_HOST`
+  set to it, and the changes are echoed as `GH_HOST=HOST gh api ...` when it
+  isn't `github.com`.
 - **`--data-dir DIR`**: the data directory, which holds the
   [App record](#the-app-record) and the key files. Without it, it is
   `CHECKMUXER_DATA_DIR`, then `$XDG_DATA_HOME/checkmuxer`, then
@@ -362,15 +458,16 @@ checkmuxer github app create [--owner ORG] [--name NAME]
 ```
 
 Registers a GitHub App through GitHub's manifest flow, for the user or for
-`--owner`. It listens on a free port of `127.0.0.1` and opens the browser on a
-local page that posts the manifest to GitHub: a private app with no webhook and
-with `checks: write`, `security_events: write` and `metadata: read`. When GitHub
-sends the browser back with a code and the `state` it was given, it swaps the
-code for the app's credentials, puts the key in its [store](#key-stores),
-records the app in the [App record](#the-app-record), and prints the `install`
-commands to run next, one a line: with `--repo=` and `--current-repo`, and for
-an organization's app `--org=` and `--current-org`. Without `--apply` it prints
-the manifest, the owner, the store, and what it would set there.
+`--owner`, where your own login means the user. It listens on a free port of
+`127.0.0.1` and opens the browser on a local page that posts the manifest to
+GitHub: a private app with no webhook and with `checks: write`,
+`security_events: write` and `metadata: read`. When GitHub sends the browser
+back with a code and the `state` it was given, it swaps the code for the app's
+credentials, puts the key in its [store](#key-stores), records the app in the
+[App record](#the-app-record), and prints the `install` commands to run next,
+one a line: with `--repo=` and `--current-repo`, and for an organization's app
+`--org=` and `--current-org`. Without `--apply` it prints the manifest, the
+owner, the store, and what it would set there.
 
 It stops before registering anything when the owner has an app in the record
 already, naming the `delete` command, when the App record can't be written, when
@@ -398,7 +495,8 @@ when it holds them all, whichever store the app was unfinished in, records the
 app with the store, and deletes the file.
 
 - **`--owner ORG`**: registers the app for the organization ORG rather than
-  for the user.
+  for the user. Your own login means a personal app, so one value works for
+  every command.
 - **`--name NAME`**: the app's name, unique on GitHub. Defaults to
   `checkmuxer-ORG`, or to `checkmuxer-` and a random suffix.
 - **`--key-store org|file|keyring`**: where the key goes. Defaults to `org`
@@ -409,23 +507,23 @@ app with the store, and deletes the file.
 
 ```console
 checkmuxer github app install (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
-  [--key-source auto|repo|org|record|new | --key-file PATH] [--force]
-  [--app-client-id ID | --app-id ID] [--installed] [--no-browser] [--apply]
-  [--hostname HOST] [--data-dir DIR] [-v]
+  [--key-source auto|repo|org|record|new | --import-key-file PATH] [--force]
+  [--client-id ID | --id ID] [--installed] [--no-browser] [--apply]
+  [--download-dir DIR] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Installs the owner's app on a repository and gives the repository its
 credentials:
 
-1. Finds the app of the repository's owner: from `--app-client-id` or
-   `--app-id`, checked by signing `GET /app` with the key; the App record;
+1. Finds the app of the repository's owner: from `--client-id` or
+   `--id`, checked by signing `GET /app` with the key; the App record;
    the organization's or repository's variables; or the one `checkmuxer*` app
    among the organization's installations. When these disagree, it stops,
    listing each with where it came from. With none, it stops, printing the
    `create` command.
-2. Picks the key, as `--key-source` says. A key from `--key-file` or `new` is
-   checked by signing `GET /app` with it, and refused when it isn't the app's.
-   It stops when the repository holds a secret of its own that this would
+2. Picks the key, as `--key-source` says. A key from `--import-key-file` or
+   `new` is checked by signing `GET /app` with it, and refused when it isn't the
+   app's. It stops when the repository holds a secret of its own that this would
    write over or shadow, naming its fingerprint, unless given `--force`.
 3. Opens the app's install page, with the owner, "Only select repositories" and
    the repository picked, unless the app is installed on the repository already,
@@ -440,7 +538,7 @@ credentials:
    repository. A fingerprint variable that names another key than the one
    going in is deleted before the secret is set.
 5. Records the repository as a holder of the key, then deletes a key from
-   `--key-file` or `new` from disk, since only the secret is to hold it,
+   `--import-key-file` or `new` from disk, since only the secret is to hold it,
    unless it is the store's own file.
 
 A repository that holds the app's credentials already, with the app installed,
@@ -454,10 +552,10 @@ beside it, which the record says holds that key, as its own: it writes over
 it without `--force`, and with `auto` it takes the key from the record when
 that is the stored one. A repository also needs the variables naming the app
 for this. For an organization's secret that the record says holds another
-key, `auto` stops and asks for `--key-file`.
+key, `auto` stops and asks for `--import-key-file`.
 
 With `--key-source new`, a failure after the key is downloaded prints the
-command that finishes with it, with `--key-file`, since running the same
+command that finishes with it, with `--import-key-file`, since running the same
 command again would ask for another key; a key that GitHub refuses, or that
 isn't the app's, gets none.
 
@@ -485,18 +583,20 @@ the credentials.
   - **`record`**: as the App record's `key_store` says.
   - **`new`**: a key generated for this repository alone. It opens the app's
     private keys page, waits for the download, `SLUG.DATE.private-key.pem`
-    in `XDG_DOWNLOAD_DIR` or `~/Downloads`, and moves it at once to
+    in the download directory, `--download-dir`, and moves it at once to
     `keys/HOST/` in the data directory, mode `0600`, since the browser
     saves it readable by all. A path typed on the terminal is taken instead.
-- **`--key-file PATH`**: a key to put in the repository's secret, such as one
-  just generated.
+- **`--import-key-file PATH`**: a key to put in the repository's secret, such as
+  one just generated.
 - **`--force`**: writes over the repository's own secret, or the
   organization's with `--org`.
+- **`--download-dir DIR`**: where `--key-source new` waits for the key the
+  browser saves, as [`key rotate`](#github-app-key-rotate) takes it.
 - **`--installed`**: the app is installed on the repository already, for when
   there is no key to check it with. A key at hand is still checked with. Not
   with `--org` or `--current-org`.
-- **`--app-client-id ID`**, **`--app-id ID`**: the app, for one this computer
-  has no record of.
+- **`--client-id ID`**, **`--id ID`**: the app, for one this computer
+  has no record of. `--id` is a [positive int64](#values).
 
 ## github app uninstall
 
@@ -579,20 +679,20 @@ fingerprint. It changes nothing on GitHub.
 ## github app key rotate
 
 ```console
-checkmuxer github app key rotate [--owner OWNER] [--key FINGERPRINT] [--key-file PATH]
-  [--forget-key] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
+checkmuxer github app key rotate [--owner OWNER] [--fingerprint FINGERPRINT] [--import-key-file PATH]
+  [--forget-key] [--no-browser] [--apply] [--download-dir DIR] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
-Replaces a key wherever it is held. It takes the new key from `--key-file`, or
-opens the app's private keys page to generate one and waits for the download, as
-`install --key-source new` does, and refuses it when it is the old key or isn't
-the app's. It puts it in the secret, and the fingerprint variable, of every
-holder, keeping an organization secret's visibility, and adds any variable
-naming the app that a holder lacks. It then puts it in the key store, records
-it, and deletes the new key's file. A holder that can't be read keeps the old
-key, with a warning, and the old key then isn't orphaned; otherwise the old
-key is orphaned, as `uninstall` does, since it works until it is deleted on
-GitHub.
+Replaces a key wherever it is held. It takes the new key from
+`--import-key-file`, or opens the app's private keys page to generate one and
+waits for the download, as `install --key-source new` does, and refuses it when
+it is the old key or isn't the app's. It puts it in the secret, and the
+fingerprint variable, of every holder, keeping an organization secret's
+visibility, and adds any variable naming the app that a holder lacks. It then
+puts it in the key store, records it, and deletes the new key's file. A holder
+that can't be read keeps the old key, with a warning, and the old key then isn't
+orphaned; otherwise the old key is orphaned, as `uninstall` does, since it works
+until it is deleted on GitHub.
 
 A holder it can't write, or whose fingerprint variable can't be set, which
 leaves it naming the old key, is warned of, and the others are still tried.
@@ -605,27 +705,32 @@ fingerprint variable, may still hold it: it is warned of, and `uninstall`,
 selected variable naming an organization's app is selected for every
 repository that its secret is.
 
-After any failure that follows a change, it prints the command that finishes
-the rotation, with `--key` and `--key-file`. That command gives the new key to
-those still holding the old one, and goes on to the end when every holder has
-the new one already.
+After any failure that follows a change, it prints the command that finishes the
+rotation, with `--fingerprint` and `--import-key-file`. That command gives the
+new key to those still holding the old one, and goes on to the end when every
+holder has the new one already.
 
 It refuses an orphaned key, a key nothing holds, and, with store `none`, to
-guess the key without `--key`. Before changing anything, it refuses a key
-store that holds anything but the key it replaces, or the new key, such as
+guess the key without `--fingerprint`. Before changing anything, it refuses a
+key store that holds anything but the key it replaces, or the new key, such as
 another key or what isn't a key, naming what it found.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.
-- **`--key FINGERPRINT`**: the key to replace. Defaults to the stored key, or
-  the organization's with store `org`.
-- **`--key-file PATH`**: the new key.
+- **`--fingerprint FINGERPRINT`**: the key to replace, a [sha256](#values).
+  Defaults to the stored
+  key, or the organization's with store `org`.
+- **`--import-key-file PATH`**: the new key.
+- **`--download-dir DIR`**: where the browser saves a new key, for the command
+  to wait for it, a [path](#values), refused when empty. Without it,
+  `CHECKMUXER_DOWNLOAD_DIR`, then `XDG_DOWNLOAD_DIR`, then `~/Downloads`. With
+  `HOME` unset too, the command stops and says to give `--download-dir`.
 - **`--forget-key`**: drops the old key from the record at once.
 
 ## github app key forget
 
 ```console
-checkmuxer github app key forget [--owner OWNER] --key FINGERPRINT [--apply] [--hostname HOST] [--data-dir DIR] [-v]
+checkmuxer github app key forget [--owner OWNER] --fingerprint FINGERPRINT [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Drops an orphaned key from the record, once it is deleted on the app's
@@ -635,7 +740,8 @@ can't be read may hold.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.
-- **`--key FINGERPRINT`**: the orphaned key to forget.
+- **`--fingerprint FINGERPRINT`**: the orphaned key to forget, a
+  [sha256](#values).
 
 ## github app setup
 
@@ -654,7 +760,7 @@ would stop on, such as a repository secret of its own, so no app is made that
 can't be installed. When the install fails or is interrupted after the app is
 registered, a key of store `none` is written to the default `file` path, and it
 prints the `install` command that finishes the job, which names the app with
-`--app-client-id` when the App record couldn't be saved. With store `org`,
+`--client-id` when the App record couldn't be saved. With store `org`,
 where that command has no key to check the installation with, it adds
 `--installed` once it has found the app installed. It stops before
 registering when the App record can't be written, as `create` does. When storing
@@ -681,16 +787,20 @@ checkmuxer github fake run [FAKE FLAG...] [--no-finalize] [-C DIR] [--report-dir
 Runs the command against a fake GitHub API, which it serves as the
 [fake flags](#fake-flags) say, so checkmuxer can be tried without GitHub. The
 command runs in the environment that points checkmuxer at the fake, without the
-variables of a GitHub Actions job it runs in, and `github fake run` exits with
-the command's exit code. A `SIGINT` or `SIGHUP` that is ignored when it starts
-stays ignored, as for [`run`](#run).
+`GITHUB_*` and `RUNNER_*` variables of a GitHub Actions job it runs in, and
+without `CHECKMUXER_TOKEN`, `CHECKMUXER_APP_CLIENT_ID`,
+`CHECKMUXER_APP_PRIVATE_KEY`, `CHECKMUXER_HEAD_SHA`, `CHECKMUXER_STATE_DIR`,
+`CHECKMUXER_SCOPE`, `CHECKMUXER_DRY_RUN` and `CHECKMUXER_FAKE_*`. The other
+`CHECKMUXER_*` variables, such as `CHECKMUXER_COLOR`, reach it.
+`github fake run` exits with the command's exit code. A `SIGINT` or `SIGHUP`
+that is ignored when it starts stays ignored, as for [`run`](#run).
 
 As a workflow that builds checkmuxer does, it runs the command as a job of its
 own:
 
 - checkmuxer itself is first on the command's `PATH`.
 - the command gets a `RUNNER_TEMP` and a `GITHUB_STEP_SUMMARY` of its own.
-- the command gets `GITHUB_REPOSITORY` from `--repository`,
+- the command gets `GITHUB_REPOSITORY` from `--repo`,
   `CHECKMUXER_HEAD_SHA` from `--head-sha`, and `GITHUB_REF=refs/heads/main`,
   without which `run --code-scanning` uploads nothing.
 - `checkmuxer finalize` runs after the command, so check runs it left open are
@@ -726,7 +836,7 @@ exports. Ctrl-C, `SIGTERM` and `SIGHUP` interrupt it, except that a `SIGINT` or
 ## Fake flags
 
 ```console
-[--addr ADDR] [--repository OWNER/NAME] [--head-sha SHA] [--fail SPEC]...
+[--addr ADDR] [--repo OWNER/NAME] [--head-sha SHA] [--fail SPEC]...
 [--report FILE | --no-report] [--report-format markdown|json] [--quiet]
 ```
 
@@ -741,7 +851,7 @@ compared.
 
 - **`--addr ADDR`**: the address the fake listens on, a free port of
   `127.0.0.1` by default.
-- **`--repository OWNER/NAME`**: the repository the fake poses as,
+- **`--repo OWNER/NAME`**: the repository the fake poses as,
   `octo/example` by default. It answers 404 for any other.
 - **`--head-sha SHA`**: the commit the check runs go on, forty zeros by
   default.
@@ -759,13 +869,80 @@ compared.
   default.
 - **`-q`, `--quiet`**: doesn't log each request the fake gets.
 
-A malformed `--repository`, `--head-sha` or `--fail` is a usage error.
+`--addr` takes an [address](#values), `--repo` a repository and `--head-sha` a
+sha1. A malformed one, or a malformed `--fail`, is a usage error, as is a `-e`
+without `=`.
 
 ## Environment
 
 The environment the commands read, beside what reporting reads, which
-[`reporting.md`](reporting.md#environment) lists:
+[`reporting.md`](reporting.md#environment) lists. Each `CHECKMUXER_*` variable
+here stands for the option named, in the [order](#variables) that section
+gives, and takes its [values](#values). The `CHECKMUXER_APP_*` ones are for
+the `github app` commands:
 
+- **`CHECKMUXER_APP_HOSTNAME`**: `--hostname`, a host.
+- **`CHECKMUXER_APP_VERBOSE`**: `-v`, a boolean, false by default. True also
+  shows the commands and calls that only read.
+- **`CHECKMUXER_APP_NO_BROWSER`**: `--no-browser`, a boolean, false by
+  default. True prints the URLs to open.
+- **`CHECKMUXER_APP_REPO`**: `--repo` of `install`, `uninstall` and `setup`, a
+  repository. No default: `install` and `uninstall` need a target, and `setup`
+  without one only creates the app. With it set, `setup` installs as well as
+  creates.
+- **`CHECKMUXER_APP_ORG`**: `--org` of `install` and `uninstall`, an
+  organization's login. It supplies a whole organization to `uninstall`.
+- **`CHECKMUXER_APP_OWNER`**: `--owner`, a user's or organization's login.
+  It picks the app `delete` removes where it would have refused to guess among
+  several, and stops `setup --repo` for a repository of another owner, though
+  the option was given, since the two aren't one group.
+- **`CHECKMUXER_APP_NAME`**: `--name` of `create` and `setup`. By default
+  `checkmuxer-ORG`, or `checkmuxer-` and a random suffix.
+- **`CHECKMUXER_APP_ID`**, **`CHECKMUXER_APP_CLIENT_ID`**: `--id`, a positive
+  int64, and `--client-id` of `install`. No default: `install` then finds the
+  app. `CHECKMUXER_APP_CLIENT_ID` is also the app reporting uses, so one
+  exported for reporting tells `install` which app to use: for an owner with
+  another app it stops, or asks for a key, naming the variable. With both
+  variables set and neither option, `install` finds the app by the client id,
+  and stops before changing anything, naming both, when that app's id isn't
+  `CHECKMUXER_APP_ID`, which is only compared and never fills anything in. With
+  `--key-source new`, an app whose id only a key can tell has had one
+  generated by then, which the error says to delete.
+- **`CHECKMUXER_APP_KEY_STORE`**: `--key-store` of `create` and `setup`, where
+  the key is kept, one of `org`, `file`, `keyring` and, for `setup` alone,
+  `none`, as the [key stores](#key-stores) say; `--key-file` wins over it.
+  Unset, it is `org` for an organization on a paid plan, `none` for `setup` on
+  a personal account's repository, the store it was going to for an unfinished
+  app, and `keyring` otherwise. `file` puts the key on disk, which the dry run
+  says, and `none` is refused by `create`, and by `setup` without a repository
+  or for an unfinished app.
+- **`CHECKMUXER_APP_KEY_SOURCE`**: `--key-source` of `install`, `auto` by
+  default, with `repo`, `org`, `record` and `new` as
+  [`install`](#github-app-install) says; `--import-key-file` wins over it.
+  `new` makes a key on every install, each a browser step, and `repo` is
+  refused with `--org`.
+- **`CHECKMUXER_JOB_LOG`**: `--job-log` of `begin --fifo`, `auto` or `at-end`,
+  `auto` by default. `live` is for the option alone: a tool that waits for a
+  command's output to close would then hang, so as a variable it is warned of
+  and left out.
+- **`CHECKMUXER_FAKE_ADDR`**: `github fake`'s `--addr`, an address,
+  `127.0.0.1:0` by default.
+- **`CHECKMUXER_FAKE_REPO`**: `--repo`, a repository, `octo/example` by
+  default.
+- **`CHECKMUXER_FAKE_HEAD_SHA`**: `--head-sha`, a sha1, forty zeros by
+  default.
+- **`CHECKMUXER_FAKE_REPORT`**: `--report`, a path, a new temporary file by
+  default. `--no-report` wins over it.
+- **`CHECKMUXER_FAKE_NO_REPORT`**: `--no-report`, a boolean, false by default,
+  so `1` writes no report and `0` writes one. `--report` wins over it.
+- **`CHECKMUXER_FAKE_REPORT_FORMAT`**: `--report-format`: `markdown`, the
+  default, a report to read, as GitHub would show the checks, or `json`, the
+  same for programs, with a temporary report ending in `.json`.
+- **`CHECKMUXER_FAKE_QUIET`**: `-q`, a boolean, false by default. True logs no
+  requests.
+- **`CHECKMUXER_FAKE_NO_FINALIZE`**: `github fake run`'s `--no-finalize`, a
+  boolean, false by default.
+- **`CHECKMUXER_COLOR`**: as [`--color`](#command-line).
 - **`NO_COLOR`**, **`FORCE_COLOR`**, **`GITHUB_ACTIONS`**: whether to colour
   the output, as [`--color`](#command-line) says. Under GitHub Actions,
   `github fake run` also wraps the command's output in `::stop-commands::`.
@@ -782,5 +959,7 @@ The environment the commands read, beside what reporting reads, which
   `--no-browser` says.
 - **`CHECKMUXER_DATA_DIR`**, **`XDG_DATA_HOME`**, **`HOME`**: the
   `github app` commands' data directory, as `--data-dir` says.
+- **`CHECKMUXER_DOWNLOAD_DIR`**: `--download-dir` of `install` and
+  `key rotate`, a path.
 - **`XDG_DOWNLOAD_DIR`**: where `--key-source new` and `key rotate` wait for
   the key the browser downloads, or `~/Downloads` when it is unset.
