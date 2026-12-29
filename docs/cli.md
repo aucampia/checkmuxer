@@ -341,7 +341,9 @@ with `gh`'s login, and share these rules:
   second interrupt, counted the same way, stops the wait: the command then goes
   on as when the step fails, so a new key that isn't in the keyring yet is
   written to a file, and it exits 1, listing what was done and what wasn't.
-  `gh` is left running, and the keyring may still do what was asked of it.
+  `gh` is left running, and the keyring may still do what was asked of it. A
+  second interrupt that comes before such a step counts too: the step isn't
+  started.
 
 Every `github app` command takes these, beside `--color`:
 
