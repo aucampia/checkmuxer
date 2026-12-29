@@ -125,7 +125,7 @@ func TestFakeRunFails(t *testing.T) {
 	})
 }
 
-// signalOnWrite is a stdout that sends the test process signals on its first
+// signalOnWrite is a writer that sends the test process signals on its first
 // write, returning once each has been delivered to every channel catching it.
 type signalOnWrite struct {
 	t       *testing.T

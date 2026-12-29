@@ -238,13 +238,6 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 
 	defer signal.Stop(terms)
 
-	// Never read: it keeps SIGINT and SIGHUP from ending the fake once the
-	// command has started.
-	ignored := make(chan os.Signal, 1)
-	signals.Notify(ignored, syscall.SIGINT, syscall.SIGHUP)
-
-	defer signal.Stop(ignored)
-
 	var early []chan os.Signal
 
 	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
@@ -255,6 +248,13 @@ func (c *GitHubFakeRunCmd) Run(env *Env) error {
 
 		early = append(early, c)
 	}
+
+	// Never read: it keeps SIGINT and SIGHUP from ending the fake once the
+	// command has started.
+	ignored := make(chan os.Signal, 1)
+	signals.Notify(ignored, syscall.SIGINT, syscall.SIGHUP)
+
+	defer signal.Stop(ignored)
 
 	srv, err := startFake(&c.fakeFlags, env.Stderr, env.Err)
 	if err != nil {

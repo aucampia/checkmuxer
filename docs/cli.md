@@ -796,7 +796,9 @@ without `CHECKMUXER_TOKEN`, `CHECKMUXER_APP_CLIENT_ID`,
 that is ignored when it starts stays ignored, as for [`run`](#run). A signal
 that arrives before the command starts is passed on to it. After that, `SIGTERM`
 is passed on to the command, or to `checkmuxer finalize` once the command has
-ended, while Ctrl-C and a hangup reach them from the terminal.
+ended, while Ctrl-C and a hangup reach them from the terminal. A `SIGTERM`
+within a moment of the command's end counts as the command's, so that one sent
+to the whole process group doesn't stop `finalize`.
 
 As a workflow that builds checkmuxer does, it runs the command as a job of its
 own:
