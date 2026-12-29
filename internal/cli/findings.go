@@ -191,7 +191,7 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 
 	closed := false
 	err := sc.locked(func(records []state.Record) error {
-		if now := state.FindByKey(records, key); now == nil || !now.Open() {
+		if now := state.FindByKey(records, key); now == nil || !now.Open() || now.EndUnreported {
 			closed = true
 			return nil
 		}

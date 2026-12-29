@@ -610,3 +610,18 @@ func TestABeginRejoiningAfterAnEndWithoutATokenTakesFindings(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestFindingsReadWhileAnEndHasNoTokenAreListed(t *testing.T) {
+	t.Parallel()
+
+	res, _ := inCheck(t, `checkmuxer begin lint
+		mkfifo pipe
+		checkmuxer findings --format sarif lint <pipe &
+		exec 5>pipe
+		sleep 1
+		GITHUB_TOKEN= CHECKMUXER_APP_CLIENT_ID=Iv1 CHECKMUXER_APP_PRIVATE_KEY=none checkmuxer end lint 0
+		cat one.sarif >&5
+		exec 5>&-
+		wait $!`)
+	wantContains(t, "stderr", res.Stderr, "no check run is made", "src/a.go:3")
+}
