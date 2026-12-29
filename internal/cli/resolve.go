@@ -23,9 +23,6 @@ const (
 	// lenientTag marks a variable whose bad value is warned of and left
 	// out, rather than a usage error.
 	lenientTag = "lenient"
-	// envEnumTag lists the values the variable takes, when it takes fewer
-	// than the option.
-	envEnumTag = "envenum"
 	// yieldsTag names a variable that, when set, stops this one's value
 	// from being given to the option: it is only checked and kept.
 	yieldsTag = "yields"
@@ -101,10 +98,6 @@ func decodes(flag *kong.Flag, value string) error {
 	var choices []string
 	if flag.Enum != "" {
 		choices = slices.DeleteFunc(slices.Clone(flag.EnumSlice()), func(c string) bool { return c == "" })
-	}
-
-	if tag := flag.Tag.Get(envEnumTag); tag != "" {
-		choices = strings.Split(tag, ",")
 	}
 
 	if choices != nil && !slices.Contains(choices, value) {
