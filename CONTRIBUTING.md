@@ -148,6 +148,13 @@ published release's tag and assets can't be changed; its notes can.
   Not all the failed jobs: when `release-please` failed too, after making the
   release, its re-run makes none, and `publish` is skipped.
 
+  A re-run builds the tagged commit again, so a fault in the code or the
+  workflow there needs a new version: merge the fix as a `fix:`, or with a
+  `Release-As` footer, since a `ci:` or `build:` alone opens no release PR, and
+  delete the old draft. Publishing an older release after a newer
+  one can mark the older as the latest; put that right with
+  `gh release edit vX.Y.Z --latest`, naming the newer one.
+
 - **A draft release, but `publish` skipped**: `release-please` failed before
   reporting the release it made. Delete the draft, keeping its tag, with
   `gh release delete vX.Y.Z`, and re-run the failed jobs, which makes it again.
@@ -155,13 +162,6 @@ published release's tag and assets can't be changed; its notes can.
 - **`publish` finds more than one release of the tag**: a later run made another
   draft before the failed one was recovered. Delete all but one of them on the
   repository's releases page, keeping the tag, and re-run the `publish` job.
-
-  A re-run builds the tagged commit again, so a fault in the code or the
-  workflow there needs a new version: merge the fix as a `fix:`, or with a
-  `Release-As` footer, since a `ci:` or `build:` alone opens no release PR, and
-  delete the old draft. Publishing an older release after a newer
-  one can mark the older as the latest; put that right with
-  `gh release edit vX.Y.Z --latest`, naming the newer one.
 
 ## Branch coverage
 
