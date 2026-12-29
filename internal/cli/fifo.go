@@ -56,7 +56,12 @@ func (c *FifoCmd) Run(env *Env) error {
 	}
 
 	if stream != streamStdout && stream != streamStderr {
-		return usageError(fmt.Sprintf("fifo: stream %q isn't one of stdout, stderr", stream))
+		alone := ""
+		if c.Second == nil {
+			alone = ", and one argument alone is the stream"
+		}
+
+		return usageError(fmt.Sprintf("fifo: stream %q isn't one of stdout, stderr%s", stream, alone))
 	}
 
 	fallback := "/dev/" + stream

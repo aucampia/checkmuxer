@@ -409,3 +409,13 @@ func TestARefusedBeginEvalStopsTheScript(t *testing.T) {
 		})
 	}
 }
+
+func TestALoneArgumentToFifoThatIsNotAStreamSaysItIsTheStream(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With("CHECKMUXER_RUN_NAME", "lint")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "fifo", "docs")
+	wantExit(t, res, 2)
+	wantContains(t, "stderr", res.Stderr, "one argument alone is the stream")
+}
