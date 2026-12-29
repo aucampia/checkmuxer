@@ -69,7 +69,7 @@ func (s *appSession) acceptedStoredKey(app *ghapp.App) (*ghapp.Key, error) {
 }
 
 // warnUnreadKey warns that the stored key couldn't be read, and what follows,
-// but for a stopped wait, after which the command ends.
+// but for a stopped wait, after which the command fails.
 func (s *appSession) warnUnreadKey(err error) {
 	if errors.Is(err, errSecondInterrupt) {
 		s.warnf("can't read the stored key: %v", err)
