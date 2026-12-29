@@ -96,7 +96,8 @@ than [NAME](#variables-of-one-check).
 
 ## The state directory
 
-`run`, `begin`, `tee`, `fifo`, `end` and `finalize` take `--state-dir DIR`, a
+`run`, `begin`, `tee`, `fifo`, `end`, `findings` and `finalize` take
+`--state-dir DIR`, a
 [path](#values): the directory that keeps the job's state, described in
 [`state.md`](state.md#where-state-lives). An empty one is
 refused. Without it, it is
@@ -127,11 +128,16 @@ code was forgotten fails no check. Set them per task: for a whole job, the name
 would give every check one name, and the format would fail every check whose
 output isn't a document.
 
+[`findings`](#findings) reads all four too: the format for its `--format`, the
+file for its `--file` and code scanning for its `--code-scanning`, and the name
+for its NAME.
+
 So that a nested `run` doesn't take them for its own, `run` removes all four
 from its command's environment, reporting or not, and
 [`begin --fifo --eval`](#begin) prints an `unset` of those that are set.
 Without `--eval`, commands between `begin` and `end` inherit them. After
-`--eval`, the script has to give NAME to `tee` and `fifo`, or set the variable
+`--eval`, the script has to give NAME to `tee`, `fifo` and `findings`, and
+`findings` its options, or set the variables
 again; the trap that `--eval` prints names the check itself.
 
 Unlike the other variables of reporting, a bad
@@ -280,6 +286,44 @@ Prints the path of the FIFO for stdout or stderr of the check run NAME, which
 [`begin --fifo`](#begin) opened, for commands to redirect into.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
+## findings
+
+```console
+checkmuxer findings [--state-dir DIR] --format sarif|gitlab [--file PATH] [--code-scanning] [NAME]
+```
+
+Reads one SARIF or GitLab Code Quality document, from stdin or a file, and
+reports its findings. They are read as [`run --findings-format`](#run) reads
+them: the same levels and severities, the same files, and a document over 64 MiB
+counts as not one.
+
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--format sarif|gitlab`**: what the document is. Without it,
+  `CHECKMUXER_RUN_FINDINGS_FORMAT`, and it has no default, so without either it
+  is a usage error.
+- **`--file PATH`**: the document is in the file PATH, relative to the working
+  directory. Without it, `CHECKMUXER_RUN_FINDINGS_FILE`, and by default stdin,
+  which an empty `--file=` also gives. A file the variable names wins over a
+  document piped in. Without a file, a stdin that is a terminal is a usage
+  error.
+- **`--code-scanning`**: needs `--format sarif`, and also uploads the SARIF to
+  code scanning. Without it, `CHECKMUXER_RUN_CODE_SCANNING`, a
+  [boolean](#values), false by default.
+
+NAME is that of [`tee`](#tee), or `CHECKMUXER_RUN_NAME`, and a usage error
+without either.
+
+`findings` exits 1 with any finding, or when the document is empty, missing,
+over 64 MiB or not of the format, and 0 with none. It exits 2 for a usage error,
+before anything is read. So a script with `set -e`, a go-task task or a make
+recipe fails at that command, and [`end`](#end) gets its exit code. In a pipe
+without `pipefail`, its exit code is the pipe's; a tool that fails before it
+writes its document still fails the check, as the document is empty.
+
+Without reporting, as outside Actions, it keeps no state and reports nothing: it
+lists the findings on stderr, and prints a document that can't be read to stdout
+when it came from stdin.
 
 ## finalize
 
@@ -1018,12 +1062,14 @@ the `github app` commands:
 - **`CHECKMUXER_JOB_LOG`**: `--job-log` of `begin --fifo`, `live` or `at-end`,
   `live` by default. A bad value is warned of and left out.
 - **`CHECKMUXER_RUN_NAME`**: `run`'s `--name`, and the NAME of `begin`, `tee`,
-  `fifo` and `end`, as
+  `fifo`, `end` and `findings`, as
   [the variables of one check](#variables-of-one-check) say.
-- **`CHECKMUXER_RUN_FINDINGS_FORMAT`**: `run`'s `--findings-format`, `sarif`
-  or `gitlab`.
-- **`CHECKMUXER_RUN_FINDINGS_FILE`**: `run`'s `--findings-file`, a path.
-- **`CHECKMUXER_RUN_CODE_SCANNING`**: `run`'s `--code-scanning`, a boolean.
+- **`CHECKMUXER_RUN_FINDINGS_FORMAT`**: `run`'s `--findings-format` and
+  `findings`' `--format`, `sarif` or `gitlab`.
+- **`CHECKMUXER_RUN_FINDINGS_FILE`**: `run`'s `--findings-file` and `findings`'
+  `--file`, a path.
+- **`CHECKMUXER_RUN_CODE_SCANNING`**: `--code-scanning` of `run` and `findings`,
+  a boolean.
 - **`CHECKMUXER_FAKE_ADDR`**: `github fake`'s `--addr`, an address,
   `127.0.0.1:0` by default.
 - **`CHECKMUXER_FAKE_REPO`**: `--repo`, a repository, `octo/example` by
