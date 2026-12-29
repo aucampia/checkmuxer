@@ -277,7 +277,7 @@ func (s *appSession) oldKey(app *ghapp.App, flag string) (string, error) {
 			return k.Fingerprint, nil
 		}
 
-		return "", fmt.Errorf("the App record has no stored key for %s; give --key", app.Slug)
+		return "", fmt.Errorf("the App record has no stored key for %s; give --fingerprint", app.Slug)
 	case ghapp.StoreOrg:
 		vars := s.variables(app.Owner)
 		switch vars.state {
@@ -290,10 +290,10 @@ func (s *appSession) oldKey(app *ghapp.App, flag string) (string, error) {
 			return fp, nil
 		}
 
-		return "", fmt.Errorf("%s has no %s; give --key", app.Owner, varFingerprint)
+		return "", fmt.Errorf("%s has no %s; give --fingerprint", app.Owner, varFingerprint)
 	}
 
-	return "", fmt.Errorf("the app %s keeps no key (key store none), so there is no stored key to rotate; give --key", app.Slug)
+	return "", fmt.Errorf("the app %s keeps no key (key store none), so there is no stored key to rotate; give --fingerprint", app.Slug)
 }
 
 // rotation is what key rotate read, and what it changes.
