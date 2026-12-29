@@ -133,6 +133,8 @@ func Main(args []string, env Env) int {
 
 	if err != nil {
 		parser.Errorf("%s", err)
+		refuseEval(args, env.Stdout)
+
 		return 2
 	}
 
@@ -170,10 +172,20 @@ func Main(args []string, env Env) int {
 		return int(code)
 	case errors.As(err, &usage):
 		parser.Errorf("%s", usage)
+		refuseEval(args, env.Stdout)
 		return 2
 	default:
 		fmt.Fprintf(env.Stderr, "%s %s\n", env.Err.Dim("checkmuxer:"), env.Err.Error(err.Error()))
 		return 1
+	}
+}
+
+// refuseEval prints code that fails, when args are a begin --eval that is
+// refused: eval of no code succeeds, so the script would go on with no check.
+func refuseEval(args []string, stdout io.Writer) {
+	begin := slices.Index(args, "begin")
+	if begin >= 0 && slices.ContainsFunc(args[begin:], func(a string) bool { return a == "--eval" || strings.HasPrefix(a, "--eval=") }) {
+		fmt.Fprintln(stdout, "false")
 	}
 }
 

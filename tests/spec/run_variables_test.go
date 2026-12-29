@@ -386,3 +386,26 @@ func TestBeginEvalEndsACheckWhoseNameStartsWithADash(t *testing.T) {
 		t.Errorf("check run = %+v, stderr = %s", run, res.Stderr)
 	}
 }
+
+func TestARefusedBeginEvalStopsTheScript(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range []string{
+		"--fifo --eval --job-log auto docs",
+		"--eval docs",
+		"--fifo --eval --unknown docs",
+	} {
+		t.Run(args, func(t *testing.T) {
+			t.Parallel()
+
+			env := spec.ActionsEnv(t, spec.Fake(t))
+
+			res := spec.Shell(t, spec.Options{Env: env}, `set -e; eval "$(checkmuxer begin `+args+`)"; echo went on`)
+			if res.ExitCode == 0 {
+				t.Errorf("exit code = 0, stderr = %s", res.Stderr)
+			}
+
+			wantLacks(t, "stdout", res.Stdout, "went on")
+		})
+	}
+}

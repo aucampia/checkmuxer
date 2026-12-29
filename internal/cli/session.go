@@ -133,17 +133,13 @@ func (c *BeginCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
 	if c.Eval && !c.FIFO {
+		fmt.Fprintln(env.Stdout, "false")
+
 		return errors.New("begin: --eval needs --fifo")
 	}
 
 	name, err := env.checkRunName("begin", c.NameArg)
 	if err != nil {
-		if c.Eval {
-			// eval of no code succeeds, so the script would go on with no
-			// check.
-			fmt.Fprintln(env.Stdout, "false")
-		}
-
 		return err
 	}
 
