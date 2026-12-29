@@ -567,7 +567,8 @@ func listUnendedDocuments(env *Env, name string) {
 	}
 
 	sc := stateContext(cfg, newLogger(env, cfg), name)
-	if s := state.FindOpen(sc.read(), name, sc.scope); s != nil && s.Members <= 1 {
+	// Such an end records no leaving, so each of several lists them.
+	if s := state.FindOpen(sc.read(), name, sc.scope); s != nil {
 		sc.listDocuments(env, name, sc.sessionDocuments(s))
 	}
 }
