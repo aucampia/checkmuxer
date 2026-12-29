@@ -128,12 +128,16 @@ tasks:
   busybox:
     desc: Copy the busybox the spec tests run out of the image tools/busybox/Dockerfile pins, on Linux with Docker
     platforms: [linux]
-    cmds:
-      # CI has to have it; elsewhere the tests make do without.
-      - |
+    vars:
+      # An earlier image's busybox mustn't stand in for the one pinned now. CI
+      # has to have it; elsewhere the tests make do without.
+      SCRIPT: |
+        rm -f .cache/busybox/busybox
         docker build --quiet --output type=local,dest=.cache/busybox tools/busybox || {
           [ -z "${CI:-}" ] && echo 'warning: no busybox from its image; going on without' >&2
         }
+    cmds:
+      - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
   test:
     desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads
