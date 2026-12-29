@@ -24,7 +24,7 @@ go run github.com/aucampia/checkmuxer@vX.Y.Z --version
 <details>
 <summary>Download and verify a binary</summary>
 
-There are binaries for Linux and macOS, on amd64 and arm64. For Linux on amd64:
+There are binaries for Linux and macOS, on amd64 and arm64. For Linux on amd64, in an empty directory:
 
 ```sh
 gh release download vX.Y.Z -R aucampia/checkmuxer -p '*_linux_amd64.tar.gz'
