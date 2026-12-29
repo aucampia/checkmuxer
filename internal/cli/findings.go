@@ -68,6 +68,16 @@ func (c *FindingsCmd) Run(env *Env) error {
 	// output, for the last end to report.
 	sc := stateContext(cfg, log, name)
 
+	var (
+		key   string
+		since time.Time
+	)
+
+	// Looked up before the token, which can take long enough for an end.
+	if s := state.FindOpen(sc.read(), sc.name, sc.scope); s != nil {
+		key, since = s.Key, s.Opened
+	}
+
 	reporter, err := newReporter(context.Background(), cfg, log)
 	if err != nil {
 		sc.warnf("no token, so only an open check can take the findings: %v", err)
@@ -75,21 +85,12 @@ func (c *FindingsCmd) Run(env *Env) error {
 		sc.reporter = reporter
 	}
 
-	return c.report(env, sc)
+	return c.report(env, sc, key, since)
 }
 
 // report reads the document and reports it: in the open check of the name,
-// or as a check run of its own.
-func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
-	var (
-		key   string
-		since time.Time
-	)
-
-	if s := state.FindOpen(sc.read(), sc.name, sc.scope); s != nil {
-		key, since = s.Key, s.Opened
-	}
-
+// which key names if one was open at the start, or as a check run of its own.
+func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since time.Time) error {
 	d := c.read(env, since)
 
 	if key != "" && c.addToSession(env, sc, key, d) {
