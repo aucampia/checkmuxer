@@ -1,0 +1,32 @@
+# The PR title becomes the squash commit's subject, from which releases take
+# their version and notes; see "Pull request titles" in CONTRIBUTING.md.
+name: PR title
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+    branches:
+      - main
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that the title is a Conventional Commit
+        env:
+          # Anyone can choose a title, so it only ever reaches the script here.
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^()]+\))?!?: [^[:space:]].*$'
+          if ! [[ "${TITLE}" =~ ${pattern} ]]; then
+            echo '::error::The title must be a Conventional Commit, such as "fix(scope): what changed"; see CONTRIBUTING.md.'
+            exit 1
+          fi

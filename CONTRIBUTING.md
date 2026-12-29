@@ -8,7 +8,9 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `docs/` — reference documentation, one file per topic.
 - `.github/workflows/` — CI, which builds checkmuxer from the commit and runs
   `task validate`, each check reporting as a check run of its own through
-  the `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`.
+  the `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. `pr-title.yml`
+  checks [PR titles](#pull-request-titles), and `release.yml` makes
+  [releases](#releases), as `release-please-config.json` configures.
 - `renovate-global.json5` — what [Renovate](https://docs.renovatebot.com/)
   updates, and how. `.github/workflows/renovate.yml` runs it every day.
   It can't lock `codespell`, so its update PR fails `validate` until
@@ -95,6 +97,71 @@ Run `task --list` for every task. The everyday ones:
   [`examples/README.md`](examples/README.md).
 - `task test:integration`: run the
   [integration tests](#integration-tests) against real GitHub.
+
+## Pull request titles
+
+A PR's title becomes the subject of its squash commit, from which
+[releases](#releases) take their version and notes, so it has to be a
+[Conventional Commit](https://www.conventionalcommits.org/), such as
+`fix(end): print the output`. The `pr-title` check refuses any other:
+
+- **Type**: one of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
+  `refactor`, `revert`, `style` and `test`, in lower case.
+- **Scope**: optional, in parentheses.
+- **Breaking change**: a `!` before the colon.
+- **Description**: after a colon and one space.
+
+The check can't tell a wrong type, such as `fix` for a feature. GitHub's revert
+button titles a PR `Revert "..."`: retitle it `revert: ...`.
+
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) keeps a release
+PR open with the next version and its notes, once a `feat`, `fix`, `perf`,
+`revert` or breaking change is on `main`. Below `1.0.0`, a breaking change and
+`feat` bump the minor version, and `fix` the patch version. Merging the release
+PR makes the release: the [`Release` workflow](.github/workflows/release.yml)
+tags the merge commit, builds and attests the assets, and publishes it. A
+published release's tag and assets can't be changed; its notes can.
+
+- **When to merge it**: only once the `Release` workflow and `validate` have
+  passed for the newest commit on `main`. Otherwise a PR merged since the
+  release PR was last updated ships without being in the notes or counting
+  towards the version, and no later release lists it.
+
+- **Choosing the version**: end the description of a PR merged to `main` with a
+  `Release-As: X.Y.Z` footer, and the release PR takes that version. Not one
+  with a suffix, such as `-rc.1`: nothing marks a release as a prerelease.
+
+- **A new major version**, from `2.0.0` on: Go needs the module path in
+  `go.mod` and the imports to end in `/v2`, and so on, changed before the
+  release PR is merged.
+
+- **A failed build**: the release stays a draft, which only those with write
+  access see. Re-run the `publish` job, which completes it:
+
+  ```sh
+  gh run view RUN_ID --json jobs --jq '.jobs[] | select(.name == "publish").databaseId'
+  gh run rerun --job JOB_ID
+  ```
+
+  Not all the failed jobs: when `release-please` failed too, after making the
+  release, its re-run makes none, and `publish` is skipped.
+
+  A re-run builds the tagged commit again, so a fault in the code or the
+  workflow there needs a new version: merge the fix as a `fix:`, or with a
+  `Release-As` footer, since a `ci:` or `build:` alone opens no release PR, and
+  delete the old draft. Publishing an older release after a newer
+  one can mark the older as the latest; put that right with
+  `gh release edit vX.Y.Z --latest`, naming the newer one.
+
+- **A draft release, but `publish` skipped**: `release-please` failed before
+  reporting the release it made. Delete the draft, keeping its tag, with
+  `gh release delete vX.Y.Z`, and re-run the failed jobs, which makes it again.
+
+- **`publish` finds more than one release of the tag**: a later run made another
+  draft before the failed one was recovered. Delete all but one of them on the
+  repository's releases page, keeping the tag, and re-run the `publish` job.
 
 ## Branch coverage
 

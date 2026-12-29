@@ -280,3 +280,35 @@ variable listing which variables to try, such as
 `CHECKMUXER_RUN_NAME_FROM=MISE_TASK_NAME`, was set aside, as `--name` says the
 same without a new setting, and keeping the mise and npm variables as defaults
 was set aside since each new tool would need a code change.
+
+**release-please**: it keeps a release PR open with the version and notes taken
+from the squash commits' subjects, and merging it releases; GoReleaser builds
+the assets. semantic-release was set aside, as it releases on every `fix` or
+`feat`, dependency updates included, and can't start at `0.x`, and tagging by
+hand, as the maintainer would pick and type each version. The notes are only in
+GitHub releases, with no `CHANGELOG.md`.
+
+**Publish last**: a release is a draft until its assets are uploaded and
+attested, since a published one can't be changed. A failed build leaves the
+draft for a re-run of `publish` to complete. `publish` runs also when
+`release-please` failed after making the release, which a re-run of it wouldn't
+make again.
+
+**A GitHub App for releases**: an App used only for releases opens the release
+PR and tags, with its key in the `release` environment, which only `main` can
+use. CI doesn't run on a PR opened with `GITHUB_TOKEN` without approval, and a
+ruleset can't let only one workflow's `GITHUB_TOKEN` create release tags.
+`publish`, which runs the repository's build, gets only `GITHUB_TOKEN`, which
+can upload to the draft and publish it but not create a release tag.
+
+**PR titles checked by a workflow of its own**: it runs again when a title is
+edited, without rerunning `validate`, and is one bash pattern, so it needs no
+action or tool.
+
+**Provenance can name another commit**: `publish` builds the release tag, while
+an attestation records the commit of the run that made it. They differ only when
+a later push's run makes the release, as when the release PR's run failed before
+making it. `gh attestation verify --repo` still passes; one given the tag's
+commit as `--source-digest` fails. Failing `publish` on a mismatch was set
+aside, as the draft would then need a new version, and building from a run
+started at the tag, as more than so rare a case is worth.
