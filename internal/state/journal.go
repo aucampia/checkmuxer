@@ -30,7 +30,7 @@ const (
 	// EventCollector records the collector `begin --fifo` started.
 	EventCollector = "collector"
 	// EventCollectorStopped is appended by the collector once it has read
-	// everything.
+	// everything, or by begin when it couldn't start one.
 	EventCollectorStopped = "collector_stopped"
 	// EventFinalized records that `finalize` wrote the step summary.
 	EventFinalized = "finalized"
@@ -58,9 +58,9 @@ type Record struct {
 	Conclusion string    `json:"conclusion,omitempty"`
 	ExitCode   *int      `json:"exit_code,omitempty"`
 	DurationS  float64   `json:"duration_s,omitempty"`
-	// Error, on collector_stopped, says why the collector couldn't keep
-	// or echo all the output, and on create_failed why there is no check
-	// run.
+	// Error, on collector_stopped, says why the collector couldn't start,
+	// or keep or echo all the output, and on create_failed why there is no
+	// check run.
 	Error string `json:"error,omitempty"`
 }
 

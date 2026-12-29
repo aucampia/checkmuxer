@@ -31,8 +31,8 @@ type Session struct {
 	CollectorPID     int
 	CollectorHost    string
 	CollectorStopped bool
-	// CollectorError says why the collector couldn't keep or echo all
-	// the output, empty when it could.
+	// CollectorError says why the collector couldn't start, or keep or
+	// echo all the output, empty when it could.
 	CollectorError string
 }
 
