@@ -132,7 +132,7 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	// one that -run left out or that stopped early.
 	free := make([]*faultFree, len(cases))
 
-	// Says -run left some run without a fault in.
+	// Says -run left in a run without a fault on the second host.
 	var ran atomic.Bool
 
 	// The runs without a fault are one group, which returns once all have
@@ -146,7 +146,6 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 
 			t.Run(c.Name, func(t *testing.T) {
 				t.Parallel()
-				ran.Store(true)
 
 				sweep.makes(c.Name, []string{c.Name + " | base"})
 				sweep.judge(t, c.Name+" | base", c.faultFree(t).problems)
@@ -168,7 +167,7 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 		// As with the name go test prints for a fault, which would
 		// otherwise pass, having run nothing.
 		if !ran.Load() {
-			t.Fatal("-run left out every run without a fault, which the faults come from: run one as -run 'TestName//CASE/FAULT'")
+			t.Fatal("-run left out every run without a fault on the second host, which the faults come from: run one as -run 'TestName//CASE/FAULT'")
 		}
 
 		for i, r := range free {
