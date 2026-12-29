@@ -281,6 +281,28 @@ func TestEndSaysWhatTheCollectorCouldntEcho(t *testing.T) {
 	}
 }
 
+// endFirst is the command the refusal gives to end the open check sooner.
+const endFirst = `rc=$?; trap - EXIT; exec >&3 2>&4 3>&- 4>&-; checkmuxer end first "$rc"`
+
+func TestEndingTheOpenCheckAsTheRefusalSaysKeepsItsResult(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+
+	res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		false
+	`+endFirst)
+
+	if res.TimedOut || res.ExitCode != 0 || strings.Contains(res.Stderr, "Bad file descriptor") {
+		t.Fatalf("result = %+v", res)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
+		t.Errorf("check run = %+v, want failure from the command before", run)
+	}
+}
+
 func TestASecondBeginEvalInAShellIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -309,7 +331,7 @@ func TestASecondBeginEvalInAShellIsRefused(t *testing.T) {
 		t.Errorf("result = %+v, want set -e to stop at the refused begin", eval)
 	}
 
-	for _, want := range []string{"::error::", `the check "first" open`, "checkmuxer end first"} {
+	for _, want := range []string{"::error::", `the check "first" open`, endFirst} {
 		if !strings.Contains(eval.Stderr, want) {
 			t.Errorf("stderr = %q, want %q", eval.Stderr, want)
 		}
@@ -331,9 +353,7 @@ func TestBeginEvalIsAllowedWhereItLeavesTheOpenCheckAlone(t *testing.T) {
 	for name, script := range map[string]string{
 		"in a subshell":     `( eval "$(checkmuxer begin --fifo --eval second)" )`,
 		"in a child script": `bash -c 'eval "$(checkmuxer begin --fifo --eval second)"'`,
-		"once the first has ended": `
-			exec >&3 2>&4 3>&- 4>&-
-			checkmuxer end first "$?"
+		"once the first has ended": endFirst + `
 			eval "$(checkmuxer begin --fifo --eval second)"`,
 	} {
 		t.Run(name, func(t *testing.T) {

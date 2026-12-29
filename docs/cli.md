@@ -224,7 +224,9 @@ every command run between them. Their output reaches the check run through
   error that says how to end the open check, and exits 1, so without `set -e`
   the script carries on in the first check. A subshell, a child script and
   another terminal are shells of their own, and may begin a check, as may the
-  same shell once its check has ended. On macOS, a `$(...)` that makes the
+  same shell once its check has ended. A script that the shell `exec`s keeps its
+  process, so it is refused too, although the open check's trap went with the
+  old script. On macOS, a `$(...)` that makes the
   shell fork again, such as one with a redirect, isn't recognised.
 
 - **`--job-log live|at-end`**: with `--fifo`, when the output reaches the job
