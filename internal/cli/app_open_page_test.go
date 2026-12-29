@@ -77,12 +77,12 @@ func TestAppOpenPageSaysWhereOnce(t *testing.T) {
 		},
 		"generate a key for an app known by client id": {
 			nil, []string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--client-id", spec.UserAppClientID},
-			[]string{"pick the app " + spec.UserAppClientID + " there, and generate a private key on its page"},
+			[]string{"generate a private key for the app " + spec.UserAppClientID + ", picked there"},
 			nil,
 		},
 		"generate a key for an app known by id": {
 			nil, []string{"install", "--repo", spec.UserRepo, "--key-source", "new", "--id", strconv.FormatInt(spec.UserAppID, 10)},
-			[]string{"pick the app with the App ID " + strconv.FormatInt(spec.UserAppID, 10) + " there, and generate a private key on its page"},
+			[]string{"generate a private key for the app with the App ID " + strconv.FormatInt(spec.UserAppID, 10) + ", picked there"},
 			nil,
 		},
 		"install the app": {

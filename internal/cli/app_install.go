@@ -765,8 +765,10 @@ func (s *appSession) generateKey(app *ghapp.App) (*ghapp.Key, error) {
 	}
 	action, dryAction := "click \"Generate a private key\" there", "generate a private key there"
 	if app.Slug == "" {
-		action = "pick the app " + cmp.Or(app.ClientID, "with the App ID "+strconv.FormatInt(app.ID, 10)) + " there, and generate a private key on its page"
-		dryAction = action
+		name := cmp.Or(app.ClientID, "with the App ID "+strconv.FormatInt(app.ID, 10))
+		action = "pick the app " + name + " there, and generate a private key on its page"
+		// openPage follows this with the link, which is the list's, not the app's.
+		dryAction = "generate a private key for the app " + name + ", picked there"
 	}
 
 	if !s.apply {
