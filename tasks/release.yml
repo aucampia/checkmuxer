@@ -10,13 +10,14 @@ tasks:
     requires:
       vars: [TAG]
     vars:
-      # gh fills in {owner}/{repo} from the checkout.
-      REPO: '{{.REPO | default .GITHUB_REPOSITORY | default "{owner}/{repo}"}}'
+      # GitHub Actions sets GITHUB_REPOSITORY; elsewhere gh fills in
+      # {owner}/{repo} from the checkout.
+      SLUG: '{{.GITHUB_REPOSITORY | default "{owner}/{repo}"}}'
     cmds:
       # GitHub lets drafts share a tag, and GoReleaser and the publishing could
       # then each pick another, publishing one without assets for good.
       - |
-        count="$(env TAG={{.TAG | q}} gh api --paginate {{print "repos/" .REPO "/releases" | q}} \
+        count="$(env TAG={{.TAG | q}} gh api --paginate {{print "repos/" .SLUG "/releases" | q}} \
           --jq '.[] | select(.tag_name == env.TAG) | .id' | wc -l)"
         if [ "${count}" -ne 1 ]; then
           echo "::error::${count} releases have the tag "{{.TAG | q}}"; see \"Releases\" in CONTRIBUTING.md"
