@@ -73,13 +73,13 @@ The details are in these docs:
 
 ## State
 
-Commands that report append records to a journal in the state directory,
-one `write()` each on a file opened with `O_APPEND`, and take a `flock` where
-they decide from the journal before appending. `begin`, `tee`, `fifo` and
+Commands that report append records to a journal in the state directory, one
+`write()` each on a file opened with `O_APPEND`, and take a `flock` where they
+decide from the journal before appending. `begin`, `tee`, `fifo`, `findings` and
 `end` find their session by check name and the process's session id, so two
 terminals running the same tasks don't touch each other's checks. Without
-reporting, nothing is read or written. [`docs/state.md`](docs/state.md) has
-the records and each command's case.
+reporting, nothing is read or written. [`docs/state.md`](docs/state.md) has the
+records and each command's case.
 
 ## Architecture
 

@@ -217,8 +217,10 @@ func describeSession(completion *checks.Completion, cfg config.Config, docs []*d
 		raw = block(size)
 
 		// What surrounds the tail mustn't cut a list that has room.
-		if over := len(list) + len(raw) - formatTailBytes; over > 0 && size > formatTailBytes/2 {
-			raw = block(max(size-over, formatTailBytes/2))
+		// A shorter tail can gain a line saying so, hence the loop.
+		for len(list)+len(raw) > formatTailBytes && size > formatTailBytes/2 {
+			size = max(size-(len(list)+len(raw)-formatTailBytes), formatTailBytes/2)
+			raw = block(size)
 		}
 
 		list = findings.List(all, listedFindings, formatTailBytes-len(raw))

@@ -590,6 +590,13 @@ func (sc *sessionContext) flushUnreported(env *Env, name string, s *state.Sessio
 		sc.flush(env, s)
 		sc.listDocuments(env, name, sc.sessionDocuments(s))
 	}
+
+	// The journal may still take this where it took nothing else.
+	if s != nil {
+		if err := sc.journal.Append(state.Record{Event: state.EventEndUnreported, Key: s.Key}); err != nil {
+			sc.warnf("could not write to the journal: %v", err)
+		}
+	}
 }
 
 // flush stops the session's collector and prints its output when it was

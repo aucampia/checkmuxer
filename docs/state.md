@@ -77,12 +77,13 @@ the session is still open, writes its copy of the document to
 means the last `end`, which appends `closing` under it, can't miss one. The
 last `end` reads the copies back; `finalize` doesn't.
 
-**`findings NAME`**, with no open session for NAME: under the lock, it looks
-for one in another scope, and for a begin of NAME that couldn't report or was
-refused: an
-`unreported` record, or a session with `create_failed`. With either it makes no
-check run. Else it appends the records of a check run of its own, which are
-`run`'s: `start`, `created` and `completed`, without `exit_code`.
+**`findings NAME`**, with no open session for NAME: under the lock, it looks for
+one in another scope, and for a begin of NAME that couldn't report or was
+refused: an `unreported` record, or a session with `create_failed`; and for a
+session of NAME that ended since `findings` started, that `end` hasn't
+completed, or with `end_unreported`. With any of these it makes no check run.
+Else it appends the records of a check run of its own, which are `run`'s:
+`start`, `created` and `completed`, without `exit_code`.
 
 An `end` that can't get a token appends `end_unreported` (`key`), after which
 `findings` adds nothing to that session and makes no check run of its own,
