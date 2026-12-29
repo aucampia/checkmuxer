@@ -704,7 +704,8 @@ func TestGitHubAppTakesARecordedHolders404AsGoneOnlyWhenTheTokenSeesEveryReposit
 			wantExit(t, res, 0)
 
 			if tt.refused {
-				wantContains(t, "stderr", res.Stderr, "can't read gh's membership of "+tt.owner, "boom")
+				wantContains(t, "stderr", res.Stderr, "couldn't be checked, so run this again", "boom")
+				wantLacks(t, "stderr", res.Stderr, "a classic token")
 			}
 
 			recorded := false
@@ -717,7 +718,11 @@ func TestGitHubAppTakesARecordedHolders404AsGoneOnlyWhenTheTokenSeesEveryReposit
 			}
 
 			if !tt.gone {
-				wantContains(t, "stderr", res.Stderr, "can't read", holder, "a private repository the token can't see", "a classic token with the repo scope")
+				wantContains(t, "stderr", res.Stderr, "can't read", holder, "a private repository the token can't see")
+			}
+
+			if !tt.gone && !tt.refused {
+				wantContains(t, "stderr", res.Stderr, "a classic token with the repo scope")
 			}
 		})
 	}

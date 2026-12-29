@@ -92,7 +92,7 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 		}
 	}
 
-	sees := sync.OnceValues(func() (bool, error) { return s.seesEveryRepo(owner, isOrg) })
+	doubts := sync.OnceValues(func() (string, error) { return s.doubt404(owner, isOrg) })
 
 	for _, name := range names {
 		switch vars := s.variables(name); vars.state {
@@ -104,19 +104,18 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 
 			why := vars.why
 			if vars.state == absent && recorded[strings.ToLower(name)] {
-				all, err := sees()
+				doubt, err := doubts()
 				if err != nil {
 					return nil, err
 				}
 
-				if all {
+				if doubt == "" {
 					s.trace(name + " isn't there; left out")
 
 					continue
 				}
 
-				why = fmt.Errorf("%w; GitHub answers that too for a private repository the token can't see, "+
-					"and a classic token with the repo scope, of its owner or an organization owner, tells them apart", why)
+				why = fmt.Errorf("%w; %s", why, doubt)
 			}
 
 			scan.cantRead(name, why)
@@ -130,39 +129,45 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	return scan, s.findSecretOnly(scan, app, owner)
 }
 
-// seesEveryRepo says whether gh's token can see each of owner's
-// repositories, so that a 404 for one means it is gone: a classic token with
-// the repo scope, of the account itself or of an organization's owner. A
-// fine-grained token can be limited to some, and an organization's member
-// may not see a private one. ownerRepos has checked that a user owner is
-// gh's user.
-func (s *appSession) seesEveryRepo(owner string, isOrg bool) (bool, error) {
+// doubt404 says why a 404 for one of owner's repositories doesn't mean it is
+// gone, or "" when it does: gh's token sees each of them as a classic token
+// with the repo scope, of the account itself or of an organization's owner. A
+// fine-grained token can be limited to some, and an organization's member may
+// not see a private one. ownerRepos has checked that a user owner is gh's
+// user.
+func (s *appSession) doubt404(owner string, isOrg bool) (string, error) {
+	const hidden = "GitHub answers that too for a private repository the token can't see, " +
+		"and a classic token with the repo scope, of its owner or an organization owner, tells them apart"
+
 	if !slices.Contains(s.scopes, "repo") {
-		return false, nil
+		return hidden, nil
 	}
 
 	if !isOrg {
-		return true, nil
+		return "", nil
 	}
 
 	client, err := s.client()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 
 	m, _, err := client.Organizations.GetOrgMembership(s.ctx, "", owner)
 	if err != nil {
 		err = s.callError(err)
 		if limit := s.limits.Err(); limit != nil {
-			return false, limit
+			return "", limit
 		}
 
-		s.warnf("can't read gh's membership of %s, so a holder there that answers 404 isn't taken as gone: %v", owner, err)
-
-		return false, nil
+		return fmt.Sprintf("GitHub answers that too for a private repository the token can't see, "+
+			"and whether it sees every one of %s couldn't be checked, so run this again: %v", owner, err), nil
 	}
 
-	return m.GetRole() == "admin" && m.GetState() == "active", nil
+	if m.GetRole() == "admin" && m.GetState() == "active" {
+		return "", nil
+	}
+
+	return hidden, nil
 }
 
 // findSecretOnly reads, for each holder the App record names that no
