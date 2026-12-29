@@ -44,20 +44,23 @@ const (
 
 // Record is one line of the journal.
 type Record struct {
-	Event      string    `json:"event"`
-	Key        string    `json:"key"`
-	At         time.Time `json:"at"`
-	Name       string    `json:"name,omitempty"`
-	Scope      string    `json:"scope,omitempty"`
-	Member     string    `json:"member,omitempty"`
-	JobLog     string    `json:"job_log,omitempty"`
-	FIFO       bool      `json:"fifo,omitempty"`
-	PID        int       `json:"pid,omitempty"`
-	Host       string    `json:"host,omitempty"`
-	CheckRunID int64     `json:"check_run_id,omitempty"`
-	Conclusion string    `json:"conclusion,omitempty"`
-	ExitCode   *int      `json:"exit_code,omitempty"`
-	DurationS  float64   `json:"duration_s,omitempty"`
+	Event  string    `json:"event"`
+	Key    string    `json:"key"`
+	At     time.Time `json:"at"`
+	Name   string    `json:"name,omitempty"`
+	Scope  string    `json:"scope,omitempty"`
+	Member string    `json:"member,omitempty"`
+	JobLog string    `json:"job_log,omitempty"`
+	FIFO   bool      `json:"fifo,omitempty"`
+	PID    int       `json:"pid,omitempty"`
+	Host   string    `json:"host,omitempty"`
+	// Shell, on opened and joined by a begin --eval, is the shell that runs
+	// its code, and on left the parent of end.
+	Shell      string  `json:"shell,omitempty"`
+	CheckRunID int64   `json:"check_run_id,omitempty"`
+	Conclusion string  `json:"conclusion,omitempty"`
+	ExitCode   *int    `json:"exit_code,omitempty"`
+	DurationS  float64 `json:"duration_s,omitempty"`
 	// Error, on collector_stopped, says why the collector couldn't start,
 	// or keep or echo all the output, and on create_failed why there is no
 	// check run.

@@ -25,7 +25,8 @@ state directory. The design rests on four rules:
   while holding it.
 - **Never fail the job**: a state or API problem is logged in the job log,
   and the command carries on unreported. The exit code is the wrapped
-  command's, or 0 for `begin`, `tee` and `end`.
+  command's, or 0 for `begin`, `tee` and `end`, except that a refused
+  `begin --eval` exits 1.
 
 ## Where state lives
 
@@ -72,7 +73,18 @@ the session now has one more member. Otherwise it appends `opened` (`key`,
 `name`, `scope`, `member`), and
 after the lock creates the check run, sets it to `in_progress` and appends
 `created`, or `create_failed` (`key`, `error`) when it can't create it.
-`member` is a random id for this `begin`. `begin` exits 0 either way.
+`member` is a random id for this `begin`. `begin` exits 0 either way, except
+for a `begin --eval` refused as below.
+
+**`begin --fifo --eval`**: `opened` and `joined` also record `shell`, the
+shell that evals the code, as `PID:START@HOST`: the parent of `begin`, or on
+Linux its first ancestor whose stdout isn't the pipe `begin` writes to, which
+skips the forks a shell makes for `$(...)`. `left` records the parent of
+`end`: its stdout is the script's, which the shell may share with whatever
+started it. A `left` pairs with a `joined` or `opened` without `shell` while
+one is unpaired, since a shell may run the last command of a subshell in its
+place, and then with the one with its `shell`. A shell with an unpaired one, in
+an open session, is refused another, as [`cli.md`](cli.md#begin) says.
 
 **`tee NAME`**: finds the open session for its name and scope without the
 lock, appends what it reads to the session's `log`, a whole line per

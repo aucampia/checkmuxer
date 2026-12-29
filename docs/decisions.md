@@ -143,6 +143,12 @@ have put the tool's warnings in the JSON. Without reporting, the command
 gets checkmuxer's stdout and stderr as they are, so a terminal stays a
 terminal.
 
+**One `begin --eval` check per shell**: a shell has one `EXIT` trap, so a
+second check would leave the first to be cancelled. Chaining the traps was
+rejected, as the two checks' redirects would nest and the first would collect
+the second's output. The shell is found by process, not by a variable, which
+subshells and child scripts would inherit.
+
 **FIFO output live by default**: the `begin --fifo` collector echoes what it
 reads to the job log live, through the stdout and stderr `begin` was given, for
 every tool. Tried with go-task 3.54.0 (also with `output: prefixed` and

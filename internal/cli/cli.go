@@ -278,6 +278,7 @@ func newLogger(env *Env, cfg config.Config) logger {
 
 func (l logger) notice(msg string)  { l.write("notice", msg) }
 func (l logger) warning(msg string) { l.write("warning", msg) }
+func (l logger) error(msg string)   { l.write("error", msg) }
 
 // loadConfig reads the environment, logging what it had to leave out.
 func loadConfig(env *Env) (config.Config, logger) {
@@ -308,8 +309,11 @@ func (l logger) write(level, msg string) {
 	}
 
 	painted := l.paint.Notice(level)
-	if level == "warning" {
+	switch level {
+	case "warning":
 		painted = l.paint.Warning(level)
+	case "error":
+		painted = l.paint.Error(level)
 	}
 
 	fmt.Fprintf(l.w, "%s %s: %s\n", l.paint.Dim("checkmuxer:"), painted, msg)

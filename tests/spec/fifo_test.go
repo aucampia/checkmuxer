@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -278,5 +279,146 @@ func TestEndSaysWhatTheCollectorCouldntEcho(t *testing.T) {
 
 	if run := onlyCheckRun(t, fake); run.Conclusion != "success" || !strings.Contains(run.Output.Text, "kept") {
 		t.Errorf("check run = %+v, want success with the output kept", run)
+	}
+}
+
+// endFirst is the command the refusal gives to end the open check sooner.
+const endFirst = `rc=$?; trap - EXIT; { true >&3; } 2>/dev/null && exec >&3 2>&4 3>&- 4>&-; checkmuxer end first "$rc"`
+
+func TestEndingTheOpenCheckAsTheRefusalSaysKeepsItsResult(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+
+	res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		false
+	`+endFirst)
+
+	if res.TimedOut || res.ExitCode != 0 || strings.Contains(res.Stderr, "Bad file descriptor") {
+		t.Fatalf("result = %+v", res)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
+		t.Errorf("check run = %+v, want failure from the command before", run)
+	}
+}
+
+func TestASecondBeginEvalInAShellIsRefused(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The redirect makes bash fork once more for $(...), which only Linux
+	// tells from a subshell.
+	redirect := ""
+	if runtime.GOOS == "linux" {
+		redirect = " 2>/dev/null"
+	}
+
+	// A begin and end without --eval don't end the shell's part.
+	res := spec.Shell(t, spec.Options{Env: env}, fmt.Sprintf(`
+		eval "$(checkmuxer begin --fifo --eval first)"
+		export CHECKMUXER_RUN_NAME=first
+		(checkmuxer begin; checkmuxer end 0)
+		eval "$(checkmuxer begin --fifo --eval second%s)" || echo "second refused"
+		echo "still first, name=${CHECKMUXER_RUN_NAME-unset}"
+	`, redirect))
+
+	if res.TimedOut {
+		t.Fatalf("timed out: %+v", res)
+	}
+
+	eval := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, spec.Fake(t))}, `
+		set -e
+		eval "$(checkmuxer begin --fifo --eval first)"
+		eval "$(checkmuxer begin --fifo --eval second)"
+		echo "not reached"
+	`)
+
+	if eval.ExitCode != 1 || strings.Contains(eval.Stdout, "not reached") {
+		t.Errorf("result = %+v, want set -e to stop at the refused begin", eval)
+	}
+
+	for _, want := range []string{"::error::", `the check "first" open`, endFirst} {
+		if !strings.Contains(eval.Stderr, want) {
+			t.Errorf("stderr = %q, want %q", eval.Stderr, want)
+		}
+	}
+
+	if !strings.Contains(res.Stderr, "second refused\nstill first, name=first\n") {
+		t.Errorf("job log = %q, want the script to carry on after the refusal", res.Stderr)
+	}
+
+	run := onlyCheckRun(t, fake)
+	if run.Name != "first" || run.Conclusion != "success" || !strings.Contains(run.Output.Text, "still first") {
+		t.Errorf("check run = %+v, want first to succeed with its own output", run)
+	}
+}
+
+func TestBeginEvalIsAllowedWhereItLeavesTheOpenCheckAlone(t *testing.T) {
+	t.Parallel()
+
+	for name, script := range map[string]string{
+		"in a subshell":     `( eval "$(checkmuxer begin --fifo --eval second)" )`,
+		"in a child script": `bash -c 'eval "$(checkmuxer begin --fifo --eval second)"'`,
+		"once the first has ended": endFirst + `
+			eval "$(checkmuxer begin --fifo --eval second)"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake)
+
+			res := spec.Shell(t, spec.Options{Env: env}, "set -e\n"+
+				`eval "$(checkmuxer begin --fifo --eval first)"`+"\n"+script)
+
+			if res.TimedOut || res.ExitCode != 0 {
+				t.Fatalf("result = %+v", res)
+			}
+
+			runs := fake.CheckRuns()
+			if len(runs) != 2 || runs[0].Conclusion != "success" || runs[1].Conclusion != "success" {
+				t.Errorf("check runs = %+v, want two successes", runs)
+			}
+		})
+	}
+}
+
+func TestAShellThatEndedItsPartOfASharedCheckMayBeginAnother(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The script's stdout is a pipe, as in most CI steps, which end shares
+	// with the shell and whatever started it. A subshell keeps the first
+	// check open meanwhile.
+	res := spec.Shell(t, spec.Options{Env: env}, fmt.Sprintf(`
+		set -e
+		cd %q
+		eval "$(checkmuxer begin --fifo --eval first)"
+		(
+			eval "$(checkmuxer begin --fifo --eval first)"
+			touch joined
+			while [ ! -e done ]; do sleep 0.1; done
+		) &
+		while [ ! -e joined ]; do sleep 0.1; done
+		exec >&3 2>&4 3>&- 4>&-
+		checkmuxer end first 0
+		eval "$(checkmuxer begin --fifo --eval second)"
+		touch done
+		wait
+	`, t.TempDir()))
+
+	if res.TimedOut || res.ExitCode != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+
+	runs := fake.CheckRuns()
+	if len(runs) != 2 || runs[0].Conclusion != "success" || runs[1].Conclusion != "success" {
+		t.Errorf("check runs = %+v, want two successes", runs)
 	}
 }

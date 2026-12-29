@@ -362,3 +362,71 @@ func TestCollectWithoutFIFOsRecordsWhy(t *testing.T) {
 		t.Errorf("records = %+v, errors %v, want the collector stopped, with why", records, errs)
 	}
 }
+
+func TestARefusedBeginGivesTheScopeOfTheOpenCheck(t *testing.T) {
+	t.Parallel()
+
+	res, fake := shell(t, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		export CHECKMUXER_SCOPE=other
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+	`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, `; CHECKMUXER_SCOPE='' `)
+
+	if run := onlyCheckRun(t, fake); run.Name != "first" {
+		t.Errorf("check run = %+v, want only first", run)
+	}
+}
+
+func TestABeginThatCantLockStillRefusesASecondInTheShell(t *testing.T) {
+	t.Parallel()
+
+	res, fake := shell(t, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		fifo="$(checkmuxer fifo first stdout)"
+		lock="${fifo%/sessions/*}/lock"
+		rm "$lock"
+		mkdir "$lock"
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+		rmdir "$lock"
+	`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, `the check "first" open`)
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "success" {
+		t.Errorf("check run = %+v, want first to succeed", run)
+	}
+}
+
+func TestARefusedBeginRestoresNothingWhenTheShellWasNotRedirected(t *testing.T) {
+	t.Parallel()
+
+	res, _ := shell(t, `
+		checkmuxer begin other
+		`+jobDir+`mv "$job/sessions" "$job/kept"; touch "$job/sessions"
+		eval "$(checkmuxer begin --fifo --eval first)"
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+		rm "$job/sessions"; mv "$job/kept" "$job/sessions"
+	`)
+
+	wantContains(t, "stderr", res.Stderr, `the check "first" open`, "run: rc=$?; trap - EXIT; ")
+	wantLacks(t, "stderr", res.Stderr, "exec >&3")
+}
+
+func TestARefusedBeginSuggestsNoEndWhileAPlainOneIsOpen(t *testing.T) {
+	t.Parallel()
+
+	res, _ := shell(t, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		checkmuxer begin first
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+		checkmuxer end first 0
+	`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "only once the begin without --eval has had its end")
+	wantLacks(t, "stderr", res.Stderr, "run: rc=")
+}
