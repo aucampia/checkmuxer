@@ -27,7 +27,7 @@ vars:
       npm: npm node bash
       bash: bash
       python: uv bash
-  EXAMPLE_FAIL_TOOL: sphinx-build
+  EXAMPLE_FAIL_TOOL: sphinx-build,zizmor
   EXAMPLE_PATH: '{{.ROOT_DIR}}/examples/bin:{{.ROOT_DIR}}/.cache/bin'
   MISE_PATH: >-
     {{.MISE_EXEC}} sh -c 'printf %s "${PATH}"'
