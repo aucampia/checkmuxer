@@ -73,6 +73,9 @@ type Unseen struct {
 	Repo string
 	// Unreadable says GitHub refuses to read it, so nothing may change it.
 	Unreadable bool
+	// Hidden says the refusal is the 404 GitHub answers for a private
+	// repository the token can't see.
+	Hidden bool
 	// Named says the command decides something its key counts for, so a run
 	// that succeeds names it, and why when it is unreadable.
 	Named bool
@@ -650,11 +653,16 @@ func (c SweepCase) neverNo(t *testing.T, w *AppWorld, before, after snapshot, re
 // fault picks one that is in no selection.
 var orgRepoIDs = []int64{202, 201}
 
-// names says whether a line of the output names u's repository, with
-// GitHub's refusal when it is unreadable.
+// names says whether a line of the output names u's repository, with why it
+// couldn't be read when it is unreadable.
 func names(res Result, u Unseen) bool {
+	why := unreadableBody
+	if u.Hidden {
+		why = "a private repository the token can't see"
+	}
+
 	for line := range strings.Lines(res.Stdout + res.Stderr) {
-		if strings.Contains(line, u.Repo) && (!u.Unreadable || strings.Contains(line, unreadableBody)) {
+		if strings.Contains(line, u.Repo) && (!u.Unreadable || strings.Contains(line, why)) {
 			return true
 		}
 	}

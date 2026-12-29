@@ -30,8 +30,10 @@ type Account struct {
 	Type string
 	// Plan is an organization's plan, such as "free" or "team"; empty
 	// leaves it out of GET /orgs/ORG, as for a caller who isn't an owner.
-	Plan  string
-	Repos []Repo
+	Plan string
+	// Member says gh's user is a member of the organization, not an owner.
+	Member bool
+	Repos  []Repo
 }
 
 // Repo is a repository of an account.
@@ -114,6 +116,7 @@ func (s *Server) routeApps(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repos/{owner}/{repo}", s.userAuth(s.getRepo))
 	mux.HandleFunc("GET /orgs/{org}/repos", s.userAuth(s.orgRepos))
 	mux.HandleFunc("GET /user/repos", s.userAuth(s.userRepos))
+	mux.HandleFunc("GET /user/memberships/orgs/{org}", s.userAuth(s.orgMembership))
 	mux.HandleFunc("GET /orgs/{org}/installations", s.userAuth(s.orgInstallations))
 
 	mux.HandleFunc("GET /repos/{owner}/{repo}/actions/secrets/public-key", s.userAuth(s.repoPublicKey))
@@ -527,6 +530,21 @@ func (s *Server) orgRepos(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.listRepos(w, acct)
+}
+
+func (s *Server) orgMembership(w http.ResponseWriter, r *http.Request) {
+	acct := s.account(r.PathValue("org"))
+	if acct == nil || acct.Type != orgType {
+		writeError(w, http.StatusNotFound, "Not Found")
+		return
+	}
+
+	role := "admin"
+	if acct.Member {
+		role = "member"
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"role": role, "state": "active"})
 }
 
 func (s *Server) userRepos(w http.ResponseWriter, _ *http.Request) {

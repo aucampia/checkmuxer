@@ -317,6 +317,15 @@ func (w *AppWorld) Unreadable(repo string) {
 	})
 }
 
+// Hide makes repo answer 404 to a fine-grained token, gh's from then on, as
+// GitHub does for a private repository such a token can't see.
+func (w *AppWorld) Hide(repo string) {
+	w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = ""
+	w.Fake.Fail(githubfake.Failure{
+		PathPrefix: "/repos/" + repo + "/", Times: math.MaxInt, Status: http.StatusNotFound, Body: "Not Found",
+	})
+}
+
 // Select adds the repository id to each of org's selected secrets and
 // variables, as another user would.
 func (w *AppWorld) Select(org string, id int64) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 )
@@ -81,7 +82,7 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	recorded := map[string]bool{}
 
 	// A repository the record names as a holder may be missing from the
-	// listing, so it is read too; a 404 means it is gone.
+	// listing, so it is read too.
 	for _, k := range app.Keys {
 		for _, h := range k.Holders {
 			if l := strings.ToLower(h); strings.Contains(h, "/") && strings.EqualFold(ownerOf(h), owner) && !listed[l] && !recorded[l] {
@@ -91,6 +92,8 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 		}
 	}
 
+	sees := sync.OnceValues(func() (bool, error) { return s.seesEveryRepo(owner, isOrg) })
+
 	for _, name := range names {
 		switch vars := s.variables(name); vars.state {
 		case unknown, absent:
@@ -99,13 +102,23 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 				return nil, limit
 			}
 
+			why := vars.why
 			if vars.state == absent && recorded[strings.ToLower(name)] {
-				s.trace(name + " isn't there; left out")
+				all, err := sees()
+				if err != nil {
+					return nil, err
+				}
 
-				continue
+				if all {
+					s.trace(name + " isn't there; left out")
+
+					continue
+				}
+
+				why = fmt.Errorf("%w; GitHub answers that too for a private repository the token can't see", why)
 			}
 
-			scan.cantRead(name, vars.why)
+			scan.cantRead(name, why)
 		case present:
 			if own := appOnly(vars.value); len(own) > 0 && s.namesApp(name, own, app) {
 				scan.vars[name] = own
@@ -114,6 +127,41 @@ func (s *appSession) scanHolders(app *ghapp.App, owner string, isOrg bool) (*hol
 	}
 
 	return scan, s.findSecretOnly(scan, app, owner)
+}
+
+// seesEveryRepo says whether gh's token can see each of owner's
+// repositories, so that a 404 for one means it is gone: a classic token with
+// the repo scope, of the account itself or of an organization's owner. A
+// fine-grained token can be limited to some, and an organization's member
+// may not see a private one. ownerRepos has checked that a user owner is
+// gh's user.
+func (s *appSession) seesEveryRepo(owner string, isOrg bool) (bool, error) {
+	if !slices.Contains(s.scopes, "repo") {
+		return false, nil
+	}
+
+	if !isOrg {
+		return true, nil
+	}
+
+	client, err := s.client()
+	if err != nil {
+		return false, err
+	}
+
+	m, _, err := client.Organizations.GetOrgMembership(s.ctx, "", owner)
+	if err != nil {
+		err = s.callError(err)
+		if limit := s.limits.Err(); limit != nil {
+			return false, limit
+		}
+
+		s.trace(fmt.Sprintf("can't read gh's membership of %s: %v", owner, err))
+
+		return false, nil
+	}
+
+	return m.GetRole() == "admin" && m.GetState() == "active", nil
 }
 
 // findSecretOnly reads, for each holder the App record names that no

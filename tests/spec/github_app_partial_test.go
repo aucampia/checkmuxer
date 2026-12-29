@@ -662,6 +662,56 @@ func TestGitHubAppReadsARecordedHolderTheRepositoryListingLeavesOut(t *testing.T
 	}
 }
 
+// B11: GitHub answers 404 for a deleted repository and for a private one the
+// token can't see, so a recorded holder's 404 counts as gone only when the
+// token can see every repository of the owner.
+func TestGitHubAppTakesARecordedHolders404AsGoneOnlyWhenTheTokenSeesEveryRepository(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name, owner, scopes string
+		member, gone        bool
+	}{
+		{name: "the user's own, classic repo token", owner: spec.AppUser, scopes: "repo", gone: true},
+		{name: "the user's own, fine-grained token", owner: spec.AppUser},
+		{name: "the user's own, public_repo token", owner: spec.AppUser, scopes: "public_repo"},
+		{name: "an organization's, owner", owner: spec.AppOrg, scopes: "admin:org, repo", gone: true},
+		{name: "an organization's, member", owner: spec.AppOrg, scopes: "admin:org, repo", member: true},
+		{name: "an organization's, fine-grained token", owner: spec.AppOrg},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			holder := tt.owner + "/gone"
+			w := spec.NewAppWorld(t, spec.WorldOptions{OrgMember: tt.member})
+			w.Env["CHECKMUXER_SPEC_GH_SCOPES"] = tt.scopes
+
+			if tt.owner == spec.AppOrg {
+				w.OrgAppOrgStore(t)
+				w.RecordHolder(t, w.Keys[1], holder)
+			} else {
+				w.UserAppFileStore(t, holder)
+			}
+
+			res := w.App(t, "key", "list")
+			wantExit(t, res, 0)
+
+			recorded := false
+			for _, k := range w.Record(t)[0].Keys {
+				recorded = recorded || slices.Contains(k.Holders, holder)
+			}
+
+			if recorded == tt.gone {
+				t.Errorf("recorded as a holder = %v, want %v\n%s%s", recorded, !tt.gone, res.Stdout, res.Stderr)
+			}
+
+			if !tt.gone {
+				wantContains(t, "stderr", res.Stderr, "can't read", holder, "a private repository the token can't see")
+			}
+		})
+	}
+}
+
 func TestGitHubAppLeavesAloneAHolderThatNamesAnotherAppBySlugAlone(t *testing.T) {
 	t.Parallel()
 
