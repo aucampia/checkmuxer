@@ -105,6 +105,10 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   gh secret list --env release
   ```
 
+  That the App is installed, which the `release tags` bypass needs, is at
+  <https://github.com/settings/installations>: it has no access to checks, so
+  the `check-suites` command [above](#github-apps) doesn't list it.
+
 ### Renovate App
 
 - **What**: the App `aucampia-renovate`, installed on the repository, with the
