@@ -10,10 +10,9 @@ var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // targetFlags are the flags that name a repository or an organization.
 type targetFlags struct {
-	Repo        string `help:"The repository, OWNER/NAME."                                                placeholder:"OWNER/NAME" xor:"target"`
-	CurrentRepo bool   `help:"The working directory's repository, as gh repo view finds it."              xor:"target"`
-	Org         string `help:"The organization ORG as a whole."                                           placeholder:"ORG"        xor:"target"`
-	CurrentOrg  bool   `help:"The organization that owns the working directory's repository, as a whole." xor:"target"`
+	repoFlags  `embed:"" kong:"set='repoHelp=The repository, OWNER/NAME.',set='currentRepoHelp=The working directory\\'s repository, as gh repo view finds it.'"`
+	Org        string `help:"The organization ORG as a whole." placeholder:"ORG" xor:"target"`
+	CurrentOrg bool   `help:"The organization that owns the working directory's repository, as a whole." xor:"target"`
 }
 
 func (t targetFlags) validate() error {

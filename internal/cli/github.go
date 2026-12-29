@@ -26,16 +26,12 @@ type GitHubAppCmd struct {
 
 // GitHubAppSetupCmd is `checkmuxer github app setup`.
 type GitHubAppSetupCmd struct {
-	appFlags `embed:""`
-
-	Owner       string `help:"Register the app for the organization ORG rather than for you."                                       placeholder:"ORG"`
-	Name        string `help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
-	KeyStore    string `default:""                                                                                                  enum:",none,org,file,keyring" help:"Where the key goes: none, the repository's secret alone; org; file; or keyring, as for create. Defaults as for create, except none for a personal account's repository." placeholder:"none|org|file|keyring"`
-	KeyFile     string `help:"Store the key in a file at PATH, rather than the default path."                                       placeholder:"PATH"            type:"path"`
-	Repo        string `help:"The repository to install the app on, OWNER/NAME."                                                    placeholder:"OWNER/NAME"      xor:"target"`
-	CurrentRepo bool   `help:"Install the app on the working directory's repository."                                               xor:"target"`
-	NoBrowser   bool   `help:"Print the URLs to open, without opening a browser."`
-	Apply       bool   `help:"Do it; without it, setup registers no app."`
+	appFlags      `embed:""`
+	ownerFlag     `embed:"" kong:"set='ownerHelp=Register the app for the organization ORG rather than for you.',set='ownerPlaceholder=ORG'"`
+	newAppFlags   `embed:"" kong:"set='keyStores=,none,org,file,keyring',set='keyStorePlaceholder=none|org|file|keyring',set='keyStoreHelp=Where the key goes: none, the repository\\'s secret alone; org; file; or keyring, as for create. Defaults as for create, except none for a personal account\\'s repository.'"`
+	repoFlags     `embed:"" kong:"set='repoHelp=The repository to install the app on, OWNER/NAME.',set='currentRepoHelp=Install the app on the working directory\\'s repository.'"`
+	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the URLs to open, without opening a browser."`
+	applyFlag     `embed:"" set:"applyHelp=Do it; without it, setup registers no app."`
 }
 
 // Validate implements kong's validation hook.

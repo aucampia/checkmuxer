@@ -19,9 +19,8 @@ type GitHubAppKeyCmd struct {
 
 // GitHubAppKeyListCmd is `checkmuxer github app key list`.
 type GitHubAppKeyListCmd struct {
-	appFlags `embed:""`
-
-	Owner string `help:"The app's owner. Can be left out when only one app is recorded." placeholder:"OWNER"`
+	appFlags  `embed:""`
+	ownerFlag `embed:"" kong:"set='ownerHelp=The app\\'s owner. Can be left out when only one app is recorded.',set='ownerPlaceholder=OWNER'"`
 }
 
 // Run implements the command.
@@ -160,11 +159,10 @@ func (s *appSession) warnUnreadable(scan *holderScan) {
 
 // GitHubAppKeyForgetCmd is `checkmuxer github app key forget`.
 type GitHubAppKeyForgetCmd struct {
-	appFlags `embed:""`
-
-	Owner string `help:"The app's owner. Can be left out when only one app is recorded." placeholder:"OWNER"`
-	Key   string `help:"The orphaned key to forget."                                     placeholder:"FINGERPRINT" required:""`
-	Apply bool   `help:"Do it, rather than only saying what it would do."`
+	appFlags  `embed:""`
+	ownerFlag `embed:"" kong:"set='ownerHelp=The app\\'s owner. Can be left out when only one app is recorded.',set='ownerPlaceholder=OWNER'"`
+	Key       string `help:"The orphaned key to forget." placeholder:"FINGERPRINT" required:""`
+	applyFlag `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
 }
 
 // Run implements the command.
@@ -231,14 +229,13 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 
 // GitHubAppKeyRotateCmd is `checkmuxer github app key rotate`.
 type GitHubAppKeyRotateCmd struct {
-	appFlags `embed:""`
-
-	Owner     string `help:"The app's owner. Can be left out when only one app is recorded."                           placeholder:"OWNER"`
-	Key       string `help:"The key to replace. Defaults to the stored key, or the organization's with key store org." placeholder:"FINGERPRINT"`
-	KeyFile   string `help:"The new key, already generated; deleted from disk after unless it goes to a file store."   placeholder:"PATH"        type:"path"`
-	ForgetKey bool   `help:"Drop the old key from the App record at once, rather than tracking it as orphaned."`
-	NoBrowser bool   `help:"Print the settings URL, without opening a browser."`
-	Apply     bool   `help:"Do it, rather than only saying what it would do."`
+	appFlags      `embed:""`
+	ownerFlag     `embed:"" kong:"set='ownerHelp=The app\\'s owner. Can be left out when only one app is recorded.',set='ownerPlaceholder=OWNER'"`
+	Key           string `help:"The key to replace. Defaults to the stored key, or the organization's with key store org." placeholder:"FINGERPRINT"`
+	importKeyFlag `embed:"" set:"keyFileHelp=The new key, already generated; deleted from disk after unless it goes to a file store."`
+	forgetKeyFlag `embed:"" set:"forgetKeyHelp=Drop the old key from the App record at once, rather than tracking it as orphaned."`
+	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the settings URL, without opening a browser."`
+	applyFlag     `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
 }
 
 // Run implements the command.

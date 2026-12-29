@@ -14,9 +14,9 @@ type GitHubAppUninstallCmd struct {
 	appFlags    `embed:""`
 	targetFlags `embed:""`
 
-	ForgetKey bool `help:"Drop a key the uninstall leaves orphaned from the App record at once, rather than tracking it."`
-	NoBrowser bool `help:"Print the installation's and private keys' settings URLs, when needed, without opening a browser."`
-	Apply     bool `help:"Do it, rather than only saying what it would do."`
+	forgetKeyFlag `embed:"" set:"forgetKeyHelp=Drop a key the uninstall leaves orphaned from the App record at once, rather than tracking it."`
+	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the installation's and private keys' settings URLs, when needed, without opening a browser."`
+	applyFlag     `embed:"" set:"applyHelp=Do it, rather than only saying what it would do."`
 }
 
 // Validate implements kong's validation hook.

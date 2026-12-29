@@ -20,14 +20,11 @@ const suffixBytes = 3
 
 // GitHubAppCreateCmd is `checkmuxer github app create`.
 type GitHubAppCreateCmd struct {
-	appFlags `embed:""`
-
-	Owner     string `help:"Register the app for the organization ORG rather than for you."                                       placeholder:"ORG"`
-	Name      string `help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
-	KeyStore  string `default:""                                                                                                  enum:",org,file,keyring" help:"Where the key goes: org, the organization's secret; file; or keyring, the system keyring. Defaults to org for an organization on a paid plan, and keyring otherwise." placeholder:"org|file|keyring"`
-	KeyFile   string `help:"Store the key in a file at PATH, rather than the default path."                                       placeholder:"PATH"       type:"path"`
-	NoBrowser bool   `help:"Print the URL to open, without opening a browser."`
-	Apply     bool   `help:"Register the app and store its key, rather than only saying what it would do."`
+	appFlags      `embed:""`
+	ownerFlag     `embed:"" kong:"set='ownerHelp=Register the app for the organization ORG rather than for you.',set='ownerPlaceholder=ORG'"`
+	newAppFlags   `embed:"" kong:"set='keyStores=,org,file,keyring',set='keyStorePlaceholder=org|file|keyring',set='keyStoreHelp=Where the key goes: org, the organization\\'s secret; file; or keyring, the system keyring. Defaults to org for an organization on a paid plan, and keyring otherwise.'"`
+	noBrowserFlag `embed:"" set:"noBrowserHelp=Print the URL to open, without opening a browser."`
+	applyFlag     `embed:"" set:"applyHelp=Register the app and store its key, rather than only saying what it would do."`
 }
 
 // Validate implements kong's validation hook.
