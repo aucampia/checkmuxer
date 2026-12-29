@@ -1,11 +1,11 @@
-# Each integration method under mise, which names the check with
+# Each integration method under mise, which names the running task in
 # MISE_TASK_NAME and runs validate's tasks in parallel.
 
 [tasks.validate]
 depends = ["style", "tee", "fifo", "eval"]
 
 [tasks.style]
-run = "checkmuxer run -- lint"
+run = 'checkmuxer run --name "$MISE_TASK_NAME" -- lint'
 
 [tasks.tee]
 shell = "bash -c"

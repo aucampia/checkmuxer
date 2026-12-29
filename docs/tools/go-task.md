@@ -11,8 +11,10 @@ commands simplest.
 
 ### Wrapping a command
 
-go-task doesn't export the task's name to the environment, so a var takes it
-from `{{.TASK}}` and gives the prefix:
+go-task doesn't export the task's name to the environment, so the Taskfile's
+`env:` sets [`CHECKMUXER_RUN_NAME`](../cli.md#variables-of-one-check) from
+`{{.TASK}}`, which names each task's check, for `run`, `begin`, `tee`, `fifo`
+and `end` alike, and a var gives the prefix:
 
 <!-- snippet: go-task/code/Taskfile.yml#wrap -->
 ```yaml
@@ -20,8 +22,12 @@ version: '3'
 
 set: [errexit, nounset, pipefail]
 
+# Each task's check run is named after the task.
+env:
+  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+
 vars:
-  CM: checkmuxer run --name {{shellQuote .TASK}} --
+  CM: checkmuxer run --
 
 tasks:
   validate:
@@ -43,9 +49,14 @@ The checks appear as `lint`, `test-unit` and `test-integration`; a task with
 more than one command names each. `validate` runs the checks in parallel, and
 `task --concurrency 1 validate` one at a time. With `task --output group`,
 go-task's own `::group::` lines also fold each task's output in the job log. A
-tool that writes SARIF to stdout gets a second var, with
-`--findings-format sarif`, as [Findings](../integration.md#wrapping-a-command)
-says.
+task whose tool writes SARIF to stdout sets
+`CHECKMUXER_RUN_FINDINGS_FORMAT: sarif` in its own `env:`, which is for that
+task alone, not for a task it calls, as
+[Findings](../integration.md#wrapping-a-command) says. A variable already set
+in the environment wins over the Taskfile's `env:`, so a `task` started as a
+command of another task takes the outer task's
+[variables of one check](../cli.md#variables-of-one-check), its name and
+findings format among them, unless a `run` around it removed them.
 
 A pipeline or a script goes to `bash` on stdin through a heredoc, as one
 command. It starts with `set -Eeuo pipefail`, since the Taskfile's `set:`
@@ -83,10 +94,10 @@ code through the pipe:
 docs-tee:
   desc: Build the docs, the commands piped into checkmuxer tee
   vars:
-    TEE: 2>&1 | checkmuxer tee {{shellQuote .TASK}}
+    TEE: 2>&1 | checkmuxer tee
   cmds:
-    - checkmuxer begin {{shellQuote .TASK}}
-    - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+    - checkmuxer begin
+    - defer: checkmuxer end {{.EXIT_CODE | default 0}}
     - uv sync --group docs {{.TEE}}
     - sphinx-build -W -b html docs build/html {{.TEE}}
 ```
@@ -104,10 +115,10 @@ docs-fifo:
   desc: Build the docs, each command redirected into the FIFOs
   vars:
     IO: >-
-      >>"$(checkmuxer fifo {{shellQuote .TASK}} stdout)" 2>>"$(checkmuxer fifo {{shellQuote .TASK}} stderr)"
+      >>"$(checkmuxer fifo stdout)" 2>>"$(checkmuxer fifo stderr)"
   cmds:
-    - checkmuxer begin --fifo {{shellQuote .TASK}}
-    - defer: checkmuxer end {{shellQuote .TASK}} {{.EXIT_CODE | default 0}}
+    - checkmuxer begin --fifo
+    - defer: checkmuxer end {{.EXIT_CODE | default 0}}
     - uv sync --group docs {{.IO}}
     - sphinx-build -W -b html docs build/html {{.IO}}
 ```
@@ -132,7 +143,7 @@ docs-eval:
     - |
       bash <<'SCRIPT'
       set -Eeuo pipefail
-      eval "$(checkmuxer begin --fifo --eval {{shellQuote .TASK}})"
+      eval "$(checkmuxer begin --fifo --eval)"
       uv sync --group docs
       sphinx-build -W -b html docs build/html
       SCRIPT

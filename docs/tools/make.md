@@ -11,14 +11,20 @@ the last two under `.ONESHELL:`.
 
 ### Wrapping a command
 
-`$@` names the target, so a recursively expanded variable, set with `=`
-rather than `:=`, gives each recipe a prefix with the target's name, and a
-target of its own for each command keeps the recipes to one command, which
-matters under `.ONESHELL:`. A pipeline goes to `bash -c` as one command:
+`$@` names the target, so
+[`CHECKMUXER_RUN_NAME`](../cli.md#variables-of-one-check), exported as a
+recursively expanded variable, set with `=` rather than `:=`, names each
+recipe's check after its target, for `run`, `begin`, `tee`, `fifo` and `end`
+alike. A variable exported for one target also reaches the targets it depends
+on, so it is exported for all, and a target of its own for each command keeps
+the recipes to one command, which matters under `.ONESHELL:`. A pipeline goes to
+`bash -c` as one command:
 
 <!-- snippet: make/code/Makefile#wrap -->
 ```make
-CM = checkmuxer run --name $@ --
+# Each target's check run is named after the target.
+export CHECKMUXER_RUN_NAME = $@
+CM = checkmuxer run --
 
 .PHONY: validate lint test-unit test-integration shellcheck
 validate:
@@ -60,35 +66,35 @@ SHELL := bash
 .SHELLFLAGS := -Eeuo pipefail -c
 .ONESHELL:
 
-TEE = 2>&1 | checkmuxer tee $@
+TEE = 2>&1 | checkmuxer tee
 
 .PHONY: docs-tee
 docs-tee:
-	checkmuxer begin $@
+	checkmuxer begin
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end $@ "$$?"' EXIT
+	trap 'checkmuxer end "$$?"' EXIT
 	uv sync --group docs $(TEE)
 	sphinx-build -W -b html docs build/html $(TEE)
 ```
 <!-- endSnippet -->
 
-With `checkmuxer begin --fifo $@`, each line redirects into the FIFOs
+With `checkmuxer begin --fifo`, each line redirects into the FIFOs
 instead, with `$(IO)` in place of `$(TEE)`, which keeps stdout and stderr
 apart and needs no `pipefail`:
 
 <!-- snippet: make/code/Makefile#bracket-fifo -->
 ```make
-IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
+IO = >>"$$(checkmuxer fifo stdout)" 2>>"$$(checkmuxer fifo stderr)"
 
 .PHONY: docs-fifo
 docs-fifo:
-	checkmuxer begin --fifo $@
+	checkmuxer begin --fifo
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end $@ "$$?"' EXIT
+	trap 'checkmuxer end "$$?"' EXIT
 	uv sync --group docs $(IO)
 	sphinx-build -W -b html docs build/html $(IO)
 ```
@@ -102,7 +108,7 @@ Under `.ONESHELL:`, `eval` redirects the rest of the recipe at once:
 ```make
 .PHONY: docs-eval
 docs-eval:
-	eval "$$(checkmuxer begin --fifo --eval $@)"
+	eval "$$(checkmuxer begin --fifo --eval)"
 	uv sync --group docs
 	sphinx-build -W -b html docs build/html
 ```

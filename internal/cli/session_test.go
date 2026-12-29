@@ -16,11 +16,11 @@ import (
 
 // shell runs script in an Actions environment of its own, and returns its
 // result and the fake it reported to.
-func shell(t *testing.T, script string, set ...string) (spec.Result, *githubfake.Server) {
+func shell(t *testing.T, script string) (spec.Result, *githubfake.Server) {
 	t.Helper()
 
 	fake := spec.Fake(t)
-	env := spec.ActionsEnv(t, fake).With(set...)
+	env := spec.ActionsEnv(t, fake)
 	res := spec.Shell(t, spec.Options{Env: env}, script)
 	waitForCollectors(t, env)
 
@@ -61,7 +61,7 @@ func TestEndWarnsOfEachJournalLineItCantRead(t *testing.T) {
 	}
 }
 
-func TestBeginWithAnEmptyTaskNameSendsOutputLive(t *testing.T) {
+func TestBeginSendsOutputLiveByDefault(t *testing.T) {
 	t.Parallel()
 
 	// The loop ends only if the output arrives before end: at-end, it would
@@ -71,7 +71,7 @@ func TestBeginWithAnEmptyTaskNameSendsOutputLive(t *testing.T) {
 		echo built >"$(checkmuxer fifo d stdout)"
 		until grep -q built "$HOME/log"; do sleep 0.05; done
 		checkmuxer end d 0
-	`, "MISE_TASK_NAME", "")
+	`)
 
 	wantExit(t, res, 0)
 }

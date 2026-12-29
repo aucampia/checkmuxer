@@ -6,7 +6,9 @@ all:
 	$(MAKE) -k validate docs-tee docs-fifo docs-eval
 
 # begin-snippet: wrap
-CM = checkmuxer run --name $@ --
+# Each target's check run is named after the target.
+export CHECKMUXER_RUN_NAME = $@
+CM = checkmuxer run --
 
 .PHONY: validate lint test-unit test-integration shellcheck
 validate:
@@ -30,29 +32,29 @@ SHELL := bash
 .SHELLFLAGS := -Eeuo pipefail -c
 .ONESHELL:
 
-TEE = 2>&1 | checkmuxer tee $@
+TEE = 2>&1 | checkmuxer tee
 
 .PHONY: docs-tee
 docs-tee:
-	checkmuxer begin $@
+	checkmuxer begin
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end $@ "$$?"' EXIT
+	trap 'checkmuxer end "$$?"' EXIT
 	uv sync --group docs $(TEE)
 	sphinx-build -W -b html docs build/html $(TEE)
 # end-snippet
 
 # begin-snippet: bracket-fifo
-IO = >>"$$(checkmuxer fifo $@ stdout)" 2>>"$$(checkmuxer fifo $@ stderr)"
+IO = >>"$$(checkmuxer fifo stdout)" 2>>"$$(checkmuxer fifo stderr)"
 
 .PHONY: docs-fifo
 docs-fifo:
-	checkmuxer begin --fifo $@
+	checkmuxer begin --fifo
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end $@ "$$?"' EXIT
+	trap 'checkmuxer end "$$?"' EXIT
 	uv sync --group docs $(IO)
 	sphinx-build -W -b html docs build/html $(IO)
 # end-snippet
@@ -60,7 +62,7 @@ docs-fifo:
 # begin-snippet: redirect
 .PHONY: docs-eval
 docs-eval:
-	eval "$$(checkmuxer begin --fifo --eval $@)"
+	eval "$$(checkmuxer begin --fifo --eval)"
 	uv sync --group docs
 	sphinx-build -W -b html docs build/html
 # end-snippet

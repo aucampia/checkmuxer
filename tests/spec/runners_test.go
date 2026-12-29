@@ -45,9 +45,8 @@ func miseEnv(dir string) []string {
 	return []string{"MISE_TRUSTED_CONFIG_PATHS", dir, "MISE_YES", "1"}
 }
 
-// mise runs validate's tasks in parallel with their output prefixed, which
-// is the case where begin --fifo's collector must hold no pipe, and names
-// the checks of run through MISE_TASK_NAME.
+// mise runs validate's tasks in parallel with their output prefixed, and
+// names the running task in MISE_TASK_NAME, which the fixture passes to run.
 func TestIntegrationMethodsUnderMise(t *testing.T) {
 	t.Parallel()
 
@@ -100,8 +99,9 @@ func TestMiseStoppingTasksCancelsTheirChecks(t *testing.T) {
 	}
 }
 
-// npm runs a script with sh -c, and names the checks of run through
-// npm_lifecycle_event, also around an npm run of another script.
+// npm runs a script with sh -c, and names the running script in
+// npm_lifecycle_event, which the fixture passes to run, also around an npm
+// run of another script.
 func TestIntegrationMethodsUnderNpm(t *testing.T) {
 	t.Parallel()
 

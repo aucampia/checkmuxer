@@ -1,6 +1,10 @@
 package cli
 
-import "os"
+import (
+	"os"
+	"slices"
+	"strings"
+)
 
 // stateFlags is embedded in each command that reports.
 type stateFlags struct {
@@ -18,17 +22,30 @@ func (e *Env) useStateDir(dir string) {
 	e.passStateDir = e.used["state-dir"] == ""
 }
 
-// childEnviron is the environment for a command checkmuxer runs, or nil to
-// hand it checkmuxer's own.
-func (e *Env) childEnviron() []string {
-	if !e.passStateDir {
-		return nil
-	}
+// runVariables are those that set up one check, so what run starts, and the
+// rest of a script after begin --fifo --eval, don't take them for their own.
+var runVariables = []string{
+	"CHECKMUXER_RUN_NAME",
+	"CHECKMUXER_RUN_FINDINGS_FORMAT",
+	"CHECKMUXER_RUN_FINDINGS_FILE",
+	"CHECKMUXER_RUN_CODE_SCANNING",
+}
 
+// childEnviron is the environment for a command run starts.
+func (e *Env) childEnviron() []string {
 	base := e.environ()
 	if base == nil {
 		base = os.Environ()
 	}
 
-	return append(base, "CHECKMUXER_STATE_DIR="+e.stateDir)
+	env := slices.DeleteFunc(slices.Clone(base), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(runVariables, name)
+	})
+
+	if e.passStateDir {
+		env = append(env, "CHECKMUXER_STATE_DIR="+e.stateDir)
+	}
+
+	return env
 }

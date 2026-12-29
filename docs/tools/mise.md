@@ -7,12 +7,17 @@ command or a list of them, with dependencies run in parallel, and names the
 running task in `MISE_TASK_NAME`. All three [methods](../integration.md)
 work with it, the last two in a task whose `run` is one multi-line script.
 
+A task can also set
+[the variables of one check](../cli.md#variables-of-one-check) in its own `env`,
+which is for that task alone, not its dependencies. `[env]` can't hold the
+task's name, as `MISE_TASK_NAME` isn't set when it is read.
+
 ## Integration methods
 
 ### Wrapping a command
 
-`run` takes the check's name from `MISE_TASK_NAME` when `--name` isn't
-given, so a one-command task needs only the bare prefix:
+Without `--name`, `run` names a check after the command, so a one-command task
+passes mise's name for it on, with `--name "$MISE_TASK_NAME"`:
 
 <!-- snippet: mise/code/mise.toml#wrap -->
 ```toml
@@ -20,7 +25,7 @@ given, so a one-command task needs only the bare prefix:
 depends = ["lint", "test"]
 
 [tasks.lint]
-run = "checkmuxer run -- ruff check ."
+run = 'checkmuxer run --name "$MISE_TASK_NAME" -- ruff check .'
 
 [tasks.test]
 run = [
@@ -30,8 +35,8 @@ run = [
 ```
 <!-- endSnippet -->
 
-A task with more than one command needs `--name` on each, or they report as
-one check twice. `mise run --continue-on-error validate` keeps going after a
+A task with more than one command spells out a name for each, or they report
+as one check twice. `mise run --continue-on-error validate` keeps going after a
 failure, so every check reports. Without it, mise stops the other tasks
 running in parallel, whose checks then report as `cancelled`.
 
@@ -79,9 +84,14 @@ sphinx-build -W -b html docs build/html
 ```
 <!-- endSnippet -->
 
-Under mise, the FIFOs' output reaches the job log when `end` prints it,
-rather than as it comes: mise waits for a command's output to close before
-going on, which a collector echoing to it would hold open.
+The collector echoes the output to the job log as it reads it, through the
+output of the `begin` that opened the check. That works in a task that is one
+script and has its check to itself, as here. With `begin` and `end` as separate
+`run` entries, or with tasks running in parallel sharing one check, mise waits
+for that output to close, goes on after 10 seconds, and leaves what the
+collector echoes after that out of the job log, so set
+`CHECKMUXER_JOB_LOG = "at-end"` under `[env]` there, and `end` prints the
+output.
 
 ## Example
 

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/aucampia/checkmuxer/internal/capture"
 	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/config"
@@ -25,25 +27,31 @@ const createdWait = 10 * time.Second
 type BeginCmd struct {
 	stateFlags
 
-	FIFO   bool   `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
-	Eval   bool   `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
-	JobLog string `cmenv:"CHECKMUXER_JOB_LOG" envenum:"auto,at-end" lenient:"" default:"auto"                                                                                                  enum:"auto,live,at-end"      help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end. auto, the default, is at-end under mise, which waits on a command's output, and live elsewhere." name:"job-log"`
-	Name   string `arg:""                                                                                                          help:"The check run's name."`
+	FIFO    bool    `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
+	Eval    bool    `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
+	JobLog  string  `cmenv:"CHECKMUXER_JOB_LOG" lenient:"" default:"live" enum:"live,at-end" help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end." name:"job-log"`
+	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+
+	// Name is NameArg, or the variable's.
+	Name string `kong:"-"`
 }
 
 // TeeCmd is `checkmuxer tee`.
 type TeeCmd struct {
 	stateFlags
 
-	Name string `arg:"" help:"The check run's name."`
+	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+
+	// Name is NameArg, or the variable's.
+	Name string `kong:"-"`
 }
 
 // EndCmd is `checkmuxer end`.
 type EndCmd struct {
 	stateFlags
 
-	Name     string `arg:"" help:"The check run's name."`
-	ExitCode string `arg:"" help:"The exit code of the commands since begin." name:"exit-code"`
+	First  *string `arg:"" optional:""`
+	Second *string `arg:"" optional:""`
 }
 
 // sessionContext is what begin and end share once reporting is on.
@@ -127,7 +135,20 @@ func (c *BeginCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
 	if c.Eval && !c.FIFO {
+		fmt.Fprintln(env.Stdout, "false")
+
 		return errors.New("begin: --eval needs --fifo")
+	}
+
+	name, err := env.checkRunName("begin", c.NameArg)
+	if err != nil {
+		return err
+	}
+
+	c.Name = name
+
+	if c.Eval {
+		printUnset(env)
 	}
 
 	sc, ok := newSessionContext(env, c.Name)
@@ -141,7 +162,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	var joined *state.Session
 
-	err := sc.locked(func(records []state.Record) error {
+	err = sc.locked(func(records []state.Record) error {
 		if s := state.FindOpen(records, c.Name, sc.scope); s != nil && !scopeStale(s.Scope) {
 			joined = s
 
@@ -153,7 +174,7 @@ func (c *BeginCmd) Run(env *Env) error {
 			Name: c.Name, Scope: sc.scope, Member: member, FIFO: c.FIFO,
 		}
 		if c.FIFO {
-			opened.JobLog = c.jobLog(env)
+			opened.JobLog = c.JobLog
 		}
 
 		return sc.journal.Append(*opened)
@@ -200,19 +221,6 @@ func (c *BeginCmd) Run(env *Env) error {
 	return nil
 }
 
-func (c *BeginCmd) jobLog(env *Env) string {
-	switch c.JobLog {
-	case state.JobLogLive, state.JobLogAtEnd:
-		return c.JobLog
-	}
-
-	if v, ok := env.Lookup("MISE_TASK_NAME"); ok && v != "" {
-		return state.JobLogAtEnd
-	}
-
-	return state.JobLogLive
-}
-
 func scopeStale(scope string) bool {
 	s, ok := state.ParseScope(scope)
 	return ok && s.Stale()
@@ -223,6 +231,21 @@ func (c *TeeCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
 	cfg, log := loadConfig(env)
+
+	name, err := env.checkRunName("tee", c.NameArg)
+	if err != nil {
+		// What is piped in still reaches the job log. A terminal has nothing
+		// to lose, and would only hold the error back.
+		if !isTerminal(env.Stdin) {
+			c.Name = "tee"
+			c.copyThrough(env, log)
+		}
+
+		return err
+	}
+
+	c.Name = name
+
 	if !cfg.ReportingEnabled() {
 		c.copyThrough(env, log)
 		return nil
@@ -255,6 +278,11 @@ func (c *TeeCmd) Run(env *Env) error {
 	return nil
 }
 
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
 // copyThrough copies stdin to the job log alone.
 func (c *TeeCmd) copyThrough(env *Env, log logger) {
 	if _, err := io.Copy(env.Stdout, env.Stdin); err != nil {
@@ -266,15 +294,25 @@ func (c *TeeCmd) copyThrough(env *Env, log logger) {
 func (c *EndCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
-	exitCode, parsed := parseExitCode(c.ExitCode)
+	name, code, err := env.nameAndLast("end", "the exit code", c.First, c.Second)
+	if err != nil {
+		return err
+	}
 
-	sc, ok := newSessionContext(env, c.Name)
+	exitCode, parsed := parseExitCode(code)
+	// Alone, it is more likely a NAME whose exit code was forgotten, which
+	// would otherwise fail the variable's check.
+	if !parsed && c.Second == nil {
+		return usageError(fmt.Sprintf("end: exit code %q isn't a number, and one argument alone is the exit code", code))
+	}
+
+	sc, ok := newSessionContext(env, name)
 	if !ok {
 		return nil
 	}
 
 	if !parsed {
-		sc.warnf("exit code %q isn't a number, so it counts as a failure", c.ExitCode)
+		sc.warnf("exit code %q isn't a number, so it counts as a failure", code)
 	}
 
 	var (
@@ -282,14 +320,14 @@ func (c *EndCmd) Run(env *Env) error {
 		last    bool
 	)
 
-	err := sc.locked(func(records []state.Record) error {
-		session = state.FindOpen(records, c.Name, sc.scope)
+	err = sc.locked(func(records []state.Record) error {
+		session = state.FindOpen(records, name, sc.scope)
 		if session == nil {
-			if other := state.FindOpenElsewhere(records, c.Name, sc.scope); other != nil {
+			if other := state.FindOpenElsewhere(records, name, sc.scope); other != nil {
 				sc.warnf("no open check run from begin in this session, but there is one in another; " +
 					"set CHECKMUXER_SCOPE to the same value for begin and end if a tool runs them in different sessions")
 			} else {
-				sc.log.notice(c.Name + ": no open check run from begin, so there is nothing to end")
+				sc.log.notice(name + ": no open check run from begin, so there is nothing to end")
 			}
 
 			return nil
@@ -311,7 +349,7 @@ func (c *EndCmd) Run(env *Env) error {
 	})
 	if err != nil {
 		sc.warnf("not reported: %v", err)
-		sc.flushUnreported(env, c.Name, session)
+		sc.flushUnreported(env, name, session)
 
 		return nil
 	}

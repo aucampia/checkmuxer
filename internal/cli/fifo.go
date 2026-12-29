@@ -28,8 +28,8 @@ const (
 type FifoCmd struct {
 	stateFlags
 
-	Name   string `arg:"" help:"The check run's name."`
-	Stream string `arg:"" enum:"stdout,stderr"         help:"stdout or stderr."`
+	First  *string `arg:"" optional:""`
+	Second *string `arg:"" optional:""`
 }
 
 // CollectCmd is the collector `begin --fifo` starts. It isn't for people
@@ -50,7 +50,21 @@ const collectorReady = "ready\n"
 func (c *FifoCmd) Run(env *Env) error {
 	env.useStateDir(c.StateDir)
 
-	fallback := "/dev/" + c.Stream
+	name, stream, err := env.nameAndLast("fifo", "the stream", c.First, c.Second)
+	if err != nil {
+		return err
+	}
+
+	if stream != streamStdout && stream != streamStderr {
+		alone := ""
+		if c.Second == nil {
+			alone = ", and one argument alone is the stream"
+		}
+
+		return usageError(fmt.Sprintf("fifo: stream %q isn't one of stdout, stderr%s", stream, alone))
+	}
+
+	fallback := "/dev/" + stream
 
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
@@ -61,18 +75,18 @@ func (c *FifoCmd) Run(env *Env) error {
 	journal := state.Journal{Dir: cfg.JobDir()}
 	records, errs := journal.Read()
 	for _, e := range errs {
-		log.warning(c.Name + ": " + e.Error())
+		log.warning(name + ": " + e.Error())
 	}
 
-	s := state.FindOpen(records, c.Name, state.CurrentScope(cfg.Scope).String())
+	s := state.FindOpen(records, name, state.CurrentScope(cfg.Scope).String())
 	if s == nil || !collectorRunning(s) {
-		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", c.Name, c.Stream))
+		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", name, stream))
 		fmt.Fprintln(env.Stdout, fallback)
 
 		return nil
 	}
 
-	fmt.Fprintln(env.Stdout, journal.SessionFIFO(s.Key, c.Stream))
+	fmt.Fprintln(env.Stdout, journal.SessionFIFO(s.Key, stream))
 
 	return nil
 }
@@ -349,6 +363,26 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 // success, and busybox sh doesn't run it at all.
 const signalTraps = "trap 'exit 129' HUP\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\n"
 
+// printUnset unsets, for the rest of the script begin --eval is in, the
+// variables set for this check, reporting or not.
+func printUnset(env *Env) {
+	var set []string
+
+	for _, name := range runVariables {
+		if _, ok := env.Lookup(name); ok {
+			set = append(set, name)
+		}
+	}
+
+	if len(set) == 0 {
+		return
+	}
+
+	if _, err := fmt.Fprintf(env.Stdout, "unset %s\n", strings.Join(set, " ")); err != nil {
+		fmt.Fprintf(env.Stderr, "checkmuxer: could not print the shell code for --eval: %v\n", err)
+	}
+}
+
 // printEval prints the shell code for begin --fifo --eval: redirects into
 // the session's FIFOs when its collector runs, and a trap that ends the
 // check on exit.
@@ -370,15 +404,25 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStderr)))
 		b.WriteString(signalTraps)
 		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
-			"rc=$?; exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+shellWord(c.Name)+` "$rc"`))
+			"rc=$?; exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`))
 	} else {
 		b.WriteString(signalTraps)
-		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(selfCommand()+" end "+shellWord(c.Name)+` "$?"`))
+		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(selfCommand()+" end "+endName(c.Name)+` "$?"`))
 	}
 
 	if _, err := io.WriteString(env.Stdout, b.String()); err != nil {
 		sc.warnf("could not print the shell code for --eval, so the shell won't run end: %v", err)
 	}
+}
+
+// endName is name as an argument of end, which would take one that starts
+// with a dash for a flag.
+func endName(name string) string {
+	if strings.HasPrefix(name, "-") {
+		return "-- " + shellWord(name)
+	}
+
+	return shellWord(name)
 }
 
 // selfCommand is how a shell runs this checkmuxer: by name when that finds

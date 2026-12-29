@@ -7,7 +7,9 @@ passing or failing as its own check comes first; each check's details and
 output second, so a way of integrating a tool that gets each check's status
 right but its output only roughly is still worth having; the build staying
 standard, with checkmuxer opt-in from the command line, third; and generic
-methods, with tools as presets driven by flags, fourth.
+methods, each for any tool that produces its kind of input, without a config
+file, with a page in [`tools/`](tools/README.md) saying which options and
+patterns a tool takes, fourth.
 
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place
@@ -141,17 +143,22 @@ have put the tool's warnings in the JSON. Without reporting, the command
 gets checkmuxer's stdout and stderr as they are, so a terminal stays a
 terminal.
 
-**FIFO output live, except under mise**: the `begin --fifo` collector
-echoes what it reads to the job log live, through the stdout and stderr
-`begin` was given. Tried with go-task 3.54.0 (also with `output: prefixed`
-and `group`), GNU make 4.4.1, npm 12.2.3 and `sh`, a background process
-holding that output doesn't hold up the tool, which hands its commands its
-own pipe. mise 2026.12.3 running tasks in parallel reads each command's
-output itself and waits for it to close before the next `run` entry, so
-there the collector holds no pipe and `end` prints the output.
-`--job-log` overrides the choice, which is made from `MISE_TASK_NAME`. The
-Actions runner waits up to 5 seconds for a step's pipes after its shell
-exits
+**FIFO output live by default**: the `begin --fifo` collector echoes what it
+reads to the job log live, through the stdout and stderr `begin` was given, for
+every tool. Tried with go-task 3.54.0 (also with `output: prefixed` and
+`group`), GNU make 4.4.1, npm 12.2.3 and `sh`, a background process holding that
+output doesn't hold up the tool, which hands its commands its own pipe. mise
+running tasks in parallel reads each command's output itself and waits for it to
+close before the next `run` entry. Tried with mise 2026.12.3 and 2026.12.20,
+that doesn't hang: mise waits 10 seconds and goes on, and what the collector
+echoes after that is missing from the job log, though not from the check run. It
+happens when `begin` and `end` are separate `run` entries, and when tasks
+running in parallel share one check, where `CHECKMUXER_JOB_LOG = "at-end"` under
+`[env]` avoids it; a task that is one script with a check of its own has no
+delay and loses nothing. `at-end` by default was set aside, as nothing would
+show while a long check runs, and every tool would pay for one tool's case; an
+`auto` that looks for mise was set aside as it names a tool. The Actions runner
+waits up to 5 seconds for a step's pipes after its shell exits
 ([`ProcessInvoker.cs`](https://github.com/actions/runner/blob/main/src/Runner.Sdk/ProcessInvoker.cs)),
 which only costs time when `end` never ran.
 
@@ -222,7 +229,7 @@ line, and "report" is `github fake`'s. `--format` goes without an alias,
 as checkmuxer has no release yet. A file older than the command counts as
 not written, so a stale report never decides a check.
 
-**Variables through a resolver of checkmuxer's own**: each job-wide option has
+**Variables through a resolver of checkmuxer's own**: each option that can has
 a `CHECKMUXER_*` variable, read by a kong resolver from a tag of checkmuxer's
 own, so the option wins, a set but empty variable counts as unset, and a bad
 value is named by its variable. Exclusive groups are checkmuxer's own too.
@@ -244,3 +251,26 @@ variable when it is an absolute path and the default under `HOME` otherwise.
 first, and for the XDG step alone needs a wrapper larger than the rule it
 brings; the other libraries looked at use a relative path as it is or read the
 process's environment.
+
+**Variables of one check are `CHECKMUXER_RUN_*`**: the name, findings format,
+findings file and code scanning of one check can each be a variable, so a task
+runner can set them per task. "Run" is as in check run, GitHub's word, so the
+names fit the `run` command and the others that name a check;
+`CHECKMUXER_CHECK_*` was set aside, as the docs and `--help` say "check run".
+They are removed from what `run` starts and unset by `begin --fifo --eval`, so
+nothing nested takes another check's name or format. A bad findings format or
+code scanning value is a usage error rather than the warning other reporting
+variables give, since leaving a mistyped format out would let a check with
+findings pass.
+
+**No tool known by name**: checkmuxer reads no variable of a task runner's, and
+no option, value or default is named after a tool or chosen for one. What a
+tool needs, its page in [`tools/`](tools/README.md) says, and where a tool
+would work better with behaviour checkmuxer lacks, that becomes a value named
+for what it does, as `at-end` is. So a `run` without `--name` or
+`CHECKMUXER_RUN_NAME` takes the command's base name: a tool that names its
+tasks in a variable can pass it on, as in `--name "$MISE_TASK_NAME"`. A
+variable listing which variables to try, such as
+`CHECKMUXER_RUN_NAME_FROM=MISE_TASK_NAME`, was set aside, as `--name` says the
+same without a new setting, and keeping the mise and npm variables as defaults
+was set aside since each new tool would need a code change.

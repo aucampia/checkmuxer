@@ -36,6 +36,10 @@ var environment = []string{
 	"CHECKMUXER_FAKE_REPORT_FORMAT",
 	"CHECKMUXER_HEAD_SHA",
 	"CHECKMUXER_JOB_LOG",
+	"CHECKMUXER_RUN_CODE_SCANNING",
+	"CHECKMUXER_RUN_FINDINGS_FILE",
+	"CHECKMUXER_RUN_FINDINGS_FORMAT",
+	"CHECKMUXER_RUN_NAME",
 	"CHECKMUXER_SCOPE",
 	"CHECKMUXER_STATE_DIR",
 	"CHECKMUXER_TOKEN",
@@ -55,13 +59,11 @@ var environment = []string{
 	"GITHUB_WORKSPACE",
 	"GOCACHE",
 	"HOME",
-	"MISE_TASK_NAME",
 	"NO_COLOR",
 	"PATH",
 	"RUNNER_TEMP",
 	"XDG_DATA_HOME",
 	"XDG_DOWNLOAD_DIR",
-	"npm_lifecycle_event",
 }
 
 // Environment returns the names of the environment variables checkmuxer

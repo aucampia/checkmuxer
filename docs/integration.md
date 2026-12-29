@@ -40,9 +40,10 @@ made conditional on `GITHUB_ACTIONS`, as checkmuxer's own Taskfile does.
 `run` passes its stdin to the command, and keeps the command's stdout and
 stderr apart.
 
-Without `--name`, `run` takes the check's name from the tool, where the tool
-says which of its tasks is running: `MISE_TASK_NAME` under mise, and
-`npm_lifecycle_event` under npm.
+Without `--name`, `run` takes the check's name from `CHECKMUXER_RUN_NAME`,
+else from the command's base name. A tool that says which of its tasks is
+running can pass that on, so each task needn't spell its name out; the
+[tool pages](tools/README.md) show how.
 
 A prefix wraps one command, so it can't cover a pipeline or a script. Those
 go to a shell as one command, `bash -c '...'` or `bash` with the script on
@@ -131,10 +132,10 @@ uv sync --group docs >>"$(checkmuxer fifo docs stdout)" 2>>"$(checkmuxer fifo do
 ```
 
 The collector echoes the output to the job log as it reads it, through the
-output `begin` was given. Under mise, which waits for a command's output to
-close before running the next `run` entry when it runs tasks in parallel,
-that would hang, so there the collector holds no pipe and `end` prints the
-output instead. `--job-log live` or `--job-log at-end` chooses either.
+output `begin` was given. A tool that waits for a command's output to close
+before going on waits on the collector too, so there `--job-log at-end`, or
+`CHECKMUXER_JOB_LOG`, has the collector hold no pipe and `end` print the
+output instead.
 
 - **Benefits**: several commands as one check, each still a command of its
   own; works where each command runs in a shell of its own, as go-task's do,

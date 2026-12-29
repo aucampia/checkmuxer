@@ -12,8 +12,9 @@ fit in a one-line script, and a script of its own is redirected instead.
 
 ### Wrapping a command
 
-`run` takes the check's name from `npm_lifecycle_event` when `--name` isn't
-given. A script that makes two checks names them, and several commands that
+Without `--name`, `run` names a check after the command, so a script passes
+npm's name for it on, with `--name "$npm_lifecycle_event"`. A script that makes
+two checks spells their names out, and several commands that
 make one check go in a script of their own, which the check's script wraps:
 
 <!-- snippet: npm/code/package.jsonc -->
@@ -22,9 +23,9 @@ make one check go in a script of their own, which the check's script wraps:
   "private": true,
   "scripts": {
     "validate": "run-p --continue-on-error lint test docs docs-eval",
-    "lint": "checkmuxer run -- ruff check .",
+    "lint": "checkmuxer run --name \"$npm_lifecycle_event\" -- ruff check .",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
-    "docs": "checkmuxer run -- npm run -s docs:build",
+    "docs": "checkmuxer run --name \"$npm_lifecycle_event\" -- npm run -s docs:build",
     "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
     "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html"
   },
