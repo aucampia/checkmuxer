@@ -168,7 +168,9 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`-n`, `--name NAME`**: the check run's name. Without it,
-  `CHECKMUXER_RUN_NAME`, then the command's base name.
+  `CHECKMUXER_RUN_NAME`, then the command's base name. An empty one,
+  `--name=`, wins over the variable too, so it names the check after the
+  command.
 - **`--findings-format sarif|gitlab`**: read stdout as a SARIF or GitLab Code
   Quality document, as described above. Without it,
   `CHECKMUXER_RUN_FINDINGS_FORMAT`, and by default no findings are read.

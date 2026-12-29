@@ -156,6 +156,7 @@ func TestRunNamesTheCheck(t *testing.T) {
 		want string
 	}{
 		{"--name wins", []string{"CHECKMUXER_RUN_NAME", "variable"}, []string{"--name", "given"}, "given"},
+		{"an empty --name, over the variable", []string{"CHECKMUXER_RUN_NAME", "variable"}, []string{"--name="}, "true"},
 		{"then CHECKMUXER_RUN_NAME", []string{"CHECKMUXER_RUN_NAME", "variable"}, nil, "variable"},
 		{"then the command's base name", nil, nil, "true"},
 		{"whatever a task runner says", []string{"MISE_TASK_NAME", "mise", "npm_lifecycle_event", "npm"}, nil, "true"},
