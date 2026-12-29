@@ -54,8 +54,14 @@ func GoModule(t *testing.T) []string {
 		t.Fatal(err)
 	}
 
-	for ext, content := range map[string]string{".info": `{"Version":"` + ModuleVersion + `"}`, ".mod": string(goMod)} {
-		if err := os.WriteFile(filepath.Join(dir, ModuleVersion+ext), []byte(content), 0o600); err != nil {
+	// go run also asks which versions there are, to say a module is
+	// deprecated.
+	for name, content := range map[string]string{
+		"list":                  ModuleVersion + "\n",
+		ModuleVersion + ".info": `{"Version":"` + ModuleVersion + `"}`,
+		ModuleVersion + ".mod":  string(goMod),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
