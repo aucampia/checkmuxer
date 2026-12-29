@@ -55,6 +55,9 @@ jobs:
       # The tasks run tools through mise exec, which would otherwise install
       # every tool .mise.toml pins.
       MISE_EXEC_AUTO_INSTALL: "false"
+    # The workflow is that of the pushed commit, and the tasks it runs are the
+    # tag's, which can be older: a change to how it calls a release: task has to
+    # work with the older task too.
     steps:
       # With full history and tags, from which Go records the version.
       - name: Checkout the tag
