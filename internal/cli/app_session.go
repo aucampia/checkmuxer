@@ -562,10 +562,10 @@ var gerunds = map[string]string{
 
 // openPage opens u in the browser, or with --no-browser prints it, and
 // says what the user is to do there, action, unless it is empty. Once a
-// rate limit or an interrupt stopped the session, it does nothing, since
-// nothing is left to do there.
+// rate limit stopped the session, it does nothing, since nothing is left to
+// do there. Once interrupted, it prints the page but opens no browser.
 func (s *appSession) openPage(page, action, u string) {
-	if s.limits.Err() != nil || s.ctx.Err() != nil {
+	if s.limits.Err() != nil {
 		return
 	}
 
@@ -579,7 +579,9 @@ func (s *appSession) openPage(page, action, u string) {
 		return
 	}
 
-	if s.browse {
+	browse := s.browse && s.ctx.Err() == nil
+
+	if browse {
 		s.sayf("Opening %s: %s", page, s.notice(u))
 	} else {
 		s.sayf("Required user action: go to %s: %s", page, s.notice(u))
@@ -589,7 +591,7 @@ func (s *appSession) openPage(page, action, u string) {
 		s.sayf("Required user action: %s.", action)
 	}
 
-	if s.browse {
+	if browse {
 		s.openBrowser(u)
 	}
 }

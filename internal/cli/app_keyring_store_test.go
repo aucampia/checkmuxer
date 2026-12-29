@@ -150,17 +150,17 @@ func TestStoreKeyWritesTheKeyAfterAKeyringWaitWasStopped(t *testing.T) {
 }
 
 // A step that goes on past an interrupted read, as keyAtHand's callers do,
-// doesn't send the user to the browser.
-func TestOpenPageAfterAnInterruptDoesNothing(t *testing.T) {
+// still says where to go, but opens no browser there.
+func TestOpenPageAfterAnInterruptOpensNoBrowser(t *testing.T) {
 	s, _, out := keyringSession(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	s.ctx = ctx
+	s.ctx, s.browse = ctx, true
 
 	s.openPage("the page", "act", "https://github.example/page")
 
-	if out.Len() != 0 {
-		t.Errorf("out = %s", out)
+	if got := out.String(); !strings.Contains(got, "go to the page: https://github.example/page") || strings.Contains(got, "Opening") {
+		t.Errorf("out = %s", got)
 	}
 }
 
