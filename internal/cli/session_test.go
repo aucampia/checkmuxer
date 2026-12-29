@@ -362,3 +362,20 @@ func TestCollectWithoutFIFOsRecordsWhy(t *testing.T) {
 		t.Errorf("records = %+v, errors %v, want the collector stopped, with why", records, errs)
 	}
 }
+
+func TestARefusedBeginGivesTheScopeOfTheOpenCheck(t *testing.T) {
+	t.Parallel()
+
+	res, fake := shell(t, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		export CHECKMUXER_SCOPE=other
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+	`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, `; CHECKMUXER_SCOPE='' `)
+
+	if run := onlyCheckRun(t, fake); run.Name != "first" {
+		t.Errorf("check run = %+v, want only first", run)
+	}
+}

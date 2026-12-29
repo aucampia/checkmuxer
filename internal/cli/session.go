@@ -255,6 +255,11 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 		end += "exec >&3 2>&4 3>&- 4>&-; "
 	}
 
+	// end looks only in its own scope.
+	if scope, ok := state.ParseScope(open.Scope); ok && open.Scope != sc.scope {
+		end += "CHECKMUXER_SCOPE=" + shellWord(scope.Override) + " "
+	}
+
 	end += selfCommand() + " end " + endName(open.Name) + ` "$rc"`
 
 	sc.log.error(fmt.Sprintf("%s: not started, as this shell already has the check %q open. "+
