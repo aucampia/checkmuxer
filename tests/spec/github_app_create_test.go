@@ -1126,7 +1126,8 @@ func TestGitHubAppCreateKeepsTheKeyWhenTheTerminalCloses(t *testing.T) {
 	t.Parallel()
 
 	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
-	answered := startTheExchange(t, reg, "5")
+	// Long enough to send the second hangup well within.
+	answered := startTheExchange(t, reg, "3")
 
 	hangUp(t, reg.Proc)
 	// Past what counts as the same press of Ctrl-C.
@@ -1144,7 +1145,7 @@ func TestGitHubAppSetupKeepsTheKeyWhenTheTerminalClosesDuringTheExchange(t *test
 	t.Parallel()
 
 	reg := spec.StartRegistration(t, spec.AppUser, "User", "setup", "--repo", spec.UserRepo, "--key-store", "file", "--apply")
-	answered := startTheExchange(t, reg, "5")
+	answered := startTheExchange(t, reg, "2")
 
 	hangUp(t, reg.Proc)
 
@@ -1218,7 +1219,7 @@ func TestGitHubAppSetupGoesOnThroughAnInterruptItIsToldToIgnore(t *testing.T) {
 func TestGitHubAppCreateKeepsTheKeyThroughOneInterrupt(t *testing.T) {
 	t.Parallel()
 
-	reg, answered := interruptTheExchange(t, "5", "create", "--key-store", "file", "--apply")
+	reg, answered := interruptTheExchange(t, "2", "create", "--key-store", "file", "--apply")
 
 	res := reg.Proc.Wait()
 	<-answered
@@ -1267,7 +1268,7 @@ func TestGitHubAppCreateAbortsOnASecondInterrupt(t *testing.T) {
 func TestGitHubAppSetupStopsBeforeInstallingAfterAnInterruptDuringTheExchange(t *testing.T) {
 	t.Parallel()
 
-	reg, answered := interruptTheExchange(t, "5", "setup", "--repo", spec.UserRepo, "--key-store", "file", "--apply")
+	reg, answered := interruptTheExchange(t, "2", "setup", "--repo", spec.UserRepo, "--key-store", "file", "--apply")
 
 	res := reg.Proc.Wait()
 	<-answered

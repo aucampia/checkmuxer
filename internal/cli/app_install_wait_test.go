@@ -514,8 +514,30 @@ func TestAppInstallPolls(t *testing.T) {
 	}
 }
 
-// A poll waits for the longer of five seconds and x-poll-interval, and an
-// interrupt ends it.
+// The test below, of x-poll-interval, proves nothing unless the checkmuxer built
+// here polls sooner than it waits.
+func TestAppInstallPollsSoonInTheBuiltCheckmuxer(t *testing.T) {
+	t.Parallel()
+
+	w, _ := orgFileApp(t)
+	w.Fake.Uninstall(spec.OrgAppID)
+	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
+
+	// The check before the wait and 20 polls fail, so there are 20 waits, which
+	// take 10s or more at the 500ms that test sleeps.
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/repos/" + spec.OrgRepo + "/installation", Times: 21, Status: http.StatusNotFound})
+
+	start := time.Now()
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "record", "--apply", "--no-browser")
+	wantExit(t, res, 0)
+
+	if took := time.Since(start); took >= 10*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
+// A poll waits for the longer of the default interval and x-poll-interval, and
+// an interrupt ends it.
 func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 	t.Parallel()
 
@@ -546,8 +568,9 @@ func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 		}
 	}
 
-	// Longer than the five seconds it would wait without the header.
-	time.Sleep(6 * time.Second)
+	// Several times the 100ms that the checkmuxer built here would wait without
+	// the header.
+	time.Sleep(500 * time.Millisecond)
 
 	if err := proc.Signal(syscall.SIGINT); err != nil {
 		t.Fatal(err)

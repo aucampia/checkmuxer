@@ -31,8 +31,9 @@ const (
 )
 
 // pollInterval is the shortest wait between polls for the installation,
-// as B23 says.
-const pollInterval = 5 * time.Second
+// as B23 says, and between those for a deleted app. It is a var so that the
+// checkmuxer the spec tests build can shorten it.
+var pollInterval = 5 * time.Second
 
 // GitHubAppInstallCmd is `checkmuxer github app install`.
 type GitHubAppInstallCmd struct {
