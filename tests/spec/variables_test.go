@@ -229,3 +229,18 @@ func TestBothAppIDVariablesMustNameOneApp(t *testing.T) {
 		})
 	}
 }
+
+func TestTheFakesCommandKeepsHowYouWantCheckmuxerToBehave(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With(
+		"CHECKMUXER_COLOR", "never", "CHECKMUXER_SCOPE", "outer", "CHECKMUXER_APP_ID", "1",
+		"CHECKMUXER_FAKE_QUIET", "1", "TMPDIR", t.TempDir())
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "github", "fake", "run", "--no-finalize", "--", "env")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "CHECKMUXER_COLOR=never\n")
+	wantContains(t, "stdout", res.Stdout, "CHECKMUXER_APP_ID=1\n")
+	wantLacks(t, "stdout", res.Stdout, "CHECKMUXER_SCOPE=outer")
+	wantLacks(t, "stdout", res.Stdout, "CHECKMUXER_FAKE_QUIET")
+}

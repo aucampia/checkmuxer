@@ -406,18 +406,28 @@ func (j *fakeJob) stepSummary() (string, error) {
 
 func (j *fakeJob) remove() error { return os.RemoveAll(j.dir) }
 
+// jobVariables are those of checkmuxer's that say which job it reports for,
+// and as whom. The others are how the person wants checkmuxer to behave, so
+// they reach the fake's command.
+var jobVariables = []string{
+	"CHECKMUXER_TOKEN", "CHECKMUXER_APP_CLIENT_ID", "CHECKMUXER_APP_PRIVATE_KEY",
+	"CHECKMUXER_HEAD_SHA", "CHECKMUXER_STATE_DIR", "CHECKMUXER_SCOPE", "CHECKMUXER_DRY_RUN",
+}
+
 // outsideTheJob drops the variables of a GitHub Actions job the fake runs
 // in, such as GITHUB_RUN_ID, so the command sees the same job, and makes the
 // same report, wherever it runs.
 func outsideTheJob(env []string) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		for _, prefix := range []string{"GITHUB_", "RUNNER_", "CHECKMUXER_"} {
-			if strings.HasPrefix(kv, prefix) {
+		name, _, _ := strings.Cut(kv, "=")
+
+		for _, prefix := range []string{"GITHUB_", "RUNNER_", "CHECKMUXER_FAKE_"} {
+			if strings.HasPrefix(name, prefix) {
 				return true
 			}
 		}
 
-		return false
+		return slices.Contains(jobVariables, name)
 	})
 }
 

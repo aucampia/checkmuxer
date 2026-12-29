@@ -727,9 +727,13 @@ checkmuxer github fake run [FAKE FLAG...] [--no-finalize] [-C DIR] [--report-dir
 Runs the command against a fake GitHub API, which it serves as the
 [fake flags](#fake-flags) say, so checkmuxer can be tried without GitHub. The
 command runs in the environment that points checkmuxer at the fake, without the
-variables of a GitHub Actions job it runs in, and `github fake run` exits with
-the command's exit code. A `SIGINT` or `SIGHUP` that is ignored when it starts
-stays ignored, as for [`run`](#run).
+`GITHUB_*` and `RUNNER_*` variables of a GitHub Actions job it runs in, and
+without `CHECKMUXER_TOKEN`, `CHECKMUXER_APP_CLIENT_ID`,
+`CHECKMUXER_APP_PRIVATE_KEY`, `CHECKMUXER_HEAD_SHA`, `CHECKMUXER_STATE_DIR`,
+`CHECKMUXER_SCOPE`, `CHECKMUXER_DRY_RUN` and `CHECKMUXER_FAKE_*`. The other
+`CHECKMUXER_*` variables, such as `CHECKMUXER_COLOR`, reach it.
+`github fake run` exits with the command's exit code. A `SIGINT` or `SIGHUP`
+that is ignored when it starts stays ignored, as for [`run`](#run).
 
 As a workflow that builds checkmuxer does, it runs the command as a job of its
 own:
