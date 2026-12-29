@@ -238,3 +238,59 @@ func TestFinalizeReadsNoDocuments(t *testing.T) {
 
 	wantLacks(t, "text", run.Output.Text, "src/a.go")
 }
+
+func TestFindingsInACheckWhoseCheckRunCouldntBeCreated(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	fake.Fail(refuseCheckRuns(nil))
+
+	res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: oneFinding()}, `checkmuxer begin lint
+		checkmuxer findings --format sarif lint; echo "findings $?"
+		checkmuxer end lint 0`)
+	wantContains(t, "stdout", res.Stdout, "findings 1")
+	wantContains(t, "stderr", res.Stderr, "the findings aren't reported", "src/a.go:3")
+}
+
+func TestFindingsThatCantBeKeptExitByThem(t *testing.T) {
+	t.Parallel()
+
+	// A file where the session's directory goes.
+	res, _ := inCheck(t, `checkmuxer begin lint
+		rm -r "$CHECKMUXER_STATE_DIR"/*/sessions
+		touch "$(echo "$CHECKMUXER_STATE_DIR"/*)/sessions"
+		checkmuxer findings --format sarif --file one.sarif lint; echo "findings $?"`)
+	wantContains(t, "stdout", res.Stdout, "findings 1")
+	wantContains(t, "stderr", res.Stderr, "could not keep the document", "src/a.go:3")
+}
+
+func TestFindingsCanBeAddedAtTheSameTime(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `checkmuxer begin lint
+		for i in 1 2 3 4 5; do checkmuxer findings --format sarif --file one.sarif lint & done
+		wait
+		checkmuxer end lint 0`)
+	wantExit(t, res, 0)
+
+	wantContains(t, "summary", onlyCheckRun(t, fake).Output.Summary, "5 findings: 5 failure.")
+}
+
+func TestFindingsStoppedByASignalAddNothing(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `checkmuxer begin lint
+		mkfifo pipe
+		checkmuxer findings --format sarif lint <pipe &
+		exec 5>pipe
+		cat one.sarif >&5
+		kill -TERM $!
+		wait $!; echo "findings $?"
+		exec 5>&-
+		checkmuxer end lint 0`)
+	wantContains(t, "stdout", res.Stdout, "findings 143")
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "success" || len(run.Annotations) != 0 {
+		t.Errorf("check run = %+v", run)
+	}
+}
