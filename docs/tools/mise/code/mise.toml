@@ -10,7 +10,7 @@ depends = ["validate", "docs-tee", "docs-eval"]
 depends = ["lint", "test"]
 
 [tasks.lint]
-run = "checkmuxer run -- ruff check ."
+run = 'checkmuxer run --name "$MISE_TASK_NAME" -- ruff check .'
 
 [tasks.test]
 run = [

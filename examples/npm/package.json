@@ -3,12 +3,12 @@
   "private": true,
   "scripts": {
     "validate": "run-p --continue-on-error lint typecheck test shellcheck docs docs-fifo docs-eval",
-    "lint": "checkmuxer run -- ruff check .",
-    "typecheck": "checkmuxer run -- mypy src",
+    "lint": "checkmuxer run --name \"$npm_lifecycle_event\" -- ruff check .",
+    "typecheck": "checkmuxer run --name \"$npm_lifecycle_event\" -- mypy src",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
-    "shellcheck": "checkmuxer run -- sh -c 'git ls-files \"*.sh\" | xargs shellcheck --severity=error'",
-    "docs": "checkmuxer run -- npm run -s docs:build",
-    "docs-fifo": "checkmuxer run -- npm run -s docs:build",
+    "shellcheck": "checkmuxer run --name \"$npm_lifecycle_event\" -- sh -c 'git ls-files \"*.sh\" | xargs shellcheck --severity=error'",
+    "docs": "checkmuxer run --name \"$npm_lifecycle_event\" -- npm run -s docs:build",
+    "docs-fifo": "checkmuxer run --name \"$npm_lifecycle_event\" -- npm run -s docs:build",
     "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
     "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html && sphinx-build -b doctest docs build/doctest"
   },

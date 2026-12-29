@@ -5,9 +5,9 @@
   "private": true,
   "scripts": {
     "validate": "run-p --continue-on-error lint test docs docs-eval",
-    "lint": "checkmuxer run -- ruff check .",
+    "lint": "checkmuxer run --name \"$npm_lifecycle_event\" -- ruff check .",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
-    "docs": "checkmuxer run -- npm run -s docs:build",
+    "docs": "checkmuxer run --name \"$npm_lifecycle_event\" -- npm run -s docs:build",
     // begin-snippet: redirect
     "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
     // end-snippet
