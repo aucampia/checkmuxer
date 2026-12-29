@@ -1126,7 +1126,8 @@ func TestGitHubAppCreateKeepsTheKeyWhenTheTerminalCloses(t *testing.T) {
 	t.Parallel()
 
 	reg := spec.StartRegistration(t, spec.AppUser, "User", "create", "--key-store", "file", "--apply")
-	answered := startTheExchange(t, reg, "2")
+	// Long enough to send the second hangup well within.
+	answered := startTheExchange(t, reg, "3")
 
 	hangUp(t, reg.Proc)
 	// Past what counts as the same press of Ctrl-C.
