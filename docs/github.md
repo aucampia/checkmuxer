@@ -123,7 +123,9 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
 - **Why**: the [`Renovate` workflow](../.github/workflows/renovate.yml) runs
   with a token of this App. It takes a `RENOVATE_TOKEN` secret instead where
-  there is no App, which isn't set here.
+  there is no App, which isn't set here: a personal access token with
+  [the permissions Renovate lists](https://docs.renovatebot.com/modules/platform/github/#authentication),
+  set with `gh secret set RENOVATE_TOKEN`.
 
 - **Set**:
   1. [Register an App](https://github.com/settings/apps/new), with its webhook
