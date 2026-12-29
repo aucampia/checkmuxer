@@ -157,7 +157,9 @@ published release's tag and assets can't be changed; its notes can.
   repository's releases page, keeping the tag, and re-run the `publish` job.
 
   A re-run builds the tagged commit again, so a fault in the code or the
-  workflow there needs a new version. Publishing an older release after a newer
+  workflow there needs a new version: merge the fix as a `fix:`, or with a
+  `Release-As` footer, since a `ci:` or `build:` alone opens no release PR, and
+  delete the old draft. Publishing an older release after a newer
   one can mark the older as the latest; put that right with
   `gh release edit vX.Y.Z --latest`, naming the newer one.
 
