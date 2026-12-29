@@ -147,12 +147,40 @@ tasks:
       # have to fail.
       PROFILES: |
         dir={{shellQuote .COVERAGE_DIR}}
-        find "$dir/spec" -mindepth 2 -type f -name 'covcounters.*' -exec sh -c 'exec ln -f "$@" "$0"' "$dir/spec/" {} +
-        find "$dir/spec" -mindepth 2 -type f -name 'covmeta.*' | awk -F/ '!seen[$NF]++' | xargs -r sh -c 'exec ln -f "$@" "$0"' "$dir/spec/"
+        find "$dir/spec/" -mindepth 2 -type f -name 'covcounters.*' -exec sh -c 'exec ln -f "$@" "$0"' "$dir/spec/" {} +
+        find "$dir/spec/" -mindepth 2 -type f -name 'covmeta.*' | awk -F/ '!seen[$NF]++' | xargs -r sh -c 'exec ln -f "$@" "$0"' "$dir/spec/"
         {{.GO}} tool covdata textfmt -i="$dir/spec" -o="$dir/spec.out"
         [ -s "$dir/spec.out" ] || echo 'mode: atomic' > "$dir/spec.out"
         { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
         {{shellQuote .BRANCHCOVER}} strip --plan "$dir/plan.json" "$dir/cover.out" "$dir/spec.out"
+      # CI's tests are faster with their files in memory. MEMORY makes
+      # COVERAGE_DIR/mem a link to a directory in /dev/shm, when programs can
+      # run from it, as the tests run those they build, and it has 2 GiB free,
+      # and makes SPEC_COVERDIR a link into it, as PROFILES' hard links can't
+      # cross file systems. Otherwise the files stay on the disk.
+      MEMORY: |
+        dir={{shellQuote .COVERAGE_DIR}}
+        mem=$(mktemp -d /dev/shm/checkmuxer-test.XXXXXX) || exit 0
+        if printf '#!/bin/sh\n' > "$mem/probe" && chmod +x "$mem/probe" && sh -c '"$0"' "$mem/probe" &&
+          [ "$(df -Pk "$mem" | awk 'NR == 2 {print $4}')" -ge 2097152 ]; then
+          mkdir "$mem/tmp" "$mem/spec"
+          ln -s "$mem" "$dir/mem"
+          rmdir "$dir/spec"
+          ln -s mem/spec "$dir/spec"
+        else
+          echo '/dev/shm is unusable, so the tests use the disk' >&2
+          rm -rf "$mem"
+        fi
+      MEMORY_CLEANUP: |
+        dir={{shellQuote .COVERAGE_DIR}}
+        [ -L "$dir/mem" ] || exit 0
+        rm -rf "$(readlink "$dir/mem")"
+        rm "$dir/mem" "$dir/spec"
+      # Go's build files, which default to TMPDIR, stay on the disk.
+      USE_MEMORY: >-
+        { [ ! -L {{shellQuote (print .COVERAGE_DIR "/mem")}} ] || {
+        export GOTMPDIR="${GOTMPDIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}}" &&
+        export TMPDIR="$(readlink {{shellQuote (print .COVERAGE_DIR "/mem")}})/tmp"; }; }
       # Outside Actions no run removes the task's name, which the tests must
       # not take for that of the commands they run.
       TEST: >-
@@ -160,6 +188,7 @@ tasks:
         {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
         {{.MISE_EXEC}} {{shellQuote .BRANCHCOVER}} prepare --plan {{shellQuote .PLAN}}
         --build-flag=-race --build-flag=-tags=speccover ./... &&
+        {{.USE_MEMORY}} &&
         {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./...
         -parallel={{shellQuote .TEST_PARALLEL}}
         -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}}
@@ -170,6 +199,9 @@ tasks:
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
+      # Deferred before PROFILES, so it runs after it.
+      - defer: '{{if eq .GITHUB_ACTIONS "true"}}{{.MEMORY_CLEANUP}}{{end}}'
+      - '{{if eq .GITHUB_ACTIONS "true"}}{{.MEMORY}}{{end}}'
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
