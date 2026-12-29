@@ -529,6 +529,44 @@ func (s *appSession) cmd(args string) string {
 	return s.self + " github app " + args
 }
 
+// A suggested command carries, as options, what it relies on that a set
+// variable could change, so it does the same whatever the variables say.
+
+// ownerArg is --owner for a suggested command about owner's app: always for
+// an organization's, and for your own when CHECKMUXER_APP_OWNER is set.
+func (s *appSession) ownerArg(owner string, isOrg bool) string {
+	if isOrg || s.lookup("CHECKMUXER_APP_OWNER") != "" {
+		return " --owner " + owner
+	}
+
+	return ""
+}
+
+// keyStoreArg is --key-store for a suggested create, when
+// CHECKMUXER_APP_KEY_STORE names a store that create takes.
+func (s *appSession) keyStoreArg() string {
+	switch store := s.lookup("CHECKMUXER_APP_KEY_STORE"); store {
+	case ghapp.StoreOrg, ghapp.StoreFile, ghapp.StoreKeyring:
+		return " --key-store " + store
+	}
+
+	return ""
+}
+
+// keySourceArg is --key-source for a suggested install, when
+// CHECKMUXER_APP_KEY_SOURCE is set: source, or when source is empty, the
+// variable's own.
+func (s *appSession) keySourceArg(source string) string {
+	v := s.lookup("CHECKMUXER_APP_KEY_SOURCE")
+
+	switch v {
+	case sourceAuto, sourceRepo, sourceOrg, sourceRecord, sourceNew:
+		return " --key-source " + cmp.Or(source, v)
+	}
+
+	return ""
+}
+
 // doing turns a change's description, which starts with a verb, as in
 // "delete the key", into what is being done, as in "deleting the key".
 func doing(desc string) string {

@@ -231,7 +231,7 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 			nil, "acme holds the app checkmuxer-acme's credentials already"},
 		// B24: keyring, the default on GitHub Free, which the test has none of.
 		{"no working keyring", false, false, []string{"create", "--owner", spec.FreeOrg}, nil, "the system keyring doesn't work"},
-		{"--owner a personal account", false, false, []string{"create", "--owner", spec.AppUser}, nil, "is a personal account"},
+		{"--owner another personal account", false, false, []string{"create", "--owner", spec.OtherUser}, nil, "is a personal account"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

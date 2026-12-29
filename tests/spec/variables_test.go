@@ -170,3 +170,32 @@ func TestABadJobLogVariableIsWarnedOfAndLeftOut(t *testing.T) {
 		t.Errorf("exit code = %d, stderr = %s", res.ExitCode, res.Stderr)
 	}
 }
+
+func TestYourOwnLoginAsOwnerMeansAPersonalApp(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Env = w.Env.With("CHECKMUXER_APP_KEY_STORE", "file")
+
+	for _, args := range [][]string{
+		{"create", "--owner", spec.AppUser},
+		{"setup", "--owner", spec.AppUser},
+	} {
+		res := w.App(t, args...)
+		wantExit(t, res, 0)
+	}
+
+	w.Env = w.Env.With("CHECKMUXER_APP_OWNER", strings.ToUpper(spec.AppUser))
+	wantExit(t, w.App(t, "create"), 0)
+}
+
+func TestSuggestedCommandsCarryWhatAVariableCouldChange(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Env = w.Env.With("CHECKMUXER_APP_OWNER", spec.AppUser, "CHECKMUXER_APP_KEY_STORE", "file")
+
+	res := w.App(t, "install", "--repo", spec.UserRepo)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "github app create --owner "+spec.AppUser+" --key-store file --hostname ")
+}

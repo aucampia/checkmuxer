@@ -237,7 +237,7 @@ func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp
 		target += " --installed"
 	}
 
-	finish := s.cmd("install " + target + " --apply")
+	finish := s.cmd("install " + target + s.keySourceArg(sourceAuto) + " --apply")
 
 	if reg.store == ghapp.StoreNone {
 		path, ferr := s.writeFallbackKey(app.Owner, key)

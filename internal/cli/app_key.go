@@ -192,7 +192,7 @@ func (c *GitHubAppKeyForgetCmd) Run(env *Env) error {
 		}
 
 		if k.Stored {
-			return fmt.Errorf("the key %s is the one in key store %s; rotate it first with `%s`", fp, app.KeyStore, s.cmd("key rotate"))
+			return fmt.Errorf("the key %s is the one in key store %s; rotate it first with `%s`", fp, app.KeyStore, s.cmd("key rotate --owner "+app.Owner))
 		}
 
 		scan, err := s.scanHolders(app, app.Owner, app.OwnerType == ghapp.OwnerOrganization)
@@ -441,7 +441,7 @@ func (s *appSession) readRotation(rec *appRecord, app *ghapp.App, c *GitHubAppKe
 		}
 
 		if r.entry != nil && r.entry.Orphaned {
-			return nil, fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `%s`", old, s.cmd("key forget --fingerprint "+old))
+			return nil, fmt.Errorf("the key %s is orphaned, so nothing holds it to give a new key to; drop it with `%s`", old, s.cmd("key forget --owner "+app.Owner+" --fingerprint "+old))
 		}
 
 		if len(who.unnamed) > 0 {

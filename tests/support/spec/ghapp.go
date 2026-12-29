@@ -27,9 +27,11 @@ const (
 	AppHost   = "github.example"
 	AppServer = "https://" + AppHost
 	// AppUser is gh's user, with the repositories UserRepo and UserSite.
-	AppUser  = "octo-user"
-	UserRepo = AppUser + "/tools"
-	UserSite = AppUser + "/site"
+	AppUser = "octo-user"
+	// OtherUser is another personal account.
+	OtherUser = "someone-else"
+	UserRepo  = AppUser + "/tools"
+	UserSite  = AppUser + "/site"
 	// AppOrg is an organization on a paid plan, with OrgRepo and OrgSite.
 	AppOrg  = "acme"
 	OrgRepo = AppOrg + "/api"
@@ -120,6 +122,7 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 				{Name: strings.TrimPrefix(FreeRepo, FreeOrg+"/"), ID: 301, Visibility: visPrivate},
 				{Name: "docs", ID: 302, Visibility: visPublic},
 			}},
+			{Login: OtherUser, ID: 40, Type: "User"},
 		},
 		Apps: append([]githubfake.App{
 			{ID: UserAppID, Slug: UserAppSlug, ClientID: UserAppClientID, Owner: AppUser, OwnerType: "User", Keys: PublicKeys(keys[0], keys[2])},

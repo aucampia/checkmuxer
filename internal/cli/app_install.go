@@ -561,10 +561,7 @@ func (s *appSession) cantInstall(app *ghapp.App) error {
 
 	// delete only takes an app the record has.
 	if s.appGone && app == s.unrecorded {
-		create := "create --apply"
-		if app.OwnerType == ghapp.OwnerOrganization {
-			create = "create --owner " + app.Owner + " --apply"
-		}
+		create := "create" + s.ownerArg(app.Owner, app.OwnerType == ghapp.OwnerOrganization) + s.keyStoreArg() + " --apply"
 
 		return fmt.Errorf("the app %s, which isn't in the App record, is deleted on GitHub, so it can't be installed; "+
 			"delete the variables and secret that name it, then create a new one with `%s`", app.Slug, s.cmd(create))

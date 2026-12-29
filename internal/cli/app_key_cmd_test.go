@@ -293,7 +293,7 @@ func TestAppKeyRotateRefuses(t *testing.T) {
 		{name: "a key nothing holds", setup: app(spec.AppUser, "none"), args: old, exit: 1, unchanged: true, stderr: []string{"nothing holds the key SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},
 		{
 			name: "an orphaned key", setup: app(spec.AppUser, "none", spec.KeyRecord{FP: "SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Orphaned: true}),
-			args: old, exit: 1, unchanged: true, stderr: []string{"is orphaned", "key forget --fingerprint SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+			args: old, exit: 1, unchanged: true, stderr: []string{"is orphaned", "key forget --owner octo-user --fingerprint SHA256:oldAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
 		},
 		{
 			name: "a key only an unreadable holder may hold",

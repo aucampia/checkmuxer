@@ -113,7 +113,7 @@ func (s *appSession) installHint(app *ghapp.App) {
 	s.sayf("\nInstall it next, with one of:\n")
 
 	for _, t := range targets {
-		s.sayf("  %s", s.notice(s.cmd("install "+t)))
+		s.sayf("  %s", s.notice(s.cmd("install "+t+s.keySourceArg(""))))
 	}
 
 	s.sayf("")
@@ -173,9 +173,7 @@ func (s *appSession) finishCmd(app *ghapp.App, keyFile, repo string) string {
 		args = "setup --repo " + repo
 	}
 
-	if app.OwnerType == ghapp.OwnerOrganization {
-		args += " --owner " + app.Owner
-	}
+	args += s.ownerArg(app.Owner, app.OwnerType == ghapp.OwnerOrganization)
 
 	if keyFile != "" {
 		args += " --key-file " + shellWord(keyFile)
@@ -202,7 +200,7 @@ func (s *appSession) recordWritable(rec *appRecord) error {
 func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registration, error) {
 	reg := &registration{owner: o.owner, store: o.store, keyFile: o.keyFile, repo: o.repo}
 
-	if reg.owner == "" {
+	if reg.owner == "" || equalOwner(reg.owner, s.login) {
 		reg.owner = s.login
 	} else {
 		acct, err := s.account(reg.owner)
@@ -354,7 +352,7 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 
 		return nil, false, fmt.Errorf("%s holds %s already, which %s org would write over: "+
 			"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
-			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner))
+			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner+s.keySourceArg("")))
 	}
 
 	return vars, has && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil

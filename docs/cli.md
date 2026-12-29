@@ -202,7 +202,10 @@ with `gh`'s login, and share these rules:
   the default, `~/.local/share/checkmuxer` under an absolute `HOME` that
   isn't, nor goes through, a symlink, and has no `..`, and neither
   `CHECKMUXER_DATA_DIR` nor `XDG_DATA_HOME` is set.
-  A `gh` command it suggests names the host with `--hostname HOST` too.
+  A `gh` command it suggests names the host with `--hostname HOST` too. It
+  also carries, as options, the target, owner, key store and key source it
+  relies on, whenever their variables are set, so it does the same whatever
+  they say: a personal app's owner is then `--owner` with your own login.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says
   "Stopped before changing anything" only when no change went through.
@@ -401,15 +404,16 @@ checkmuxer github app create [--owner ORG] [--name NAME]
 ```
 
 Registers a GitHub App through GitHub's manifest flow, for the user or for
-`--owner`. It listens on a free port of `127.0.0.1` and opens the browser on a
-local page that posts the manifest to GitHub: a private app with no webhook and
-with `checks: write`, `security_events: write` and `metadata: read`. When GitHub
-sends the browser back with a code and the `state` it was given, it swaps the
-code for the app's credentials, puts the key in its [store](#key-stores),
-records the app in the [App record](#the-app-record), and prints the `install`
-commands to run next, one a line: with `--repo=` and `--current-repo`, and for
-an organization's app `--org=` and `--current-org`. Without `--apply` it prints
-the manifest, the owner, the store, and what it would set there.
+`--owner`, where your own login means the user. It listens on a free port of
+`127.0.0.1` and opens the browser on a local page that posts the manifest to
+GitHub: a private app with no webhook and with `checks: write`,
+`security_events: write` and `metadata: read`. When GitHub sends the browser
+back with a code and the `state` it was given, it swaps the code for the app's
+credentials, puts the key in its [store](#key-stores), records the app in the
+[App record](#the-app-record), and prints the `install` commands to run next,
+one a line: with `--repo=` and `--current-repo`, and for an organization's app
+`--org=` and `--current-org`. Without `--apply` it prints the manifest, the
+owner, the store, and what it would set there.
 
 It stops before registering anything when the owner has an app in the record
 already, naming the `delete` command, when the App record can't be written, when
@@ -437,7 +441,8 @@ when it holds them all, whichever store the app was unfinished in, records the
 app with the store, and deletes the file.
 
 - **`--owner ORG`**: registers the app for the organization ORG rather than
-  for the user.
+  for the user. Your own login means a personal app, so one value works for
+  every command.
 - **`--name NAME`**: the app's name, unique on GitHub. Defaults to
   `checkmuxer-ORG`, or to `checkmuxer-` and a random suffix.
 - **`--key-store org|file|keyring`**: where the key goes. Defaults to `org`
