@@ -658,6 +658,10 @@ func (s *appSession) putInStore(reg *registration, app *ghapp.App, key *ghapp.Ke
 // keyringSlotError is err, from checking that the keyring can take a new
 // app's key, with what to do about it.
 func keyringSlotError(err error) error {
+	if errors.Is(err, errSecondInterrupt) {
+		return err
+	}
+
 	if _, ok := errors.AsType[*ghapp.SlotTakenError](err); ok {
 		return fmt.Errorf("%w, which a new app's key would write over, and which may be the only copy of an app's key the App record has lost: "+
 			"recover it, or remove it from the keyring yourself, or pick another key store with --key-store", err)

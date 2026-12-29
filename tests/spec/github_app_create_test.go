@@ -1304,7 +1304,7 @@ func TestGitHubAppASecondInterruptEndsAWaitForTheKeyring(t *testing.T) {
 
 	res := p.Wait()
 	wantExit(t, res, 1)
-	wantLacks(t, "stderr", res.Stderr, "http://127.0.0.1:")
+	wantLacks(t, "stderr", res.Stderr, "http://127.0.0.1:", "--key-store")
 }
 
 // silentKeyring makes w's session bus one that takes a connection and never
