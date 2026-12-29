@@ -85,7 +85,7 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
      App's public URL. The first command prints the key's fingerprint:
 
      ```console
-     openssl rsa -in PRIVATE_KEY.pem -pubout -outform DER | openssl sha256 -binary | openssl base64
+     echo "SHA256:$(openssl rsa -in PRIVATE_KEY.pem -pubout -outform DER | openssl sha256 -binary | openssl base64)"
      gh secret set RELEASE_APP_PRIVATE_KEY --env release < PRIVATE_KEY.pem
      gh variable set RELEASE_APP_CLIENT_ID --env release --body CLIENT_ID
      gh variable set RELEASE_APP_ID --env release --body APP_ID
