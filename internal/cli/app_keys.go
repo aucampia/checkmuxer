@@ -36,7 +36,7 @@ func (s *appSession) storedKey(app *ghapp.App) (*ghapp.Key, error) {
 
 		return key, nil
 	case ghapp.StoreKeyring:
-		key, err := ghapp.Keyring{}.Get(s.keyringAccount(app))
+		key, err := s.keyringGet(s.keyringAccount(app))
 		if err != nil {
 			return nil, err
 		}

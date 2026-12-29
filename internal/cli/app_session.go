@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -55,6 +54,9 @@ type appSession struct {
 	gh          *ghRunner
 	// ghClient calls GitHub with gh's token; client makes it.
 	ghClient *gogh.Client
+	// interrupted is closed on the first interrupt, which cancels ctx, and
+	// abandoned on the second, which ends the waits ctx doesn't reach.
+	interrupted, abandoned <-chan struct{}
 	// limits keeps the first rate limit any call hits, which cancels ctx
 	// and refuses every change after it.
 	limits *github.RateLimits
@@ -104,12 +106,20 @@ const browserGrace = 2 * time.Second
 // when it stops part way. A rate limit that any call hit is in what it
 // returns, whatever fn returned.
 func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession) error) error {
-	ctx, stop := signal.NotifyContext(context.Background(), interrupts()...)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	interrupted, abandoned := make(chan struct{}), make(chan struct{})
+
+	stop := watchInterrupts(samePress, func(os.Signal) {
+		close(interrupted)
+		cancel()
+	}, func() { close(abandoned) })
 	defer stop()
 
 	ctx, limits := github.NewRateLimits(ctx)
 
-	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self, limits: limits}
+	s := &appSession{env: env, ctx: ctx, flags: flags, apply: apply, browse: !noBrowser, self: env.Self, limits: limits, interrupted: interrupted, abandoned: abandoned}
 	if s.self == "" {
 		s.self = "checkmuxer"
 	}
@@ -174,84 +184,6 @@ func onlyCancelled(err error) bool {
 func (s *appSession) keepRateLimit(err error) {
 	if rl, ok := errors.AsType[*github.RateLimitError](err); ok {
 		s.limits.Keep(rl)
-	}
-}
-
-// interrupts are the signals a `github app` command stops on rather than
-// dies of: Ctrl-C, SIGTERM and the SIGHUP of a closed terminal. A SIGHUP
-// ignored, as under nohup, stays ignored, since catching it would undo that.
-func interrupts() []os.Signal {
-	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) {
-		signals = append(signals, syscall.SIGHUP)
-	}
-
-	return signals
-}
-
-// samePress is how soon after an interrupt another is taken for the same
-// press of Ctrl-C: under `go tool`, it arrives both from the terminal and
-// forwarded by go.
-const samePress = 500 * time.Millisecond
-
-// holdInterrupts covers a call that an interrupt mustn't cut short: the
-// first one only says so, and the next one aborts the call. A SIGHUP never
-// aborts it, nor counts as the first: a closing terminal can send several,
-// and leaves nobody to have meant it. done ends the cover.
-func (s *appSession) holdInterrupts(abort context.CancelFunc) (done func()) {
-	return s.holdInterruptsFor(samePress, abort)
-}
-
-// holdInterruptsFor is holdInterrupts, taking an interrupt within window of
-// the first for the same press.
-func (s *appSession) holdInterruptsFor(window time.Duration, abort context.CancelFunc) (done func()) {
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, interrupts()...)
-
-	stop := make(chan struct{})
-
-	var watching sync.WaitGroup
-
-	watching.Go(func() {
-		// When the first interrupt that someone meant came.
-		var first time.Time
-
-		more := "again"
-
-		select {
-		case sig := <-signals:
-			if sig == syscall.SIGHUP {
-				more = "twice"
-			} else {
-				first = time.Now()
-			}
-		case <-stop:
-			return
-		}
-
-		s.warnf("getting the new app's id and key, which an interrupt would lose; waiting for it. Interrupt %s to abort.", more)
-
-		for {
-			select {
-			case sig := <-signals:
-				switch {
-				case sig == syscall.SIGHUP:
-				case first.IsZero():
-					first = time.Now()
-				case time.Since(first) >= window:
-					abort()
-					return
-				}
-			case <-stop:
-				return
-			}
-		}
-	})
-
-	return func() {
-		signal.Stop(signals)
-		close(stop)
-		watching.Wait()
 	}
 }
 
@@ -484,13 +416,17 @@ func (s *appSession) writeFallbackKey(owner string, key *ghapp.Key) (string, err
 // replaces or of nothing, as a change on this computer; it refuses anything
 // else there.
 func (s *appSession) keyringPut(desc, account string, key *ghapp.Key, replaces string) error {
-	return s.local(desc, func() error { return ghapp.Keyring{}.Put(account, key, replaces) })
+	return s.local(desc, func() error {
+		return s.keyring(func(kr ghapp.Keyring) error { return kr.Put(account, key, replaces) })
+	})
 }
 
 // keyringDelete deletes account's key from the system keyring, as a change
 // on this computer.
 func (s *appSession) keyringDelete(desc, account string) error {
-	return s.local(desc, func() error { return ghapp.Keyring{}.Delete(account) })
+	return s.local(desc, func() error {
+		return s.keyring(func(kr ghapp.Keyring) error { return kr.Delete(account) })
+	})
 }
 
 // making says a change on this computer is being made, and counts it.
@@ -1191,7 +1127,7 @@ func (s *appSession) client() (*gogh.Client, error) {
 		return s.ghClient, nil
 	}
 
-	client, err := s.clientWith(&ghToken{gh: s.gh, host: s.host}, "", true)
+	client, err := s.clientWith(&ghToken{gh: s.gh, host: s.host, wait: s.waitForGHToken}, "", true)
 	if err != nil {
 		return nil, err
 	}

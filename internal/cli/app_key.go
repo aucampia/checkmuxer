@@ -851,7 +851,8 @@ func (s *appSession) checkStoreSlot(app *ghapp.App, old string, may ...string) e
 	case ghapp.StoreFile:
 		err = ghapp.CheckKeyFile(string(app.KeyFile), may...)
 	case ghapp.StoreKeyring:
-		err = ghapp.Keyring{}.CheckSlot(s.keyringAccount(app), may...)
+		account := s.keyringAccount(app)
+		err = s.keyring(func(kr ghapp.Keyring) error { return kr.CheckSlot(account, may...) })
 	}
 
 	if _, ok := errors.AsType[*ghapp.SlotTakenError](err); ok {

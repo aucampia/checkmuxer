@@ -106,3 +106,44 @@ func TestKeyStoreKeyringThatFails(t *testing.T) {
 		t.Error("recorded the key as stored")
 	}
 }
+
+// Once a second interrupt stopped a wait for the keyring, a new key goes to a
+// file instead, so it isn't lost.
+func TestStoreKeyWritesTheKeyAfterAKeyringWaitWasStopped(t *testing.T) {
+	keyring.MockInit()
+
+	s, key, _ := keyringSession(t)
+	s.env.Lookup = func(string) (string, bool) { return "", false }
+
+	abandoned := make(chan struct{})
+	close(abandoned)
+	s.abandoned = abandoned
+
+	app := &ghapp.App{Owner: "someone", Slug: "app", KeyStore: ghapp.StoreKeyring}
+
+	rec, err := s.lockRecord()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := rec.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	s.plan(registrationSteps...)
+
+	err = s.storeKey(&registration{store: ghapp.StoreKeyring, owner: app.Owner}, app, key, rec)
+	if err == nil || !strings.Contains(err.Error(), "stopped waiting for the system keyring") {
+		t.Errorf("err = %v", err)
+	}
+
+	if got, err := ghapp.ReadKeyFile(s.defaultKeyFile(app.Owner)); err != nil || got.Fingerprint != key.Fingerprint {
+		t.Errorf("the key file = %v, %v", got, err)
+	}
+
+	if app.KeyStore != ghapp.StoreFile || app.Unfinished != ghapp.StoreKeyring {
+		t.Errorf("app = %+v", app)
+	}
+}

@@ -148,6 +148,8 @@ func (e echoer) line(s string) { fmt.Fprintf(e.w, "  %s\n", e.paint("$ "+s)) }
 type ghToken struct {
 	gh   *ghRunner
 	host string
+	// wait, if set, waits for gh, and may give up on it, leaving it running.
+	wait func(func() ([]byte, error)) ([]byte, error)
 
 	mu    sync.Mutex
 	token string
@@ -179,9 +181,22 @@ func (t *ghToken) Renew(ctx context.Context, refused string) (string, error) {
 // apart from the call's deadline and cancellation, which would kill gh: gh
 // may be refreshing the token, which revokes the old one, and holds off
 // SIGINT and SIGTERM until it has saved the new one, within its own timeouts,
-// but can't hold off a kill. Ctrl-C still reaches it from the terminal.
+// but can't hold off a kill. Ctrl-C still reaches it from the terminal, and a
+// second interrupt stops waiting for it without killing it.
 func (t *ghToken) read(ctx context.Context) (string, error) {
-	out, err := t.gh.run(context.WithoutCancel(ctx), gh("auth", "token", "--hostname", t.host))
+	run := func() ([]byte, error) {
+		return t.gh.run(context.WithoutCancel(ctx), gh("auth", "token", "--hostname", t.host))
+	}
+
+	var out []byte
+
+	var err error
+	if t.wait != nil {
+		out, err = t.wait(run)
+	} else {
+		out, err = run()
+	}
+
 	if err != nil {
 		return "", err
 	}

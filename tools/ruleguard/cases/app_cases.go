@@ -3,6 +3,7 @@
 package cases
 
 import (
+	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/signals"
 	"os"
 	"os/signal"
@@ -16,4 +17,11 @@ func appHangup(c chan os.Signal, interrupts []os.Signal) {
 	signals.Notify(c, os.Interrupt, syscall.SIGHUP) // want `a github app command catches interrupts`
 	signal.Notify(c, syscall.SIGTERM)
 	signal.Notify(c, interrupts...)
+}
+
+// The keyring rule's cases.
+func appKeyring(account string, kr ghapp.Keyring) {
+	_, _ = ghapp.Keyring{}.Get(account)      // want `call the keyring through appSession\.keyring`
+	_ = (ghapp.Keyring{}).CheckSlot(account) // want `call the keyring through appSession\.keyring`
+	_ = kr.Delete(account)
 }

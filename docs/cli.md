@@ -336,6 +336,12 @@ with `gh`'s login, and share these rules:
   half a second or more after the first, aborts the call, and the command says
   the same as on a longer rate limit. Closing the terminal never aborts it,
   however often `SIGHUP` comes, nor counts as the first interrupt of two.
+- An interrupt can't stop a wait for the system keyring, such as on its unlock
+  prompt, or for `gh auth token`. The command says it is still waiting, and a
+  second interrupt, counted the same way, stops the wait: the command then goes
+  on as when the step fails, so a new key that isn't in the keyring yet is
+  written to a file, and it exits 1, listing what was done and what wasn't.
+  `gh` is left running, and the keyring may still do what was asked of it.
 
 Every `github app` command takes these, beside `--color`:
 

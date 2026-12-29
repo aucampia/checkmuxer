@@ -311,7 +311,8 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 	case ghapp.StoreKeyring:
 		// A create stopped after putting the key there leaves the
 		// unfinished app's key, which Put puts there again.
-		if err := (ghapp.Keyring{}).CheckSlot(ghapp.KeyringAccount(s.host, reg.owner), reg.unfinishedFingerprint()); err != nil {
+		account, may := ghapp.KeyringAccount(s.host, reg.owner), reg.unfinishedFingerprint()
+		if err := s.keyring(func(kr ghapp.Keyring) error { return kr.CheckSlot(account, may) }); err != nil {
 			return keyringSlotError(err)
 		}
 	}
