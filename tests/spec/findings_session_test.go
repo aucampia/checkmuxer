@@ -418,7 +418,7 @@ func TestFindingsThatOutliveTheirCheckMakeNoCheckRun(t *testing.T) {
 		cat none.sarif >&5
 		exec 5>&-
 		wait $!; echo "findings $?"`)
-	wantContains(t, "stderr", res.Stderr, "the check ended before")
+	wantContains(t, "stderr", res.Stderr, "no check run is made")
 	wantContains(t, "stdout", res.Stdout, "findings 0")
 
 	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
@@ -517,7 +517,7 @@ func TestFindingsThatRunPastAWholeCheckMakeNoCheckRun(t *testing.T) {
 		cat none.sarif >&5
 		exec 5>&-
 		wait $!`)
-	wantContains(t, "stderr", res.Stderr, "the check ended before")
+	wantContains(t, "stderr", res.Stderr, "no check run is made")
 
 	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
 		t.Errorf("check run = %+v", run)
@@ -532,7 +532,31 @@ func TestFindingsWhileEndStillCompletesMakeNoCheckRun(t *testing.T) {
 		checkmuxer end lint 1
 		sed -i.bak '/"completed"/d' "$CHECKMUXER_STATE_DIR"/*/journal.jsonl
 		checkmuxer findings --format sarif --file none.sarif lint`)
-	wantContains(t, "stderr", res.Stderr, "the check ended before")
+	wantContains(t, "stderr", res.Stderr, "no check run is made")
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
+		t.Errorf("check run = %+v", run)
+	}
+}
+
+func TestFindingsStartedWhileEndCompletesMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	// The completed record is held back until findings is reading.
+	res, fake := inCheck(t, `checkmuxer begin lint
+		checkmuxer end lint 1
+		journal=$(echo "$CHECKMUXER_STATE_DIR"/*/journal.jsonl)
+		grep '"completed"' "$journal" >completed
+		sed -i.bak '/"completed"/d' "$journal"
+		mkfifo pipe
+		checkmuxer findings --format sarif lint <pipe &
+		exec 5>pipe
+		sleep 1
+		cat completed >>"$journal"
+		cat none.sarif >&5
+		exec 5>&-
+		wait $!`)
+	wantContains(t, "stderr", res.Stderr, "no check run is made")
 
 	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
 		t.Errorf("check run = %+v", run)

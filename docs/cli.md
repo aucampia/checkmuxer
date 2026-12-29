@@ -390,8 +390,9 @@ result.
 It makes no check run, warning and listing the findings on stderr instead, when
 one of its own could pass under the name of a check that hasn't:
 
-- NAME was open when `findings` started, and ended before the document could be
-  added.
+- A check of NAME ended while `findings` read its document, or its `end` never
+  completed it, as when GitHub refused the update: that one holds for the rest
+  of the job.
 - NAME is open in another scope, as when a tool puts the commands in sessions of
   their own; the warning names `CHECKMUXER_SCOPE`, as [`end`](#end)'s does.
 - A `begin` of NAME in this job couldn't report, as when the app's token

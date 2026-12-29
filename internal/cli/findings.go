@@ -80,6 +80,8 @@ func (c *FindingsCmd) Run(env *Env) error {
 	}
 
 	elsewhere := state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
+	// One whose end may complete while the document is read.
+	ending := state.EndedSince(records, sc.name, started)
 
 	reporter, err := newReporter(context.Background(), cfg, log)
 	if err != nil {
@@ -88,12 +90,12 @@ func (c *FindingsCmd) Run(env *Env) error {
 		sc.reporter = reporter
 	}
 
-	return c.report(env, sc, key, elsewhere, started)
+	return c.report(env, sc, key, elsewhere, ending, started)
 }
 
 // report reads the document and reports it: in the open check of the name,
 // which key names if one was open at the start, or as a check run of its own.
-func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere bool, started time.Time) error {
+func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere, ending bool, started time.Time) error {
 	d := c.read(env)
 
 	if key != "" && c.addToSession(env, sc, key, d) {
@@ -109,7 +111,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 		}
 
 		// One that ended while the document was read, or is still ending.
-		ended = !open && state.EndedSince(records, sc.name, started)
+		ended = !open && (ending || state.EndedSince(records, sc.name, started))
 
 		elsewhere = elsewhere || state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
 		failed = state.BeginFailed(records, sc.name)
@@ -128,7 +130,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, elsewhere
 		sc.warnf("a begin of it couldn't report or was refused, so no check run is made")
 	// A check run of its own could pass in place of one that just ended.
 	case key != "" || ended:
-		sc.warnf("the check ended before the findings could be added, so no check run is made")
+		sc.warnf("the check ended before the findings could be added, or its end didn't complete it, so no check run is made")
 	case elsewhere:
 		sc.warnf("no open check run from begin in this session, but there is or was one in another, so no check run is made; " +
 			"set CHECKMUXER_SCOPE to the same value for begin and findings if a tool runs them in different sessions")
