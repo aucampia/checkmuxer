@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/aucampia/checkmuxer/internal/capture"
 	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/config"
@@ -232,9 +234,12 @@ func (c *TeeCmd) Run(env *Env) error {
 
 	name, err := env.checkRunName("tee", c.NameArg)
 	if err != nil {
-		// What is piped in still reaches the job log.
-		c.Name = "tee"
-		c.copyThrough(env, log)
+		// What is piped in still reaches the job log. A terminal has nothing
+		// to lose, and would only hold the error back.
+		if !isTerminal(env.Stdin) {
+			c.Name = "tee"
+			c.copyThrough(env, log)
+		}
 
 		return err
 	}
@@ -271,6 +276,11 @@ func (c *TeeCmd) Run(env *Env) error {
 	}
 
 	return nil
+}
+
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
 }
 
 // copyThrough copies stdin to the job log alone.
