@@ -34,8 +34,9 @@ In order, so that a later goal gives way to an earlier one:
 - **The build stays standard**: whatever hooks checkmuxer into a tool is
   opt-in from the command line, and the build works without checkmuxer.
 - **Generic over tool-specific**: each way of integrating works for any tool
-  that produces its kind of input, and a tool is a preset of it rather than a
-  special case. Flags cover what a preset doesn't, without a config file.
+  that produces its kind of input, and a tool is a page in
+  [`docs/tools/`](docs/tools/README.md) that says which options and patterns
+  to use, without a config file.
 
 [`docs/integration.md`](docs/integration.md) has how a tool's steps reach
 checkmuxer, and what that gives for the first two goals.

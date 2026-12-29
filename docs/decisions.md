@@ -7,7 +7,9 @@ passing or failing as its own check comes first; each check's details and
 output second, so a way of integrating a tool that gets each check's status
 right but its output only roughly is still worth having; the build staying
 standard, with checkmuxer opt-in from the command line, third; and generic
-methods, with tools as presets driven by flags, fourth.
+methods, each for any tool that produces its kind of input, without a config
+file, with a page in [`tools/`](tools/README.md) saying which options and
+patterns a tool takes, fourth.
 
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place
