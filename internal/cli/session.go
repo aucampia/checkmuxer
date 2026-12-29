@@ -130,6 +130,10 @@ func (c *BeginCmd) Run(env *Env) error {
 		return errors.New("begin: --eval needs --fifo")
 	}
 
+	if c.Eval {
+		printUnset(env)
+	}
+
 	sc, ok := newSessionContext(env, c.Name)
 	if !ok {
 		return nil

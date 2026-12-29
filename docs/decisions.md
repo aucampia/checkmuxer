@@ -222,7 +222,7 @@ line, and "report" is `github fake`'s. `--format` goes without an alias,
 as checkmuxer has no release yet. A file older than the command counts as
 not written, so a stale report never decides a check.
 
-**Variables through a resolver of checkmuxer's own**: each job-wide option has
+**Variables through a resolver of checkmuxer's own**: each option that can has
 a `CHECKMUXER_*` variable, read by a kong resolver from a tag of checkmuxer's
 own, so the option wins, a set but empty variable counts as unset, and a bad
 value is named by its variable. Exclusive groups are checkmuxer's own too.
@@ -244,3 +244,14 @@ variable when it is an absolute path and the default under `HOME` otherwise.
 first, and for the XDG step alone needs a wrapper larger than the rule it
 brings; the other libraries looked at use a relative path as it is or read the
 process's environment.
+
+**Variables of one check are `CHECKMUXER_RUN_*`**: the name, findings format,
+findings file and code scanning of one check can each be a variable, so a task
+runner can set them per task. "Run" is as in check run, GitHub's word, so the
+names fit the `run` command and the others that name a check;
+`CHECKMUXER_CHECK_*` was set aside, as the docs and `--help` say "check run".
+They are removed from what `run` starts and unset by `begin --fifo --eval`, so
+nothing nested takes another check's name or format. A bad findings format or
+code scanning value is a usage error rather than the warning other reporting
+variables give, since leaving a mistyped format out would let a check with
+findings pass.

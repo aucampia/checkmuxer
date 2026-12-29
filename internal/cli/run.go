@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alecthomas/kong"
+
 	"github.com/aucampia/checkmuxer/internal/auth"
 	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/config"
@@ -37,21 +39,31 @@ const (
 type RunCmd struct {
 	stateFlags
 
-	Name         string   `help:"The check run's name. Defaults to MISE_TASK_NAME, then npm_lifecycle_event, then the command's base name." short:"n"`
-	Format       string   `default:""                                                                                                       enum:",sarif,gitlab"                                   help:"Read stdout as a SARIF or GitLab Code Quality document: summarise and annotate its findings, and fail on any." name:"findings-format" placeholder:"sarif|gitlab"`
-	FindingsFile string   `help:"With --findings-format, read the document from this file the command writes, rather than from stdout."     name:"findings-file"                                   placeholder:"PATH"`
-	CodeScanning bool     `help:"With --findings-format sarif, also upload the SARIF to code scanning."                                     name:"code-scanning"`
-	Command      []string `arg:""                                                                                                           help:"The command to run and its arguments, after --." passthrough:""`
+	Name         string   `cmenv:"CHECKMUXER_RUN_NAME" help:"The check run's name. Defaults to MISE_TASK_NAME, then npm_lifecycle_event, then the command's base name." short:"n"`
+	Format       string   `cmenv:"CHECKMUXER_RUN_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"Read stdout as a SARIF or GitLab Code Quality document: summarise and annotate its findings, and fail on any." name:"findings-format" placeholder:"sarif|gitlab"`
+	FindingsFile string   `cmenv:"CHECKMUXER_RUN_FINDINGS_FILE" help:"With --findings-format, read the document from this file the command writes, rather than from stdout." name:"findings-file" placeholder:"PATH"`
+	CodeScanning bool     `cmenv:"CHECKMUXER_RUN_CODE_SCANNING" help:"With --findings-format sarif, also upload the SARIF to code scanning." name:"code-scanning"`
+	Command      []string `arg:"" help:"The command to run and its arguments, after --." passthrough:""`
 }
 
-// Validate implements kong's validation hook.
-func (c *RunCmd) Validate() error {
+// Validate implements kong's validation hook. A variable that doesn't apply
+// to the format is ignored, so it can be set for a whole job, while its
+// option is refused.
+func (c *RunCmd) Validate(kctx *kong.Context) error {
 	if c.CodeScanning && c.Format != findings.SARIF {
-		return errors.New("--code-scanning needs --findings-format sarif")
+		if !fromVariable(kctx, "code-scanning") {
+			return errors.New("--code-scanning needs --findings-format sarif")
+		}
+
+		c.CodeScanning = false
 	}
 
 	if c.FindingsFile != "" && c.Format == "" {
-		return errors.New("--findings-file needs --findings-format")
+		if !fromVariable(kctx, "findings-file") {
+			return errors.New("--findings-file needs --findings-format")
+		}
+
+		c.FindingsFile = ""
 	}
 
 	return nil

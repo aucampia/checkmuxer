@@ -1,0 +1,173 @@
+package spec_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/aucampia/checkmuxer/tests/support/spec"
+)
+
+// sarifFinding is a SARIF document with one finding.
+const sarifFinding = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"t"}},"results":[{"ruleId":"R1","level":"error","message":{"text":"bad"}}]}]}`
+
+const printRunVariables = `env | grep '^CHECKMUXER_RUN_' || echo none`
+
+func allRunVariables() []string {
+	return []string{
+		"CHECKMUXER_RUN_NAME", "given",
+		"CHECKMUXER_RUN_FINDINGS_FORMAT", "sarif",
+		"CHECKMUXER_RUN_FINDINGS_FILE", "report.sarif",
+		"CHECKMUXER_RUN_CODE_SCANNING", "true",
+	}
+}
+
+func TestTheVariablesOfOneCheckStandInForRunsOptions(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	work := t.TempDir()
+	env := spec.ActionsEnv(t, fake).With(allRunVariables()...)
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env, Dir: work},
+		"run", "--", "sh", "-c", `printf '%s' "$1" >report.sarif`, "sh", sarifFinding)
+	wantExit(t, res, 1)
+
+	run := onlyCheckRun(t, fake)
+	if run.Name != "given" || run.Conclusion != "failure" || !strings.Contains(run.Output.Summary, "1 finding") {
+		t.Errorf("check run = %+v", run)
+	}
+
+	if uploads := fake.SARIFUploads(); len(uploads) != 1 {
+		t.Errorf("uploads = %d, want 1", len(uploads))
+	}
+}
+
+func TestTheOptionsWinOverTheVariablesOfOneCheck(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With(allRunVariables()...)
+
+	// The empty format turns the variable off, so the file and code
+	// scanning variables don't apply either.
+	res := spec.Checkmuxer(t, spec.Options{Env: env},
+		"run", "--name", "lint", "--findings-format=", "--", "true")
+	wantExit(t, res, 0)
+
+	if run := onlyCheckRun(t, fake); run.Name != "lint" || run.Conclusion != "success" {
+		t.Errorf("check run = %+v", run)
+	}
+}
+
+func TestAVariableThatDoesNotApplyToTheFormatIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	for name, set := range map[string][]string{
+		"a findings file without a format": {"CHECKMUXER_RUN_FINDINGS_FILE", "report"},
+		"code scanning without a format":   {"CHECKMUXER_RUN_CODE_SCANNING", "true"},
+		"code scanning with gitlab":        {"CHECKMUXER_RUN_CODE_SCANNING", "true", "CHECKMUXER_RUN_FINDINGS_FORMAT", "gitlab"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake).With(set...)
+
+			wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--", "echo", "[]"), 0)
+
+			if uploads := fake.SARIFUploads(); len(uploads) != 0 {
+				t.Errorf("uploads = %d, want none", len(uploads))
+			}
+		})
+	}
+}
+
+func TestABadVariableOfOneCheckIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	for variable, value := range map[string]string{
+		"CHECKMUXER_RUN_FINDINGS_FORMAT": "SARIF",
+		"CHECKMUXER_RUN_CODE_SCANNING":   "2",
+	} {
+		t.Run(variable, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake).With(variable, value)
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--", "echo", "ran")
+			wantExit(t, res, 2)
+			wantContains(t, "stderr", res.Stderr, variable)
+			wantLacks(t, "stdout", res.Stdout, "ran")
+		})
+	}
+}
+
+func TestRunRemovesTheVariablesOfOneCheckFromItsCommand(t *testing.T) {
+	t.Parallel()
+
+	for name, reporting := range map[string]string{"reported": "true", "unreported": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake).With("GITHUB_ACTIONS", reporting).With("CHECKMUXER_RUN_NAME", "outer")
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--", "sh", "-c", printRunVariables)
+			wantExit(t, res, 0)
+			wantContains(t, "stdout", res.Stdout, "none\n")
+		})
+	}
+}
+
+func TestBeginEvalUnsetsTheVariablesOfOneCheck(t *testing.T) {
+	t.Parallel()
+
+	for name, reporting := range map[string]string{"reported": "true", "unreported": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake).With("GITHUB_ACTIONS", reporting).With(allRunVariables()...)
+
+			res := spec.Shell(t, spec.Options{Env: env, Dir: t.TempDir()},
+				`eval "$(checkmuxer begin --fifo --eval docs)"; `+printRunVariables)
+			wantExit(t, res, 0)
+
+			// Under Actions the script's output reaches the job log through
+			// the collector.
+			wantContains(t, "output", res.Stdout+res.Stderr, "none\n")
+		})
+	}
+}
+
+func TestBeginEvalPrintsNoUnsetWithoutTheVariables(t *testing.T) {
+	t.Parallel()
+
+	res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, "begin", "--fifo", "--eval", "docs")
+	wantExit(t, res, 0)
+
+	if res.Stdout != "" {
+		t.Errorf("stdout = %q, want nothing", res.Stdout)
+	}
+}
+
+func TestTheFakesCommandGetsNoVariablesOfOneCheck(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With(allRunVariables()...).With("TMPDIR", t.TempDir())
+	out := filepath.Join(t.TempDir(), "env")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env},
+		"github", "fake", "run", "--no-finalize", "--no-report", "--", "sh", "-c", "env >"+out)
+	wantExit(t, res, 0)
+
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantLacks(t, "environment", string(got), "CHECKMUXER_RUN_")
+}

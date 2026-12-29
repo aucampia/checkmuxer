@@ -124,6 +124,13 @@ func optionOfGroupGiven(kctx *kong.Context, group string) bool {
 	})
 }
 
+// fromVariable says whether the flag named got its value from its variable.
+func fromVariable(kctx *kong.Context, name string) bool {
+	return slices.ContainsFunc(kctx.Path, func(p *kong.Path) bool {
+		return p.Flag != nil && p.Resolved && p.Flag.Name == name
+	})
+}
+
 // checkExclusive refuses two options, or two variables, of one exclusive
 // group. A value that is empty, false or the default gives no opinion.
 func (r *resolver) checkExclusive(kctx *kong.Context) error {

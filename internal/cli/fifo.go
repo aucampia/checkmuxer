@@ -349,6 +349,26 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 // success, and busybox sh doesn't run it at all.
 const signalTraps = "trap 'exit 129' HUP\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\n"
 
+// printUnset unsets, for the rest of the script begin --eval is in, the
+// variables set for this check, reporting or not.
+func printUnset(env *Env) {
+	var set []string
+
+	for _, name := range runVariables {
+		if _, ok := env.Lookup(name); ok {
+			set = append(set, name)
+		}
+	}
+
+	if len(set) == 0 {
+		return
+	}
+
+	if _, err := fmt.Fprintf(env.Stdout, "unset %s\n", strings.Join(set, " ")); err != nil {
+		fmt.Fprintf(env.Stderr, "checkmuxer: could not print the shell code for --eval: %v\n", err)
+	}
+}
+
 // printEval prints the shell code for begin --fifo --eval: redirects into
 // the session's FIFOs when its collector runs, and a trap that ends the
 // check on exit.
