@@ -47,8 +47,8 @@ type RunCmd struct {
 }
 
 // Validate implements kong's validation hook. A variable that doesn't apply
-// to the format is ignored, so it can be set for a whole job, while its
-// option is refused.
+// to the format is ignored, so that turning the format off, or code scanning
+// set for a whole job, fails no run, while its option is refused.
 func (c *RunCmd) Validate(kctx *kong.Context) error {
 	if c.CodeScanning && c.Format != findings.SARIF {
 		if !fromVariable(kctx, "code-scanning") {
