@@ -376,6 +376,9 @@ def cli_run(
     if verbose:
         logging.root.propagate = True
         logging.root.setLevel(logging.DEBUG)
+    else:
+        # It logs every request at INFO.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
     config = Config(
         repository=repository,
         app_slug=app_slug,
