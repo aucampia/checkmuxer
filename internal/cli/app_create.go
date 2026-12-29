@@ -211,7 +211,7 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 		}
 
 		if acct.Type != ghTypeOrganization {
-			return nil, fmt.Errorf("--owner %s is a personal account, not an organization; leave --owner out to register the app for %s", reg.owner, s.login)
+			return nil, fmt.Errorf("%[1]s %[2]s is a personal account, not an organization; leave %[1]s out to register the app for %[3]s", s.env.option("owner"), reg.owner, s.login)
 		}
 
 		reg.isOrg = true
@@ -262,21 +262,21 @@ func (s *appSession) checkStore(reg *registration, repo string, free bool) error
 	switch reg.store {
 	case ghapp.StoreNone:
 		if repo == "" {
-			return errors.New("--key-store none needs a repository to put the key in; give --repo or --current-repo, or another key store")
+			return fmt.Errorf("%s none needs a repository to put the key in; give --repo or --current-repo, or another key store", s.env.option("key-store"))
 		}
 
 		// Finishing deletes the key file, which would leave the key in
 		// memory alone, and lost when the install fails.
 		if reg.unfinished != nil {
-			return fmt.Errorf("the app %s is unfinished, with its key in %s, which --key-store none would delete; leave --key-store out to put it in key store %s",
-				reg.unfinished.Slug, reg.unfinished.KeyFile, reg.unfinished.Unfinished)
+			return fmt.Errorf("the app %[1]s is unfinished, with its key in %[2]s, which %[4]s none would delete; leave %[4]s out to put it in key store %[3]s",
+				reg.unfinished.Slug, reg.unfinished.KeyFile, reg.unfinished.Unfinished, s.env.option("key-store"))
 		}
 	case ghapp.StoreOrg:
 		if !reg.isOrg {
-			return fmt.Errorf("--key-store org is for an organization's app, and %s is a personal account", reg.owner)
+			return fmt.Errorf("%s org is for an organization's app, and %s is a personal account", s.env.option("key-store"), reg.owner)
 		}
 
-		if err := s.requireAdminOrg("--key-store org"); err != nil {
+		if err := s.requireAdminOrg(s.env.option("key-store") + " org"); err != nil {
 			return err
 		}
 
@@ -352,9 +352,9 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 			which = "the app " + slug + "'s credentials"
 		}
 
-		return nil, false, fmt.Errorf("%s holds %s already, which --key-store org would write over: "+
+		return nil, false, fmt.Errorf("%s holds %s already, which %s org would write over: "+
 			"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
-			owner, which, s.cmd("install --org "+owner))
+			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner))
 	}
 
 	return vars, has && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil

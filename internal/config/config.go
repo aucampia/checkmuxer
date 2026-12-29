@@ -117,7 +117,7 @@ func Load(lookup func(string) (string, bool)) (Config, []string) {
 		}
 	}
 
-	dryRun, ok := parseBool(get("CHECKMUXER_DRY_RUN"))
+	dryRun, ok := ParseBool(get("CHECKMUXER_DRY_RUN"))
 	if !ok {
 		// An unreadable value errs towards making no API calls.
 		warnings = append(warnings, fmt.Sprintf("CHECKMUXER_DRY_RUN %q isn't a boolean; taking it as true", get("CHECKMUXER_DRY_RUN")))
@@ -216,7 +216,9 @@ func validRepository(s string) bool {
 	return ok && owner != "" && name != "" && !strings.Contains(name, "/")
 }
 
-func parseBool(s string) (bool, bool) {
+// ParseBool reads a boolean: 1, true, yes, on or t, and 0, false, no, off
+// or f, in any case. Empty is false.
+func ParseBool(s string) (bool, bool) {
 	switch strings.ToLower(s) {
 	case "", "0", "false", "no", "off":
 		return false, true

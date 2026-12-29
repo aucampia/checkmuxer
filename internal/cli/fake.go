@@ -42,14 +42,14 @@ type GitHubFakeCmd struct {
 
 // fakeFlags are the flags run and serve share.
 type fakeFlags struct {
-	Addr         values.Address    `default:"127.0.0.1:0"                                                                                                                                              help:"Address to listen on."`
-	Repo         values.Repository `default:"octo/example"                                                                                                                                             help:"The repository the fake poses as, and the only one it answers for; octo/example by default." placeholder:"OWNER/NAME"`
-	HeadSHA      values.SHA1       `default:"0000000000000000000000000000000000000000"                                                                                                                 help:"The commit the check runs go on, as CHECKMUXER_HEAD_SHA; forty zeros by default."            name:"head-sha"             placeholder:"SHA"`
+	Addr         values.Address    `cmenv:"CHECKMUXER_FAKE_ADDR" default:"127.0.0.1:0"                                                                                                                                              help:"Address to listen on."`
+	Repo         values.Repository `cmenv:"CHECKMUXER_FAKE_REPO" default:"octo/example"                                                                                                                                             help:"The repository the fake poses as, and the only one it answers for; octo/example by default." placeholder:"OWNER/NAME"`
+	HeadSHA      values.SHA1       `cmenv:"CHECKMUXER_FAKE_HEAD_SHA" default:"0000000000000000000000000000000000000000"                                                                                                                 help:"The commit the check runs go on, as CHECKMUXER_HEAD_SHA; forty zeros by default."            name:"head-sha"             placeholder:"SHA"`
 	Fail         []values.Failure  `help:"Fail matching requests: METHOD PATH STATUS [xTIMES], as in 'PATCH check-runs 502 x2'. PATH is below /repos/OWNER/NAME/ unless it starts with /. Repeatable." placeholder:"SPEC"                                                                                 sep:"none"`
-	Report       string            `help:"Write the report to FILE rather than to a new temporary file."                                                                                               placeholder:"FILE"                                                                                 type:"path"                 exclusive:"report"`
-	NoReport     bool              `help:"Write no report."                                                                                                                                            exclusive:"report"`
-	ReportFormat string            `default:"markdown"                                                                                                                                                 enum:"markdown,json"                                                                               help:"The report's format." placeholder:"markdown|json"`
-	Quiet        bool              `help:"Don't log each request the fake gets."                                                                                                                       short:"q"`
+	Report       string            `cmenv:"CHECKMUXER_FAKE_REPORT" help:"Write the report to FILE rather than to a new temporary file."                                                                                               placeholder:"FILE"                                                                                 type:"path"                 exclusive:"report"`
+	NoReport     bool              `cmenv:"CHECKMUXER_FAKE_NO_REPORT" help:"Write no report."                                                                                                                                            exclusive:"report"`
+	ReportFormat string            `cmenv:"CHECKMUXER_FAKE_REPORT_FORMAT" default:"markdown"                                                                                                                                                 enum:"markdown,json"                                                                               help:"The report's format, markdown by default." placeholder:"markdown|json"`
+	Quiet        bool              `cmenv:"CHECKMUXER_FAKE_QUIET" help:"Don't log each request the fake gets."                                                                                                                       short:"q"`
 }
 
 // Validate implements kong's validation hook.
@@ -203,7 +203,7 @@ func (s *fakeServer) writeReport(log io.Writer, ran *ranCommand) error {
 type GitHubFakeRunCmd struct {
 	fakeFlags `embed:""`
 
-	NoFinalize bool `help:"Don't run checkmuxer finalize after the command, as a workflow's last step does."`
+	NoFinalize bool `cmenv:"CHECKMUXER_FAKE_NO_FINALIZE" help:"Don't run checkmuxer finalize after the command, as a workflow's last step does."`
 
 	Dir           string              `help:"Run the command in this directory."                                                     placeholder:"DIR"                                      short:"C"`
 	ReportDirName string              `help:"Name NAME in the report as the directory the command ran in." placeholder:"NAME"`

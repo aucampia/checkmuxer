@@ -23,6 +23,9 @@ const (
 	// lenientTag marks a variable whose bad value is warned of and left
 	// out, rather than a usage error.
 	lenientTag = "lenient"
+	// envEnumTag lists the values the variable takes, when it takes fewer
+	// than the option.
+	envEnumTag = "envenum"
 )
 
 // resolver gives each option not on the command line its variable's value.
@@ -76,9 +79,16 @@ func (r *resolver) Resolve(kctx *kong.Context, _ *kong.Path, flag *kong.Flag) (a
 
 // decodes says why value can't be flag's, when it can't.
 func decodes(flag *kong.Flag, value string) error {
-	if choices := flag.EnumSlice(); flag.Enum != "" && !slices.Contains(choices, value) {
-		choices = slices.DeleteFunc(slices.Clone(choices), func(c string) bool { return c == "" })
+	var choices []string
+	if flag.Enum != "" {
+		choices = slices.DeleteFunc(slices.Clone(flag.EnumSlice()), func(c string) bool { return c == "" })
+	}
 
+	if tag := flag.Tag.Get(envEnumTag); tag != "" {
+		choices = strings.Split(tag, ",")
+	}
+
+	if choices != nil && !slices.Contains(choices, value) {
 		return fmt.Errorf("%q isn't one of %s", value, strings.Join(choices, ", "))
 	}
 

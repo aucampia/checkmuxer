@@ -41,6 +41,12 @@ An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
 
 A value of the wrong form is a usage error, exit 2, before anything is done:
 
+- **boolean**: true is `1`, `true`, `yes`, `on` or `t`, and false `0`,
+  `false`, `no`, `off` or `f`, in any case. As an option, the value comes after
+  `=`, as in `--no-browser=off`, and the option alone means true.
+- **path**: a file or directory, a relative one taken from the working
+  directory. A leading `~/` isn't expanded, which is the shell's job, so
+  `--report=~/x`, which bash passes as it is, needs `--report ~/x`.
 - **repository**: `OWNER/NAME`, each of letters, digits, `_`, `.` and `-`.
 - **host**: a server's name, with a port if it has one, as in `github.com`. No
   `https://` and no path.
@@ -274,7 +280,8 @@ with `gh`'s login, and share these rules:
 Every `github app` command takes these, beside `--color`:
 
 - **`--hostname HOST`**: the GitHub server, a [host](#values), for every call to
-  GitHub and for `gh`. Without it, the host is `GH_HOST`, then the host of the
+  GitHub and for `gh`. Without it, the host is `CHECKMUXER_APP_HOSTNAME`, then
+  `GH_HOST`, then the host of the
   working directory's repository with `--current-repo` or `--current-org`, then
   `gh`'s host: `github.com`, unless gh is logged in to one other host alone.
   When `GITHUB_SERVER_URL` names another host, it stops, naming both, and when
@@ -800,8 +807,67 @@ without `=`.
 ## Environment
 
 The environment the commands read, beside what reporting reads, which
-[`reporting.md`](reporting.md#environment) lists:
+[`reporting.md`](reporting.md#environment) lists. Each `CHECKMUXER_*` variable
+here stands for the option named, in the [order](#variables) that section
+gives, and takes its [values](#values). The `CHECKMUXER_APP_*` ones are for
+the `github app` commands:
 
+- **`CHECKMUXER_APP_HOSTNAME`**: `--hostname`, a host.
+- **`CHECKMUXER_APP_VERBOSE`**: `-v`, a boolean, false by default. True also
+  shows the commands and calls that only read.
+- **`CHECKMUXER_APP_NO_BROWSER`**: `--no-browser`, a boolean, false by
+  default. True prints the URLs to open.
+- **`CHECKMUXER_APP_REPO`**: `--repo` of `install`, `uninstall` and `setup`, a
+  repository. No default: `install` and `uninstall` need a target, and `setup`
+  without one only creates the app. With it set, `setup` installs as well as
+  creates.
+- **`CHECKMUXER_APP_ORG`**: `--org` of `install` and `uninstall`, an
+  organization's login. It supplies a whole organization to `uninstall`.
+- **`CHECKMUXER_APP_OWNER`**: `--owner`, a user's or organization's login.
+  It picks the app `delete` removes where it would have refused to guess among
+  several, and stops `setup --repo` for a repository of another owner, though
+  the option was given, since the two aren't one group.
+- **`CHECKMUXER_APP_NAME`**: `--name` of `create` and `setup`. By default
+  `checkmuxer-ORG`, or `checkmuxer-` and a random suffix.
+- **`CHECKMUXER_APP_ID`**, **`CHECKMUXER_APP_CLIENT_ID`**: `--id`, a positive
+  int64, and `--client-id` of `install`. No default: `install` then finds the
+  app. `CHECKMUXER_APP_CLIENT_ID` is also the app reporting uses, so one
+  exported for reporting tells `install` which app to use: for an owner with
+  another app it stops, or asks for a key, naming the variable.
+- **`CHECKMUXER_APP_KEY_STORE`**: `--key-store` of `create` and `setup`, where
+  the key is kept, one of `org`, `file`, `keyring` and, for `setup` alone,
+  `none`, as the [key stores](#key-stores) say; `--key-file` wins over it.
+  Unset, it is `org` for an organization on a paid plan, `none` for `setup` on
+  a personal account's repository, the store it was going to for an unfinished
+  app, and `keyring` otherwise. `file` puts the key on disk, which the dry run
+  says, and `none` is refused by `create`, and by `setup` without a repository
+  or for an unfinished app.
+- **`CHECKMUXER_APP_KEY_SOURCE`**: `--key-source` of `install`, `auto` by
+  default, with `repo`, `org`, `record` and `new` as
+  [`install`](#github-app-install) says; `--import-key-file` wins over it.
+  `new` makes a key on every install, each a browser step, and `repo` is
+  refused with `--org`.
+- **`CHECKMUXER_JOB_LOG`**: `--job-log` of `begin --fifo`, `auto` or `at-end`,
+  `auto` by default. `live` is for the option alone: a tool that waits for a
+  command's output to close would then hang, so as a variable it is warned of
+  and left out.
+- **`CHECKMUXER_FAKE_ADDR`**: `github fake`'s `--addr`, an address,
+  `127.0.0.1:0` by default.
+- **`CHECKMUXER_FAKE_REPO`**: `--repo`, a repository, `octo/example` by
+  default.
+- **`CHECKMUXER_FAKE_HEAD_SHA`**: `--head-sha`, a sha1, forty zeros by
+  default.
+- **`CHECKMUXER_FAKE_REPORT`**: `--report`, a path, a new temporary file by
+  default. `--no-report` wins over it.
+- **`CHECKMUXER_FAKE_NO_REPORT`**: `--no-report`, a boolean, false by default,
+  so `1` writes no report and `0` writes one. `--report` wins over it.
+- **`CHECKMUXER_FAKE_REPORT_FORMAT`**: `--report-format`: `markdown`, the
+  default, a report to read, as GitHub would show the checks, or `json`, the
+  same for programs, with a temporary report ending in `.json`.
+- **`CHECKMUXER_FAKE_QUIET`**: `-q`, a boolean, false by default. True logs no
+  requests.
+- **`CHECKMUXER_FAKE_NO_FINALIZE`**: `github fake run`'s `--no-finalize`, a
+  boolean, false by default.
 - **`CHECKMUXER_COLOR`**: as [`--color`](#command-line).
 - **`NO_COLOR`**, **`FORCE_COLOR`**, **`GITHUB_ACTIONS`**: whether to colour
   the output, as [`--color`](#command-line) says. Under GitHub Actions,

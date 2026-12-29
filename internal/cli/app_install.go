@@ -38,7 +38,7 @@ type GitHubAppInstallCmd struct {
 	targetFlags `embed:""`
 	appIDFlags  `embed:""`
 
-	KeySource     string `default:"auto" enum:"auto,repo,org,record,new" help:"Where the key comes from: auto, the default, the first of repo, org and record that has one; repo, the repository's own secret; org, the organization's; record, the App record's key store; new, a key generated for this repository alone." placeholder:"auto|repo|org|record|new"`
+	KeySource     string `cmenv:"CHECKMUXER_APP_KEY_SOURCE" exclusive:"keysource" default:"auto" enum:"auto,repo,org,record,new" help:"Where the key comes from: auto, the default, the first of repo, org and record that has one; repo, the repository's own secret; org, the organization's; record, the App record's key store; new, a key generated for this repository alone." placeholder:"auto|repo|org|record|new"`
 	importKeyFlag `embed:"" set:"keyFileHelp=A key to put in the repository's secret, such as one just generated, deleted from disk after."`
 	Force         bool `help:"Write over the repository's own secret, or the organization's with --org; with --key-source org, delete the repository's own secret and variables so the organization's apply."`
 	Installed     bool `help:"The app is installed on the repository already, so don't wait for it where there is no key to check with."`
@@ -431,16 +431,16 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 		p.deleteKey = true
 	case sourceRepo:
 		if !p.repoSecret {
-			return fmt.Errorf("--key-source repo: %s has no %s of its own to keep", full, secretKey)
+			return fmt.Errorf("%s repo: %s has no %s of its own to keep", s.env.option("key-source"), full, secretKey)
 		}
 	case sourceOrg:
 		if !isOrg {
-			return fmt.Errorf("--key-source org is for an organization's repository, and %s is a personal account", owner)
+			return fmt.Errorf("%s org is for an organization's repository, and %s is a personal account", s.env.option("key-source"), owner)
 		}
 
 		if freePrivate {
-			return fmt.Errorf("--key-source org: %s is on GitHub Free, where the organization's secret doesn't reach %s, which is %s; use --key-source record or new",
-				owner, full, p.repo.Visibility)
+			return fmt.Errorf("%s org: %s is on GitHub Free, where the organization's secret doesn't reach %s, which is %s; use --key-source record or new",
+				s.env.option("key-source"), owner, full, p.repo.Visibility)
 		}
 
 		has, err := orgHas()
@@ -449,7 +449,7 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 		}
 
 		if !has {
-			return fmt.Errorf("--key-source org: %s has no %s", owner, secretKey)
+			return fmt.Errorf("%s org: %s has no %s", s.env.option("key-source"), owner, secretKey)
 		}
 	case sourceRecord:
 		if err := s.recordSource(p, orgHas); err != nil {
@@ -1042,7 +1042,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	}
 
 	if in.source == sourceRepo {
-		return errors.New("--key-source repo is for one repository; with --org there is no repository's secret to keep")
+		return fmt.Errorf("%s repo is for one repository; with %s there is no repository's secret to keep", s.env.option("key-source"), s.env.option("org"))
 	}
 
 	rec, err := s.openRecord()
@@ -1110,7 +1110,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		}
 	case sourceOrg:
 		if sec == nil {
-			return fmt.Errorf("--key-source org: %s has no %s", org, secretKey)
+			return fmt.Errorf("%s org: %s has no %s", s.env.option("key-source"), org, secretKey)
 		}
 	}
 

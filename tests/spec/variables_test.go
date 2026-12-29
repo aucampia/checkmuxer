@@ -56,3 +56,117 @@ func TestHelpNamesTheVariables(t *testing.T) {
 		t.Errorf("stdout = %s", res.Stdout)
 	}
 }
+
+func TestAVariableStandsInForItsOption(t *testing.T) {
+	t.Parallel()
+
+	sha := strings.Repeat("a", 40)
+
+	for _, tt := range []struct {
+		name string
+		env  []string
+		args []string
+		want []string
+		gone []string
+	}{
+		{
+			name: "the fake's repository and sha",
+			env:  []string{"CHECKMUXER_FAKE_REPO", "me/mine", "CHECKMUXER_FAKE_HEAD_SHA", sha, "CHECKMUXER_FAKE_NO_REPORT", "on"},
+			want: []string{"GITHUB_REPOSITORY=me/mine\n", "CHECKMUXER_HEAD_SHA=" + sha + "\n"},
+			gone: []string{"report: "},
+		},
+		{
+			name: "the option over the variable",
+			env:  []string{"CHECKMUXER_FAKE_REPO", "me/mine", "CHECKMUXER_FAKE_NO_REPORT", "1"},
+			args: []string{"--repo", "me/theirs"},
+			want: []string{"GITHUB_REPOSITORY=me/theirs\n"},
+		},
+		{
+			name: "a false option over a true variable",
+			env:  []string{"CHECKMUXER_FAKE_NO_REPORT", "1"},
+			args: []string{"--no-report=off"},
+			want: []string{"report: "},
+		},
+		{
+			name: "a false variable",
+			env:  []string{"CHECKMUXER_FAKE_NO_REPORT", "f"},
+			want: []string{"report: "},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := spec.LocalEnv(t).With(tt.env...).With("TMPDIR", t.TempDir())
+			args := append(append([]string{"github", "fake", "run"}, tt.args...), "--", "true")
+
+			res := spec.Checkmuxer(t, spec.Options{Env: env}, args...)
+			if res.ExitCode != 0 {
+				t.Fatalf("exit code = %d, stderr = %s", res.ExitCode, res.Stderr)
+			}
+
+			for _, w := range tt.want {
+				if !strings.Contains(spec.Plain(res.Stderr), w) {
+					t.Errorf("stderr lacks %q:\n%s", w, res.Stderr)
+				}
+			}
+
+			for _, g := range tt.gone {
+				if strings.Contains(spec.Plain(res.Stderr), g) {
+					t.Errorf("stderr has %q:\n%s", g, res.Stderr)
+				}
+			}
+		})
+	}
+}
+
+func TestABadOrConflictingVariableIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		env  []string
+		args []string
+		want []string
+	}{
+		{[]string{"CHECKMUXER_FAKE_QUIET", "2"}, []string{"github", "fake", "run", "--", "true"}, []string{"CHECKMUXER_FAKE_QUIET"}},
+		{[]string{"CHECKMUXER_FAKE_ADDR", "nowhere"}, []string{"github", "fake", "run", "--", "true"}, []string{"CHECKMUXER_FAKE_ADDR"}},
+		{[]string{"CHECKMUXER_APP_KEY_STORE", "none"}, []string{"github", "app", "create"}, []string{"CHECKMUXER_APP_KEY_STORE"}},
+		{[]string{"CHECKMUXER_APP_KEY_SOURCE", "Auto"}, []string{"github", "app", "install", "--repo", "a/b"}, []string{"CHECKMUXER_APP_KEY_SOURCE"}},
+		{
+			[]string{"CHECKMUXER_APP_REPO", "a/b", "CHECKMUXER_APP_ORG", "o"},
+			[]string{"github", "app", "uninstall"},
+			[]string{"CHECKMUXER_APP_REPO", "CHECKMUXER_APP_ORG"},
+		},
+		{
+			[]string{"CHECKMUXER_FAKE_REPORT", "r.md", "CHECKMUXER_FAKE_NO_REPORT", "1"},
+			[]string{"github", "fake", "run", "--", "true"},
+			[]string{"CHECKMUXER_FAKE_REPORT", "CHECKMUXER_FAKE_NO_REPORT"},
+		},
+	} {
+		t.Run(strings.Join(tt.env, " "), func(t *testing.T) {
+			t.Parallel()
+
+			res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t).With(tt.env...)}, tt.args...)
+			if res.ExitCode != 2 {
+				t.Errorf("exit code = %d, want 2, stderr = %s", res.ExitCode, res.Stderr)
+			}
+
+			for _, w := range tt.want {
+				if !strings.Contains(res.Stderr, w) {
+					t.Errorf("stderr lacks %q:\n%s", w, res.Stderr)
+				}
+			}
+		})
+	}
+}
+
+func TestABadJobLogVariableIsWarnedOfAndLeftOut(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_JOB_LOG", "live")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "begin", "lint")
+	if res.ExitCode != 0 || !strings.Contains(res.Stderr, "CHECKMUXER_JOB_LOG") {
+		t.Errorf("exit code = %d, stderr = %s", res.ExitCode, res.Stderr)
+	}
+}

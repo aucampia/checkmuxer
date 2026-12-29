@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -34,6 +35,16 @@ type Env struct {
 	// Out and Err paint text for stdout and stderr, once --color and the
 	// environment have decided whether each gets colour.
 	Out, Err colour.Painter
+}
+
+// option names the option, or the variable its value came from, for a
+// refusal of the value.
+func (e *Env) option(name string) string {
+	if v := e.used[name]; v != "" {
+		return v
+	}
+
+	return "--" + name
 }
 
 func (e *Env) environ() []string {
@@ -149,6 +160,8 @@ func newParser(cli *CLI, options ...kong.Option) (*kong.Kong, error) {
 	return kong.New(cli, append([]kong.Option{
 		kong.Name("checkmuxer"), kong.Description(description),
 		kong.ValueFormatter(helpValue),
+		kong.KindMapper(reflect.Bool, boolMapper{}),
+		kong.NamedMapper("path", kong.MapperFunc(pathMapper)),
 	}, options...)...)
 }
 

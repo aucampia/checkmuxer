@@ -25,7 +25,7 @@ const createdWait = 10 * time.Second
 type BeginCmd struct {
 	FIFO   bool   `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
 	Eval   bool   `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
-	JobLog string `default:"auto"                                                                                                  enum:"auto,live,at-end"      help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end. auto is at-end under mise, which waits on a command's output, and live elsewhere." name:"job-log"`
+	JobLog string `cmenv:"CHECKMUXER_JOB_LOG" envenum:"auto,at-end" lenient:"" default:"auto"                                                                                                  enum:"auto,live,at-end"      help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end. auto, the default, is at-end under mise, which waits on a command's output, and live elsewhere." name:"job-log"`
 	Name   string `arg:""                                                                                                          help:"The check run's name."`
 }
 

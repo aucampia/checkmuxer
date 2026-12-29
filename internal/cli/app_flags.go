@@ -7,22 +7,22 @@ import "github.com/aucampia/checkmuxer/internal/values"
 // embedded struct.
 
 type ownerFlag struct {
-	Owner string `help:"${ownerHelp}" placeholder:"${ownerPlaceholder}"`
+	Owner string `cmenv:"CHECKMUXER_APP_OWNER" help:"${ownerHelp}" placeholder:"${ownerPlaceholder}"`
 }
 
 type newAppFlags struct {
-	Name     string `help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
-	KeyStore string `default:"" enum:"${keyStores}" help:"${keyStoreHelp}" placeholder:"${keyStorePlaceholder}"`
-	KeyFile  string `help:"Store the key in a file at PATH, rather than the default path." placeholder:"PATH" type:"path"`
+	Name     string `cmenv:"CHECKMUXER_APP_NAME" help:"The app's name, unique on GitHub. Defaults to checkmuxer-ORG, or to checkmuxer- and a random suffix."`
+	KeyStore string `cmenv:"CHECKMUXER_APP_KEY_STORE" exclusive:"keystore" default:"" enum:"${keyStores}" help:"${keyStoreHelp}" placeholder:"${keyStorePlaceholder}"`
+	KeyFile  string `exclusive:"keystore" help:"Store the key in a file at PATH, rather than the default path." placeholder:"PATH" type:"path"`
 }
 
 type repoFlags struct {
-	Repo        values.Repository `help:"${repoHelp}" placeholder:"OWNER/NAME" exclusive:"target"`
+	Repo        values.Repository `cmenv:"CHECKMUXER_APP_REPO" help:"${repoHelp}" placeholder:"OWNER/NAME" exclusive:"target"`
 	CurrentRepo bool              `help:"${currentRepoHelp}" exclusive:"target"`
 }
 
 type noBrowserFlag struct {
-	NoBrowser bool `help:"${noBrowserHelp}"`
+	NoBrowser bool `cmenv:"CHECKMUXER_APP_NO_BROWSER" help:"${noBrowserHelp}"`
 }
 
 type applyFlag struct {
@@ -34,5 +34,5 @@ type forgetKeyFlag struct {
 }
 
 type importKeyFlag struct {
-	ImportKeyFile string `help:"${keyFileHelp}" placeholder:"PATH" type:"path"`
+	ImportKeyFile string `exclusive:"keysource" help:"${keyFileHelp}" placeholder:"PATH" type:"path"`
 }

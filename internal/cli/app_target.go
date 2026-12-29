@@ -8,7 +8,7 @@ import (
 // targetFlags are the flags that name a repository or an organization.
 type targetFlags struct {
 	repoFlags  `embed:"" kong:"set='repoHelp=The repository, OWNER/NAME.',set='currentRepoHelp=The working directory\\'s repository, as gh repo view finds it.'"`
-	Org        string `help:"The organization ORG as a whole." placeholder:"ORG" exclusive:"target"`
+	Org        string `cmenv:"CHECKMUXER_APP_ORG" help:"The organization ORG as a whole." placeholder:"ORG" exclusive:"target"`
 	CurrentOrg bool   `help:"The organization that owns the working directory's repository, as a whole." exclusive:"target"`
 }
 
@@ -80,7 +80,7 @@ func (s *appSession) requireOrg(org string) (int64, error) {
 	}
 
 	if acct.Type != ghTypeOrganization {
-		return 0, fmt.Errorf("--org %s is a personal account, which has no account-wide secrets or installation; use --repo", org)
+		return 0, fmt.Errorf("%s %s is a personal account, which has no account-wide secrets or installation; use --repo", s.env.option("org"), org)
 	}
 
 	return acct.ID, nil
