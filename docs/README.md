@@ -2,4 +2,5 @@
 
 Reference documentation for checkmuxer, one file per topic, among them
 [`github-app.md`](github-app.md), what the `github app` commands rely on
-GitHub for.
+GitHub for, and [`github.md`](github.md), the repository's GitHub settings
+that Terraform can't make.

@@ -20,7 +20,7 @@ resource "github_repository" "checkmuxer" {
   allow_update_branch = true
 
   # Free on public repositories. Non-provider patterns and AI detection need
-  # GitHub Secret Protection, so they stay off (see README.md).
+  # GitHub Secret Protection, so they stay off (see docs/github.md).
   security_and_analysis {
     secret_scanning {
       status = "enabled"
@@ -152,7 +152,7 @@ resource "github_repository_ruleset" "release_tags" {
   }
 
   # The release App, by its App ID. GitHub only takes it once it is installed
-  # on the repository (see README.md).
+  # on the repository (see docs/github.md).
   bypass_actors {
     actor_type  = "Integration"
     actor_id    = 6448153
@@ -167,7 +167,7 @@ resource "github_repository_ruleset" "release_tags" {
 }
 
 # Holds the credentials of the GitHub App that makes releases, set by hand so
-# the key stays out of the state (see README.md). Only jobs running on main
+# the key stays out of the state (see docs/github.md). Only jobs running on main
 # can use them. No reviewers: merging the release PR is the approval.
 resource "github_repository_environment" "release" {
   repository        = github_repository.checkmuxer.name
