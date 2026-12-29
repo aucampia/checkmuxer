@@ -294,3 +294,15 @@ func TestFindingsStoppedByASignalAddNothing(t *testing.T) {
 		t.Errorf("check run = %+v", run)
 	}
 }
+
+func TestAnUnreadableDocumentLeavesRoomForAShortList(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `checkmuxer begin lint
+		checkmuxer findings --format sarif --file one.sarif lint
+		printf '%040000d' 0 | checkmuxer findings --format sarif lint
+		checkmuxer end lint 0`)
+	wantExit(t, res, 0)
+
+	wantContains(t, "text", onlyCheckRun(t, fake).Output.Text, "src/a.go:3", "The tail of stdin")
+}

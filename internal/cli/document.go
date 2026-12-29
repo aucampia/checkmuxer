@@ -152,8 +152,18 @@ func describeSession(completion *checks.Completion, cfg config.Config, docs []*d
 	// The list and the document share formatTailBytes, the document getting
 	// at least half when both need more.
 	if i := slices.IndexFunc(broken, func(d *document) bool { return len(d.raw) > 0 }); i >= 0 {
+		block := func(size int) string {
+			return "\n\nThe tail of " + broken[i].source + ":\n\n" + tailBlockOf(broken[i].raw, size)
+		}
+
 		size := max(formatTailBytes-len(list), formatTailBytes/2)
-		raw = "\n\nThe tail of " + broken[i].source + ":\n\n" + tailBlockOf(broken[i].raw, size)
+		raw = block(size)
+
+		// What surrounds the tail mustn't cut a list that has room.
+		if over := len(list) + len(raw) - formatTailBytes; over > 0 && size > formatTailBytes/2 {
+			raw = block(max(size-over, formatTailBytes/2))
+		}
+
 		list = findings.List(all, listedFindings, formatTailBytes-len(raw))
 	}
 
