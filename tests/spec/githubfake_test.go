@@ -351,7 +351,7 @@ func TestGitHubFakeFlagsThatDontFitAreUsageErrors(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"--report", "x.md", "--no-report"},
-		{"--repository", "not-a-repository"},
+		{"--repo", "not-a-repository"},
 		{"--head-sha", "abc"},
 		{"--fail", "PATCH check-runs"},
 		{"--fail", "PATCH check-runs 999"},
@@ -549,7 +549,7 @@ func TestGitHubFakePosesAsTheRepositoryAndCommitGiven(t *testing.T) {
 		checkmuxer run --name lint -- true
 		GITHUB_REPOSITORY=other/repo checkmuxer run --name elsewhere -- true`
 
-	res := spec.GitHubFake(t, opts, "run", "-C", dir, "--repository", "me/mine", "--head-sha", sha, "--report-format", "json", "--", "sh", "-c", script)
+	res := spec.GitHubFake(t, opts, "run", "-C", dir, "--repo", "me/mine", "--head-sha", sha, "--report-format", "json", "--", "sh", "-c", script)
 	if res.ExitCode != 0 {
 		t.Fatalf("github fake: %+v", res)
 	}

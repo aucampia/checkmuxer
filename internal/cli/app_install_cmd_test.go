@@ -146,7 +146,7 @@ func TestAppInstallRepoStopsOnWhatItCannotRead(t *testing.T) {
 			t.Helper()
 			w.UserAppFileStore(t)
 
-			return []string{"--key-file", filepath.Join(w.Downloads(), "none.pem")}
+			return []string{"--import-key-file", filepath.Join(w.Downloads(), "none.pem")}
 		},
 		args: installRepo(spec.UserRepo, "--apply"), exit: 1,
 		stderr: []string{"none.pem"}, unchanged: true,
@@ -478,7 +478,7 @@ func TestAppInstallRepoChecksTheInstallation(t *testing.T) {
 					}
 				})
 
-				return []string{"--key-file", path}
+				return []string{"--import-key-file", path}
 			},
 			args: installRepo(spec.UserRepo, "--apply"), exit: 1,
 			stderr: []string{"waiting for the installation", "new.pem) is still on disk"}, unchanged: true,
@@ -500,7 +500,7 @@ func TestAppInstallOfADeletedAppNotInTheRecord(t *testing.T) {
 
 				w.Fake.DeleteApp(spec.OrgAppID)
 
-				return []string{"--key-file", w.WriteKey(t, "org.pem", w.Keys[1])}
+				return []string{"--import-key-file", w.WriteKey(t, "org.pem", w.Keys[1])}
 			},
 			args: installRepo(spec.OrgRepo, "--apply"), exit: 1,
 			stderr: []string{"is deleted on GitHub", "create --owner " + spec.AppOrg + " --apply"}, unchanged: true,
@@ -570,7 +570,7 @@ func TestAppInstallOrgRefuses(t *testing.T) {
 		},
 		{
 			name: "a key file that isn't there", setup: app("none", nil),
-			args: install("--key-file", "/nonexistent/none.pem"), exit: 1,
+			args: install("--import-key-file", "/nonexistent/none.pem"), exit: 1,
 			stderr: []string{"none.pem"}, unchanged: true,
 		},
 		{
@@ -619,7 +619,7 @@ func TestAppInstallOrgRefuses(t *testing.T) {
 		{
 			name: "a secret whose key isn't named or stored", setup: secret("none", "selected", held),
 			args: install(), exit: 1,
-			stderr: []string{"which isn't the stored one: give --key-file with it"}, unchanged: true,
+			stderr: []string{"which isn't the stored one: give --import-key-file with it"}, unchanged: true,
 		},
 		{
 			name: "a secret visible to private repositories", setup: secret("org", "private", nil),

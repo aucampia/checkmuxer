@@ -16,7 +16,7 @@ import (
 	"github.com/aucampia/checkmuxer/internal/github"
 )
 
-// The key sources, as --key-source names them, and file for --key-file.
+// The key sources, as --key-source names them, and file for --import-key-file.
 const (
 	sourceAuto   = "auto"
 	sourceRepo   = "repo"
@@ -48,8 +48,8 @@ type GitHubAppInstallCmd struct {
 
 // Validate implements kong's validation hook.
 func (c *GitHubAppInstallCmd) Validate() error {
-	if c.KeyFile != "" && c.KeySource != sourceAuto {
-		return errors.New("--key-source and --key-file can't be used together")
+	if c.ImportKeyFile != "" && c.KeySource != sourceAuto {
+		return errors.New("--key-source and --import-key-file can't be used together")
 	}
 
 	if c.Installed && (c.Org != "" || c.CurrentOrg) {
@@ -67,7 +67,7 @@ func (c *GitHubAppInstallCmd) Run(env *Env) error {
 			return err
 		}
 
-		in := installOpts{source: c.KeySource, keyFile: c.KeyFile, force: c.Force, ids: c.appIDFlags, installed: c.Installed}
+		in := installOpts{source: c.KeySource, keyFile: c.ImportKeyFile, force: c.Force, ids: c.appIDFlags, installed: c.Installed}
 		if in.source == "" {
 			in.source = sourceAuto
 		}
@@ -245,7 +245,7 @@ func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in install
 		return
 	}
 
-	args := command + " --key-file " + shellWord(string(key.Path))
+	args := command + " --import-key-file " + shellWord(string(key.Path))
 	if in.force {
 		args += " --force"
 	}
@@ -253,9 +253,9 @@ func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in install
 	// The record may not have the app yet.
 	switch {
 	case in.ids.AppClientID != "":
-		args += " --app-client-id " + shellWord(in.ids.AppClientID)
+		args += " --client-id " + shellWord(in.ids.AppClientID)
 	case in.ids.AppID != 0:
-		args += " --app-id " + strconv.FormatInt(in.ids.AppID, 10)
+		args += " --id " + strconv.FormatInt(in.ids.AppID, 10)
 	}
 
 	s.warnf("finish with `%s`, also where the error below says to run this again, which would ask for another key", s.cmd(args+" --apply"))
@@ -482,7 +482,7 @@ func (s *appSession) pickRepoKey(p *repoPlan, in installOpts, fileKey *ghapp.Key
 				return err
 			}
 		default:
-			return fmt.Errorf("no key source has a key for %s: give --key-source new, to generate one for it, or --key-file", full)
+			return fmt.Errorf("no key source has a key for %s: give --key-source new, to generate one for it, or --import-key-file", full)
 		}
 	}
 
@@ -533,7 +533,7 @@ func (s *appSession) recordSource(p *repoPlan, orgHas func() (bool, error)) erro
 
 		p.key = key
 	default:
-		return fmt.Errorf("the App record keeps no key for %s (key store none): give --key-source new, or --key-file", p.app.Slug)
+		return fmt.Errorf("the App record keeps no key for %s (key store none): give --key-source new, or --import-key-file", p.app.Slug)
 	}
 
 	return nil
@@ -1096,9 +1096,9 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		case sec != nil && (orgFP != "" || len(heldKeys(app, org, "")) == 0):
 			in.source = sourceOrg
 		case sec != nil && !holdsStored(app, org):
-			give := "give --key-file with it"
+			give := "give --import-key-file with it"
 			if app.KeyStore == ghapp.StoreOrg {
-				give = "give --key-source org to keep the secret as it is, which leaves " + varFingerprint + " unset, or --key-file with that key"
+				give = "give --key-source org to keep the secret as it is, which leaves " + varFingerprint + " unset, or --import-key-file with that key"
 			}
 
 			return fmt.Errorf("%s has no %s, and the App record says its secret holds the key %s, which isn't the stored one: %s",
@@ -1106,7 +1106,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		case app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring:
 			in.source = sourceRecord
 		default:
-			return fmt.Errorf("no key source has a key for %s: give --key-source new, or --key-file", org)
+			return fmt.Errorf("no key source has a key for %s: give --key-source new, or --import-key-file", org)
 		}
 	case sourceOrg:
 		if sec == nil {
@@ -1125,7 +1125,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		}
 
 		if app.KeyStore != ghapp.StoreFile && app.KeyStore != ghapp.StoreKeyring {
-			return fmt.Errorf("the App record keeps no key for %s (key store %s): give --key-source new, or --key-file", app.Slug, app.KeyStore)
+			return fmt.Errorf("the App record keeps no key for %s (key store %s): give --key-source new, or --import-key-file", app.Slug, app.KeyStore)
 		}
 
 		if key, err = s.acceptedStoredKey(app); err != nil {
@@ -1151,7 +1151,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	// Only a selected secret takes a list of repositories, and one with
 	// another visibility can't be widened without its value.
 	if in.source == sourceOrg && sec != nil && sec.Visibility != visibilityAll && sec.Visibility != visibilitySelected {
-		return fmt.Errorf("%s's secret is visible to %s repositories, and can't be made visible to all of them without its key: give --key-file or --key-source new",
+		return fmt.Errorf("%s's secret is visible to %s repositories, and can't be made visible to all of them without its key: give --import-key-file or --key-source new",
 			org, sec.Visibility)
 	}
 

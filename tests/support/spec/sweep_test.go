@@ -250,8 +250,8 @@ func TestSweepFindsTheCommandTheOutputNames(t *testing.T) {
 		{"none", Result{Stderr: "checkmuxer: failed"}, same},
 		{
 			"on a line of its own",
-			Result{Stderr: "Finish the install with:\n  /tmp/x/checkmuxer github app install --key-file '/tmp/it'\\''s.pem' --apply\n"},
-			[]string{"install", "--key-file", "/tmp/it's.pem", "--apply"},
+			Result{Stderr: "Finish the install with:\n  /tmp/x/checkmuxer github app install --import-key-file '/tmp/it'\\''s.pem' --apply\n"},
+			[]string{"install", "--import-key-file", "/tmp/it's.pem", "--apply"},
 		},
 		{
 			"in backquotes",
@@ -308,7 +308,7 @@ func TestSweepReadsEveryPrintedCommand(t *testing.T) {
 	t.Parallel()
 
 	res := Result{
-		Stdout: "Required user action: drop it with:\n\n  /tmp/x/checkmuxer github app key forget --key K --apply\n",
+		Stdout: "Required user action: drop it with:\n\n  /tmp/x/checkmuxer github app key forget --fingerprint K --apply\n",
 		Stderr: "see `checkmuxer github app delete --owner acme` or `checkmuxer github app key list`",
 	}
 
@@ -317,7 +317,7 @@ func TestSweepReadsEveryPrintedCommand(t *testing.T) {
 		got = append(got, strings.Join(h, " "))
 	}
 
-	want := "delete --owner acme|key list|key forget --key K --apply"
+	want := "delete --owner acme|key list|key forget --fingerprint K --apply"
 	if strings.Join(got, "|") != want {
 		t.Errorf("printedHints = %q, want %q", got, want)
 	}

@@ -234,7 +234,7 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string, recorded, installed bool) error {
 	target := "--repo " + repo
 	if !recorded {
-		target += " --app-client-id " + shellWord(app.ClientID)
+		target += " --client-id " + shellWord(app.ClientID)
 	}
 
 	if reg.store == ghapp.StoreOrg && installed {
@@ -250,7 +250,7 @@ func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp
 				s.appSettingsURL(app, "key_pairs"), ferr))
 		}
 
-		finish = s.cmd("install " + target + " --key-file " + shellWord(path) + " --apply")
+		finish = s.cmd("install " + target + " --import-key-file " + shellWord(path) + " --apply")
 	}
 
 	fmt.Fprintf(s.env.Stderr, "Finish the install with:\n\n  %s\n\n", finish)

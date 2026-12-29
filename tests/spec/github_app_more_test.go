@@ -157,7 +157,7 @@ func TestGitHubAppKeyRotateForTheOrganizationsSecret(t *testing.T) {
 		t.Fatalf("install: %s", res.Stderr)
 	}
 
-	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
+	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
 	wantExit(t, res, 0)
 
 	// B17: the secret gets the new key and keeps its visibility.
@@ -179,7 +179,7 @@ func TestGitHubAppKeyRotateKeepsTheOrganizationsSecretVisibleToARepositoryTheLis
 	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
 	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "selected", Repos: []int64{201, 203}})
 
-	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
+	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
 	wantExit(t, res, 0)
 
 	// The secret gets the new key, visible to the repositories GitHub lists
@@ -214,7 +214,7 @@ func TestGitHubAppKeyRotateDoesNotSayNothingHoldsAKeyARepositoryItCannotReadMayH
 	w.UserAppFileStore(t)
 	w.Unreadable(spec.UserSite)
 
-	res := w.App(t, "key", "rotate", "--key", spec.Fingerprint(t, w.Keys[2]), "--apply")
+	res := w.App(t, "key", "rotate", "--fingerprint", spec.Fingerprint(t, w.Keys[2]), "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "can't read "+spec.UserSite, "403", "may be all that holds the key")
 	wantNoChanges(t, w)
@@ -418,7 +418,7 @@ func TestGitHubAppInstallRefusesADeletedApp(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"--key-source", "record"},
-		{"--key-file", w.WriteKey(t, "app.pem", w.Keys[2])},
+		{"--import-key-file", w.WriteKey(t, "app.pem", w.Keys[2])},
 	} {
 		res = w.App(t, append([]string{"install", "--repo", spec.UserSite, "--apply"}, args...)...)
 		wantExit(t, res, 1)
@@ -461,7 +461,7 @@ func TestGitHubAppInstallOfADeletedAppTheRecordLacksDoesNotSayToDeleteIt(t *test
 	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 	w.Fake.DeleteApp(spec.UserAppID)
 
-	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "app.pem", w.Keys[0]), "--apply")
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", w.WriteKey(t, "app.pem", w.Keys[0]), "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "isn't in the App record, is deleted on GitHub", "github app create --apply")
 	wantLacks(t, "stderr", res.Stderr, "delete --owner")
@@ -665,7 +665,7 @@ func TestGitHubAppInstallForAnOrganizationKeepsItsSecretWithoutForce(t *testing.
 	w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
 	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 
-	res := w.App(t, "install", "--org", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
+	res := w.App(t, "install", "--org", spec.AppOrg, "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "acme has the app's secret already, with the key "+spec.Fingerprint(t, w.Keys[1]), "--force")
 	wantNoChanges(t, w)
@@ -697,8 +697,8 @@ func TestGitHubAppInstallNamesAnAppMadeElsewhere(t *testing.T) {
 	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
 	keyFile := w.WriteKey(t, "octo.pem", w.Keys[0])
 
-	// I10: --app-client-id with a key, checked by GET /app.
-	res := w.App(t, "install", "--repo", spec.UserRepo, "--app-client-id", spec.UserAppClientID, "--key-file", keyFile, "--apply")
+	// I10: --client-id with a key, checked by GET /app.
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--client-id", spec.UserAppClientID, "--import-key-file", keyFile, "--apply")
 	wantExit(t, res, 0)
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
@@ -707,7 +707,7 @@ func TestGitHubAppInstallNamesAnAppMadeElsewhere(t *testing.T) {
 	}
 
 	// The organization's app can't go on the user's repository.
-	res = w.App(t, "install", "--repo", spec.UserSite, "--app-id", "22", "--key-file", w.WriteKey(t, "acme.pem", w.Keys[1]))
+	res = w.App(t, "install", "--repo", spec.UserSite, "--id", "22", "--import-key-file", w.WriteKey(t, "acme.pem", w.Keys[1]))
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "the app checkmuxer-acme belongs to acme, not octo-user")
 }
@@ -782,11 +782,11 @@ func TestGitHubAppKeyCommandsRefuse(t *testing.T) {
 		{"rotate with store none and no --key", "none", nil, []string{"key", "rotate"}, "keeps no key (key store none)"},
 		{"rotate an orphaned key", "none", func(w *spec.AppWorld) []spec.KeyRecord {
 			return []spec.KeyRecord{{FP: spec.Fingerprint(t, w.Keys[2]), Orphaned: true}}
-		}, []string{"key", "rotate", "--key", "ORPHAN"}, "is orphaned, so nothing holds it"},
-		{"rotate a key nothing holds", "none", nil, []string{"key", "rotate", "--key", "SHA256:x"}, "nothing holds the key SHA256:x"},
+		}, []string{"key", "rotate", "--fingerprint", "ORPHAN"}, "is orphaned, so nothing holds it"},
+		{"rotate a key nothing holds", "none", nil, []string{"key", "rotate", "--fingerprint", "SHA256:x"}, "nothing holds the key SHA256:x"},
 		{"forget the stored key", "file", func(w *spec.AppWorld) []spec.KeyRecord {
 			return []spec.KeyRecord{{FP: spec.Fingerprint(t, w.Keys[0]), Stored: true}}
-		}, []string{"key", "forget", "--key", "STORED"}, "is the one in key store file"},
+		}, []string{"key", "forget", "--fingerprint", "STORED"}, "is the one in key store file"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

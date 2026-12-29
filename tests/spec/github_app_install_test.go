@@ -203,7 +203,7 @@ func TestGitHubAppInstallDeletesAKeyFileOnceTheSecretHasIt(t *testing.T) {
 	w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
 
 	keyFile := w.WriteKey(t, "new.pem", w.Keys[2])
-	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", keyFile, "--apply")
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", keyFile, "--apply")
 	wantExit(t, res, 0)
 
 	fp := spec.Fingerprint(t, w.Keys[2])
@@ -228,7 +228,7 @@ func TestGitHubAppInstallRefusesAKeyThatIsntTheApps(t *testing.T) {
 	w.UserAppFileStore(t)
 
 	keyFile := w.WriteKey(t, "other.pem", w.Keys[1])
-	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", keyFile, "--apply")
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", keyFile, "--apply")
 
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.Fingerprint(t, w.Keys[1]), "401")
@@ -250,12 +250,12 @@ func TestGitHubAppInstallKeepsTheRepositorysSecretWithoutForce(t *testing.T) {
 	keyFile := w.WriteKey(t, "new.pem", w.Keys[0])
 
 	// B15: the repository's own key would be written over.
-	res := w.App(t, "install", "--repo", spec.UserRepo, "--key-file", keyFile, "--apply")
+	res := w.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", keyFile, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.Fingerprint(t, w.Keys[2]), "--force")
 	wantNoChanges(t, w)
 
-	res = w.App(t, "install", "--repo", spec.UserRepo, "--key-file", keyFile, "--force", "--apply")
+	res = w.App(t, "install", "--repo", spec.UserRepo, "--import-key-file", keyFile, "--force", "--apply")
 	wantExit(t, res, 0)
 	wantRepoCreds(t, w, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 }
@@ -329,7 +329,7 @@ func TestGitHubAppInstallFindsTheAppFromTheOrganizationsInstallations(t *testing
 	res := w.App(t, "install", "--repo", spec.OrgRepo)
 	wantExit(t, res, 1)
 	wantContains(t, "stdout", res.Stdout, "Found the app checkmuxer-acme from acme's installations")
-	wantContains(t, "stderr", res.Stderr, "--key-source new", "--key-file")
+	wantContains(t, "stderr", res.Stderr, "--key-source new", "--import-key-file")
 }
 
 func TestGitHubAppInstallWithNoAppPrintsTheCreateCommand(t *testing.T) {
@@ -339,7 +339,7 @@ func TestGitHubAppInstallWithNoAppPrintsTheCreateCommand(t *testing.T) {
 	res := w.App(t, "install", "--repo", spec.OrgRepo)
 
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "github app create --owner acme"+w.Suggests()+"`", "--app-client-id", "--app-id")
+	wantContains(t, "stderr", res.Stderr, "github app create --owner acme"+w.Suggests()+"`", "--client-id", "--id")
 }
 
 func TestGitHubAppInstallStopsWhenThePlacesThatNameTheAppDisagree(t *testing.T) {

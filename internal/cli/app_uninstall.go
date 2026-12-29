@@ -468,7 +468,7 @@ func (s *appSession) orphan(app *ghapp.App, fingerprint string, forget bool) {
 	})
 
 	s.sayf("Required user action: once it is deleted there, drop it from the App record with:\n\n  %s\n",
-		s.notice(s.cmd("key forget --owner "+app.Owner+" --key "+fingerprint+" --apply")))
+		s.notice(s.cmd("key forget --owner "+app.Owner+" --fingerprint "+fingerprint+" --apply")))
 }
 
 func (s *appSession) uninstallOrg(org string, forget bool) error {

@@ -48,7 +48,7 @@ type GitHubFakeCmd struct {
 // fakeFlags are the flags run and serve share.
 type fakeFlags struct {
 	Addr         string   `default:"127.0.0.1:0"                                                                                                                                              help:"Address to listen on."`
-	Repository   string   `default:"octo/example"                                                                                                                                             help:"The repository the fake poses as, and the only one it answers for; octo/example by default." placeholder:"OWNER/NAME"`
+	Repo         string   `default:"octo/example"                                                                                                                                             help:"The repository the fake poses as, and the only one it answers for; octo/example by default." placeholder:"OWNER/NAME"`
 	HeadSHA      string   `default:"0000000000000000000000000000000000000000"                                                                                                                 help:"The commit the check runs go on, as CHECKMUXER_HEAD_SHA; forty zeros by default."            name:"head-sha"             placeholder:"SHA"`
 	Fail         []string `help:"Fail matching requests: METHOD PATH STATUS [xTIMES], as in 'PATCH check-runs 502 x2'. PATH is below /repos/OWNER/NAME/ unless it starts with /. Repeatable." placeholder:"SPEC"                                                                                 sep:"none"`
 	Report       string   `help:"Write the report to FILE rather than to a new temporary file."                                                                                               placeholder:"FILE"                                                                                 type:"path"                 xor:"report"`
@@ -61,8 +61,8 @@ type fakeFlags struct {
 
 // Validate implements kong's validation hook.
 func (f *fakeFlags) Validate() error {
-	if !repoPattern.MatchString(f.Repository) {
-		return fmt.Errorf("--repository %q isn't OWNER/NAME", f.Repository)
+	if !repoPattern.MatchString(f.Repo) {
+		return fmt.Errorf("--repo %q isn't OWNER/NAME", f.Repo)
 	}
 
 	if !headSHAPattern.MatchString(f.HeadSHA) {
@@ -72,7 +72,7 @@ func (f *fakeFlags) Validate() error {
 	f.failures = nil
 
 	for _, spec := range f.Fail {
-		failure, err := parseFail(spec, f.Repository)
+		failure, err := parseFail(spec, f.Repo)
 		if err != nil {
 			return err
 		}
@@ -158,7 +158,7 @@ func startFake(flags *fakeFlags, log io.Writer, paint colour.Painter) (*fakeServ
 
 	var mu sync.Mutex
 
-	cfg := githubfake.Config{Token: fakeToken, Repository: flags.Repository}
+	cfg := githubfake.Config{Token: fakeToken, Repository: flags.Repo}
 	if !flags.Quiet {
 		cfg.OnRequest = func(a githubfake.Answer) {
 			mu.Lock()
@@ -200,7 +200,7 @@ func (s *fakeServer) environ() []string {
 	return []string{
 		"GITHUB_ACTIONS=true",
 		"GITHUB_API_URL=http://" + s.addr,
-		"GITHUB_REPOSITORY=" + s.flags.Repository,
+		"GITHUB_REPOSITORY=" + s.flags.Repo,
 		"GITHUB_REF=refs/heads/main",
 		"GITHUB_TOKEN=" + fakeToken,
 		"CHECKMUXER_HEAD_SHA=" + s.flags.HeadSHA,

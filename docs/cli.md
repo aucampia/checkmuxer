@@ -409,23 +409,23 @@ app with the store, and deletes the file.
 
 ```console
 checkmuxer github app install (--repo OWNER/NAME | --current-repo | --org ORG | --current-org)
-  [--key-source auto|repo|org|record|new | --key-file PATH] [--force]
-  [--app-client-id ID | --app-id ID] [--installed] [--no-browser] [--apply]
+  [--key-source auto|repo|org|record|new | --import-key-file PATH] [--force]
+  [--client-id ID | --id ID] [--installed] [--no-browser] [--apply]
   [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Installs the owner's app on a repository and gives the repository its
 credentials:
 
-1. Finds the app of the repository's owner: from `--app-client-id` or
-   `--app-id`, checked by signing `GET /app` with the key; the App record;
+1. Finds the app of the repository's owner: from `--client-id` or
+   `--id`, checked by signing `GET /app` with the key; the App record;
    the organization's or repository's variables; or the one `checkmuxer*` app
    among the organization's installations. When these disagree, it stops,
    listing each with where it came from. With none, it stops, printing the
    `create` command.
-2. Picks the key, as `--key-source` says. A key from `--key-file` or `new` is
-   checked by signing `GET /app` with it, and refused when it isn't the app's.
-   It stops when the repository holds a secret of its own that this would
+2. Picks the key, as `--key-source` says. A key from `--import-key-file` or
+   `new` is checked by signing `GET /app` with it, and refused when it isn't the
+   app's. It stops when the repository holds a secret of its own that this would
    write over or shadow, naming its fingerprint, unless given `--force`.
 3. Opens the app's install page, with the owner, "Only select repositories" and
    the repository picked, unless the app is installed on the repository already,
@@ -440,7 +440,7 @@ credentials:
    repository. A fingerprint variable that names another key than the one
    going in is deleted before the secret is set.
 5. Records the repository as a holder of the key, then deletes a key from
-   `--key-file` or `new` from disk, since only the secret is to hold it,
+   `--import-key-file` or `new` from disk, since only the secret is to hold it,
    unless it is the store's own file.
 
 A repository that holds the app's credentials already, with the app installed,
@@ -454,10 +454,10 @@ beside it, which the record says holds that key, as its own: it writes over
 it without `--force`, and with `auto` it takes the key from the record when
 that is the stored one. A repository also needs the variables naming the app
 for this. For an organization's secret that the record says holds another
-key, `auto` stops and asks for `--key-file`.
+key, `auto` stops and asks for `--import-key-file`.
 
 With `--key-source new`, a failure after the key is downloaded prints the
-command that finishes with it, with `--key-file`, since running the same
+command that finishes with it, with `--import-key-file`, since running the same
 command again would ask for another key; a key that GitHub refuses, or that
 isn't the app's, gets none.
 
@@ -488,14 +488,14 @@ the credentials.
     in `XDG_DOWNLOAD_DIR` or `~/Downloads`, and moves it at once to
     `keys/HOST/` in the data directory, mode `0600`, since the browser
     saves it readable by all. A path typed on the terminal is taken instead.
-- **`--key-file PATH`**: a key to put in the repository's secret, such as one
-  just generated.
+- **`--import-key-file PATH`**: a key to put in the repository's secret, such as
+  one just generated.
 - **`--force`**: writes over the repository's own secret, or the
   organization's with `--org`.
 - **`--installed`**: the app is installed on the repository already, for when
   there is no key to check it with. A key at hand is still checked with. Not
   with `--org` or `--current-org`.
-- **`--app-client-id ID`**, **`--app-id ID`**: the app, for one this computer
+- **`--client-id ID`**, **`--id ID`**: the app, for one this computer
   has no record of.
 
 ## github app uninstall
@@ -579,20 +579,20 @@ fingerprint. It changes nothing on GitHub.
 ## github app key rotate
 
 ```console
-checkmuxer github app key rotate [--owner OWNER] [--key FINGERPRINT] [--key-file PATH]
+checkmuxer github app key rotate [--owner OWNER] [--fingerprint FINGERPRINT] [--import-key-file PATH]
   [--forget-key] [--no-browser] [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
-Replaces a key wherever it is held. It takes the new key from `--key-file`, or
-opens the app's private keys page to generate one and waits for the download, as
-`install --key-source new` does, and refuses it when it is the old key or isn't
-the app's. It puts it in the secret, and the fingerprint variable, of every
-holder, keeping an organization secret's visibility, and adds any variable
-naming the app that a holder lacks. It then puts it in the key store, records
-it, and deletes the new key's file. A holder that can't be read keeps the old
-key, with a warning, and the old key then isn't orphaned; otherwise the old
-key is orphaned, as `uninstall` does, since it works until it is deleted on
-GitHub.
+Replaces a key wherever it is held. It takes the new key from
+`--import-key-file`, or opens the app's private keys page to generate one and
+waits for the download, as `install --key-source new` does, and refuses it when
+it is the old key or isn't the app's. It puts it in the secret, and the
+fingerprint variable, of every holder, keeping an organization secret's
+visibility, and adds any variable naming the app that a holder lacks. It then
+puts it in the key store, records it, and deletes the new key's file. A holder
+that can't be read keeps the old key, with a warning, and the old key then isn't
+orphaned; otherwise the old key is orphaned, as `uninstall` does, since it works
+until it is deleted on GitHub.
 
 A holder it can't write, or whose fingerprint variable can't be set, which
 leaves it naming the old key, is warned of, and the others are still tried.
@@ -605,27 +605,27 @@ fingerprint variable, may still hold it: it is warned of, and `uninstall`,
 selected variable naming an organization's app is selected for every
 repository that its secret is.
 
-After any failure that follows a change, it prints the command that finishes
-the rotation, with `--key` and `--key-file`. That command gives the new key to
-those still holding the old one, and goes on to the end when every holder has
-the new one already.
+After any failure that follows a change, it prints the command that finishes the
+rotation, with `--fingerprint` and `--import-key-file`. That command gives the
+new key to those still holding the old one, and goes on to the end when every
+holder has the new one already.
 
 It refuses an orphaned key, a key nothing holds, and, with store `none`, to
-guess the key without `--key`. Before changing anything, it refuses a key
-store that holds anything but the key it replaces, or the new key, such as
+guess the key without `--fingerprint`. Before changing anything, it refuses a
+key store that holds anything but the key it replaces, or the new key, such as
 another key or what isn't a key, naming what it found.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.
-- **`--key FINGERPRINT`**: the key to replace. Defaults to the stored key, or
-  the organization's with store `org`.
-- **`--key-file PATH`**: the new key.
+- **`--fingerprint FINGERPRINT`**: the key to replace. Defaults to the stored
+  key, or the organization's with store `org`.
+- **`--import-key-file PATH`**: the new key.
 - **`--forget-key`**: drops the old key from the record at once.
 
 ## github app key forget
 
 ```console
-checkmuxer github app key forget [--owner OWNER] --key FINGERPRINT [--apply] [--hostname HOST] [--data-dir DIR] [-v]
+checkmuxer github app key forget [--owner OWNER] --fingerprint FINGERPRINT [--apply] [--hostname HOST] [--data-dir DIR] [-v]
 ```
 
 Drops an orphaned key from the record, once it is deleted on the app's
@@ -635,7 +635,7 @@ can't be read may hold.
 
 - **`--owner OWNER`**: the app's owner, needed when the record has more than
   one app.
-- **`--key FINGERPRINT`**: the orphaned key to forget.
+- **`--fingerprint FINGERPRINT`**: the orphaned key to forget.
 
 ## github app setup
 
@@ -654,7 +654,7 @@ would stop on, such as a repository secret of its own, so no app is made that
 can't be installed. When the install fails or is interrupted after the app is
 registered, a key of store `none` is written to the default `file` path, and it
 prints the `install` command that finishes the job, which names the app with
-`--app-client-id` when the App record couldn't be saved. With store `org`,
+`--client-id` when the App record couldn't be saved. With store `org`,
 where that command has no key to check the installation with, it adds
 `--installed` once it has found the app installed. It stops before
 registering when the App record can't be written, as `create` does. When storing
@@ -690,7 +690,7 @@ own:
 
 - checkmuxer itself is first on the command's `PATH`.
 - the command gets a `RUNNER_TEMP` and a `GITHUB_STEP_SUMMARY` of its own.
-- the command gets `GITHUB_REPOSITORY` from `--repository`,
+- the command gets `GITHUB_REPOSITORY` from `--repo`,
   `CHECKMUXER_HEAD_SHA` from `--head-sha`, and `GITHUB_REF=refs/heads/main`,
   without which `run --code-scanning` uploads nothing.
 - `checkmuxer finalize` runs after the command, so check runs it left open are
@@ -726,7 +726,7 @@ exports. Ctrl-C, `SIGTERM` and `SIGHUP` interrupt it, except that a `SIGINT` or
 ## Fake flags
 
 ```console
-[--addr ADDR] [--repository OWNER/NAME] [--head-sha SHA] [--fail SPEC]...
+[--addr ADDR] [--repo OWNER/NAME] [--head-sha SHA] [--fail SPEC]...
 [--report FILE | --no-report] [--report-format markdown|json] [--quiet]
 ```
 
@@ -741,7 +741,7 @@ compared.
 
 - **`--addr ADDR`**: the address the fake listens on, a free port of
   `127.0.0.1` by default.
-- **`--repository OWNER/NAME`**: the repository the fake poses as,
+- **`--repo OWNER/NAME`**: the repository the fake poses as,
   `octo/example` by default. It answers 404 for any other.
 - **`--head-sha SHA`**: the commit the check runs go on, forty zeros by
   default.
@@ -759,7 +759,7 @@ compared.
   default.
 - **`-q`, `--quiet`**: doesn't log each request the fake gets.
 
-A malformed `--repository`, `--head-sha` or `--fail` is a usage error.
+A malformed `--repo`, `--head-sha` or `--fail` is a usage error.
 
 ## Environment
 

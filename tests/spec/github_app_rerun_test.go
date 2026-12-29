@@ -65,13 +65,13 @@ func TestGitHubAppInstallOrgDoesntCallASecretWithoutItsFingerprintDone(t *testin
 	w.Fake.Fail(githubfake.Failure{Method: http.MethodPost, Path: "/orgs/acme/actions/variables", Times: 1, Status: http.StatusInternalServerError})
 
 	key := w.WriteKey(t, "new.pem", w.Keys[3])
-	wantExit(t, w.App(t, "install", "--org", spec.AppOrg, "--key-file", key, "--apply"), 1)
+	wantExit(t, w.App(t, "install", "--org", spec.AppOrg, "--import-key-file", key, "--apply"), 1)
 
 	res := w.App(t, "install", "--org", spec.AppOrg, "--apply")
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "give --key-file")
+	wantContains(t, "stderr", res.Stderr, "give --import-key-file")
 
-	wantExit(t, w.App(t, "install", "--org", spec.AppOrg, "--key-file", key, "--apply"), 0)
+	wantExit(t, w.App(t, "install", "--org", spec.AppOrg, "--import-key-file", key, "--apply"), 0)
 
 	if v, _ := w.Fake.OrgVariable(spec.AppOrg, spec.VarFingerprint); v.Value != spec.Fingerprint(t, w.Keys[3]) {
 		t.Errorf("fingerprint variable = %q", v.Value)
@@ -91,7 +91,7 @@ func TestGitHubAppInstallRunsAgainAfterARateLimitWithAnUnrecordedApp(t *testing.
 	limit.After = 3
 	w.Fake.Fail(limit)
 	key := w.WriteKey(t, "given.pem", w.Keys[0])
-	args := []string{"install", "--repo", spec.UserRepo, "--app-client-id", spec.UserAppClientID, "--key-file", key, "--apply"}
+	args := []string{"install", "--repo", spec.UserRepo, "--client-id", spec.UserAppClientID, "--import-key-file", key, "--apply"}
 
 	wantExit(t, w.App(t, args...), 1)
 	wantExit(t, w.App(t, args...), 0)
@@ -108,8 +108,8 @@ func TestGitHubAppKeyRotateRestoresTheVariablesOfAnOrganizationThatHasTheNewKey(
 	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarFingerprint, githubfake.OrgItem{Value: newFP, Visibility: "all"})
 	w.Fake.DeleteOrgVariable(spec.AppOrg, spec.VarSlug)
 
-	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key", spec.Fingerprint(t, w.Keys[1]),
-		"--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
+	res := w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--fingerprint", spec.Fingerprint(t, w.Keys[1]),
+		"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply")
 	wantExit(t, res, 0)
 
 	if v, _ := w.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); v.Value != spec.OrgAppSlug {
@@ -138,7 +138,7 @@ func TestGitHubAppInstallOrgNamesTheNewKeyFileAfterARateLimit(t *testing.T) {
 
 	res := proc.Wait()
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "finish with", "--key-file", spec.OrgAppSlug+".2026-12-19.private-key.pem")
+	wantContains(t, "stderr", res.Stderr, "finish with", "--import-key-file", spec.OrgAppSlug+".2026-12-19.private-key.pem")
 }
 
 // The command that finishes key rotate --forget-key runs once the record has
@@ -153,8 +153,8 @@ func TestGitHubAppKeyRotateFinishesAfterForgettingTheOldKey(t *testing.T) {
 	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
-	wantExit(t, w.App(t, "key", "rotate", "--key", "SHA256:forgotten", "--forget-key",
-		"--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"), 0)
+	wantExit(t, w.App(t, "key", "rotate", "--fingerprint", "SHA256:forgotten", "--forget-key",
+		"--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"), 0)
 }
 
 // A variable added to only some of the selected repositories is added to the
@@ -170,7 +170,7 @@ func TestGitHubAppKeyRotateSelectsAVariableForEveryRepositoryOfTheSecret(t *test
 	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarSlug,
 		githubfake.OrgItem{Value: spec.OrgAppSlug, Visibility: "selected", Repos: []int64{201}})
 
-	wantExit(t, w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"), 0)
+	wantExit(t, w.App(t, "key", "rotate", "--owner", spec.AppOrg, "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"), 0)
 
 	if v, _ := w.Fake.OrgVariable(spec.AppOrg, spec.VarSlug); !slices.Contains(v.Repos, 202) {
 		t.Errorf("slug variable is selected for %v", v.Repos)
@@ -188,7 +188,7 @@ func TestGitHubAppKeyRotateSaysHowToLeaveOutAHolderItCantWrite(t *testing.T) {
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, Path: "/repos/octo-user/site/actions/secrets/" + spec.SecretKey,
 		Times: 100, Status: http.StatusForbidden})
-	args := []string{"key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"}
+	args := []string{"key", "rotate", "--fingerprint", spec.Fingerprint(t, w.Keys[0]), "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"}
 
 	res := w.App(t, args...)
 	wantExit(t, res, 1)
@@ -216,7 +216,7 @@ func TestGitHubAppDoesntOrphanAKeyARecordedHolderMayStillHave(t *testing.T) {
 	wantExit(t, res, 0)
 	wantContains(t, "stderr", res.Stderr, "so it isn't called orphaned")
 
-	res = w.App(t, "key", "forget", "--owner", spec.AppUser, "--key", fp, "--apply")
+	res = w.App(t, "key", "forget", "--owner", spec.AppUser, "--fingerprint", fp, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, spec.UserSite)
 }
@@ -234,7 +234,7 @@ func TestGitHubAppKeyRotateKeepsAnUnreadableHolderOfTheNewKey(t *testing.T) {
 	w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 	w.Unreadable(spec.UserSite)
 
-	res := w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply")
+	res := w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply")
 	wantExit(t, res, 0)
 
 	// The unreadable one has the new key, so nothing keeps the old.
@@ -260,7 +260,7 @@ func TestGitHubAppKeyForgetRefusesAKeyAnOrganizationsSecretMayHold(t *testing.T)
 		spec.KeyRecord{FP: fp, Holders: []string{spec.AppOrg}}))
 	w.Fake.SetOrgSecret(spec.AppOrg, spec.SecretKey, githubfake.OrgItem{Value: w.Keys[1].KeyPEM, Visibility: "all"})
 
-	res := w.App(t, "key", "forget", "--owner", spec.AppOrg, "--key", fp, "--apply")
+	res := w.App(t, "key", "forget", "--owner", spec.AppOrg, "--fingerprint", fp, "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "acme holds the key")
 
@@ -289,7 +289,7 @@ func TestGitHubAppKeyRotateNamesTheFileLeftWhenNothingHoldsTheKey(t *testing.T) 
 		}
 	})
 
-	res := w.App(t, "key", "rotate", "--key-file", newKey, "--no-browser", "--apply")
+	res := w.App(t, "key", "rotate", "--import-key-file", newKey, "--no-browser", "--apply")
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "the rotation is done but for the new key's file")
 
@@ -341,7 +341,7 @@ func TestGitHubAppKeyRotateKeepsARecordedHolderOfTheNewKeyWithNoFingerprint(t *t
 	w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[2])
 	w.Fake.DeleteRepoVariable(spec.UserSite, spec.VarFingerprint)
 
-	wantExit(t, w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 0)
+	wantExit(t, w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 0)
 
 	for _, k := range w.Record(t)[0].Keys {
 		if k.Fingerprint == newFP && !slices.Contains(k.Holders, spec.UserSite) {
@@ -409,7 +409,7 @@ func TestGitHubAppKeyRotateRecordsTheHoldersThatTookNoKey(t *testing.T) {
 	w.Fake.Fail(githubfake.Failure{Method: http.MethodPut, Path: "/repos/octo-user/tools/actions/secrets/" + spec.SecretKey,
 		Times: 1, Status: http.StatusForbidden})
 
-	wantExit(t, w.App(t, "key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 1)
+	wantExit(t, w.App(t, "key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--no-browser", "--apply"), 1)
 
 	if k := w.Record(t)[0].Keys[0]; !slices.Equal(k.Holders, []string{spec.UserRepo}) {
 		t.Errorf("holders = %v", k.Holders)

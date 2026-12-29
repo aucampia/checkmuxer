@@ -32,5 +32,5 @@ type forgetKeyFlag struct {
 }
 
 type importKeyFlag struct {
-	KeyFile string `help:"${keyFileHelp}" placeholder:"PATH" type:"path"`
+	ImportKeyFile string `help:"${keyFileHelp}" placeholder:"PATH" type:"path"`
 }

@@ -338,7 +338,7 @@ func cleanWorldCommands() []sweepCommand {
 				selectOrgCreds(t, w, 201)
 				w.Fake.AddAppKey(spec.OrgAppID, spec.PublicKeys(w.Keys[3])[0])
 
-				return []string{"key", "rotate", "--owner", spec.AppOrg, "--key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"}
+				return []string{"key", "rotate", "--owner", spec.AppOrg, "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[3]), "--apply"}
 			},
 			worlds: []sweepWorld{
 				cleanWorld, selectedUnlisted, unrecordedHolder(spec.OrgSite, spec.OrgApp, 1),
@@ -355,7 +355,7 @@ func cleanWorldCommands() []sweepCommand {
 				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 				w.SetRepoCreds(t, spec.UserSite, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
-				return []string{"key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"}
+				return []string{"key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--apply"}
 			},
 			worlds: []sweepWorld{
 				cleanWorld, repoCredsWithout(spec.UserSite, spec.UserApp, 0, spec.VarClientID),
@@ -576,7 +576,7 @@ func forgetKeyCommands() []sweepCommand {
 				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo, spec.UserSite)
 				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
-				return []string{"key", "rotate", "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--forget-key", "--no-browser", "--apply"}
+				return []string{"key", "rotate", "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]), "--forget-key", "--no-browser", "--apply"}
 			},
 			worlds: []sweepWorld{
 				cleanWorld, unrecordedHolder(spec.UserSite, spec.UserApp, 0), secretOnlyHolder(spec.UserSite, spec.UserApp, 0),
@@ -591,13 +591,13 @@ func forgetKeyCommands() []sweepCommand {
 func storeNoneCommands() []sweepCommand {
 	return []sweepCommand{
 		{
-			name: "install --repo --key-file, key store none",
+			name: "install --repo --import-key-file, key store none",
 			setUp: func(t *testing.T, w *spec.AppWorld) []string {
 				t.Helper()
 				userAppNoStore(t, w)
 				w.Fake.Install(spec.UserAppID, spec.AppUser, "selected", spec.UserRepo)
 
-				return []string{"install", "--repo", spec.UserRepo, "--key-file", w.WriteKey(t, "key.pem", w.Keys[0]), "--installed", "--apply"}
+				return []string{"install", "--repo", spec.UserRepo, "--import-key-file", w.WriteKey(t, "key.pem", w.Keys[0]), "--installed", "--apply"}
 			},
 			worlds: []sweepWorld{cleanWorld, otherAppsCreds(spec.UserSite), repoCredsWithout(spec.UserRepo, spec.UserApp, 0, spec.VarID)},
 			app:    spec.UserApp, given: []string{spec.UserRepo},
@@ -611,7 +611,7 @@ func storeNoneCommands() []sweepCommand {
 				w.SetRepoCreds(t, spec.UserRepo, spec.UserAppID, spec.UserAppSlug, spec.UserAppClientID, w.Keys[0])
 
 				return []string{
-					"key", "rotate", "--key", spec.Fingerprint(t, w.Keys[0]), "--key-file", w.WriteKey(t, "new.pem", w.Keys[2]),
+					"key", "rotate", "--fingerprint", spec.Fingerprint(t, w.Keys[0]), "--import-key-file", w.WriteKey(t, "new.pem", w.Keys[2]),
 					"--no-browser", "--apply",
 				}
 			},

@@ -65,7 +65,7 @@ func TestAppFindStopsOnWhatItCannotUse(t *testing.T) {
 		},
 		{
 			"a slug alone, and no key", spec.OrgRepo, orgVars(map[string]string{spec.VarSlug: spec.OrgAppSlug}), nil,
-			[]string{"but not its id or client id", "give --key-file or --key-source new"},
+			[]string{"but not its id or client id", "give --import-key-file or --key-source new"},
 		},
 		{
 			"the organization's variables unreadable", spec.OrgRepo, fail("/orgs/" + spec.AppOrg + "/actions/variables"), nil,
@@ -114,7 +114,7 @@ func TestAppFindCompletesAnIDAloneWithTheKey(t *testing.T) {
 	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarID, githubfake.OrgItem{Value: "22", Visibility: "all"})
 	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 
-	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-file", w.WriteKey(t, "org.pem", w.Keys[1]), "--apply", "--no-browser")
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--import-key-file", w.WriteKey(t, "org.pem", w.Keys[1]), "--apply", "--no-browser")
 	wantExit(t, res, 0)
 
 	apps := w.Record(t)
@@ -154,7 +154,7 @@ func TestAppFindCompletesAClientIDAloneWithTheKey(t *testing.T) {
 	w.Fake.SetOrgVariable(spec.AppOrg, spec.VarClientID, githubfake.OrgItem{Value: spec.OrgAppClientID, Visibility: "all"})
 	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 
-	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-file", w.WriteKey(t, "org.pem", w.Keys[1]), "--apply", "--no-browser")
+	res := w.App(t, "install", "--repo", spec.OrgRepo, "--import-key-file", w.WriteKey(t, "org.pem", w.Keys[1]), "--apply", "--no-browser")
 	wantExit(t, res, 0)
 
 	if apps := w.Record(t); len(apps) != 1 || apps[0].ID != spec.OrgAppID || apps[0].Slug != spec.OrgAppSlug {

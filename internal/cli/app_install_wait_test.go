@@ -50,7 +50,7 @@ func runWithKey(t *testing.T, w *spec.AppWorld, slug string, key spec.App, args 
 func wantNamedKeyFile(t *testing.T, stderr string) {
 	t.Helper()
 
-	named := regexp.MustCompile(`--key-file (\S+)`).FindStringSubmatch(stderr)
+	named := regexp.MustCompile(`--import-key-file (\S+)`).FindStringSubmatch(stderr)
 	if named == nil {
 		t.Fatalf("no key file named:\n%s", stderr)
 	}
@@ -122,7 +122,7 @@ func TestAppInstallRepoWithANewKey(t *testing.T) {
 				})
 			},
 			exit:   1,
-			stderr: []string{"finish with `", "install --repo " + spec.UserRepo + " --key-file ", "broken change"},
+			stderr: []string{"finish with `", "install --repo " + spec.UserRepo + " --import-key-file ", "broken change"},
 			check: func(t *testing.T, w *spec.AppWorld) {
 				t.Helper()
 				wantHolders(t, w, spec.Fingerprint(t, w.Keys[2]), spec.UserRepo)
@@ -318,7 +318,7 @@ func TestAppInstallOrgWithAKey(t *testing.T) {
 			tt.setup(t, w)
 			keyFile := w.WriteKey(t, "org.pem", w.Keys[1])
 
-			res := w.App(t, append(append(install, "--key-file", keyFile), tt.args...)...)
+			res := w.App(t, append(append(install, "--import-key-file", keyFile), tt.args...)...)
 			wantExit(t, res, tt.exit)
 			wantContains(t, "stdout", res.Stdout, tt.stdout...)
 			wantContains(t, "stderr", res.Stderr, tt.stderr...)
@@ -340,7 +340,7 @@ func TestAppInstallOrgWithItsStoredKeyFile(t *testing.T) {
 
 	w, keyFile := orgFileApp(t)
 
-	res := w.App(t, "install", "--org", spec.AppOrg, "--key-file", keyFile, "--apply", "--no-browser")
+	res := w.App(t, "install", "--org", spec.AppOrg, "--import-key-file", keyFile, "--apply", "--no-browser")
 	wantExit(t, res, 0)
 
 	if _, err := os.Stat(keyFile); err != nil {
@@ -374,7 +374,7 @@ func TestAppInstallOrgWithANewKey(t *testing.T) {
 		stderr []string
 	}{
 		{name: "set", exit: 0},
-		{name: "no variables", fail: "/orgs/" + spec.AppOrg + "/actions/variables", exit: 1, stderr: []string{"finish with `", "install --org " + spec.AppOrg + " --key-file "}},
+		{name: "no variables", fail: "/orgs/" + spec.AppOrg + "/actions/variables", exit: 1, stderr: []string{"finish with `", "install --org " + spec.AppOrg + " --import-key-file "}},
 		{name: "no secret", fail: "/orgs/" + spec.AppOrg + "/actions/secrets/", exit: 1, stderr: []string{"broken change"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -439,11 +439,11 @@ func TestAppInstallNamesTheDownloadedKeyToFinishWith(t *testing.T) {
 		args  []string
 		want  []string
 	}{
-		{name: "the key can't be checked", setup: unchecked, want: []string{"finish with `", "--key-file "}},
+		{name: "the key can't be checked", setup: unchecked, want: []string{"finish with `", "--import-key-file "}},
 		{
 			name: "the app is only named by a flag", setup: unrecorded,
-			args: []string{"--app-client-id", spec.UserAppClientID},
-			want: []string{"--key-file ", "--app-client-id " + spec.UserAppClientID},
+			args: []string{"--client-id", spec.UserAppClientID},
+			want: []string{"--import-key-file ", "--client-id " + spec.UserAppClientID},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

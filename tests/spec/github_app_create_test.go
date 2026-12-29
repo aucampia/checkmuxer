@@ -417,7 +417,7 @@ func TestGitHubAppSetupWritesTheKeyWhenTheInstallFails(t *testing.T) {
 		t.Errorf("the key isn't in %s", keyFile)
 	}
 
-	wantContains(t, "stderr", res.Stderr, "checkmuxer github app install --repo "+spec.UserRepo+" --key-file "+keyFile+" --apply")
+	wantContains(t, "stderr", res.Stderr, "checkmuxer github app install --repo "+spec.UserRepo+" --import-key-file "+keyFile+" --apply")
 	wantNoRepoCreds(t, reg.World, spec.UserRepo)
 }
 
