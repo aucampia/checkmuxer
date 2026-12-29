@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -72,6 +73,8 @@ func (e *Env) environ() []string {
 // CLI is the command line.
 type CLI struct {
 	Color string `cmenv:"CHECKMUXER_COLOR" lenient:"" default:"auto" enum:"auto,always,never" help:"Colour the output: auto, on a terminal or under GitHub Actions unless NO_COLOR is set or FORCE_COLOR is; always; or never." placeholder:"auto|always|never"`
+
+	Version versionFlag `help:"Print the version of checkmuxer and exit."`
 
 	Run      RunCmd      `cmd:"" help:"Run a command as a check run."`
 	Begin    BeginCmd    `cmd:"" help:"Open the check run NAME, for the commands until end NAME."`
@@ -193,6 +196,7 @@ func newParser(cli *CLI, options ...kong.Option) (*kong.Kong, error) {
 	return kong.New(cli, append([]kong.Option{
 		kong.Name("checkmuxer"), kong.Description(description),
 		kong.ValueFormatter(helpValue),
+		kong.Vars{"version": buildVersion(debug.ReadBuildInfo())},
 		kong.KindMapper(reflect.Bool, boolMapper{}),
 		kong.NamedMapper("path", kong.MapperFunc(pathMapper)),
 	}, options...)...)
@@ -211,12 +215,29 @@ func Model() (*kong.Application, error) {
 
 // namesAGroup says whether args are only the names of commands down from
 // node, ending at one that has subcommands, such as none at all. A --color
-// among them is passed over.
+// among them is passed over, as is --version unless the last one is true.
 func namesAGroup(node *kong.Node, args []string) bool {
+	version := false
+
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "--color=") {
 			continue
+		}
+
+		if arg == "--version" {
+			version = true
+
+			continue
+		}
+
+		if value, ok := strings.CutPrefix(arg, "--version="); ok {
+			// A bad value is left for kong to refuse.
+			if on, ok := config.ParseBool(value); ok {
+				version = on
+
+				continue
+			}
 		}
 
 		if arg == "--color" {
@@ -240,7 +261,7 @@ func namesAGroup(node *kong.Node, args []string) bool {
 		node = next
 	}
 
-	return slices.ContainsFunc(node.Children, func(n *kong.Node) bool { return n.Type == kong.CommandNode })
+	return !version && slices.ContainsFunc(node.Children, func(n *kong.Node) bool { return n.Type == kong.CommandNode })
 }
 
 // logger writes checkmuxer's own messages to stderr, as workflow commands
