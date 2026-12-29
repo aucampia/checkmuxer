@@ -74,13 +74,15 @@ after the lock creates the check run, sets it to `in_progress` and appends
 `created`, or `create_failed` (`key`, `error`) when it can't create it.
 `member` is a random id for this `begin`. `begin` exits 0 either way.
 
-**`begin --fifo --eval`**: `opened` and `joined` also record `shell`, the
-shell that evals the code, as `PID:START@HOST`. That shell is the parent of
-`begin`, or on Linux its first ancestor whose stdout isn't the pipe `begin`
-writes to, which skips the forks a shell makes for `$(...)`. `left` records the
+**`begin --fifo --eval`**: `opened` and `joined` record `shell`, a shell as
+`PID:START@HOST`, and `eval` for a `begin --eval`, whose `shell` is the one
+that evals the code: the parent of `begin`, or on Linux its first ancestor
+whose stdout isn't the pipe `begin` writes to, which skips the forks a shell
+makes for `$(...)`. Without `--eval` it is the parent. `left` records the
 parent of `end`: its stdout is the script's, which the shell may share with
-whatever started it. A shell with an open session that it has no `left`
-for is refused another, as [`cli.md`](cli.md#begin) says.
+whatever started it. A shell's `left` pairs with its `joined` or `opened`
+without `eval` before one with it. A shell with an `eval` one not paired, in an
+open session, is refused another, as [`cli.md`](cli.md#begin) says.
 
 **`tee NAME`**: finds the open session for its name and scope without the
 lock, appends what it reads to the session's `log`, a whole line per

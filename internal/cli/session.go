@@ -147,12 +147,9 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	c.Name = name
 
-	if c.Eval {
-		printUnset(env)
-	}
-
 	sc, ok := newSessionContext(env, c.Name)
 	if !ok {
+		c.unsetRunVariables(env)
 		return nil
 	}
 
@@ -161,6 +158,8 @@ func (c *BeginCmd) Run(env *Env) error {
 	var shell string
 	if c.Eval {
 		shell = state.ReadingShell()
+	} else {
+		shell = state.ParentShell()
 	}
 
 	var opened *state.Record
@@ -168,19 +167,21 @@ func (c *BeginCmd) Run(env *Env) error {
 	var joined, already *state.Session
 
 	err = sc.locked(func(records []state.Record) error {
-		if already = state.FindOpenInShell(records, shell); already != nil {
-			return nil
+		if c.Eval {
+			if already = state.FindOpenInShell(records, shell); already != nil {
+				return nil
+			}
 		}
 
 		if s := state.FindOpen(records, c.Name, sc.scope); s != nil && !scopeStale(s.Scope) {
 			joined = s
 
-			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell})
+			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell, Eval: c.Eval})
 		}
 
 		opened = &state.Record{
 			Event: state.EventOpened, Key: state.NewKey(), At: time.Now().UTC(),
-			Name: c.Name, Scope: sc.scope, Member: member, Shell: shell, FIFO: c.FIFO,
+			Name: c.Name, Scope: sc.scope, Member: member, Shell: shell, Eval: c.Eval, FIFO: c.FIFO,
 		}
 		if c.FIFO {
 			opened.JobLog = c.JobLog
@@ -188,15 +189,17 @@ func (c *BeginCmd) Run(env *Env) error {
 
 		return sc.journal.Append(*opened)
 	})
+	if already != nil {
+		return c.refuseSecond(env, sc, already)
+	}
+
+	c.unsetRunVariables(env)
+
 	if err != nil {
 		sc.warnf("not reported: %v", err)
 		c.printEval(env, sc, nil)
 
 		return nil
-	}
-
-	if already != nil {
-		return c.refuseSecond(env, sc, already)
 	}
 
 	if joined != nil {
@@ -259,6 +262,12 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 	fmt.Fprintln(env.Stdout, "false")
 
 	return exitCodeError(1)
+}
+
+func (c *BeginCmd) unsetRunVariables(env *Env) {
+	if c.Eval {
+		printUnset(env)
+	}
 }
 
 func scopeStale(scope string) bool {

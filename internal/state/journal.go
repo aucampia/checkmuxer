@@ -54,9 +54,11 @@ type Record struct {
 	FIFO   bool      `json:"fifo,omitempty"`
 	PID    int       `json:"pid,omitempty"`
 	Host   string    `json:"host,omitempty"`
-	// Shell, on opened and joined, is the shell that runs begin --eval's
-	// code, and on left the shell that ran end.
+	// Shell, on opened and joined, is the shell that ran the begin, or for
+	// one with Eval the shell that runs its code, and on left the shell that
+	// ran end.
 	Shell      string  `json:"shell,omitempty"`
+	Eval       bool    `json:"eval,omitempty"`
 	CheckRunID int64   `json:"check_run_id,omitempty"`
 	Conclusion string  `json:"conclusion,omitempty"`
 	ExitCode   *int    `json:"exit_code,omitempty"`

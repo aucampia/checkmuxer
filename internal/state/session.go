@@ -34,8 +34,10 @@ type Session struct {
 	// CollectorError says why the collector couldn't start, or keep or
 	// echo all the output, empty when it could.
 	CollectorError string
-	// Shells are the shells whose begin --eval has had no end yet.
-	Shells []string
+	// EvalShells and PlainShells are the shells with a begin, with and
+	// without --eval, that has had no end of its own yet.
+	EvalShells  []string
+	PlainShells []string
 }
 
 // Open says the session can still be joined, left or written to.
@@ -53,7 +55,7 @@ func Sessions(records []Record) []*Session {
 				Key: r.Key, Name: r.Name, Scope: r.Scope, Opened: r.At, Members: 1,
 				JobLog: r.JobLog, FIFO: r.FIFO,
 			}
-			s.addShell(r.Shell)
+			s.addShell(r)
 			byKey[r.Key] = s
 			order = append(order, s)
 
@@ -68,13 +70,11 @@ func Sessions(records []Record) []*Session {
 		switch r.Event {
 		case EventJoined:
 			s.Members++
-			s.addShell(r.Shell)
+			s.addShell(r)
 		case EventLeft:
 			s.Members--
 			s.ExitCodes = append(s.ExitCodes, r.ExitCode)
-			if i := slices.Index(s.Shells, r.Shell); i >= 0 {
-				s.Shells = slices.Delete(s.Shells, i, i+1)
-			}
+			s.removeShell(r.Shell)
 		case EventClosing:
 			s.Closing = true
 		case EventCreated:
@@ -94,9 +94,23 @@ func Sessions(records []Record) []*Session {
 	return order
 }
 
-func (s *Session) addShell(shell string) {
-	if shell != "" {
-		s.Shells = append(s.Shells, shell)
+func (s *Session) addShell(r Record) {
+	switch {
+	case r.Shell == "":
+	case r.Eval:
+		s.EvalShells = append(s.EvalShells, r.Shell)
+	default:
+		s.PlainShells = append(s.PlainShells, r.Shell)
+	}
+}
+
+// removeShell takes an end of the shell's as pairing with a begin without
+// --eval while it has one, since the --eval one's comes from its trap.
+func (s *Session) removeShell(shell string) {
+	if i := slices.Index(s.PlainShells, shell); i >= 0 {
+		s.PlainShells = slices.Delete(s.PlainShells, i, i+1)
+	} else if i := slices.Index(s.EvalShells, shell); i >= 0 {
+		s.EvalShells = slices.Delete(s.EvalShells, i, i+1)
 	}
 }
 
@@ -108,7 +122,7 @@ func FindOpenInShell(records []Record, shell string) *Session {
 	}
 
 	for _, s := range Sessions(records) {
-		if s.Open() && slices.Contains(s.Shells, shell) {
+		if s.Open() && slices.Contains(s.EvalShells, shell) {
 			return s
 		}
 	}
