@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"slices"
@@ -64,8 +65,25 @@ func (d *document) readFile(path string, since time.Time, missing, stale string)
 	case info.Size() > maxDocument:
 		d.err = tooLarge()
 	default:
-		d.raw, d.err = os.ReadFile(path)
+		// A pipe has no size to check beforehand.
+		d.raw, d.err = readLimited(path)
 	}
+}
+
+// readLimited reads the file at path, unless it is over maxDocument.
+func readLimited(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(f, maxDocument+1))
+	if err == nil && len(raw) > maxDocument {
+		return nil, tooLarge()
+	}
+
+	return raw, err
 }
 
 func tooLarge() error { return fmt.Errorf("it is over %d MiB", maxDocument>>20) }
