@@ -321,8 +321,7 @@ func TestASecondBeginEvalInAShellIsRefused(t *testing.T) {
 	res := spec.Shell(t, spec.Options{Env: env}, fmt.Sprintf(`
 		eval "$(checkmuxer begin --fifo --eval first)"
 		export CHECKMUXER_RUN_NAME=first
-		checkmuxer begin
-		checkmuxer end 0
+		(checkmuxer begin; checkmuxer end 0)
 		eval "$(checkmuxer begin --fifo --eval second%s)" || echo "second refused"
 		echo "still first, name=${CHECKMUXER_RUN_NAME-unset}"
 	`, redirect))

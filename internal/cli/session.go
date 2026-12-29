@@ -158,8 +158,6 @@ func (c *BeginCmd) Run(env *Env) error {
 	var shell string
 	if c.Eval {
 		shell = state.ReadingShell()
-	} else {
-		shell = state.ParentShell()
 	}
 
 	var opened *state.Record
@@ -176,12 +174,12 @@ func (c *BeginCmd) Run(env *Env) error {
 		if s := state.FindOpen(records, c.Name, sc.scope); s != nil && !scopeStale(s.Scope) {
 			joined = s
 
-			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell, Eval: c.Eval})
+			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell})
 		}
 
 		opened = &state.Record{
 			Event: state.EventOpened, Key: state.NewKey(), At: time.Now().UTC(),
-			Name: c.Name, Scope: sc.scope, Member: member, Shell: shell, Eval: c.Eval, FIFO: c.FIFO,
+			Name: c.Name, Scope: sc.scope, Member: member, Shell: shell, FIFO: c.FIFO,
 		}
 		if c.FIFO {
 			opened.JobLog = c.JobLog
@@ -251,7 +249,7 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 	// The status is saved before anything overwrites it, and the trap would
 	// otherwise end the check again.
 	end := "rc=$?; trap - EXIT; "
-	if collectorRunning(open) {
+	if open.FIFO && open.CollectorPID != 0 {
 		end += "exec >&3 2>&4 3>&- 4>&-; "
 	}
 
@@ -262,8 +260,9 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 
 	end += selfCommand() + " end " + endName(open.Name) + ` "$rc"`
 
+	// The command comes last, so copying it takes no punctuation with it.
 	sc.log.error(fmt.Sprintf("%s: not started, as this shell already has the check %q open. "+
-		"To end it sooner, run: %s. To run both at once, begin this one in a subshell, ( ... )", c.Name, open.Name, end))
+		"To run both at once, begin this one in a subshell, ( ... ). To end that one sooner, run: %s", c.Name, open.Name, end))
 	fmt.Fprintln(env.Stdout, "false")
 
 	return exitCodeError(1)

@@ -34,10 +34,10 @@ type Session struct {
 	// CollectorError says why the collector couldn't start, or keep or
 	// echo all the output, empty when it could.
 	CollectorError string
-	// EvalShells and PlainShells are the shells with a begin, with and
-	// without --eval, that has had no end of its own yet.
-	EvalShells  []string
-	PlainShells []string
+	// EvalShells are the shells with a begin --eval not yet ended, and
+	// Plain counts the begins without --eval not yet ended.
+	EvalShells []string
+	Plain      int
 }
 
 // Open says the session can still be joined, left or written to.
@@ -74,7 +74,7 @@ func Sessions(records []Record) []*Session {
 		case EventLeft:
 			s.Members--
 			s.ExitCodes = append(s.ExitCodes, r.ExitCode)
-			s.removeShell(r.Shell)
+			s.end(r.Shell)
 		case EventClosing:
 			s.Closing = true
 		case EventCreated:
@@ -95,20 +95,19 @@ func Sessions(records []Record) []*Session {
 }
 
 func (s *Session) addShell(r Record) {
-	switch {
-	case r.Shell == "":
-	case r.Eval:
+	if r.Shell == "" {
+		s.Plain++
+	} else {
 		s.EvalShells = append(s.EvalShells, r.Shell)
-	default:
-		s.PlainShells = append(s.PlainShells, r.Shell)
 	}
 }
 
-// removeShell takes an end of the shell's as pairing with a begin without
-// --eval while it has one, since the --eval one's comes from its trap.
-func (s *Session) removeShell(shell string) {
-	if i := slices.Index(s.PlainShells, shell); i >= 0 {
-		s.PlainShells = slices.Delete(s.PlainShells, i, i+1)
+// end pairs an end of the shell's with a begin without --eval while there is
+// one, since a shell may run the last command of a subshell in its place,
+// which makes that end look like its own.
+func (s *Session) end(shell string) {
+	if s.Plain > 0 {
+		s.Plain--
 	} else if i := slices.Index(s.EvalShells, shell); i >= 0 {
 		s.EvalShells = slices.Delete(s.EvalShells, i, i+1)
 	}
