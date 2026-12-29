@@ -116,12 +116,17 @@ resource "github_repository_ruleset" "main" {
       allowed_merge_methods             = ["squash"]
     }
 
-    # The validate job's own check, which covers every check a PR runs.
-    # Pinned to GitHub Actions, so checkmuxer's App can't satisfy it.
+    # The validate job's own check, which covers every check of the code a PR
+    # runs, and pr-title's, which checks the title releases are made from.
+    # Both pinned to GitHub Actions, so checkmuxer's App can't satisfy them.
     required_status_checks {
       strict_required_status_checks_policy = false
       required_check {
         context        = "validate"
+        integration_id = data.github_app.github_actions.id
+      }
+      required_check {
+        context        = "pr-title"
         integration_id = data.github_app.github_actions.id
       }
     }

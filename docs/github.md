@@ -99,9 +99,9 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
      rm PRIVATE_KEY.pem
      ```
 
-  No workflow uses these yet. Making a token for the App takes the client ID and
-  the private key; the other three variables only record which App and key
-  these are.
+  The [release workflow](../.github/workflows/release.yml) makes a token of the
+  App with the client ID and the private key; the other three variables only
+  record which App and key these are.
 
 - **Check**:
 
