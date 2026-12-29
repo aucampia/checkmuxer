@@ -187,6 +187,11 @@ func (c *BeginCmd) Run(env *Env) error {
 
 		return sc.journal.Append(*opened)
 	})
+	// Without the lock, the journal as it stands still tells.
+	if errors.Is(err, errNoLock) {
+		already = state.FindOpenInShell(sc.read(), shell)
+	}
+
 	if already != nil {
 		return c.refuseSecond(env, sc, already)
 	}
@@ -249,8 +254,9 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 	// The status is saved before anything overwrites it, and the trap would
 	// otherwise end the check again.
 	end := "rc=$?; trap - EXIT; "
-	if open.FIFO && open.CollectorPID != 0 {
-		end += "exec >&3 2>&4 3>&- 4>&-; "
+	// Only a begin whose collector ran redirected the shell.
+	if open.FIFO {
+		end += "{ true >&3; } 2>/dev/null && exec >&3 2>&4 3>&- 4>&-; "
 	}
 
 	// end looks only in its own scope.

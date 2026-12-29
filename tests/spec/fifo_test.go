@@ -283,7 +283,7 @@ func TestEndSaysWhatTheCollectorCouldntEcho(t *testing.T) {
 }
 
 // endFirst is the command the refusal gives to end the open check sooner.
-const endFirst = `rc=$?; trap - EXIT; exec >&3 2>&4 3>&- 4>&-; checkmuxer end first "$rc"`
+const endFirst = `rc=$?; trap - EXIT; { true >&3; } 2>/dev/null && exec >&3 2>&4 3>&- 4>&-; checkmuxer end first "$rc"`
 
 func TestEndingTheOpenCheckAsTheRefusalSaysKeepsItsResult(t *testing.T) {
 	t.Parallel()

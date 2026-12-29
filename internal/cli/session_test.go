@@ -379,3 +379,24 @@ func TestARefusedBeginGivesTheScopeOfTheOpenCheck(t *testing.T) {
 		t.Errorf("check run = %+v, want only first", run)
 	}
 }
+
+func TestABeginThatCantLockStillRefusesASecondInTheShell(t *testing.T) {
+	t.Parallel()
+
+	res, fake := shell(t, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		fifo="$(checkmuxer fifo first stdout)"
+		lock="${fifo%/sessions/*}/lock"
+		rm "$lock"
+		mkdir "$lock"
+		eval "$(checkmuxer begin --fifo --eval second)" || true
+		rmdir "$lock"
+	`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, `the check "first" open`)
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "success" {
+		t.Errorf("check run = %+v, want first to succeed", run)
+	}
+}
