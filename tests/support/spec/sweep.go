@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -26,6 +27,8 @@ import (
 type SweepCase struct {
 	// Name names the command and its world.
 	Name string
+	// Command names the command, which its cases from other worlds share.
+	Command string
 	// Registers, when set, is the owner type, "User" or "Organization",
 	// of the app the command registers for App's owner by the manifest
 	// flow; only the steps after the registration are swept.
@@ -97,16 +100,21 @@ const (
 var sweepDirs = []string{"data", "downloads", "home", "given"}
 
 // Sweep is the fault sweep of the `github app` commands. It runs each case
-// once in its world, recording its changing requests to GitHub, any
-// method but GET and HEAD, and the directories it writes to on this
-// computer. Then, each in a fresh copy of the world, it runs the command
-// again failing one of them: each request once with a 500 and once as a
-// spent rate limit, and each directory by making it read-only. A command
-// that waits for the operator also runs with GitHub changed while it waits:
-// each app key secret deleted, and a repository added to each organization's
-// selection. After each
-// run it checks the rules of every `github app` command, and lists what
-// breaks them.
+// once in its world, on each of the two hosts, recording its changing
+// requests to GitHub, any method but GET and HEAD, and the directories it
+// writes to on this computer. Then, on the second host, each in a fresh copy
+// of the world, it runs the command again failing one of them: each request
+// once with a 500 and once as a spent rate limit, and each directory by
+// making it read-only. A command that waits for the operator also runs with
+// GitHub changed while it waits: each app key secret deleted, and a
+// repository added to each organization's selection. After each run it
+// checks the rules of every `github app` command, and lists what breaks
+// them.
+//
+// Of a command's worlds that make the same faults and have the same Unseen,
+// Selected and Exit, only the first in cases has its faults made. The runs
+// without a fault, in the subtest fault-free, all finish before those of the
+// subtest faults start; -run 'TestName//CASE/FAULT' runs one fault.
 //
 // A run breaking a rule fails the test, unless known names the run and
 // the rule, as "CASE | FAULT | RULE", such as "... | 500 at PUT ... | B5",
@@ -116,25 +124,122 @@ func Sweep(t *testing.T, cases []SweepCase, known map[string]string) {
 	t.Helper()
 
 	sweep := newKnownRuns(t, known)
+	sweep.faultsOnSecondHost = true
 
-	for _, c := range cases {
-		on := c
-		on.Name += onSecondHost
-		on.secondHost = true
+	// The second host's runs without a fault, in the order of cases; nil for
+	// one that -run left out or that stopped early.
+	free := make([]*faultFree, len(cases))
 
-		for _, c := range []SweepCase{c, on} {
+	// The runs without a fault are one group, which returns once all have
+	// finished: a case waiting for others inside its own test would hold one
+	// of the places -parallel allows, which could leave none for them.
+	t.Run("fault-free", func(t *testing.T) {
+		for i, c := range cases {
+			on := c
+			on.Name += onSecondHost
+			on.secondHost = true
+
 			t.Run(c.Name, func(t *testing.T) {
 				t.Parallel()
-				sweepCase(t, c, sweep)
+
+				sweep.makes(c.Name, []string{c.Name + " | base"})
+				sweep.judge(t, c.Name+" | base", c.faultFree(t).problems)
+			})
+
+			t.Run(on.Name, func(t *testing.T) {
+				t.Parallel()
+
+				free[i] = on.faultFree(t)
+				sweep.judge(t, on.Name+" | base", free[i].problems)
 			})
 		}
+	})
+
+	swept := sweptFor(free)
+
+	t.Run("faults", func(t *testing.T) {
+		for i, r := range free {
+			if r == nil {
+				continue
+			}
+
+			c := r.c
+			runs := []string{c.Name + " | base"}
+
+			if swept[i] == r {
+				for _, f := range r.faults {
+					runs = append(runs, c.Name+" | "+f.name)
+				}
+			}
+
+			sweep.makes(c.Name, runs)
+
+			t.Run(c.Name, func(t *testing.T) {
+				t.Parallel()
+
+				if swept[i] != r {
+					t.Logf("makes the faults of %q, which is swept", swept[i].c.Name)
+
+					return
+				}
+
+				for _, f := range r.faults {
+					t.Run(f.name, func(t *testing.T) {
+						t.Parallel()
+						sweep.judge(t, c.Name+" | "+f.name, c.sweepFault(t, f, r.base))
+					})
+				}
+			})
+		}
+	})
+}
+
+// faultFree is a case's run without a fault: the state it left, the faults
+// to make, and the rules it breaks.
+type faultFree struct {
+	c        SweepCase
+	base     snapshot
+	faults   []fault
+	problems []string
+}
+
+// sweptFor gives, for each run, the one whose faults stand for its own: the
+// first with the same command, faults and checks, itself included.
+func sweptFor(runs []*faultFree) []*faultFree {
+	out := make([]*faultFree, len(runs))
+	first := map[string]*faultFree{}
+
+	for i, r := range runs {
+		if r == nil {
+			continue
+		}
+
+		names := make([]string, 0, len(r.faults))
+		for _, f := range r.faults {
+			names = append(names, f.name)
+		}
+
+		// The order of requests made at once may differ between runs.
+		slices.Sort(names)
+
+		key := fmt.Sprintf("%q %q %+v %d %d", cmp.Or(r.c.Command, r.c.Name), names, r.c.Unseen, r.c.Selected, r.c.Exit)
+		if first[key] == nil {
+			first[key] = r
+		}
+
+		out[i] = first[key]
 	}
+
+	return out
 }
 
 // knownRuns judges a sweep's runs against its known failures, each named
 // as "CASE | FAULT | RULE" with its bug.
 type knownRuns struct {
 	known map[string]string
+	// faultsOnSecondHost says only the second host's case makes a fault's
+	// run.
+	faultsOnSecondHost bool
 
 	mu sync.Mutex
 	// made are the runs made, by name, and swept the cases that made
@@ -160,8 +265,8 @@ func newKnownRuns(t *testing.T, known map[string]string) *knownRuns {
 	return k
 }
 
-// unmade lists the known failures a case that was swept, on either host,
-// made no run for.
+// unmade lists the known failures a case that was swept, on either host that
+// makes such a run, made no run for.
 func (k *knownRuns) unmade() []string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -178,7 +283,12 @@ func (k *knownRuns) unmade() []string {
 		}
 
 		// A known failure is shared by its case's run on each host.
-		for _, on := range []string{c, c + onSecondHost} {
+		hosts := []string{c, c + onSecondHost}
+		if k.faultsOnSecondHost && fault != "base" {
+			hosts = hosts[1:]
+		}
+
+		for _, on := range hosts {
 			if k.swept[on] && !k.made[on+" | "+fault] {
 				problems = append(problems, fmt.Sprintf("%q is listed as a known failure, but no run on %q has that name", key, on))
 			}
@@ -275,7 +385,8 @@ type fault struct {
 	added int64
 }
 
-func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
+// faultFree runs the case without a fault, checking the rules.
+func (c SweepCase) faultFree(t *testing.T) *faultFree {
 	t.Helper()
 
 	w, args := c.world(t)
@@ -303,22 +414,7 @@ func sweepCase(t *testing.T, c SweepCase, sweep *knownRuns) {
 		problems = append(problems, tagged("B4", refusal(before, base, res))...)
 	}
 
-	faults := c.faults(w, before, base)
-
-	runs := []string{c.Name + " | base"}
-	for _, f := range faults {
-		runs = append(runs, c.Name+" | "+f.name)
-	}
-
-	sweep.makes(c.Name, runs)
-	sweep.judge(t, c.Name+" | base", problems)
-
-	for _, f := range faults {
-		t.Run(f.name, func(t *testing.T) {
-			t.Parallel()
-			sweep.judge(t, c.Name+" | "+f.name, c.sweepFault(t, f, base))
-		})
-	}
+	return &faultFree{c: c, base: base, faults: c.faults(w, before, base), problems: problems}
 }
 
 // faults are the failures to make, from the base run in w.

@@ -213,7 +213,7 @@ func (sc sweepCommand) cases() []spec.SweepCase {
 
 	for _, world := range sc.worlds {
 		out = append(out, spec.SweepCase{
-			Name: sc.name + ", " + world.name, Registers: sc.reg, App: sc.app, Given: sc.given, Forgets: sc.forgets,
+			Name: sc.name + ", " + world.name, Command: sc.name, Registers: sc.reg, App: sc.app, Given: sc.given, Forgets: sc.forgets,
 			Exit:  exitIf(slices.Contains(sc.refuses, world.name)),
 			World: world.opts, Unseen: world.unseen, Selected: world.selected, Waits: sc.waits,
 			Setup: func(t *testing.T, w *spec.AppWorld) []string {
