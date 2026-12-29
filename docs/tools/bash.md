@@ -156,6 +156,18 @@ workflows_eval() {
 ```
 <!-- endSnippet -->
 
+A report that already exists, such as one an earlier step wrote, is a check
+of its own with `findings` and `--file`, with no `begin` or `end`:
+
+<!-- snippet: bash/code/checks.sh#report -->
+```bash
+workflows_report() {
+    zizmor --format sarif .github/workflows >report.sarif
+    checkmuxer findings --format sarif --file report.sarif workflows-report
+}
+```
+<!-- endSnippet -->
+
 ## Example
 
 [`examples/bash/`](../../examples/bash/) has a `checks.sh` that uses each of

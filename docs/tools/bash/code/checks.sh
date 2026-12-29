@@ -103,5 +103,12 @@ workflows_eval() {
 }
 # end-snippet
 
+# begin-snippet: report
+workflows_report() {
+    zizmor --format sarif .github/workflows >report.sarif
+    checkmuxer findings --format sarif --file report.sarif workflows-report
+}
+# end-snippet
+
 run_checks lint test_ shellcheck_ docs_tee docs_fifo docs_eval \
-    workflows workflows_fifo workflows_eval
+    workflows workflows_fifo workflows_eval workflows_report

@@ -259,6 +259,19 @@ with `pipefail` a tool that fails in the pipe fails the check too. The findings
 go into the check run, not the job log. A script that goes on past them, as
 with `|| status=1`, still gets a failed check.
 
+A report that already exists can be a check on its own: without an open check
+of the name, [`findings` makes one](cli.md#outside-a-check) and completes it at
+once:
+
+<!-- snippet: tools/bash/code/checks.sh#report -->
+```bash
+workflows_report() {
+    zizmor --format sarif .github/workflows >report.sarif
+    checkmuxer findings --format sarif --file report.sarif workflows-report
+}
+```
+<!-- endSnippet -->
+
 ## Cancelled runs
 
 A check ended from an `EXIT` trap, when bracketing commands in a script or
