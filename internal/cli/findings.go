@@ -56,12 +56,23 @@ func (c *FindingsCmd) Run(env *Env) error {
 		return usageError("findings: stdin is a terminal: pipe the document in, or name it with --file")
 	}
 
-	sc, ok := newSessionContext(env, name)
-	if !ok {
+	cfg, log := loadConfig(env)
+	if !cfg.ReportingEnabled() {
 		d := c.read(env, time.Time{})
 		d.printUnreported(env, name)
 
 		return d.exit()
+	}
+
+	// An open check takes the document without a token, as it takes tee's
+	// output, for the last end to report.
+	sc := stateContext(cfg, log, name)
+
+	reporter, err := newReporter(context.Background(), cfg, log)
+	if err != nil {
+		sc.warnf("no token, so only an open check can take the findings: %v", err)
+	} else {
+		sc.reporter = reporter
 	}
 
 	return c.report(env, sc)
@@ -109,6 +120,8 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext) error {
 			"set CHECKMUXER_SCOPE to the same value for begin and findings if a tool runs them in different sessions")
 	case failed:
 		sc.warnf("a begin of it couldn't report or was refused, so no check run is made")
+	case sc.reporter == nil:
+		sc.warnf("no open check, so it isn't reported")
 	default:
 		c.reportAlone(env, sc, d)
 
@@ -132,7 +145,11 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 
 	// An upload needs no check run, so one still being created doesn't stop it.
 	if !s.CreateFailed && c.CodeScanning && d.err == nil {
-		upload(context.Background(), sc.cfg, sc.log, sc.reporter, sc.name, d, s.Opened)
+		if sc.reporter == nil {
+			sc.warnf("no token, so the SARIF isn't uploaded to code scanning")
+		} else {
+			upload(context.Background(), sc.cfg, sc.log, sc.reporter, sc.name, d, s.Opened)
+		}
 	}
 
 	rec := state.Record{Event: state.EventDocument, Key: key, Format: d.format, Source: d.source, Dir: d.dir}

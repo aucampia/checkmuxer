@@ -384,3 +384,17 @@ func TestABeginAfterARefusedOneTakesFindings(t *testing.T) {
 		t.Errorf("check runs = %+v", runs)
 	}
 }
+
+func TestAnOpenCheckTakesFindingsFromACommandWithoutAToken(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `checkmuxer begin lint
+		GITHUB_TOKEN= CHECKMUXER_APP_CLIENT_ID=Iv1 CHECKMUXER_APP_PRIVATE_KEY=none \
+			checkmuxer findings --format sarif --file one.sarif lint
+		checkmuxer end lint 0`)
+	wantContains(t, "stderr", res.Stderr, "no token")
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" || len(run.Annotations) != 1 {
+		t.Errorf("check run = %+v", run)
+	}
+}

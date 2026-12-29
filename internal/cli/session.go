@@ -81,14 +81,22 @@ func newSessionContext(env *Env, name string) (*sessionContext, bool) {
 		return nil, false
 	}
 
+	sc := stateContext(cfg, log, name)
+	sc.reporter = reporter
+
+	return sc, true
+}
+
+// stateContext is a session context without a reporter, for what only the
+// journal needs.
+func stateContext(cfg config.Config, log logger, name string) *sessionContext {
 	return &sessionContext{
-		cfg:      cfg,
-		log:      log,
-		reporter: reporter,
-		journal:  state.Journal{Dir: cfg.JobDir()},
-		scope:    state.CurrentScope(cfg.Scope).String(),
-		name:     name,
-	}, true
+		cfg:     cfg,
+		log:     log,
+		journal: state.Journal{Dir: cfg.JobDir()},
+		scope:   state.CurrentScope(cfg.Scope).String(),
+		name:    name,
+	}
 }
 
 func (sc *sessionContext) warnf(format string, args ...any) {
