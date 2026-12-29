@@ -201,6 +201,13 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 		return false
 	case err != nil:
 		sc.warnf("could not keep the document for the check run: %v", err)
+
+		// The check still fails for it, where the journal takes that much.
+		rec.File, rec.Error = "", "it couldn't be kept"
+		if err := sc.locked(func([]state.Record) error { return sc.journal.Append(rec) }); err != nil {
+			sc.warnf("could not write to the journal: %v", err)
+		}
+
 		d.printUnreported(env, sc.name)
 	case s.CreateFailed:
 		sc.warnf("the check run was never created, so the findings aren't reported")
