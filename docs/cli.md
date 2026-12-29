@@ -17,9 +17,11 @@ and `--color`:
   coloured. Without it, `CHECKMUXER_COLOR` takes the same values.
 
 - **`--version`**: print the version of checkmuxer, alone on a line, and exit
-  0, without running the command. It is the version Go records in the binary,
-  such as `v1.2.3` for a release or `go install` of one, a longer form naming
-  the commit for a build from a checkout, and `(devel)` when Go recorded none.
+  0, without running the command. It is the version Go records in the binary:
+  the tag, such as `v1.2.3`, for a release, `go install` of one, or a build of
+  a clean checkout of it; otherwise a longer form naming the commit, ending in
+  `+dirty` for a checkout with uncommitted changes; and `(devel)` when Go
+  recorded none.
 
 [`integration.md`](integration.md) has how a tool's steps reach
 checkmuxer, and [`tools/`](tools/README.md) how to use it with each tool.
