@@ -47,7 +47,7 @@ task configure
 
 That installs the tools mise pins and the [prek](https://prek.j178.dev/) git
 hooks, which run the fixers and the quick static checks on the files a commit
-changes, and `task validate` on push.
+changes, and refuse, on commit and on push, commits that name a coding agent.
 
 ## Tasks
 
