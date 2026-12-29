@@ -229,7 +229,9 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 // key to check the installation with, so it is told when that is done.
 func (s *appSession) setupInstallFailed(err error, reg *registration, app *ghapp.App, key *ghapp.Key, repo string, recorded, installed bool) error {
 	target := "--repo " + repo
-	if !recorded {
+	if recorded {
+		target += s.appArg(app.ClientID)
+	} else {
 		target += " --client-id " + shellWord(app.ClientID)
 	}
 

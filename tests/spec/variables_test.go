@@ -409,3 +409,15 @@ func TestSuggestedCommandsDoNotCarryWhatTheyRefuse(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "github app create --key-store keyring ")
 }
+
+func TestASuggestedInstallNamesItsAppOverTheAppIDVariables(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.SetOrgCreds(t)
+	w.Env = w.Env.With("CHECKMUXER_APP_CLIENT_ID", spec.UserAppClientID)
+
+	res := w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply", "--no-browser")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "install --org "+spec.AppOrg+" --client-id "+spec.OrgAppClientID)
+}

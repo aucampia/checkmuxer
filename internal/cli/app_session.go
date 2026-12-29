@@ -584,6 +584,16 @@ func (s *appSession) newAppSourceArg(isOrg bool) string {
 	return s.keySourceArg("")
 }
 
+// appArg is --client-id for a suggested install of the app, when a variable
+// that names an app is set, and could name another.
+func (s *appSession) appArg(clientID string) string {
+	if clientID == "" || s.lookup("CHECKMUXER_APP_CLIENT_ID") == "" && s.lookup("CHECKMUXER_APP_ID") == "" {
+		return ""
+	}
+
+	return " --client-id " + shellWord(clientID)
+}
+
 // doing turns a change's description, which starts with a verb, as in
 // "delete the key", into what is being done, as in "deleting the key".
 func doing(desc string) string {

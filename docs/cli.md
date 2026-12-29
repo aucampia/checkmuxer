@@ -256,8 +256,8 @@ with `gh`'s login, and share these rules:
   isn't, nor goes through, a symlink, and has no `..`, and neither
   `CHECKMUXER_DATA_DIR` nor an absolute `XDG_DATA_HOME` is set.
   A `gh` command it suggests names the host with `--hostname HOST` too. It
-  also carries, as options, the target, owner, key store and key source it
-  relies on, whenever their variables are set, so it does the same whatever
+  also carries, as options, the target, owner, app, key store and key source
+  it relies on, whenever their variables are set, so it does the same whatever
   they say: a personal app's owner is then `--owner` with your own login.
 - When a command stops part way, it lists what it did and what it didn't. It
   stops before changing anything when it isn't sure it can finish. It says

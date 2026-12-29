@@ -113,7 +113,7 @@ func (s *appSession) installHint(app *ghapp.App) {
 	s.sayf("\nInstall it next, with one of:\n")
 
 	for _, t := range targets {
-		s.sayf("  %s", s.notice(s.cmd("install "+t+s.newAppSourceArg(app.OwnerType == ghapp.OwnerOrganization))))
+		s.sayf("  %s", s.notice(s.cmd("install "+t+s.appArg(app.ClientID)+s.newAppSourceArg(app.OwnerType == ghapp.OwnerOrganization))))
 	}
 
 	s.sayf("")
@@ -352,7 +352,7 @@ func (s *appSession) orgStoreFree(reg *registration) (vars map[string]string, fu
 
 		return nil, false, fmt.Errorf("%s holds %s already, which %s org would write over: "+
 			"to use that app, run `%s`; otherwise take them away first, or pick another key store with --key-store",
-			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner+s.newAppSourceArg(true)))
+			owner, which, s.env.option("key-store"), s.cmd("install --org "+owner+s.appArg(own[varClientID])+s.newAppSourceArg(true)))
 	}
 
 	return vars, has && len(own) == len(appVars) && reg.finishesOrgCreds(own, true), nil
