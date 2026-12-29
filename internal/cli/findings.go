@@ -238,6 +238,18 @@ func (sc *sessionContext) sessionDocuments(s *state.Session) []*document {
 	return docs
 }
 
+// listDocuments prints what findings added to the session, for when its
+// check run won't show it: the job log only ever had their count.
+func (sc *sessionContext) listDocuments(env *Env, name string, docs []*document) {
+	for _, d := range docs {
+		if len(d.findings) > 0 {
+			d.print(env, name)
+		}
+
+		d.printRaw(env, name)
+	}
+}
+
 // reportAlone makes a check run of the document's own, and completes it at
 // once. Where it can't, it lists the findings on stderr.
 func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {

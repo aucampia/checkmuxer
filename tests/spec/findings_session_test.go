@@ -492,3 +492,15 @@ func TestNoDocumentAtAllShowsNoOutput(t *testing.T) {
 		t.Errorf("text = %q", text)
 	}
 }
+
+func TestFindingsAreListedByAnEndWithoutAToken(t *testing.T) {
+	t.Parallel()
+
+	res, _ := inCheck(t, `checkmuxer begin lint
+		checkmuxer findings --format sarif --file one.sarif lint
+		echo --- >&2
+		GITHUB_TOKEN= CHECKMUXER_APP_CLIENT_ID=Iv1 CHECKMUXER_APP_PRIVATE_KEY=none checkmuxer end lint 0`)
+
+	_, after, _ := strings.Cut(res.Stderr, "---")
+	wantContains(t, "end's stderr", after, "src/a.go:3")
+}

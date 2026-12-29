@@ -407,6 +407,7 @@ func (c *EndCmd) Run(env *Env) error {
 
 	sc, ok := newSessionContext(env, name)
 	if !ok {
+		listUnendedDocuments(env, name)
 		return nil
 	}
 
@@ -539,14 +540,7 @@ func (sc *sessionContext) finish(env *Env, key string) {
 	if err := sc.reporter.Complete(context.Background(), session.CheckRunID, completion); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 
-		// The job log otherwise only ever had their count.
-		for _, d := range docs {
-			if len(d.findings) > 0 {
-				d.print(env, session.Name)
-			}
-
-			d.printRaw(env, session.Name)
-		}
+		sc.listDocuments(env, session.Name, docs)
 
 		return
 	}
@@ -556,6 +550,20 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		DurationS: duration.Round(time.Millisecond).Seconds(),
 	}); err != nil {
 		sc.warnf("could not write to the journal: %v", err)
+	}
+}
+
+// listUnendedDocuments is for an end that can't report, as without a token:
+// it lists the documents of the check it would have completed.
+func listUnendedDocuments(env *Env, name string) {
+	cfg, log := loadConfig(env)
+	if !cfg.ReportingEnabled() {
+		return
+	}
+
+	sc := stateContext(cfg, log, name)
+	if s := state.FindOpen(sc.read(), name, sc.scope); s != nil && s.Members <= 1 {
+		sc.listDocuments(env, name, sc.sessionDocuments(s))
 	}
 }
 
@@ -570,6 +578,7 @@ func (sc *sessionContext) flushUnreported(env *Env, name string, s *state.Sessio
 
 	if s != nil && s.Members <= 1 {
 		sc.flush(env, s)
+		sc.listDocuments(env, name, sc.sessionDocuments(s))
 	}
 }
 
