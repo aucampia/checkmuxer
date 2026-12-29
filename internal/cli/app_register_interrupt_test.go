@@ -6,7 +6,9 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/github"
 )
@@ -27,6 +29,29 @@ func (w *onWrite) Write(p []byte) (int, error) {
 	return w.got.Write(p)
 }
 
+// interruptedLater is a context that says it is done from the second time its
+// Err is asked, as when an interrupt comes after register's first check.
+type interruptedLater struct{ asked atomic.Int32 }
+
+func (*interruptedLater) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (*interruptedLater) Value(any) any { return nil }
+
+func (c *interruptedLater) Done() <-chan struct{} {
+	done := make(chan struct{})
+	close(done)
+
+	return done
+}
+
+func (c *interruptedLater) Err() error {
+	if c.asked.Add(1) == 1 {
+		return nil
+	}
+
+	return context.Canceled
+}
+
 func TestAppRegisterOpensNoBrowserOnceInterrupted(t *testing.T) {
 	t.Parallel()
 
@@ -34,8 +59,11 @@ func TestAppRegisterOpensNoBrowserOnceInterrupted(t *testing.T) {
 		// late says the interrupt comes as the page is printed, rather
 		// than before register.
 		late bool
+		// listening says it comes between that check and the print.
+		listening bool
 	}{
 		"before registering":     {},
+		"while listening":        {listening: true},
 		"as the page is printed": {late: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -47,9 +75,12 @@ func TestAppRegisterOpensNoBrowserOnceInterrupted(t *testing.T) {
 			ctx, limits := github.NewRateLimits(parent)
 			stderr := &onWrite{fn: func() {}}
 
-			if tt.late {
+			switch {
+			case tt.late:
 				stderr.fn = cancel
-			} else {
+			case tt.listening:
+				ctx = &interruptedLater{}
+			default:
 				cancel()
 			}
 
