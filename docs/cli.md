@@ -60,6 +60,28 @@ A value of the wrong form is a usage error, exit 2, before anything is done:
 - **positive int64**: a whole number from 1 to 9223372036854775807, in decimal
   digits.
 
+## Options without a variable
+
+Every option has a variable, which its section and `--help` name, except these,
+each for its reason. So do positional arguments, `-h` and `--help`.
+
+- `run --name`: a `run` nested in the command would inherit it. It defaults to
+  `MISE_TASK_NAME`, `npm_lifecycle_event` or the command's name.
+- `run --findings-format`, `run --findings-file`, `run --code-scanning`: they
+  describe one command's output.
+- `begin --fifo`, `begin --eval`: they change what `begin` prints, which the
+  script around it must expect.
+- `--apply`, `--force`, `--forget-key`, `--remove-credentials`, `--installed`:
+  consent to a change, or a claim about GitHub, given each time.
+- `--current-repo`, `--current-org`: they say to look at the working directory.
+- `--fingerprint`: the key of one run. `key rotate` takes the stored key, or
+  the organization's for key store `org`, and `key forget` requires it.
+- `--import-key-file`: a file that is deleted once used.
+- `create --key-file`, `setup --key-file`: a path for one new app, by default
+  `keys/HOST/OWNER.private-key.pem` in the data directory.
+- `--fail`, `-e`, `--env`, `-C`, `--dir`, `--report-dir-name`,
+  `serve --env-file`: they describe one run of the fake.
+
 ## run
 
 ```console

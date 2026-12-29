@@ -244,3 +244,68 @@ func TestTheFakesCommandKeepsHowYouWantCheckmuxerToBehave(t *testing.T) {
 	wantLacks(t, "stdout", res.Stdout, "CHECKMUXER_SCOPE=outer")
 	wantLacks(t, "stdout", res.Stdout, "CHECKMUXER_FAKE_QUIET")
 }
+
+// TestEveryOptionHasAVariableOrIsAnException holds the CLI to the "Options
+// without a variable" section of docs/cli.md.
+func TestEveryOptionHasAVariableOrIsAnException(t *testing.T) {
+	t.Parallel()
+
+	sections := spec.DocSections(t, cliDoc)
+	excepted := map[string]bool{}
+
+	for _, item := range section(t, sections, 2, "Options without a variable").Items {
+		for _, term := range item.Terms {
+			excepted[term] = true
+		}
+	}
+
+	// variables is each option's variable within a group of commands.
+	variables := map[string]string{}
+	used := map[string]bool{}
+
+	for _, cmd := range cliCommands(t) {
+		if !cmd.leaf {
+			continue
+		}
+
+		words := strings.Fields(cmd.path)
+		group := ""
+
+		if words[0] == "github" {
+			group = strings.Join(words[:2], " ")
+		}
+
+		for _, f := range cmd.flags {
+			name := f.forms[0]
+			variable := strings.Join(f.envs, " ")
+
+			var listed bool
+
+			for _, term := range []string{name, cmd.path + " " + name, words[len(words)-1] + " " + name} {
+				if excepted[term] {
+					listed, used[term] = true, true
+				}
+			}
+
+			if listed != (variable == "") {
+				t.Errorf("%s %s: variable %q, listed as an exception: %v", cmd.path, name, variable, listed)
+			}
+
+			if listed {
+				continue
+			}
+
+			if other, ok := variables[group+name]; ok && other != variable {
+				t.Errorf("%s %s has %s, and %s on another command of the group", cmd.path, name, variable, other)
+			}
+
+			variables[group+name] = variable
+		}
+	}
+
+	for term := range excepted {
+		if strings.Contains(term, "--") && !used[term] {
+			t.Errorf("%q is listed as an exception, and no command takes it", term)
+		}
+	}
+}
