@@ -75,20 +75,24 @@ func GoModule(t *testing.T) []string {
 	}
 
 	// Telemetry off, or go may leave a process writing under the run's HOME
-	// while the test removes it. No variable says so, only this file.
-	config := t.TempDir()
-	telemetry := filepath.Join(config, "go", "telemetry")
+	// while the test removes it. No variable says so, only a file in the
+	// user's configuration directory, which is under HOME on macOS.
+	home := t.TempDir()
 
-	if err := os.MkdirAll(telemetry, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	for _, config := range []string{".config", "Library/Application Support"} {
+		telemetry := filepath.Join(home, config, "go", "telemetry")
+		if err := os.MkdirAll(telemetry, 0o700); err != nil {
+			t.Fatal(err)
+		}
 
-	if err := os.WriteFile(filepath.Join(telemetry, "mode"), []byte("off"), 0o600); err != nil {
-		t.Fatal(err)
+		if err := os.WriteFile(filepath.Join(telemetry, "mode"), []byte("off"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	return []string{
-		"XDG_CONFIG_HOME", config,
+		"HOME", home,
+		"XDG_CONFIG_HOME", filepath.Join(home, ".config"),
 		"GOCACHE", goEnv["GOCACHE"],
 		"GOMODCACHE", t.TempDir(),
 		// -trimpath, so the build cache serves a module cache of any path.
