@@ -92,7 +92,8 @@ each for its reason. So do positional arguments, `-h` and `--help`.
 
 `run`, `begin`, `tee`, `fifo`, `end` and `finalize` take `--state-dir DIR`, a
 [path](#values): the directory that keeps the job's state, described in
-[`state.md`](state.md#where-state-lives). Without it, it is
+[`state.md`](state.md#where-state-lives). An empty one is
+refused. Without it, it is
 `CHECKMUXER_STATE_DIR`, then `$RUNNER_TEMP/checkmuxer` under GitHub Actions,
 then `.cache/checkmuxer`.
 
@@ -721,9 +722,9 @@ another key or what isn't a key, naming what it found.
   key, or the organization's with store `org`.
 - **`--import-key-file PATH`**: the new key.
 - **`--download-dir DIR`**: where the browser saves a new key, for the command
-  to wait for it, a [path](#values). Without it, `CHECKMUXER_DOWNLOAD_DIR`,
-  then `XDG_DOWNLOAD_DIR`, then `~/Downloads`. With `HOME` unset too, the
-  command stops and says to give `--download-dir`.
+  to wait for it, a [path](#values), refused when empty. Without it,
+  `CHECKMUXER_DOWNLOAD_DIR`, then `XDG_DOWNLOAD_DIR`, then `~/Downloads`. With
+  `HOME` unset too, the command stops and says to give `--download-dir`.
 - **`--forget-key`**: drops the old key from the record at once.
 
 ## github app key forget

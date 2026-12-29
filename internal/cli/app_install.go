@@ -219,7 +219,7 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 	if p.source == sourceNew {
 		plan.key = &step{"get a new key", func() error { return s.newKeyIfAsked(p, in) }}
 		plan.failed = func(err error) error {
-			s.finishWithNewKey("install --repo "+full, p.key, in)
+			s.finishWithNewKey("install --repo "+full, p.app, p.key, in)
 
 			return err
 		}
@@ -244,7 +244,7 @@ func (p *repoPlan) setUpAlready() bool {
 // finishWithNewKey names, after a failure, the command that finishes with
 // the key --key-source new got: run again as it was, the command would get
 // another, and leave this one on disk and on GitHub.
-func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in installOpts) {
+func (s *appSession) finishWithNewKey(command string, app *ghapp.App, key *ghapp.Key, in installOpts) {
 	if !s.apply || key == nil || key.Path == "" {
 		return
 	}
@@ -254,10 +254,11 @@ func (s *appSession) finishWithNewKey(command string, key *ghapp.Key, in install
 		args += " --force"
 	}
 
-	// The record may not have the app yet. With both app id variables set,
-	// they still name it, and --client-id would leave the id uncompared.
+	// The record may not have the app yet. While the key hasn't told the
+	// app's id, both app id variables are left to name it, since --client-id
+	// would leave the id uncompared.
 	switch {
-	case s.env.held["id"] != "":
+	case s.env.held["id"] != "" && app.ID == 0:
 	case in.ids.AppClientID != "":
 		args += " --client-id " + shellWord(in.ids.AppClientID)
 	case in.ids.AppID != 0:
@@ -1307,7 +1308,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			return nil
 		}}
 		plan.failed = func(err error) error {
-			s.finishWithNewKey("install --org "+org, key, in)
+			s.finishWithNewKey("install --org "+org, app, key, in)
 
 			return err
 		}

@@ -535,10 +535,14 @@ func (s *appSession) cmd(args string) string {
 // variable could change, so it does the same whatever the variables say.
 
 // ownerArg is --owner for a suggested command about owner's app: always for
-// an organization's, and for your own when CHECKMUXER_APP_OWNER is set.
+// an organization's. For a personal account's, when CHECKMUXER_APP_OWNER is
+// set, it is your own login, the only one create takes.
 func (s *appSession) ownerArg(owner string, isOrg bool) string {
-	if isOrg || s.lookup("CHECKMUXER_APP_OWNER") != "" {
+	switch {
+	case isOrg:
 		return " --owner " + owner
+	case s.lookup("CHECKMUXER_APP_OWNER") != "":
+		return " --owner " + cmp.Or(s.login, owner)
 	}
 
 	return ""
@@ -553,6 +557,8 @@ func (s *appSession) keyStoreArg(isOrg bool) string {
 		return " --key-store " + ghapp.StoreKeyring
 	case store == ghapp.StoreOrg || store == ghapp.StoreFile || store == ghapp.StoreKeyring:
 		return " --key-store " + store
+	case store != "":
+		return " --key-store " + ghapp.StoreKeyring
 	}
 
 	return ""
@@ -565,19 +571,23 @@ func (s *appSession) keySourceArg(source string) string {
 	v := s.lookup("CHECKMUXER_APP_KEY_SOURCE")
 
 	switch v {
+	case "":
+		return ""
 	case sourceAuto, sourceRepo, sourceOrg, sourceRecord, sourceNew:
 		return " --key-source " + cmp.Or(source, v)
 	}
 
-	return ""
+	// Not one install takes, so the suggestion mustn't read it.
+	return " --key-source " + sourceAuto
 }
 
 // newAppSourceArg is keySourceArg for installing an app just registered,
 // auto in place of a source that can't have its key: no repository has it
-// yet, and only key store org put it in the organization's secret.
-func (s *appSession) newAppSourceArg(store string) string {
+// yet, only key store org put it in the organization's secret, and new is
+// refused where installing the organization would write over that one.
+func (s *appSession) newAppSourceArg(store string, wholeOrg bool) string {
 	v := s.lookup("CHECKMUXER_APP_KEY_SOURCE")
-	if v == sourceRepo || v == sourceOrg && store != ghapp.StoreOrg {
+	if v == sourceRepo || v == sourceOrg && store != ghapp.StoreOrg || v == sourceNew && store == ghapp.StoreOrg && wholeOrg {
 		return s.keySourceArg(sourceAuto)
 	}
 

@@ -29,6 +29,8 @@ const (
 	// yieldsTag names a variable that, when set, stops this one's value
 	// from being given to the option: it is only checked and kept.
 	yieldsTag = "yields"
+	// nonEmptyTag marks an option that is refused when given empty.
+	nonEmptyTag = "nonempty"
 )
 
 // resolver gives each option not on the command line its variable's value.
@@ -164,6 +166,13 @@ func (r *resolver) checkExclusive(kctx *kong.Context) error {
 func (r *resolver) check(kctx *kong.Context) error {
 	if r.err != nil {
 		return r.err
+	}
+
+	for _, p := range kctx.Path {
+		// An empty directory would leave its variable to say, silently.
+		if p.Flag != nil && !p.Resolved && p.Flag.Tag.Has(nonEmptyTag) && kctx.FlagValue(p.Flag) == "" {
+			return fmt.Errorf("--%s is empty", p.Flag.Name)
+		}
 	}
 
 	return r.checkExclusive(kctx)

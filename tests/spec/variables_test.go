@@ -447,3 +447,32 @@ func TestSuggestionsDropAStoreOrSourceThatCannotWork(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "from CHECKMUXER_APP_OWNER")
 }
+
+func TestAnEmptyDirectoryOptionIsRefused(t *testing.T) {
+	t.Parallel()
+
+	env := spec.LocalEnv(t).With("CHECKMUXER_STATE_DIR", "elsewhere")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--state-dir", "")
+	wantExit(t, res, 2)
+	wantContains(t, "stderr", res.Stderr, "--state-dir is empty")
+}
+
+func TestSuggestionsStandInForABadOrUnworkableVariable(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.Env = w.Env.With("CHECKMUXER_APP_KEY_STORE", "Keyring")
+
+	res := w.App(t, "install", "--repo", spec.UserRepo)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "github app create --key-store keyring ")
+
+	w = spec.NewAppWorld(t, spec.WorldOptions{})
+	w.SetOrgCreds(t)
+	w.Env = w.Env.With("CHECKMUXER_APP_KEY_SOURCE", "new")
+
+	res = w.App(t, "create", "--owner", spec.AppOrg, "--key-store", "org", "--apply", "--no-browser")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "install --org "+spec.AppOrg+" --key-source auto ")
+}

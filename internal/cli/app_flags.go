@@ -35,7 +35,7 @@ type forgetKeyFlag struct {
 
 // downloadDirFlag is where a command waits for a key GitHub generates.
 type downloadDirFlag struct {
-	DownloadDir string `cmenv:"CHECKMUXER_DOWNLOAD_DIR" help:"Where the browser saves a new key, for the command to wait for it. Defaults to XDG_DOWNLOAD_DIR, then ~/Downloads." placeholder:"DIR" type:"path"`
+	DownloadDir string `cmenv:"CHECKMUXER_DOWNLOAD_DIR" nonempty:"" help:"Where the browser saves a new key, for the command to wait for it. Defaults to XDG_DOWNLOAD_DIR, then ~/Downloads." placeholder:"DIR" type:"path"`
 }
 
 type importKeyFlag struct {

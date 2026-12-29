@@ -4,7 +4,7 @@ import "os"
 
 // stateFlags is embedded in each command that reports.
 type stateFlags struct {
-	StateDir string `cmenv:"CHECKMUXER_STATE_DIR" help:"The directory that keeps the job's state. Defaults to $RUNNER_TEMP/checkmuxer under GitHub Actions, else .cache/checkmuxer." name:"state-dir" placeholder:"DIR" type:"path"`
+	StateDir string `cmenv:"CHECKMUXER_STATE_DIR" nonempty:"" help:"The directory that keeps the job's state. Defaults to $RUNNER_TEMP/checkmuxer under GitHub Actions, else .cache/checkmuxer." name:"state-dir" placeholder:"DIR" type:"path"`
 }
 
 // useStateDir makes dir, when set, the state directory. One given as the
