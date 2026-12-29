@@ -49,7 +49,7 @@ func (a appSource) empty() bool { return a.id == 0 && a.slug == "" && a.clientID
 // appFlagsGiven are --client-id and --id.
 type appIDFlags struct {
 	AppClientID string    `cmenv:"CHECKMUXER_APP_CLIENT_ID" help:"The app's client id, for an app this computer has no record of; the slug and id are looked up as the app, with the key from --import-key-file or --key-source new." name:"client-id" placeholder:"ID" exclusive:"appid"`
-	AppID       values.ID `cmenv:"CHECKMUXER_APP_ID" help:"The app's numeric id, as --client-id."                                                                                                                   name:"id"        placeholder:"ID" exclusive:"appid"`
+	AppID       values.ID `cmenv:"CHECKMUXER_APP_ID" yields:"CHECKMUXER_APP_CLIENT_ID" help:"The app's numeric id, as --client-id."                                                                                                                   name:"id"        placeholder:"ID" exclusive:"appid"`
 }
 
 func (f appIDFlags) given() bool { return f.AppClientID != "" || f.AppID != 0 }
@@ -92,9 +92,9 @@ func (s *appSession) findApp(rec *appRecord, o findOpts) (*foundApp, error) {
 	var sources []appSource
 
 	if o.flags.given() {
-		src := appSource{from: "--client-id", clientID: o.flags.AppClientID, id: int64(o.flags.AppID)}
+		src := appSource{from: s.env.option("client-id"), clientID: o.flags.AppClientID, id: int64(o.flags.AppID)}
 		if o.flags.AppID != 0 {
-			src.from = "--id"
+			src.from = s.env.option("id")
 		}
 
 		if o.key != nil {

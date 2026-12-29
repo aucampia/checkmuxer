@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -318,6 +319,10 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 		}
 
 		p.app = found.app
+	}
+
+	if err := s.wantedApp(p.app); err != nil {
+		return nil, err
 	}
 
 	vars := s.variables(full)
@@ -687,6 +692,11 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 		return err
 	}
 
+	// An app known by its client id alone gets its id from the key.
+	if err := s.wantedApp(p.app); err != nil {
+		return err
+	}
+
 	p.key, p.pollKey = key, key
 
 	if p.installed == nil {
@@ -698,6 +708,18 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 	}
 
 	return nil
+}
+
+// wantedApp stops install when both app id variables are set and they name
+// different apps: the client id finds the app, and the id is only compared.
+func (s *appSession) wantedApp(app *ghapp.App) error {
+	want := s.env.held["id"]
+	if want == "" || app.ID == 0 || want == strconv.FormatInt(app.ID, 10) {
+		return nil
+	}
+
+	return fmt.Errorf("%s names the app %s, whose id is %d, not CHECKMUXER_APP_ID's %s; unset the one that is wrong",
+		s.env.option("client-id"), cmp.Or(app.Slug, app.ClientID), app.ID, want)
 }
 
 // generateKey sends the operator to the app's private keys to generate a
@@ -1064,6 +1086,9 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	}
 
 	app := found.app
+	if err := s.wantedApp(app); err != nil {
+		return err
+	}
 
 	vars := s.variables(org)
 	switch vars.state {
@@ -1251,7 +1276,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 				return err
 			}
 
-			return nil
+			return s.wantedApp(app)
 		}}
 		plan.failed = func(err error) error {
 			s.finishWithNewKey("install --org "+org, key, in)

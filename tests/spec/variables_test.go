@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -198,4 +199,33 @@ func TestSuggestedCommandsCarryWhatAVariableCouldChange(t *testing.T) {
 	res := w.App(t, "install", "--repo", spec.UserRepo)
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "github app create --owner "+spec.AppUser+" --key-store file --hostname ")
+}
+
+func TestBothAppIDVariablesMustNameOneApp(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		id   int64
+		exit int
+	}{
+		{"the same app", spec.UserAppID, 0},
+		{"different apps", spec.OrgAppID, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			w.UserAppFileStore(t)
+			w.Env = w.Env.With("CHECKMUXER_APP_CLIENT_ID", spec.UserAppClientID, "CHECKMUXER_APP_ID", strconv.FormatInt(tt.id, 10))
+
+			res := w.App(t, "install", "--repo", spec.UserRepo)
+			wantExit(t, res, tt.exit)
+
+			if tt.exit != 0 {
+				wantContains(t, "stderr", res.Stderr, "CHECKMUXER_APP_ID")
+				wantContains(t, "stderr", res.Stderr, "CHECKMUXER_APP_CLIENT_ID")
+			}
+		})
+	}
 }

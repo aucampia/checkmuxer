@@ -26,13 +26,18 @@ const (
 	// envEnumTag lists the values the variable takes, when it takes fewer
 	// than the option.
 	envEnumTag = "envenum"
+	// yieldsTag names a variable that, when set, stops this one's value
+	// from being given to the option: it is only checked and kept.
+	yieldsTag = "yields"
 )
 
 // resolver gives each option not on the command line its variable's value.
 type resolver struct {
 	lookup func(string) (string, bool)
 	// used is the variable each flag, by name, took its value from.
-	used     map[string]string
+	used map[string]string
+	// held is the value, by flag name, of each variable that yielded.
+	held     map[string]string
 	warnings []string
 	err      error
 }
@@ -66,6 +71,18 @@ func (r *resolver) Resolve(kctx *kong.Context, _ *kong.Path, flag *kong.Flag) (a
 		}
 
 		return nil, nil
+	}
+
+	if other := flag.Tag.Get(yieldsTag); other != "" {
+		if v, _ := r.lookup(other); strings.TrimSpace(v) != "" {
+			if r.held == nil {
+				r.held = map[string]string{}
+			}
+
+			r.held[flag.Name] = value
+
+			return nil, nil
+		}
 	}
 
 	if r.used == nil {

@@ -838,7 +838,10 @@ the `github app` commands:
   int64, and `--client-id` of `install`. No default: `install` then finds the
   app. `CHECKMUXER_APP_CLIENT_ID` is also the app reporting uses, so one
   exported for reporting tells `install` which app to use: for an owner with
-  another app it stops, or asks for a key, naming the variable.
+  another app it stops, or asks for a key, naming the variable. With both
+  variables set and neither option, `install` finds the app by the client id,
+  and stops before changing anything, naming both, when that app's id isn't
+  `CHECKMUXER_APP_ID`, which is only compared and never fills anything in.
 - **`CHECKMUXER_APP_KEY_STORE`**: `--key-store` of `create` and `setup`, where
   the key is kept, one of `org`, `file`, `keyring` and, for `setup` alone,
   `none`, as the [key stores](#key-stores) say; `--key-file` wins over it.

@@ -31,6 +31,8 @@ type Env struct {
 
 	// used is the variable each option, by name, took its value from.
 	used map[string]string
+	// held is the value of each variable that yielded to another.
+	held map[string]string
 
 	// Out and Err paint text for stdout and stderr, once --color and the
 	// environment have decided whether each gets colour.
@@ -121,7 +123,7 @@ func Main(args []string, env Env) int {
 		return 2
 	}
 
-	env.used = cli.resolver.used
+	env.used, env.held = cli.resolver.used, cli.resolver.held
 	env.Out = colour.New(colour.Enabled(cli.Color, env.Stdout, env.Lookup))
 	env.Err = colour.New(colour.Enabled(cli.Color, env.Stderr, env.Lookup))
 
