@@ -353,3 +353,36 @@ func TestALoneArgumentToEndThatIsNotAnExitCodeIsAUsageError(t *testing.T) {
 		})
 	}
 }
+
+func TestBeginEvalWithoutANameStopsTheScript(t *testing.T) {
+	t.Parallel()
+
+	for name, reporting := range map[string]string{"reported": "true", "unreported": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			env := spec.ActionsEnv(t, spec.Fake(t)).With("GITHUB_ACTIONS", reporting)
+
+			res := spec.Shell(t, spec.Options{Env: env}, `set -e; eval "$(checkmuxer begin --fifo --eval)"; echo went on`)
+			if res.ExitCode == 0 {
+				t.Errorf("exit code = 0, stderr = %s", res.Stderr)
+			}
+
+			wantLacks(t, "stdout", res.Stdout, "went on")
+		})
+	}
+}
+
+func TestBeginEvalEndsACheckWhoseNameStartsWithADash(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "-x")
+
+	res := spec.Shell(t, spec.Options{Env: env}, `eval "$(checkmuxer begin --fifo --eval)"; echo built`)
+	wantExit(t, res, 0)
+
+	if run := onlyCheckRun(t, fake); run.Name != "-x" || run.Status != "completed" {
+		t.Errorf("check run = %+v, stderr = %s", run, res.Stderr)
+	}
+}

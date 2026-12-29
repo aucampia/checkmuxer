@@ -399,15 +399,25 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStderr)))
 		b.WriteString(signalTraps)
 		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
-			"rc=$?; exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+shellWord(c.Name)+` "$rc"`))
+			"rc=$?; exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`))
 	} else {
 		b.WriteString(signalTraps)
-		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(selfCommand()+" end "+shellWord(c.Name)+` "$?"`))
+		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(selfCommand()+" end "+endName(c.Name)+` "$?"`))
 	}
 
 	if _, err := io.WriteString(env.Stdout, b.String()); err != nil {
 		sc.warnf("could not print the shell code for --eval, so the shell won't run end: %v", err)
 	}
+}
+
+// endName is name as an argument of end, which would take one that starts
+// with a dash for a flag.
+func endName(name string) string {
+	if strings.HasPrefix(name, "-") {
+		return "-- " + shellWord(name)
+	}
+
+	return shellWord(name)
 }
 
 // selfCommand is how a shell runs this checkmuxer: by name when that finds

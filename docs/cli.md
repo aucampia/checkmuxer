@@ -203,7 +203,8 @@ every command run between them. Their output reaches the check run through
 - **`--eval`**: with `--fifo`, prints the shell code that redirects the rest of
   a script into the FIFOs and runs `end` on exit. It also unsets the
   [variables of one check](#variables-of-one-check) that are set, also without
-  reporting.
+  reporting. Without a NAME from either place it prints `false`, so a
+  `set -e` script stops rather than going on with no check.
 - **`--job-log live|at-end`**: with `--fifo`, when the output reaches the job
   log. With `live`, the default, the collector echoes it to the job log as it
   reads, and with `at-end` `end` prints it instead, for a tool that waits for a

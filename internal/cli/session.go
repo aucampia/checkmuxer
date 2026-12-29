@@ -138,6 +138,12 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	name, err := env.checkRunName("begin", c.NameArg)
 	if err != nil {
+		if c.Eval {
+			// eval of no code succeeds, so the script would go on with no
+			// check.
+			fmt.Fprintln(env.Stdout, "false")
+		}
+
 		return err
 	}
 
