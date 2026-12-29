@@ -148,7 +148,9 @@ published release's tag and assets can't be changed; its notes can.
   release, its re-run makes none, and `publish` is skipped.
 
   A re-run builds the tagged commit again, so a fault in the code or the
-  workflow there needs a new version.
+  workflow there needs a new version. Publishing an older release after a newer
+  one can mark the older as the latest; put that right with
+  `gh release edit vX.Y.Z --latest`, naming the newer one.
 
 ## Branch coverage
 
