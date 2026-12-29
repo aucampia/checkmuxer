@@ -27,11 +27,6 @@ tasks:
           GITHUB_REPOSITORY="${repository}" GITHUB_API_URL="${GITHUB_API_URL:-https://api.github.com}" \
           {{.MISE_EXEC}} uv run --script scripts/merge-release-pr.py {{.CLI_ARGS}}
 
-  merge:check:
-    desc: Lint, type check and test the script release:merge runs
-    cmds:
-      - '{{.CM}} {{.MISE_EXEC}} uv run --script scripts/merge-release-pr.py --devmode lint test'
-
   check-tag:
     desc: Check that exactly one release of the repository, drafts included, has the tag TAG
     requires:

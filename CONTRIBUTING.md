@@ -24,8 +24,9 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `gocritic` runs, with their test cases in `cases/`; a rule that is
   broken on purpose takes a `//nolint:gocritic` that says why.
 - `scripts/merge-release-pr.py` — what merges the release PR; see
-  [Releases](#releases). Its tests are in the file, and
-  `task release:merge:check` lints, type checks and tests it.
+  [Releases](#releases). Its tests are in the file; `task scripts:check`,
+  `task scripts:test` and `task scripts:fix` run its dev tasks, and are part
+  of `check`, `test` and `fix`.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`, which `internal/cli`'s command tests use too.
@@ -77,6 +78,7 @@ Run `task --list` for every task. The everyday ones:
   `.cache/busybox/`, which mise puts on `PATH`. Elsewhere they use a system
   busybox, or are skipped when there is none.
   Without `task test`, run `task busybox` after the pin changes.
+  Last it runs `task scripts:test`, the tests of the scripts in `scripts/`.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.
 - `task coverage`: run the tests, then report their statement coverage with
