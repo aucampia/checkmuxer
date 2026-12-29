@@ -62,7 +62,7 @@ func TestAFalseVersionFlagRunsTheCommand(t *testing.T) {
 func TestAFalseVersionFlagLeavesAGroupItsHelp(t *testing.T) {
 	t.Parallel()
 
-	for _, args := range [][]string{{"--version=false"}, {"--version=false", "github"}} {
+	for _, args := range [][]string{{"--version=false"}, {"--version=false", "github"}, {"--version", "--version=false"}} {
 		code, stdout, stderr := versionMain(args...)
 		if code != 0 || !strings.Contains(stdout, "Usage: checkmuxer") {
 			t.Errorf("%v: exit code = %d, stdout = %q, stderr = %s", args, code, stdout, stderr)

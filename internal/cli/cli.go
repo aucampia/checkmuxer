@@ -215,16 +215,27 @@ func Model() (*kong.Application, error) {
 
 // namesAGroup says whether args are only the names of commands down from
 // node, ending at one that has subcommands, such as none at all. A --color
-// or a false --version among them is passed over.
+// among them is passed over, as is --version unless the last one is true.
 func namesAGroup(node *kong.Node, args []string) bool {
+	version := false
+
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "--color=") {
 			continue
 		}
 
+		if arg == "--version" {
+			version = true
+
+			continue
+		}
+
 		if value, ok := strings.CutPrefix(arg, "--version="); ok {
-			if on, ok := config.ParseBool(value); ok && !on {
+			// A bad value is left for kong to refuse.
+			if on, ok := config.ParseBool(value); ok {
+				version = on
+
 				continue
 			}
 		}
@@ -250,7 +261,7 @@ func namesAGroup(node *kong.Node, args []string) bool {
 		node = next
 	}
 
-	return slices.ContainsFunc(node.Children, func(n *kong.Node) bool { return n.Type == kong.CommandNode })
+	return !version && slices.ContainsFunc(node.Children, func(n *kong.Node) bool { return n.Type == kong.CommandNode })
 }
 
 // logger writes checkmuxer's own messages to stderr, as workflow commands
