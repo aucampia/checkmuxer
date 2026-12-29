@@ -33,8 +33,8 @@ vars:
   # The examples that build a real Java project, which their failing.patch
   # breaks in place of a fake tool.
   PATCHED_EXAMPLES: [maven, gradle]
-  # The tool the failing reports make fail.
-  EXAMPLE_FAIL_TOOL: sphinx-build
+  # The tools the failing reports make fail.
+  EXAMPLE_FAIL_TOOL: sphinx-build,zizmor
   # The fake tools, then the checkmuxer _build puts in .cache/bin.
   EXAMPLE_PATH: '{{.ROOT_DIR}}/examples/bin:{{.ROOT_DIR}}/.cache/bin'
   # Prints the PATH mise gives the repository, which the copies, being outside

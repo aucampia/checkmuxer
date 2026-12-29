@@ -96,7 +96,8 @@ than [NAME](#variables-of-one-check).
 
 ## The state directory
 
-`run`, `begin`, `tee`, `fifo`, `end` and `finalize` take `--state-dir DIR`, a
+`run`, `begin`, `tee`, `fifo`, `end`, `findings` and `finalize` take
+`--state-dir DIR`, a
 [path](#values): the directory that keeps the job's state, described in
 [`state.md`](state.md#where-state-lives). An empty one is
 refused. Without it, it is
@@ -127,11 +128,16 @@ code was forgotten fails no check. Set them per task: for a whole job, the name
 would give every check one name, and the format would fail every check whose
 output isn't a document.
 
+[`findings`](#findings) reads all four too: the format for its `--format`, the
+file for its `--file` and code scanning for its `--code-scanning`, and the name
+for its NAME.
+
 So that a nested `run` doesn't take them for its own, `run` removes all four
 from its command's environment, reporting or not, and
 [`begin --fifo --eval`](#begin) prints an `unset` of those that are set.
 Without `--eval`, commands between `begin` and `end` inherit them. After
-`--eval`, the script has to give NAME to `tee` and `fifo`, or set the variable
+`--eval`, the script has to give NAME to `tee`, `fifo` and `findings`, and
+`findings` its options, or set the variables
 again; the trap that `--eval` prints names the check itself.
 
 Unlike the other variables of reporting, a bad
@@ -170,8 +176,10 @@ when the command exited 0. A document over 64 MiB counts as not one.
 - **Files**: a finding's file is taken relative to `GITHUB_WORKSPACE`, or
   outside Actions to the working directory, with a relative location read from
   the directory `run` runs in. A finding with no file, or with one outside the
-  workspace, gets no annotation and shows only in the check run's text, which
-  lists the first 50 findings.
+  workspace, gets no annotation and shows only in the check run's text.
+- **The list**: the check run's text lists the first 50 findings, or as many of
+  them as fit in 30,000 bytes, and says how many it leaves out, so that it stays
+  within GitHub's limit on the text.
 - **Outside Actions**: the findings go to stderr.
 
 Its flags come before `--`, and a flag `run` doesn't know is a usage error:
@@ -248,7 +256,8 @@ checkmuxer end [--state-dir DIR] [NAME] EXIT_CODE
 ```
 
 Completes the check run NAME, which [`begin`](#begin) opened, with the
-conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives.
+conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives,
+and [`findings`](#in-an-open-check) added to it can fail it.
 The check run completes once every `begin NAME` has its `end`. `end` prints
 [the result line](output.md#the-result-line) when it completes the check run.
 
@@ -278,6 +287,129 @@ Prints the path of the FIFO for stdout or stderr of the check run NAME, which
 [`begin --fifo`](#begin) opened, for commands to redirect into.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
+## findings
+
+```console
+checkmuxer findings [--state-dir DIR] --format sarif|gitlab [--file PATH] [--code-scanning] [NAME]
+```
+
+Reads one SARIF or GitLab Code Quality document, from stdin or a file, and
+reports its findings. They are read as [`run --findings-format`](#run) reads
+them: the same levels and severities, the same files, and a document over 64 MiB
+counts as not one.
+
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+- **`--format sarif|gitlab`**: what the document is. Without it,
+  `CHECKMUXER_RUN_FINDINGS_FORMAT`, and it has no default, so without either it
+  is a usage error.
+- **`--file PATH`**: the document is in the file PATH, relative to the working
+  directory. Without it, `CHECKMUXER_RUN_FINDINGS_FILE`, and by default stdin,
+  which an empty `--file=` also gives. A file the variable names wins over a
+  document piped in. Without a file, a stdin that is a terminal is a usage
+  error.
+- **`--code-scanning`**: needs `--format sarif`, and also uploads the SARIF to
+  code scanning. Without it, `CHECKMUXER_RUN_CODE_SCANNING`, a
+  [boolean](#values), false by default.
+
+NAME is that of [`tee`](#tee), or `CHECKMUXER_RUN_NAME`, and a usage error
+without either.
+
+`findings` exits 1 with any finding, or when the document is empty, missing,
+over 64 MiB or not of the format, and 0 with none. It exits 2 for a usage error,
+before anything is read. So a script with `set -e`, a go-task task or a make
+recipe fails at that command, and [`end`](#end) gets its exit code. In a pipe
+without `pipefail`, its exit code is the pipe's; a tool that fails before it
+writes its document still fails the check, as the document is empty.
+
+### In an open check
+
+When NAME is open, from a [`begin`](#begin) in the same scope, `findings` adds
+the document to that check, which the last [`end`](#end) sends. It is the same
+after `begin`, `begin --fifo` and `begin --fifo --eval`, as the document comes
+from `findings`' own stdin or file, never through the check's FIFOs. So a
+document goes neither to the job log nor into the check's output, while what
+`findings` prints goes where the script's stderr goes, which with `--eval` is
+part of the check's output. It prints a line with its count of findings, or why
+the document can't be read.
+
+A check can be given several documents, of either format, one with each
+`findings`, also at the same time. A document's relative paths are taken from
+the directory `findings` ran in, and a `--file` older than the check's opening
+`begin` counts as not written. `findings` neither opens nor ends the check, so
+it needs no `end` of its own, and one that a signal stops adds nothing: its
+exit code fails or cancels the check as any command's does. While a `begin` in
+parallel is still creating the check run, `findings` waits a few seconds for
+it. `--code-scanning` uploads the document at once, under the check's name as
+its category unless it has one; GitHub keeps one upload for a tool and
+category, so two documents from one tool in one check need categories of their
+own.
+
+The check run then holds:
+
+- **Conclusion**: from the exit codes first: `failure` when one is neither 0
+  nor a signal's, else `cancelled` when one is a signal's. With all of them 0,
+  as when a script goes on past `findings`' exit code, `failure` when a
+  document has a finding or can't be read, else `success`. The
+  [result line](output.md#the-result-line) then gives the number of findings in
+  place of the exit code, or `unreadable findings` when there are none to count.
+  Output alone never fails a check.
+- **Summary**: the exit code and time, the count of findings over all
+  documents, and each document that couldn't be read, with why, the first 20
+  by name and the rest counted. With no findings and such a document, there is
+  no count.
+- **Text**: the first 50 findings, the tail of the first document that couldn't
+  be read, and the tail of the output, at most 30,000 bytes of it. The list and
+  that document share another 30,000 bytes, the document getting at least half
+  when both need more, and the list says how many findings it leaves out.
+- **Annotations**: from every document that could be read, at most 1,000 in
+  all.
+
+A check that [`finalize`](#finalize) cancels shows its output alone.
+
+### Outside a check
+
+When NAME isn't open, `findings` makes a check run of its own, NAME, and
+completes it at once: `failure` with any finding or a document that can't be
+read, else `success`. Its summary, text, annotations and upload are those of
+`run`, without an exit code or output. It prints
+[the result line](output.md#the-result-line), and
+[`finalize`](#finalize)'s step summary lists it. Two such calls with one name
+make two check runs, as two `run`s do, and GitHub goes by the latest; several
+documents as one check need [`begin`](#begin) and `end` around them. After
+`end`, NAME is no longer open. There is no `begin` to compare a `--file` with,
+so a report left from an earlier run is taken as it is. In a command that `run`
+wraps, `run`'s check isn't one that is open, so `findings` makes another there;
+`run --findings-format` is how to give that check its findings.
+
+So a `findings` without its `begin`, or with NAME misspelt, makes a check run of
+its own. Where NAME is a required check, a `begin` that was left out so lets it
+pass on the findings alone, and a `findings` after `end` replaces that check's
+result.
+
+It makes no check run, warning and listing the findings on stderr instead, when
+one of its own could pass under the name of a check that hasn't:
+
+- A check of NAME ended while `findings` read its document, or its `end`
+  couldn't complete it, as when GitHub refused the update or it couldn't get a
+  token: that one holds for the rest of the job, until a `begin` joins a check
+  still open. An `end` without reporting records nothing.
+- NAME is open in another scope, as when a tool puts the commands in sessions of
+  their own; the warning names `CHECKMUXER_SCOPE`, as [`end`](#end)'s does.
+- A `begin` of NAME in this job couldn't report, as when the app's token
+  couldn't be had, or was [refused](#begin) while a check of another name was
+  open in the shell. This holds for NAME in every scope for the rest of the
+  job, even after a later `begin` and `end` of it that worked.
+
+With no check run made, `--code-scanning` uploads nothing, unless the upload
+was already done when the check ended.
+
+Where the findings can't reach the check run, as when it couldn't be created, it
+says so, lists them on stderr, and exits by them all the same.
+
+Without reporting, as outside Actions, it keeps no state and reports nothing: it
+lists the findings on stderr, and prints a document that can't be read to stdout
+when it came from stdin.
 
 ## finalize
 
@@ -1016,12 +1148,14 @@ the `github app` commands:
 - **`CHECKMUXER_JOB_LOG`**: `--job-log` of `begin --fifo`, `live` or `at-end`,
   `live` by default. A bad value is warned of and left out.
 - **`CHECKMUXER_RUN_NAME`**: `run`'s `--name`, and the NAME of `begin`, `tee`,
-  `fifo` and `end`, as
+  `fifo`, `end` and `findings`, as
   [the variables of one check](#variables-of-one-check) say.
-- **`CHECKMUXER_RUN_FINDINGS_FORMAT`**: `run`'s `--findings-format`, `sarif`
-  or `gitlab`.
-- **`CHECKMUXER_RUN_FINDINGS_FILE`**: `run`'s `--findings-file`, a path.
-- **`CHECKMUXER_RUN_CODE_SCANNING`**: `run`'s `--code-scanning`, a boolean.
+- **`CHECKMUXER_RUN_FINDINGS_FORMAT`**: `run`'s `--findings-format` and
+  `findings`' `--format`, `sarif` or `gitlab`.
+- **`CHECKMUXER_RUN_FINDINGS_FILE`**: `run`'s `--findings-file` and `findings`'
+  `--file`, a path.
+- **`CHECKMUXER_RUN_CODE_SCANNING`**: `--code-scanning` of `run` and `findings`,
+  a boolean.
 - **`CHECKMUXER_FAKE_ADDR`**: `github fake`'s `--addr`, an address,
   `127.0.0.1:0` by default.
 - **`CHECKMUXER_FAKE_REPO`**: `--repo`, a repository, `octo/example` by

@@ -3,7 +3,7 @@
 
 .PHONY: all docs-tee docs-fifo docs-eval
 all:
-	$(MAKE) -k validate docs-tee docs-fifo docs-eval
+	$(MAKE) -k validate docs-tee docs-fifo docs-eval workflows workflows-fifo workflows-eval
 
 # begin-snippet: wrap
 # Each target's check run is named after the target.
@@ -65,4 +65,30 @@ docs-eval:
 	eval "$$(checkmuxer begin --fifo --eval)"
 	uv sync --group docs
 	sphinx-build -W -b html docs build/html
+# end-snippet
+
+# begin-snippet: findings
+.PHONY: workflows workflows-fifo workflows-eval
+workflows:
+	checkmuxer begin
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end "$$?"' EXIT
+	uv sync --group lint $(TEE)
+	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-fifo:
+	checkmuxer begin --fifo
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end "$$?"' EXIT
+	uv sync --group lint $(IO)
+	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-eval:
+	eval "$$(checkmuxer begin --fifo --eval)"
+	uv sync --group lint
+	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif $@
 # end-snippet

@@ -80,7 +80,7 @@ func TestPath(t *testing.T) {
 func TestList(t *testing.T) {
 	t.Parallel()
 
-	if got := findings.List(nil, 5); got != "" {
+	if got := findings.List(nil, 5, 100); got != "" {
 		t.Errorf("List of nothing = %q", got)
 	}
 
@@ -91,7 +91,7 @@ func TestList(t *testing.T) {
 	}
 
 	want := "- **warning**: no rule, no place\n- **failure** `R1` a.go: no line\n- and 1 more\n"
-	if got := findings.List(fs, 2); got != want {
+	if got := findings.List(fs, 2, 1000); got != want {
 		t.Errorf("List = %q, want %q", got, want)
 	}
 }
@@ -125,5 +125,14 @@ func TestWithCategory(t *testing.T) {
 
 	if _, err := findings.WithCategory([]byte("{"), "lint"); err == nil {
 		t.Error("took a broken document")
+	}
+}
+
+func TestListKeepsEachFindingOnOneLine(t *testing.T) {
+	t.Parallel()
+
+	got := findings.List([]findings.Finding{{Level: "failure", Rule: "a\n::error::b", Location: "c\n::error::d", StartLine: 1, Message: "e"}}, 1, 1000)
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("list = %q", got)
 	}
 }

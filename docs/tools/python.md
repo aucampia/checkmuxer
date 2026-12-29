@@ -208,6 +208,35 @@ def docs_fifo() -> None:
 ```
 <!-- endSnippet -->
 
+### Findings
+
+A tool that writes SARIF or GitLab Code Quality to stdout has its stdout
+as the stdin of [`checkmuxer findings`](../cli.md#findings), which adds its
+findings to the open check, as [Findings](../integration.md#findings) says. It
+exits 1 on a finding, so `check=True` fails the function there:
+
+<!-- snippet: python/code/checks.py#findings -->
+```python
+def audit_workflows(name: str) -> None:
+    subprocess.run(["uv", "sync", "--group", "lint"], check=True)
+    audit = ["zizmor", "--format", "sarif", ".github/workflows"]
+    with subprocess.Popen(audit, stdout=subprocess.PIPE) as zizmor:
+        subprocess.run(["checkmuxer", "findings", "--format", "sarif", name], stdin=zizmor.stdout, check=True)
+    if zizmor.returncode:
+        raise subprocess.CalledProcessError(zizmor.returncode, audit)
+
+
+@bracketed("workflows")
+def workflows() -> None:
+    audit_workflows("workflows")
+
+
+@redirected("workflows-fifo")
+def workflows_fifo() -> None:
+    audit_workflows("workflows-fifo")
+```
+<!-- endSnippet -->
+
 ## Example
 
 [`examples/python/`](../../examples/python/) has a `checks.py` that uses each

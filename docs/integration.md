@@ -24,8 +24,8 @@ All three give the same for both goals:
 - **Each step passes or fails as its own check**: exactly, from the exit code
   of the command, or of the commands, that make the check.
 - **Each check's details and output**: their own output, with the caveats
-  under each method, and findings from SARIF or GitLab Code Quality as
-  annotations when wrapping a command.
+  under each method, and [findings](#findings) from SARIF or GitLab Code
+  Quality as annotations.
 
 ## Methods
 
@@ -78,8 +78,8 @@ whole run, and each inner one its own step. Only the leaves are usually wanted,
 so only the leaves should be wrapped.
 
 - **Benefits**: the simplest method, one prefix per command, which can be
-  made conditional on `GITHUB_ACTIONS`; the check's name can come from the
-  tool; and only `run` reads findings, as annotations on the lines they name.
+  made conditional on `GITHUB_ACTIONS`; and the check's name can come from
+  the tool.
 - **Drawbacks**: one command per check, so a pipeline or a script needs a
   shell of its own, and several commands as one check need one of the other
   methods; a wrapped command that calls wrapped commands reports both.
@@ -211,6 +211,66 @@ exit.
   make recipe under `.ONESHELL:` or a shell function do; its traps replace
   any the script already has; and stdout and stderr keep their order only as
   checkmuxer reads them.
+
+## Findings
+
+A check reads findings, from SARIF or GitLab Code Quality documents, with
+whichever method makes it. With `run`, `--findings-format` says what the
+command's output is, as [Wrapping a command](#wrapping-a-command) shows. With
+`begin` and `end`, each tool's document goes to
+[`checkmuxer findings`](cli.md#findings), from a pipe or with `--file`, and
+the check takes as many as it is given, of either format:
+
+<!-- snippet: tools/bash/code/checks.sh#findings -->
+```bash
+workflows() {
+    checkmuxer begin workflows
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'checkmuxer end workflows "$?"' EXIT
+    uv sync --group lint 2>&1 | checkmuxer tee workflows
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+}
+
+workflows_fifo() {
+    checkmuxer begin --fifo workflows-fifo
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+    exec 3>&1 4>&2 \
+        >>"$(checkmuxer fifo workflows-fifo stdout)" \
+        2>>"$(checkmuxer fifo workflows-fifo stderr)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-fifo
+}
+
+workflows_eval() {
+    eval "$(checkmuxer begin --fifo --eval workflows-eval)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
+}
+```
+<!-- endSnippet -->
+
+`findings` exits 1 on a finding, so the script stops there with `set -e`, and
+with `pipefail` a tool that fails in the pipe fails the check too. The findings
+go into the check run, not the job log. A script that goes on past them, as
+with `|| status=1`, still gets a failed check.
+
+A report that already exists can be a check on its own: without an open check
+of the name, [`findings` makes one](cli.md#outside-a-check) and completes it at
+once:
+
+<!-- snippet: tools/bash/code/checks.sh#report -->
+```bash
+workflows_report() {
+    zizmor --format sarif .github/workflows >report.sarif
+    checkmuxer findings --format sarif --file report.sarif workflows-report
+}
+```
+<!-- endSnippet -->
 
 ## Cancelled runs
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -250,10 +251,10 @@ func Count(fs []Finding) string {
 	return fmt.Sprintf("%d %s: %s.", len(fs), noun, strings.Join(parts, ", "))
 }
 
-// List is the first limit findings as a Markdown list, with a note of how
-// many were left out.
-func List(fs []Finding, limit int) string {
-	return ListStyled(fs, limit, Style{})
+// List is the first limit findings as a Markdown list of at most maxBytes
+// bytes, with a note of how many were left out.
+func List(fs []Finding, limit, maxBytes int) string {
+	return list(fs, limit, maxBytes, Style{})
 }
 
 // Style colours parts of a list of findings. A nil function leaves its
@@ -265,8 +266,13 @@ type Style struct {
 	Location func(s string) string
 }
 
-// ListStyled is List, with its levels and locations painted by style.
+// ListStyled is List with no limit on its bytes, with its levels and
+// locations painted by style.
 func ListStyled(fs []Finding, limit int, style Style) string {
+	return list(fs, limit, math.MaxInt, style)
+}
+
+func list(fs []Finding, limit, maxBytes int, style Style) string {
 	level := func(_, s string) string { return s }
 	if style.Level != nil {
 		level = style.Level
@@ -279,27 +285,54 @@ func ListStyled(fs []Finding, limit int, style Style) string {
 
 	var b strings.Builder
 
+	leftOut := func(n int) string { return fmt.Sprintf("- and %d more\n", n) }
+
 	for i, f := range fs {
-		if i == limit {
-			fmt.Fprintf(&b, "- and %d more\n", len(fs)-limit)
-			break
-		}
+		var item strings.Builder
 
-		fmt.Fprintf(&b, "- **%s**", level(f.Level, f.Level))
+		fmt.Fprintf(&item, "- **%s**", level(f.Level, f.Level))
 
+		// A line break would start a job log line, which Actions could read as
+		// a command.
 		if f.Rule != "" {
-			fmt.Fprintf(&b, " `%s`", f.Rule)
+			fmt.Fprintf(&item, " `%s`", oneLine(f.Rule))
 		}
 
 		if w := f.Where(); w != "" {
-			fmt.Fprintf(&b, " %s", location(w))
+			fmt.Fprintf(&item, " %s", location(oneLine(w)))
 		}
 
-		fmt.Fprintf(&b, ": %s\n", oneLine(f.Message))
+		fmt.Fprintf(&item, ": %s\n", oneLine(f.Message))
+
+		// Room is kept to say how many the list leaves out.
+		room := maxBytes - b.Len()
+		if rest := len(fs) - i - 1; rest > 0 {
+			room -= len(leftOut(rest))
+		}
+
+		text := item.String()
+		// A message too long for the list is cut rather than left out with
+		// every finding after it.
+		if i == 0 && limit > 0 && len(text) > room && room > minItemBytes {
+			text = strings.ToValidUTF8(text[:room-len(cutMark)], "") + cutMark
+		}
+
+		if i == limit || len(text) > room {
+			b.WriteString(leftOut(len(fs) - i))
+			break
+		}
+
+		b.WriteString(text)
 	}
 
 	return b.String()
 }
+
+const (
+	cutMark = "…\n"
+	// minItemBytes is the least room worth cutting an item into.
+	minItemBytes = 200
+)
 
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")

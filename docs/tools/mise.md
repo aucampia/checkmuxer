@@ -93,6 +93,39 @@ collector echoes after that out of the job log, so set
 `CHECKMUXER_JOB_LOG = "at-end"` under `[env]` there, and `end` prints the
 output.
 
+### Findings
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+open check, as [Findings](../integration.md#findings) says. It exits 1 on a
+finding, so the script fails there:
+
+<!-- snippet: mise/code/mise.toml#findings -->
+```toml
+[tasks.workflows]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+checkmuxer begin workflows
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'checkmuxer end workflows "$?"' EXIT
+uv sync --group lint 2>&1 | checkmuxer tee workflows
+zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+"""
+
+[tasks.workflows-eval]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+eval "$(checkmuxer begin --fifo --eval workflows-eval)"
+uv sync --group lint
+zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
+"""
+```
+<!-- endSnippet -->
+
 ## Example
 
 [`examples/mise/`](../../examples/mise/) has a `mise.toml` that uses each of

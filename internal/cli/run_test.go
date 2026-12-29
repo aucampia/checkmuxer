@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aucampia/checkmuxer/internal/state"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
 
@@ -106,12 +107,22 @@ func TestRunReportsNothingWithoutAUsableCredential(t *testing.T) {
 			wantContains(t, "stdout", res.Stdout, "ran")
 			wantContains(t, "stderr", res.Stderr, "n: reporting is off")
 
+			if state := spec.StateFiles(t, env); len(state) != 0 {
+				t.Errorf("state = %v", state)
+			}
+
 			res = spec.Checkmuxer(t, spec.Options{Env: env}, "begin", "n")
 			wantExit(t, res, 0)
 			wantContains(t, "stderr", res.Stderr, "n: reporting is off")
 
-			if runs := fake.CheckRuns(); len(runs) != 0 || len(spec.StateFiles(t, env)) != 0 {
-				t.Errorf("check runs = %+v, state %v", runs, spec.StateFiles(t, env))
+			if runs := fake.CheckRuns(); len(runs) != 0 {
+				t.Errorf("check runs = %+v", runs)
+			}
+
+			// Only that the begin couldn't report, for findings.
+			records, _ := spec.Journal(t, env)
+			if len(records) != 1 || records[0].Event != state.EventUnreported || records[0].Name != "n" {
+				t.Errorf("records = %+v", records)
 			}
 		})
 	}

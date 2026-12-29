@@ -81,6 +81,7 @@ type CLI struct {
 	Tee      TeeCmd      `cmd:"" help:"Copy stdin to stdout and to the output of the open check run NAME."`
 	End      EndCmd      `cmd:"" help:"Complete the check run NAME, once every begin NAME has its end."`
 	Fifo     FifoCmd     `cmd:"" help:"Print the path of the FIFO for stdout or stderr of the check run NAME, from begin --fifo."`
+	Findings FindingsCmd `cmd:"" help:"Report a SARIF or GitLab Code Quality document, in the open check run NAME or as a check run of its own."`
 	Finalize FinalizeCmd `cmd:"" help:"At the end of the job, cancel the check runs it left open and write the step summary."`
 	GitHub   GitHubCmd   `cmd:"" help:"Set checkmuxer up on GitHub, or try it against a fake GitHub API, outside CI."             name:"github"`
 

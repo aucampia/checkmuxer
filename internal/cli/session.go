@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,14 +81,22 @@ func newSessionContext(env *Env, name string) (*sessionContext, bool) {
 		return nil, false
 	}
 
+	sc := stateContext(cfg, log, name)
+	sc.reporter = reporter
+
+	return sc, true
+}
+
+// stateContext is a session context without a reporter, for what only the
+// journal needs.
+func stateContext(cfg config.Config, log logger, name string) *sessionContext {
 	return &sessionContext{
-		cfg:      cfg,
-		log:      log,
-		reporter: reporter,
-		journal:  state.Journal{Dir: cfg.JobDir()},
-		scope:    state.CurrentScope(cfg.Scope).String(),
-		name:     name,
-	}, true
+		cfg:     cfg,
+		log:     log,
+		journal: state.Journal{Dir: cfg.JobDir()},
+		scope:   state.CurrentScope(cfg.Scope).String(),
+		name:    name,
+	}
 }
 
 func (sc *sessionContext) warnf(format string, args ...any) {
@@ -149,6 +158,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	sc, ok := newSessionContext(env, c.Name)
 	if !ok {
+		recordUnreported(env, c.Name)
 		c.unsetRunVariables(env)
 		return nil
 	}
@@ -193,6 +203,11 @@ func (c *BeginCmd) Run(env *Env) error {
 	}
 
 	if already != nil {
+		// The open check's own name stays open to findings.
+		if c.Name != already.Name {
+			recordUnreported(env, c.Name)
+		}
+
 		return c.refuseSecond(env, sc, already)
 	}
 
@@ -200,6 +215,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	if err != nil {
 		sc.warnf("not reported: %v", err)
+		recordUnreported(env, c.Name)
 		c.printEval(env, sc, nil)
 
 		return nil
@@ -244,6 +260,24 @@ func (c *BeginCmd) Run(env *Env) error {
 	}
 
 	return nil
+}
+
+// recordUnreported records that the begin of name couldn't report, when
+// reporting is on.
+func recordUnreported(env *Env, name string) {
+	cfg, _ := config.Load(env.Lookup)
+	if env.stateDir != "" {
+		cfg.StateDirOverride = env.stateDir
+	}
+
+	if !cfg.ReportingEnabled() {
+		return
+	}
+
+	rec := state.Record{Event: state.EventUnreported, Key: state.NewKey(), Name: name, Scope: state.CurrentScope(cfg.Scope).String()}
+	if err := (state.Journal{Dir: cfg.JobDir()}).Append(rec); err != nil {
+		newLogger(env, cfg).warning(fmt.Sprintf("%s: could not write to the journal: %v", name, err))
+	}
 }
 
 // refuseSecond refuses a begin --eval in a shell that has a check open: its
@@ -373,6 +407,7 @@ func (c *EndCmd) Run(env *Env) error {
 
 	sc, ok := newSessionContext(env, name)
 	if !ok {
+		listUnendedDocuments(env, name)
 		return nil
 	}
 
@@ -444,14 +479,42 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		return
 	}
 
-	tail := runner.NewTail(tailLines, tailBytes)
-	if err := capture.ReadTail(sc.journal.SessionLog(key), 2*tailBytes, tail); err != nil {
+	docs := sc.sessionDocuments(session)
+
+	size := tailBytes
+	if len(docs) > 0 {
+		size = formatTailBytes
+	}
+
+	tail := runner.NewTail(tailLines, size)
+	if err := capture.ReadTail(sc.journal.SessionLog(key), 2*int64(size), tail); err != nil {
 		sc.warnf("could not read the output: %v", err)
 	}
 
 	completed := time.Now().UTC()
 	duration := completed.Sub(session.Opened)
 	conclusion := checks.ConclusionOfParts(session.ExitCodes)
+
+	// Where every command succeeded, the documents decide.
+	detail := ""
+
+	switch {
+	case conclusion != checks.Success:
+		detail = exitCodesText(session.ExitCodes)
+	case slices.ContainsFunc(docs, (*document).failed):
+		conclusion = checks.Failure
+
+		n := 0
+		for _, d := range docs {
+			n += len(d.findings)
+		}
+
+		detail = findingsDetail(n)
+		if n == 0 {
+			detail = unreadableDetail
+		}
+	}
+
 	completion := checks.Completion{
 		Name:        session.Name,
 		Conclusion:  conclusion,
@@ -460,19 +523,25 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		Summary:     sessionSummary(session.ExitCodes, duration),
 	}
 
-	if text := tail.String(); text != "" {
-		completion.Text = checks.CodeBlock(text)
-	}
+	switch text := tail.String(); {
+	case len(docs) > 0:
+		tailBlock := ""
+		if text != "" {
+			tailBlock = "\n\nThe tail of the output:\n\n" + checks.CodeBlock(text)
+		}
 
-	detail := ""
-	if conclusion != checks.Success {
-		detail = exitCodesText(session.ExitCodes)
+		describeSession(&completion, sc.cfg, docs, tailBlock)
+	case text != "":
+		completion.Text = checks.CodeBlock(text)
 	}
 
 	printResult(env, session.Name, conclusion, detail, duration)
 
 	if err := sc.reporter.Complete(context.Background(), session.CheckRunID, completion); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
+
+		sc.listDocuments(env, session.Name, docs)
+
 		return
 	}
 
@@ -481,6 +550,30 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		DurationS: duration.Round(time.Millisecond).Seconds(),
 	}); err != nil {
 		sc.warnf("could not write to the journal: %v", err)
+	}
+}
+
+// listUnendedDocuments is for an end that can't report, as without a token:
+// it lists the documents of the check it would have completed.
+func listUnendedDocuments(env *Env, name string) {
+	// Its warnings were already given.
+	cfg, _ := config.Load(env.Lookup)
+	if env.stateDir != "" {
+		cfg.StateDirOverride = env.stateDir
+	}
+
+	if !cfg.ReportingEnabled() {
+		return
+	}
+
+	sc := stateContext(cfg, newLogger(env, cfg), name)
+	// Such an end records no leaving, so each of several lists them.
+	if s := state.FindOpen(sc.read(), name, sc.scope); s != nil {
+		sc.listDocuments(env, name, sc.sessionDocuments(s))
+
+		if err := sc.journal.Append(state.Record{Event: state.EventEndUnreported, Key: s.Key}); err != nil {
+			sc.warnf("could not write to the journal: %v", err)
+		}
 	}
 }
 
@@ -495,6 +588,14 @@ func (sc *sessionContext) flushUnreported(env *Env, name string, s *state.Sessio
 
 	if s != nil && s.Members <= 1 {
 		sc.flush(env, s)
+		sc.listDocuments(env, name, sc.sessionDocuments(s))
+	}
+
+	// The journal may still take this where it took nothing else.
+	if s != nil {
+		if err := sc.journal.Append(state.Record{Event: state.EventEndUnreported, Key: s.Key}); err != nil {
+			sc.warnf("could not write to the journal: %v", err)
+		}
 	}
 }
 

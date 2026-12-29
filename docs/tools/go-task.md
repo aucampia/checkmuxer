@@ -52,9 +52,9 @@ go-task's own `::group::` lines also fold each task's output in the job log. A
 task whose tool writes SARIF to stdout sets
 `CHECKMUXER_RUN_FINDINGS_FORMAT: sarif` in its own `env:`, which is for that
 task alone, not for a task it calls, as
-[Findings](../integration.md#wrapping-a-command) says. A variable already set
-in the environment wins over the Taskfile's `env:`, so a `task` started as a
-command of another task takes the outer task's
+[Wrapping a command](../integration.md#wrapping-a-command) says. A variable
+already set in the environment wins over the Taskfile's `env:`, so a `task`
+started as a command of another task takes the outer task's
 [variables of one check](../cli.md#variables-of-one-check), its name and
 findings format among them, unless a `run` around it removed them.
 
@@ -146,6 +146,46 @@ docs-eval:
       eval "$(checkmuxer begin --fifo --eval)"
       uv sync --group docs
       sphinx-build -W -b html docs build/html
+      SCRIPT
+```
+<!-- endSnippet -->
+
+### Findings
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+task's open check, as [Findings](../integration.md#findings) says. It exits 1
+on a finding, so the task fails there and `defer:` ends the check with that
+code. The name comes from the Taskfile's `env:`, except after `--eval`, which
+unsets it:
+
+<!-- snippet: go-task/code/Taskfile.yml#findings -->
+```yaml
+workflows:
+  desc: Audit the workflows, two commands as one check through tee
+  cmds:
+    - checkmuxer begin
+    - defer: checkmuxer end {{.EXIT_CODE | default 0}}
+    - uv sync --group lint 2>&1 | checkmuxer tee
+    - zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-fifo:
+  desc: Audit the workflows, two commands as one check through FIFOs
+  cmds:
+    - checkmuxer begin --fifo
+    - defer: checkmuxer end {{.EXIT_CODE | default 0}}
+    - uv sync --group lint >>"$(checkmuxer fifo stdout)" 2>>"$(checkmuxer fifo stderr)"
+    - zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-eval:
+  desc: Audit the workflows, two commands as one check set up by eval
+  cmds:
+    - |
+      bash <<'SCRIPT'
+      set -Eeuo pipefail
+      eval "$(checkmuxer begin --fifo --eval)"
+      uv sync --group lint
+      zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
       SCRIPT
 ```
 <!-- endSnippet -->

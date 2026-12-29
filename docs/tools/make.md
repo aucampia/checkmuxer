@@ -114,6 +114,42 @@ docs-eval:
 ```
 <!-- endSnippet -->
 
+### Findings
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+target's open check, as [Findings](../integration.md#findings) says. It exits 1
+on a finding, so the recipe fails there. After `--eval`, which unsets
+`CHECKMUXER_RUN_NAME`, `$@` names the check:
+
+<!-- snippet: make/code/Makefile#findings -->
+```make
+.PHONY: workflows workflows-fifo workflows-eval
+workflows:
+	checkmuxer begin
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end "$$?"' EXIT
+	uv sync --group lint $(TEE)
+	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-fifo:
+	checkmuxer begin --fifo
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+	trap 'checkmuxer end "$$?"' EXIT
+	uv sync --group lint $(IO)
+	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
+
+workflows-eval:
+	eval "$$(checkmuxer begin --fifo --eval)"
+	uv sync --group lint
+	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif $@
+```
+<!-- endSnippet -->
+
 ## Example
 
 [`examples/make/`](../../examples/make/) has a `Makefile` that uses each of

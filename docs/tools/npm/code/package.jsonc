@@ -4,12 +4,15 @@
 {
   "private": true,
   "scripts": {
-    "validate": "run-p --continue-on-error lint test docs docs-eval",
+    "validate": "run-p --continue-on-error lint test docs docs-eval workflows-eval",
     "lint": "checkmuxer run --name \"$npm_lifecycle_event\" -- ruff check .",
     "test": "checkmuxer run --name test-unit -- pytest tests/unit && checkmuxer run --name test-integration -- pytest tests/integration",
     "docs": "checkmuxer run --name \"$npm_lifecycle_event\" -- npm run -s docs:build",
     // begin-snippet: redirect
     "docs-eval": "eval \"$(checkmuxer begin --fifo --eval docs-eval)\" && npm run -s docs:build",
+    // end-snippet
+    // begin-snippet: findings
+    "workflows-eval": "eval \"$(checkmuxer begin --fifo --eval workflows-eval)\" && uv sync --group lint && zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval",
     // end-snippet
     "docs:build": "uv sync --group docs && sphinx-build -W -b html docs build/html"
   },

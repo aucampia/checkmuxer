@@ -72,4 +72,43 @@ docs_eval() {
 }
 # end-snippet
 
-run_checks lint test_ shellcheck_ docs_tee docs_fifo docs_eval
+# begin-snippet: findings
+workflows() {
+    checkmuxer begin workflows
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'checkmuxer end workflows "$?"' EXIT
+    uv sync --group lint 2>&1 | checkmuxer tee workflows
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+}
+
+workflows_fifo() {
+    checkmuxer begin --fifo workflows-fifo
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+    exec 3>&1 4>&2 \
+        >>"$(checkmuxer fifo workflows-fifo stdout)" \
+        2>>"$(checkmuxer fifo workflows-fifo stderr)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-fifo
+}
+
+workflows_eval() {
+    eval "$(checkmuxer begin --fifo --eval workflows-eval)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
+}
+# end-snippet
+
+# begin-snippet: report
+workflows_report() {
+    zizmor --format sarif .github/workflows >report.sarif
+    checkmuxer findings --format sarif --file report.sarif workflows-report
+}
+# end-snippet
+
+run_checks lint test_ shellcheck_ docs_tee docs_fifo docs_eval \
+    workflows workflows_fifo workflows_eval workflows_report

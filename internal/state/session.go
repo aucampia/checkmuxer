@@ -17,9 +17,11 @@ type Session struct {
 	// Members is how many `begin`s have no `end` yet.
 	Members int
 	// ExitCodes are those `end` was given, nil for one that wasn't a number.
-	ExitCodes  []*int
-	Closing    bool
-	CheckRunID int64
+	ExitCodes []*int
+	Closing   bool
+	// EndUnreported says an end couldn't report, with no begin since.
+	EndUnreported bool
+	CheckRunID    int64
 	// CreateFailed says the check run couldn't be created, so there is
 	// never a CheckRunID to wait for.
 	CreateFailed bool
@@ -38,6 +40,8 @@ type Session struct {
 	// Plain counts the begins without --eval not yet ended.
 	EvalShells []string
 	Plain      int
+	// Documents are the document records of findings, in the order added.
+	Documents []Record
 }
 
 // Open says the session can still be joined, left or written to.
@@ -68,13 +72,18 @@ func Sessions(records []Record) []*Session {
 		}
 
 		switch r.Event {
+		case EventEndUnreported:
+			s.EndUnreported = true
 		case EventJoined:
+			s.EndUnreported = false
 			s.Members++
 			s.addShell(r)
 		case EventLeft:
 			s.Members--
 			s.ExitCodes = append(s.ExitCodes, r.ExitCode)
 			s.end(r.Shell)
+		case EventDocument:
+			s.Documents = append(s.Documents, r)
 		case EventClosing:
 			s.Closing = true
 		case EventCreated:
@@ -153,6 +162,22 @@ func FindOpenElsewhere(records []Record, name, scope string) *Session {
 	return nil
 }
 
+// EndedSince says a session of the name, in any scope, had an end that
+// couldn't report, or is no longer open and either was opened at or after t or
+// isn't completed yet.
+func EndedSince(records []Record, name string, t time.Time) bool {
+	return slices.ContainsFunc(Sessions(records), func(s *Session) bool {
+		return s.Name == name && (s.EndUnreported || !s.Open() && (!s.Completed || !s.Opened.Before(t)))
+	})
+}
+
+// BeginFailed says a begin of the name, in any scope, couldn't report: it
+// couldn't set reporting up, or create the check run.
+func BeginFailed(records []Record, name string) bool {
+	return slices.ContainsFunc(records, func(r Record) bool { return r.Event == EventUnreported && r.Name == name }) ||
+		slices.ContainsFunc(Sessions(records), func(s *Session) bool { return s.CreateFailed && s.Name == name })
+}
+
 // SessionDir is the directory for a session's files.
 func (j Journal) SessionDir(key string) string {
 	return filepath.Join(j.Dir, sessionsDir, key)
@@ -172,6 +197,11 @@ func FindByKey(records []Record, key string) *Session {
 	}
 
 	return nil
+}
+
+// SessionDocument is the path of the copy of a document of findings.
+func (j Journal) SessionDocument(key, file string) string {
+	return filepath.Join(j.SessionDir(key), "document-"+file)
 }
 
 // SessionLog is the path of a session's captured output.

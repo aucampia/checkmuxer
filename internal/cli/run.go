@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,9 +29,10 @@ const (
 	tailBytes = 60_000
 	// With --findings-format, the text holds the findings as well as the tail.
 	formatTailBytes = 30_000
-	listedFindings  = 50
-	maxAnnotations  = 1_000
-	maxDocument     = 64 << 20
+	// The list of findings has formatTailBytes too.
+	listedFindings = 50
+	maxAnnotations = 1_000
+	maxDocument    = 64 << 20
 )
 
 // RunCmd is `checkmuxer run`.
@@ -107,21 +107,10 @@ func (c *RunCmd) Run(env *Env) error {
 	return c.runReported(env, cfg, log, reporter, name, argv, opts)
 }
 
-// output is what --findings-format made of the command's stdout, or of
-// --findings-file.
-type output struct {
-	findings []findings.Finding
-	raw      []byte
-	// err says why the output isn't a document of the format.
-	err error
-	// fromFile says the document was read from --findings-file.
-	fromFile bool
-}
-
 // execute runs the command and, with --findings-format, reads its stdout,
 // or with --findings-file the file, as a document, exiting 1 when the command exited 0 with findings or with
 // output that isn't one.
-func (c *RunCmd) execute(ctx context.Context, argv []string, opts runner.Options) (runner.Result, *output, error) {
+func (c *RunCmd) execute(ctx context.Context, argv []string, opts runner.Options) (runner.Result, *document, error) {
 	var stdout *capped
 
 	if c.Format != "" && c.FindingsFile == "" {
@@ -137,58 +126,27 @@ func (c *RunCmd) execute(ctx context.Context, argv []string, opts runner.Options
 		return res, nil, err
 	}
 
-	var out *output
+	doc := &document{format: c.Format, source: "the output"}
+	doc.dir, doc.dirErr = os.Getwd()
 
 	if stdout != nil {
-		out = &output{raw: stdout.buf.Bytes()}
+		doc.raw = stdout.buf.Bytes()
 		if stdout.over {
-			out.err = fmt.Errorf("it is over %d MiB", maxDocument>>20)
+			doc.err = tooLarge()
 		}
 	} else {
-		out = c.readFindingsFile(started)
+		doc.source, doc.fromFile = "the findings file "+c.FindingsFile, true
+		doc.readFile(c.FindingsFile, started,
+			"the command didn't write it", "it is older than the command, so the command didn't write it")
 	}
 
-	if out.err == nil {
-		out.findings, out.err = findings.Parse(c.Format, out.raw)
-	}
+	doc.parse()
 
-	if res.ExitCode == 0 && res.StartErr == nil && (out.err != nil || len(out.findings) > 0) {
+	if res.ExitCode == 0 && res.StartErr == nil && doc.failed() {
 		res.ExitCode = 1
 	}
 
-	return res, out, nil
-}
-
-// readFindingsFile reads --findings-file, which counts as not written when
-// it is older than the command, as a report left from an earlier run is.
-func (c *RunCmd) readFindingsFile(started time.Time) *output {
-	out := &output{fromFile: true}
-
-	info, err := os.Stat(c.FindingsFile)
-
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		out.err = errors.New("the command didn't write it")
-	case err != nil:
-		out.err = err
-	case info.ModTime().Before(started.Truncate(time.Second)):
-		out.err = errors.New("it is older than the command, so the command didn't write it")
-	case info.Size() > maxDocument:
-		out.err = fmt.Errorf("it is over %d MiB", maxDocument>>20)
-	default:
-		out.raw, out.err = os.ReadFile(c.FindingsFile)
-	}
-
-	return out
-}
-
-// source says where the document came from, for messages.
-func (c *RunCmd) source() string {
-	if c.FindingsFile != "" {
-		return "the findings file " + c.FindingsFile
-	}
-
-	return "the output"
+	return res, doc, nil
 }
 
 // runUnreported runs the command without reporting it. With --findings-format, the
@@ -196,7 +154,7 @@ func (c *RunCmd) source() string {
 func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv []string, opts runner.Options) error {
 	started := time.Now()
 
-	res, out, err := c.execute(ctx, argv, opts)
+	res, doc, err := c.execute(ctx, argv, opts)
 	if err != nil {
 		return err
 	}
@@ -214,18 +172,8 @@ func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv 
 		fmt.Fprintf(env.Stderr, "checkmuxer: %s: %v\n", name, res.SignalErr)
 	}
 
-	if out != nil {
-		if out.err != nil {
-			fmt.Fprintf(env.Stderr, "checkmuxer: %s: %s isn't %s: %v\n", name, c.source(), c.Format, out.err)
-
-			if !out.fromFile {
-				if _, err := env.Stdout.Write(out.raw); err != nil {
-					fmt.Fprintf(env.Stderr, "checkmuxer: %s: could not print the output: %v\n", name, err)
-				}
-			}
-		} else {
-			fmt.Fprintf(env.Stderr, "%s: %s\n%s", name, findings.Count(out.findings), findings.ListStyled(out.findings, len(out.findings), findingsStyle(env.Err)))
-		}
+	if doc != nil {
+		doc.printUnreported(env, name)
 	}
 
 	return exitCode(res.ExitCode)
@@ -264,7 +212,7 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 
 	tail := runner.NewTail(tailLines, tailSize)
 	opts.Tail = tail
-	res, out, runErr := c.execute(ctx, argv, opts)
+	res, doc, runErr := c.execute(ctx, argv, opts)
 	completed := time.Now().UTC()
 	duration := completed.Sub(started)
 
@@ -298,11 +246,21 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 		completion.Text = checks.CodeBlock(text)
 	}
 
-	if out != nil {
-		c.describe(&completion, cfg, out, tail.String())
+	if doc != nil {
+		tailBlock := ""
+		if text := tail.String(); text != "" {
+			label := "stderr"
+			if doc.fromFile {
+				label = "the output"
+			}
 
-		if c.CodeScanning && out.err == nil {
-			c.upload(ctx, cfg, log, reporter, name, out.raw, started)
+			tailBlock = "\n\nThe tail of " + label + ":\n\n" + checks.CodeBlock(text)
+		}
+
+		describeOne(&completion, cfg, doc, tailBlock)
+
+		if c.CodeScanning && doc.err == nil {
+			upload(ctx, cfg, log, reporter, name, doc, started)
 		}
 	}
 
@@ -319,97 +277,6 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 	}
 
 	return exitCode(res.ExitCode)
-}
-
-// describe puts the findings, or the output that wasn't a document, into
-// the completion.
-func (c *RunCmd) describe(completion *checks.Completion, cfg config.Config, out *output, tail string) {
-	tailBlock := ""
-	if tail != "" {
-		label := "stderr"
-		if out.fromFile {
-			label = "the output"
-		}
-
-		tailBlock = "\n\nThe tail of " + label + ":\n\n" + checks.CodeBlock(tail)
-	}
-
-	if out.err != nil {
-		source := c.source()
-		completion.Summary += fmt.Sprintf(" %s isn't %s: %v.", strings.ToUpper(source[:1])+source[1:], c.Format, out.err)
-
-		if out.fromFile {
-			completion.Text = strings.TrimSpace(tailBlock)
-			return
-		}
-
-		raw := runner.NewTail(tailLines, formatTailBytes)
-		raw.Add(out.raw)
-		completion.Text = "The output:\n\n" + checks.CodeBlock(raw.String()) + tailBlock
-
-		return
-	}
-
-	completion.Summary += " " + findings.Count(out.findings)
-	completion.Text = strings.TrimSpace(findings.List(out.findings, listedFindings) + tailBlock)
-
-	dir, err := os.Getwd()
-	if err != nil {
-		completion.Summary += fmt.Sprintf(" They aren't annotated, since the working directory can't be read: %v.", err)
-		return
-	}
-
-	workspace := cfg.Workspace
-	if workspace == "" {
-		workspace = dir
-	}
-
-	for _, f := range out.findings {
-		path, ok := f.Path(dir, workspace)
-		if !ok || f.StartLine < 1 {
-			continue
-		}
-
-		if len(completion.Annotations) == maxAnnotations {
-			completion.Summary += fmt.Sprintf(" Only the first %d are annotated.", maxAnnotations)
-			break
-		}
-
-		completion.Annotations = append(completion.Annotations, checks.Annotation{
-			Path: path, StartLine: f.StartLine, EndLine: f.EndLine, StartColumn: f.StartCol, EndColumn: f.EndCol,
-			Level: f.Level, Title: f.Rule, Message: f.Message,
-		})
-	}
-}
-
-func (c *RunCmd) upload(ctx context.Context, cfg config.Config, log logger, reporter checks.Reporter, name string, raw []byte, started time.Time) {
-	ref := cfg.SARIFRef()
-	if ref == "" {
-		log.warning(name + ": GITHUB_REF isn't set, so the SARIF isn't uploaded to code scanning")
-		return
-	}
-
-	sarif, err := findings.WithCategory(raw, name+"/")
-	if err != nil {
-		log.warning(fmt.Sprintf("%s: could not upload the SARIF to code scanning: %v", name, err))
-		return
-	}
-
-	dir, err := os.Getwd()
-	if err != nil {
-		log.warning(fmt.Sprintf("%s: could not upload the SARIF to code scanning: %v", name, err))
-		return
-	}
-
-	id, err := reporter.UploadSARIF(ctx, checks.Upload{
-		SARIF: sarif, Ref: ref, CheckoutURI: (&url.URL{Scheme: "file", Path: dir}).String(), ToolName: name, StartedAt: started,
-	})
-	if err != nil {
-		log.warning(fmt.Sprintf("%s: could not upload the SARIF to code scanning: %v", name, err))
-		return
-	}
-
-	log.notice(fmt.Sprintf("%s: uploaded the SARIF to code scanning as %s", name, id))
 }
 
 // capped keeps what is written to it up to a limit, and notes going over.

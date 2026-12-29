@@ -60,11 +60,41 @@ docs_eval() {
     sphinx-build -b doctest docs build/doctest
 }
 
+workflows() {
+    checkmuxer begin workflows
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'checkmuxer end workflows "$?"' EXIT
+    uv sync --group lint 2>&1 | checkmuxer tee workflows
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+}
+
+workflows_fifo() {
+    checkmuxer begin --fifo workflows-fifo
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    # shellcheck disable=SC2154 # rc is set in the trap itself.
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+    exec 3>&1 4>&2 \
+        >>"$(checkmuxer fifo workflows-fifo stdout)" \
+        2>>"$(checkmuxer fifo workflows-fifo stderr)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-fifo
+}
+
+workflows_eval() {
+    eval "$(checkmuxer begin --fifo --eval workflows-eval)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
+}
+
 # Each check runs in a subshell, which scopes its traps and redirects and
 # runs its EXIT trap when it ends. set -e is switched back on inside it:
 # bash ignores -e in a function called as f || status=1.
 [[ $# -gt 0 ]] || set -- lint typecheck test shellcheck \
-    docs docs-fifo docs-eval
+    docs docs-fifo docs-eval workflows workflows-fifo workflows-eval
 status=0
 for check in "$@"; do
     case "${check}" in

@@ -13,8 +13,9 @@ state directory. The design rests on four rules:
   and `end` do nothing, `tee` copies stdin to stdout, `fifo` prints
   `/dev/stdout` or `/dev/stderr`, and `begin --fifo --eval` prints no more than
   an `unset` of [the variables of one check](cli.md#variables-of-one-check) that
-  are set. Two terminals running the same tasks then share nothing, so they
-  can't get in each other's way.
+  are set, and `findings` lists the findings and exits by them. Two terminals
+  running the same tasks then share nothing, so they can't get in each other's
+  way.
 - **One journal, appended to**: everything that happens is a record in
   `journal.jsonl`, written with one `write()` on a file opened with
   `O_APPEND`, so parallel writers never interleave. State is what replaying
@@ -26,7 +27,8 @@ state directory. The design rests on four rules:
 - **Never fail the job**: a state or API problem is logged in the job log,
   and the command carries on unreported. The exit code is the wrapped
   command's, or 0 for `begin`, `tee` and `end`, except that a refused
-  `begin --eval` exits 1.
+  `begin --eval` exits 1. `findings` exits by the findings it read, also when
+  it can't report them.
 
 ## Where state lives
 
@@ -51,7 +53,8 @@ inside it wrote.
 - `lock`: the file `flock` is taken on.
 - `sessions/KEY/`: one directory per `begin` session, named by the
   session's random key, never by the check name, so names need no escaping.
-  It holds `log`, the output `tee` and the collector append, and with
+  It holds `log`, the output `tee` and the collector append, the documents
+  `findings` adds, and with
   `--fifo` the `stdout` and `stderr` FIFOs.
 
 Every record carries `key`, a random id for the check run it's about, and
@@ -65,6 +68,30 @@ appends `created` (`key`, `check_run_id`), runs the command, completes the
 check run and appends `completed` (`key`, `conclusion`, `exit_code`). All of
 this is keyed by its own random key and needs no lock. Two runs with the
 same name at once get a check run each.
+
+**`findings NAME`**, in an open session for NAME: it reads the document, waits
+a few seconds for `created` or `create_failed`, and, under the lock and while
+the session is still open, writes its copy of the document to
+`sessions/KEY/document-RANDOM` and appends `document` (`key`, `format`,
+`source`, `dir`, `file`, and `error` when the document can't be read). The lock
+means the last `end`, which appends `closing` under it, can't miss one. The
+last `end` reads the copies back; `finalize` doesn't.
+
+**`findings NAME`**, with no open session for NAME: under the lock, it looks for
+one in another scope, and for a begin of NAME that couldn't report or was
+refused: an `unreported` record, or a session with `create_failed`; and for a
+session of NAME that ended since `findings` started, that `end` hasn't
+completed, or with `end_unreported`. With any of these it makes no check run.
+Else it appends the records of a check run of its own, which are `run`'s:
+`start`, `created` and `completed`, without `exit_code`.
+
+An `end` that can't get a token appends `end_unreported` (`key`), after which
+`findings` adds nothing to that session and makes no check run of its own,
+unless a `begin` joins it again.
+
+A `begin` that can't report, as when it can't get a token or take the lock,
+or that is refused while a check of another name is open in its shell,
+appends `unreported` (`key`, `name`, `scope`), which only `findings` reads.
 
 **`begin NAME`**: sessions are found by name and scope (see below). Under the
 lock, `begin` looks for an open session with the same name and scope. If
