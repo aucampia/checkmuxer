@@ -467,3 +467,18 @@ func TestAStreamInACheckThatCantBeCompletedReachesTheJobLog(t *testing.T) {
 		checkmuxer end lint 0`)
 	wantContains(t, "stdout", res.Stdout, "fatal: config error")
 }
+
+func TestManyUnreadableDocumentsAreCounted(t *testing.T) {
+	t.Parallel()
+
+	_, fake := inCheck(t, `checkmuxer begin lint
+		for i in $(seq 25); do checkmuxer findings --format sarif --file "missing$i" lint; done
+		checkmuxer end lint 0`)
+
+	summary := onlyCheckRun(t, fake).Output.Summary
+	wantContains(t, "summary", summary, "5 more can't be read.")
+
+	if n := strings.Count(summary, "doesn't exist"); n != 20 {
+		t.Errorf("named = %d, want 20", n)
+	}
+}

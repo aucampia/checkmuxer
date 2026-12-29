@@ -355,8 +355,9 @@ The check run then holds:
   place of the exit code, or `unreadable findings` when there are none to count.
   Output alone never fails a check.
 - **Summary**: the exit code and time, the count of findings over all
-  documents, and each document that couldn't be read, with why. With no
-  findings and such a document, there is no count.
+  documents, and each document that couldn't be read, with why, the first 20
+  by name and the rest counted. With no findings and such a document, there is
+  no count.
 - **Text**: the first 50 findings, the tail of the first document that couldn't
   be read, and the tail of the output, at most 30,000 bytes of it. The list and
   that document share another 30,000 bytes, the document getting at least half

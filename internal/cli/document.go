@@ -17,6 +17,9 @@ import (
 	"github.com/aucampia/checkmuxer/internal/runner"
 )
 
+// listedProblems is how many unreadable documents a summary names.
+const listedProblems = 20
+
 // document is one document of findings, and what was made of it.
 type document struct {
 	format string
@@ -178,7 +181,13 @@ func describeSession(completion *checks.Completion, cfg config.Config, docs []*d
 		completion.Summary += " " + findings.Count(all)
 	}
 
-	for _, d := range broken {
+	// Only the first few are named, so the summary stays within GitHub's limit.
+	for i, d := range broken {
+		if i == listedProblems {
+			completion.Summary += fmt.Sprintf(" %d more can't be read.", len(broken)-i)
+			break
+		}
+
 		completion.Summary += " " + capitalised(d.problem()) + "."
 	}
 
@@ -218,13 +227,19 @@ func tailBlockOf(data []byte, size int) string {
 // annotate adds an annotation for each finding of the documents that has a
 // line in a file of the workspace, up to maxAnnotations in all.
 func annotate(completion *checks.Completion, cfg config.Config, docs []*document) {
+	said := false
+
 	for _, d := range docs {
 		if d.err != nil {
 			continue
 		}
 
 		if d.dirErr != nil {
-			completion.Summary += fmt.Sprintf(" They aren't annotated, since the working directory can't be read: %v.", d.dirErr)
+			if !said {
+				completion.Summary += fmt.Sprintf(" They aren't annotated, since the working directory can't be read: %v.", d.dirErr)
+				said = true
+			}
+
 			continue
 		}
 
