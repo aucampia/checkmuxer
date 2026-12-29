@@ -562,3 +562,40 @@ func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 		t.Errorf("polled %d times", n-1)
 	}
 }
+
+// An app known by its client id alone gets its id from the new key, so the
+// refusal of the other variable's id comes once the key is made.
+func TestAppInstallRefusesAGeneratedKeysAppThatTheIDVariableDoesNotName(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		target []string
+		slug   string
+		client string
+		key    int
+	}{
+		{[]string{"--repo", spec.UserRepo}, spec.UserAppSlug, spec.UserAppClientID, 2},
+		{[]string{"--org", spec.AppOrg}, spec.OrgAppSlug, spec.OrgAppClientID, 3},
+	} {
+		t.Run(tt.target[0], func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			w.Env = w.Env.With("CHECKMUXER_APP_CLIENT_ID", tt.client, "CHECKMUXER_APP_ID", "999")
+
+			if tt.target[0] == "--org" {
+				w.Fake.AddAppKey(spec.OrgAppID, &w.Keys[3].Key.PublicKey)
+			}
+
+			args := append([]string{"install", "--key-source", "new", "--apply", "--no-browser"}, tt.target...)
+			res := runWithKey(t, w, tt.slug, w.Keys[tt.key], args...)
+
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "CHECKMUXER_APP_ID", "delete the key "+spec.Fingerprint(t, w.Keys[tt.key]))
+			wantLacks(t, "stderr", res.Stderr, "finish with")
+			if got := w.Changes(); len(got) != 0 {
+				t.Errorf("changes: %v", got)
+			}
+		})
+	}
+}
