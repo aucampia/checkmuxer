@@ -224,3 +224,14 @@ func TestAKeyringChangeThatIsNotAskedForIsNotCounted(t *testing.T) {
 		t.Errorf("changes = %d, out = %s", s.changes, out)
 	}
 }
+
+func TestAStoppedKeyReadPromisesNoBrowserSteps(t *testing.T) {
+	stderr := &bytes.Buffer{}
+	s := &appSession{env: &Env{Stderr: stderr}}
+
+	s.warnUnreadKey(errSecondInterrupt)
+
+	if got := stderr.String(); strings.Contains(got, "browser") {
+		t.Errorf("stderr = %s", got)
+	}
+}

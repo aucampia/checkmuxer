@@ -47,7 +47,7 @@ func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool)
 
 	key, keyErr := s.storedKey(app)
 	if keyErr != nil {
-		s.warnf("can't read the stored key, so the steps that need it are done in the browser: %v", keyErr)
+		s.warnUnreadKey(keyErr)
 	}
 
 	// A stored key that is there but can't be read, or that GitHub refuses,
