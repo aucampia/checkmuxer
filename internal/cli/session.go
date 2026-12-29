@@ -522,6 +522,14 @@ func (sc *sessionContext) finish(env *Env, key string) {
 
 	if err := sc.reporter.Complete(context.Background(), session.CheckRunID, completion); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
+
+		// The job log otherwise only ever had their count.
+		for _, d := range docs {
+			if len(d.findings) > 0 {
+				d.print(env, session.Name)
+			}
+		}
+
 		return
 	}
 

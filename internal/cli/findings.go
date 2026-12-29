@@ -130,9 +130,8 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 		return false
 	}
 
-	seen := s.CheckRunID != 0
-
-	if seen && c.CodeScanning && d.err == nil {
+	// An upload needs no check run, so one still being created doesn't stop it.
+	if !s.CreateFailed && c.CodeScanning && d.err == nil {
 		upload(context.Background(), sc.cfg, sc.log, sc.reporter, sc.name, d, s.Opened)
 	}
 
@@ -165,8 +164,11 @@ func (c *FindingsCmd) addToSession(env *Env, sc *sessionContext, key string, d *
 	case err != nil:
 		sc.warnf("could not keep the document for the check run: %v", err)
 		d.print(env, sc.name)
-	case !seen:
+	case s.CreateFailed:
 		sc.warnf("the check run was never created, so the findings aren't reported")
+		d.print(env, sc.name)
+	case s.CheckRunID == 0:
+		sc.warnf("the check run isn't created yet, so the findings may not reach it")
 		d.print(env, sc.name)
 	case d.err != nil:
 		d.print(env, sc.name)

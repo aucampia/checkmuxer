@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -305,4 +306,31 @@ func TestAnUnreadableDocumentLeavesRoomForAShortList(t *testing.T) {
 	wantExit(t, res, 0)
 
 	wantContains(t, "text", onlyCheckRun(t, fake).Output.Text, "src/a.go:3", "The tail of stdin")
+}
+
+func TestFindingsWhileTheCheckRunIsStillBeingCreated(t *testing.T) {
+	t.Parallel()
+
+	// Without its record, the check run looks as if begin were still creating it.
+	res, fake := inCheck(t, `checkmuxer begin lint
+		sed -i.bak '/"created"/d' "$CHECKMUXER_STATE_DIR"/*/journal.jsonl
+		GITHUB_REF=refs/heads/main checkmuxer findings --format sarif --code-scanning --file one.sarif lint; echo "findings $?"`)
+	wantContains(t, "stdout", res.Stdout, "findings 1")
+	wantContains(t, "stderr", res.Stderr, "isn't created yet", "src/a.go:3", "uploaded the SARIF")
+
+	if n := len(fake.SARIFUploads()); n != 1 {
+		t.Errorf("uploads = %d", n)
+	}
+}
+
+func TestFindingsAreListedWhenTheCheckRunCantBeCompleted(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	fake.Fail(githubfake.Failure{Method: http.MethodPatch, PathPrefix: "/repos/octo/repo/check-runs", Status: http.StatusForbidden})
+
+	res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: oneFinding()}, `checkmuxer begin lint
+		checkmuxer findings --format sarif lint
+		checkmuxer end lint 0`)
+	wantContains(t, "stderr", res.Stderr, "could not complete the check run", "src/a.go:3")
 }
