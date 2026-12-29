@@ -6,6 +6,7 @@ package main
 
 import (
 	"os"
+	"runtime/debug"
 
 	"github.com/aucampia/checkmuxer/internal/cli"
 )
@@ -19,8 +20,10 @@ func main() {
 
 	goCache, _ := cli.DeclaredLookup(os.LookupEnv)("GOCACHE")
 
+	build, _ := debug.ReadBuildInfo()
+
 	os.Exit(cli.Main(os.Args[1:], cli.Env{
-		Self:    cli.InvokedAs(os.Args[0], exe, goCache),
+		Self:    cli.InvokedAs(os.Args[0], exe, goCache, build),
 		Stdin:   os.Stdin,
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,

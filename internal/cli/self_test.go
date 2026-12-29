@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"testing"
 )
 
@@ -14,7 +15,7 @@ func TestInvokedAs(t *testing.T) {
 		{"/opt/my tools/checkmuxer", "/opt/my tools/checkmuxer", "", "'/opt/my tools/checkmuxer'"},
 		{"", "", "", "checkmuxer"},
 	} {
-		if got := InvokedAs(tt.arg0, tt.exe, tt.goCache); got != tt.want {
+		if got := InvokedAs(tt.arg0, tt.exe, tt.goCache, nil); got != tt.want {
 			t.Errorf("InvokedAs(%q, %q, %q) = %q, want %q", tt.arg0, tt.exe, tt.goCache, got, tt.want)
 		}
 	}
@@ -36,7 +37,7 @@ func TestInvokedAsMakesARelativePathAbsolute(t *testing.T) {
 		// The .. is taken from where the symlink leads, as the system does.
 		{"link/../bin/checkmuxer", filepath.Join(root, "real", "bin", "checkmuxer")},
 	} {
-		if got := InvokedAs(tt.arg0, "", ""); got != tt.want {
+		if got := InvokedAs(tt.arg0, "", "", nil); got != tt.want {
 			t.Errorf("InvokedAs(%q) = %q, want %q", tt.arg0, got, tt.want)
 		}
 	}
@@ -47,7 +48,7 @@ func TestInvokedAsTakesARelativePathFromTheExecutable(t *testing.T) {
 
 	// The system runs a path that physicalPath refuses, such as through a
 	// link of /proc, so the executable's own path is the one to suggest.
-	if got, want := InvokedAs("./self/checkmuxer", "/home/u/bin/checkmuxer", ""), "/home/u/bin/checkmuxer"; got != want {
+	if got, want := InvokedAs("./self/checkmuxer", "/home/u/bin/checkmuxer", "", nil), "/home/u/bin/checkmuxer"; got != want {
 		t.Errorf("InvokedAs = %q, want %q", got, want)
 	}
 }
@@ -60,8 +61,28 @@ func TestInvokedAsRunsGoRunAsGoRun(t *testing.T) {
 		{"/home/u/.cache/go-build/d1/d12d-d/checkmuxer", ""},
 		{"/srv/gocache/d1/d12d-d/checkmuxer", "/srv/gocache"},
 	} {
-		if got := InvokedAs(tt.exe, tt.exe, tt.goCache); got != "go run ." {
+		if got := InvokedAs(tt.exe, tt.exe, tt.goCache, nil); got != "go run ." {
 			t.Errorf("InvokedAs(%q, %q) = %q, want go run .", tt.exe, tt.goCache, got)
+		}
+	}
+}
+
+func TestInvokedAsNamesTheModuleGoRunDownloaded(t *testing.T) {
+	t.Parallel()
+
+	const exe, path = "/tmp/go-build123/b001/exe/checkmuxer", "example.com/checkmuxer"
+
+	for _, tt := range []struct {
+		module debug.Module
+		want   string
+	}{
+		{debug.Module{Version: "v1.2.3", Sum: "h1:x"}, "go run example.com/checkmuxer@v1.2.3"},
+		{debug.Module{Version: "(devel)"}, "go run ."},
+		// A checkout's, with -buildvcs=true.
+		{debug.Module{Version: "v0.0.0-20260101000000-0123456789ab"}, "go run ."},
+	} {
+		if got := InvokedAs(exe, exe, "", &debug.BuildInfo{Path: path, Main: tt.module}); got != tt.want {
+			t.Errorf("InvokedAs of %+v = %q, want %q", tt.module, got, tt.want)
 		}
 	}
 }
