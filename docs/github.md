@@ -38,7 +38,7 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
 - **Why**: the [`validate` workflow](../.github/workflows/validate.yml) reports
   checkmuxer's checks as this App on pull requests from branches of this
-  repository.
+  repository, except Dependabot's, which get no Actions secrets.
 
 - **Set**: with `setup` when the owner has no App yet, and `install` when it
   has (see [`cli.md`](cli.md#github-app)):
