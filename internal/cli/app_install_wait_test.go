@@ -523,9 +523,9 @@ func TestAppInstallPollsSoonInTheBuiltCheckmuxer(t *testing.T) {
 	w.Fake.Uninstall(spec.OrgAppID)
 	w.Fake.Install(spec.OrgAppID, spec.AppOrg, "selected", spec.OrgRepo)
 
-	// The check before the wait, and two polls, so two waits of the shipped
-	// five seconds would take ten.
-	w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/repos/" + spec.OrgRepo + "/installation", Times: 3, Status: http.StatusNotFound})
+	// The check before the wait and 20 polls fail, so there are 20 waits, which
+	// take 10s or more at the 500ms that test sleeps.
+	w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/repos/" + spec.OrgRepo + "/installation", Times: 21, Status: http.StatusNotFound})
 
 	start := time.Now()
 	res := w.App(t, "install", "--repo", spec.OrgRepo, "--key-source", "record", "--apply", "--no-browser")
