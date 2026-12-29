@@ -206,15 +206,27 @@ every command run between them. Their output reaches the check run through
 [`tee`](#tee), or through the FIFOs that `--fifo` opens.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
 - **`--fifo`**: opens a FIFO each for stdout and stderr, read by a collector
   in the background. [`fifo`](#fifo) prints their paths, for commands to
   redirect into.
+
 - **`--eval`**: with `--fifo`, prints the shell code that redirects the rest of
   a script into the FIFOs and runs `end` on exit. It also unsets the
   [variables of one check](#variables-of-one-check) that are set, also without
   reporting. A `begin --eval` that is refused, such as one without a
   NAME from either place, prints `false`, so a `set -e` script stops rather
   than going on with no check.
+
+  A second `begin --fifo --eval` in a shell whose first check is still open is
+  refused, whatever its name: its `EXIT` trap would replace the first one's,
+  which would then never end. It prints `false`, annotates the job with an
+  error that says how to end the open check, and exits 1, so without `set -e`
+  the script carries on in the first check. A subshell, a child script and
+  another terminal are shells of their own, and may begin a check, as may the
+  same shell once its check has ended. On macOS, a `$(...)` that makes the
+  shell fork again, such as one with a redirect, isn't recognised.
+
 - **`--job-log live|at-end`**: with `--fifo`, when the output reaches the job
   log. With `live`, the default, the collector echoes it to the job log as it
   reads, and with `at-end` `end` prints it instead, for a tool that waits for a

@@ -34,6 +34,8 @@ type Session struct {
 	// CollectorError says why the collector couldn't start, or keep or
 	// echo all the output, empty when it could.
 	CollectorError string
+	// Shells are the shells whose begin --eval has had no end yet.
+	Shells []string
 }
 
 // Open says the session can still be joined, left or written to.
@@ -51,6 +53,7 @@ func Sessions(records []Record) []*Session {
 				Key: r.Key, Name: r.Name, Scope: r.Scope, Opened: r.At, Members: 1,
 				JobLog: r.JobLog, FIFO: r.FIFO,
 			}
+			s.addShell(r.Shell)
 			byKey[r.Key] = s
 			order = append(order, s)
 
@@ -65,9 +68,13 @@ func Sessions(records []Record) []*Session {
 		switch r.Event {
 		case EventJoined:
 			s.Members++
+			s.addShell(r.Shell)
 		case EventLeft:
 			s.Members--
 			s.ExitCodes = append(s.ExitCodes, r.ExitCode)
+			if i := slices.Index(s.Shells, r.Shell); i >= 0 {
+				s.Shells = slices.Delete(s.Shells, i, i+1)
+			}
 		case EventClosing:
 			s.Closing = true
 		case EventCreated:
@@ -85,6 +92,28 @@ func Sessions(records []Record) []*Session {
 	}
 
 	return order
+}
+
+func (s *Session) addShell(shell string) {
+	if shell != "" {
+		s.Shells = append(s.Shells, shell)
+	}
+}
+
+// FindOpenInShell returns an open session, of any name and scope, that the
+// shell's begin --eval opened or joined, or nil.
+func FindOpenInShell(records []Record, shell string) *Session {
+	if shell == "" {
+		return nil
+	}
+
+	for _, s := range Sessions(records) {
+		if s.Open() && slices.Contains(s.Shells, shell) {
+			return s
+		}
+	}
+
+	return nil
 }
 
 // FindOpen returns the newest open session with the name and scope, or nil.

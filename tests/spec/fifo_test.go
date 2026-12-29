@@ -280,3 +280,79 @@ func TestEndSaysWhatTheCollectorCouldntEcho(t *testing.T) {
 		t.Errorf("check run = %+v, want success with the output kept", run)
 	}
 }
+
+func TestASecondBeginEvalInAShellIsRefused(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The redirect makes bash fork once more for $(...).
+	res := spec.Shell(t, spec.Options{Env: env}, `
+		eval "$(checkmuxer begin --fifo --eval first)"
+		eval "$(checkmuxer begin --fifo --eval second 2>/dev/null)" || echo "second refused"
+		echo "still first"
+	`)
+
+	if res.TimedOut {
+		t.Fatalf("timed out: %+v", res)
+	}
+
+	eval := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, spec.Fake(t))}, `
+		set -e
+		eval "$(checkmuxer begin --fifo --eval first)"
+		eval "$(checkmuxer begin --fifo --eval second)"
+		echo "not reached"
+	`)
+
+	if eval.ExitCode != 1 || strings.Contains(eval.Stdout, "not reached") {
+		t.Errorf("result = %+v, want set -e to stop at the refused begin", eval)
+	}
+
+	for _, want := range []string{"::error::", `the check "first" open`, "checkmuxer end first"} {
+		if !strings.Contains(eval.Stderr, want) {
+			t.Errorf("stderr = %q, want %q", eval.Stderr, want)
+		}
+	}
+
+	if !strings.Contains(res.Stderr, "second refused\nstill first\n") {
+		t.Errorf("job log = %q, want the script to carry on after the refusal", res.Stderr)
+	}
+
+	run := onlyCheckRun(t, fake)
+	if run.Name != "first" || run.Conclusion != "success" || !strings.Contains(run.Output.Text, "still first") {
+		t.Errorf("check run = %+v, want first to succeed with its own output", run)
+	}
+}
+
+func TestBeginEvalIsAllowedWhereItLeavesTheOpenCheckAlone(t *testing.T) {
+	t.Parallel()
+
+	for name, script := range map[string]string{
+		"in a subshell":     `( eval "$(checkmuxer begin --fifo --eval second)" )`,
+		"in a child script": `bash -c 'eval "$(checkmuxer begin --fifo --eval second)"'`,
+		"once the first has ended": `
+			exec >&3 2>&4 3>&- 4>&-
+			checkmuxer end first "$?"
+			eval "$(checkmuxer begin --fifo --eval second)"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			env := spec.ActionsEnv(t, fake)
+
+			res := spec.Shell(t, spec.Options{Env: env}, "set -e\n"+
+				`eval "$(checkmuxer begin --fifo --eval first)"`+"\n"+script)
+
+			if res.TimedOut || res.ExitCode != 0 {
+				t.Fatalf("result = %+v", res)
+			}
+
+			runs := fake.CheckRuns()
+			if len(runs) != 2 || runs[0].Conclusion != "success" || runs[1].Conclusion != "success" {
+				t.Errorf("check runs = %+v, want two successes", runs)
+			}
+		})
+	}
+}

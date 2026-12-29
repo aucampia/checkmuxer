@@ -74,6 +74,13 @@ after the lock creates the check run, sets it to `in_progress` and appends
 `created`, or `create_failed` (`key`, `error`) when it can't create it.
 `member` is a random id for this `begin`. `begin` exits 0 either way.
 
+**`begin --fifo --eval`**: `opened` and `joined` also record `shell`, the
+shell that evals the code, as `PID:START@HOST`, and `left` records the shell
+that ran `end`. That shell is the parent of `begin`, or on Linux its first
+ancestor whose stdout isn't the pipe `begin` writes to, which skips the forks a
+shell makes for `$(...)`. A shell with an open session that it has no `left`
+for is refused another, as [`cli.md`](cli.md#begin) says.
+
 **`tee NAME`**: finds the open session for its name and scope without the
 lock, appends what it reads to the session's `log`, a whole line per
 `write()` so tees in parallel don't split each other's lines, and copies it

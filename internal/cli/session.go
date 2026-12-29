@@ -158,20 +158,29 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	member := state.NewKey()
 
+	var shell string
+	if c.Eval {
+		shell = state.CallingShell()
+	}
+
 	var opened *state.Record
 
-	var joined *state.Session
+	var joined, already *state.Session
 
 	err = sc.locked(func(records []state.Record) error {
+		if already = state.FindOpenInShell(records, shell); already != nil {
+			return nil
+		}
+
 		if s := state.FindOpen(records, c.Name, sc.scope); s != nil && !scopeStale(s.Scope) {
 			joined = s
 
-			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member})
+			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell})
 		}
 
 		opened = &state.Record{
 			Event: state.EventOpened, Key: state.NewKey(), At: time.Now().UTC(),
-			Name: c.Name, Scope: sc.scope, Member: member, FIFO: c.FIFO,
+			Name: c.Name, Scope: sc.scope, Member: member, Shell: shell, FIFO: c.FIFO,
 		}
 		if c.FIFO {
 			opened.JobLog = c.JobLog
@@ -184,6 +193,10 @@ func (c *BeginCmd) Run(env *Env) error {
 		c.printEval(env, sc, nil)
 
 		return nil
+	}
+
+	if already != nil {
+		return c.refuseSecond(env, sc, already)
 	}
 
 	if joined != nil {
@@ -225,6 +238,23 @@ func (c *BeginCmd) Run(env *Env) error {
 	}
 
 	return nil
+}
+
+// refuseSecond refuses a begin --eval in a shell that has a check open: its
+// EXIT trap would replace the open check's, which would then never end. An
+// eval of nothing succeeds, so it prints false, and annotates the job for a
+// script without set -e.
+func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session) error {
+	end := selfCommand() + " end " + endName(open.Name) + ` "$?"`
+	if collectorRunning(open) {
+		end = "exec >&3 2>&4 3>&- 4>&-; " + end
+	}
+
+	sc.log.error(fmt.Sprintf("%s: not started, as this shell already has the check %q open, which ends when the shell exits. "+
+		"To end it sooner, run: %s. To run both at once, begin this one in a subshell, ( ... )", c.Name, open.Name, end))
+	fmt.Fprintln(env.Stdout, "false")
+
+	return exitCodeError(1)
 }
 
 func scopeStale(scope string) bool {
@@ -326,6 +356,8 @@ func (c *EndCmd) Run(env *Env) error {
 		last    bool
 	)
 
+	shell := state.CallingShell()
+
 	err = sc.locked(func(records []state.Record) error {
 		session = state.FindOpen(records, name, sc.scope)
 		if session == nil {
@@ -340,7 +372,7 @@ func (c *EndCmd) Run(env *Env) error {
 		}
 
 		if err := sc.journal.Append(state.Record{
-			Event: state.EventLeft, Key: session.Key, Member: state.NewKey(), ExitCode: exitCode,
+			Event: state.EventLeft, Key: session.Key, Member: state.NewKey(), Shell: shell, ExitCode: exitCode,
 		}); err != nil {
 			return err
 		}
