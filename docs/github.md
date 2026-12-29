@@ -210,8 +210,8 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
 ## Immutable releases
 
-- **What**: on. A published release's assets and tag can't be changed
-  afterwards.
+- **What**: on. The assets and tag of a release published while it is on can't
+  be changed afterwards.
 
 - **Why**: so what people download as a version stays what was released.
 
