@@ -108,6 +108,7 @@ jobs:
       # the outputs that the kept action entries name are kept too. Only a job
       # that succeeds saves the cache.
       - name: Prune the Go build cache of what this run didn't use
+        shell: bash # For pipefail, so a failed find deletes nothing.
         run: |
           cd ~/.cache/go-build
           find . -mindepth 2 -maxdepth 2 -name '*-a' -mmin -90 -exec awk '{print substr($3, 1, 2) "/" $3 "-d"}' {} + |
