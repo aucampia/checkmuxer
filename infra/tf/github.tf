@@ -152,7 +152,7 @@ resource "github_repository_ruleset" "release_tags" {
   }
 
   # The release App, by its App ID. GitHub only takes it once it is installed
-  # on the repository (see README.md).
+  # on the repository (see docs/github.md).
   bypass_actors {
     actor_type  = "Integration"
     actor_id    = 6448153
