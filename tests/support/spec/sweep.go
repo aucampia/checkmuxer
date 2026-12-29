@@ -112,7 +112,8 @@ var sweepDirs = []string{"data", "downloads", "home", "given"}
 // checks the rules of every `github app` command, and lists what breaks
 // them.
 //
-// Of a command's worlds that make the same faults and have the same Unseen,
+// Of a command's worlds that make the same faults in the same order, and have
+// the same Unseen,
 // Selected and Exit, only the first in cases has its faults made, or, under
 // -run, the first of those it left in. The runs
 // without a fault, in the subtest fault-free, all finish before those of the
@@ -216,7 +217,7 @@ type faultFree struct {
 }
 
 // sweptFor gives, for each run, the one whose faults stand for its own: the
-// first with the same command, faults and checks, itself included.
+// first with the same command, faults in order, and checks, itself included.
 func sweptFor(runs []*faultFree) []*faultFree {
 	out := make([]*faultFree, len(runs))
 	first := map[string]*faultFree{}
@@ -230,9 +231,6 @@ func sweptFor(runs []*faultFree) []*faultFree {
 		for _, f := range r.faults {
 			names = append(names, f.name)
 		}
-
-		// The order of requests made at once may differ between runs.
-		slices.Sort(names)
 
 		key := fmt.Sprintf("%q %q %+v %d %d", cmp.Or(r.c.Command, r.c.Name), names, r.c.Unseen, r.c.Selected, r.c.Exit)
 		if first[key] == nil {

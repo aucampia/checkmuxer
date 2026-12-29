@@ -731,6 +731,7 @@ func TestSweptForMergesCasesThatMakeAndCheckTheSame(t *testing.T) {
 	runs := []*faultFree{
 		run(first, "a", "b"),
 		nil,
+		run(same, "a", "b"),
 		run(same, "b", "a"),
 		run(same, "a"),
 		run(other(func(c *SweepCase) { c.Command = "uninstall" }), "a", "b"),
@@ -738,7 +739,7 @@ func TestSweptForMergesCasesThatMakeAndCheckTheSame(t *testing.T) {
 		run(other(func(c *SweepCase) { c.Selected = 203 }), "a", "b"),
 		run(other(func(c *SweepCase) { c.Exit = 1 }), "a", "b"),
 	}
-	want := []int{0, 1, 0, 3, 4, 5, 6, 7}
+	want := []int{0, 1, 0, 3, 4, 5, 6, 7, 8}
 
 	for i, got := range sweptFor(runs) {
 		if got != runs[want[i]] {

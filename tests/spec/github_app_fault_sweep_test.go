@@ -737,8 +737,9 @@ func knownFailures(fs ...knownFailure) map[string]string {
 }
 
 // G2: each change of each command fails in turn, on GitHub and on this
-// computer, from a clean world and from worlds that start out of step, and
-// what is left keeps the rules of every `github app` command.
+// computer, on a second host, from a clean world and from those worlds that
+// start out of step that spec.Sweep doesn't merge with another, and what is
+// left keeps the rules of every `github app` command.
 func TestGitHubAppFaultSweep(t *testing.T) {
 	t.Parallel()
 
