@@ -152,6 +152,10 @@ published release's tag and assets can't be changed; its notes can.
   reporting the release it made. Delete the draft, keeping its tag, with
   `gh release delete vX.Y.Z`, and re-run the failed jobs, which makes it again.
 
+- **`publish` finds more than one release of the tag**: a later run made another
+  draft before the failed one was recovered. Delete all but one of them on the
+  repository's releases page, keeping the tag, and re-run the `publish` job.
+
   A re-run builds the tagged commit again, so a fault in the code or the
   workflow there needs a new version. Publishing an older release after a newer
   one can mark the older as the latest; put that right with

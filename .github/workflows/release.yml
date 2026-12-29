@@ -53,6 +53,18 @@ jobs:
       TAG: ${{ needs.release-please.outputs.tag_name }}
       MISE_LOCKED: "1"
     steps:
+      # GitHub lets drafts share a tag, and GoReleaser and the publishing below
+      # could then each pick another, publishing one without assets for good.
+      - name: Check that one release has the tag
+        run: |
+          count="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '.[] | select(.tag_name == env.TAG) | .id' | wc -l)"
+          if [ "${count}" -ne 1 ]; then
+            echo "::error::${count} releases have the tag ${TAG}; see \"Releases\" in CONTRIBUTING.md"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
       # With full history and tags, from which Go records the version.
       - name: Checkout the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
