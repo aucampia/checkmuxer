@@ -436,3 +436,22 @@ func TestAStreamThatCantBeReportedReachesTheJobLog(t *testing.T) {
 	wantExit(t, res, 1)
 	wantContains(t, "stdout", res.Stdout, "fatal: config error")
 }
+
+func TestFindingsThatOutliveACheckOfAnotherScopeMakeNoCheckRun(t *testing.T) {
+	t.Parallel()
+
+	res, fake := inCheck(t, `CHECKMUXER_SCOPE=a checkmuxer begin lint
+		mkfifo pipe
+		CHECKMUXER_SCOPE=b checkmuxer findings --format sarif lint <pipe &
+		exec 5>pipe
+		sleep 1
+		CHECKMUXER_SCOPE=a checkmuxer end lint 1
+		cat none.sarif >&5
+		exec 5>&-
+		wait $!`)
+	wantContains(t, "stderr", res.Stderr, "in another")
+
+	if run := onlyCheckRun(t, fake); run.Conclusion != "failure" {
+		t.Errorf("check run = %+v", run)
+	}
+}

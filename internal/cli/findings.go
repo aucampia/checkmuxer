@@ -73,10 +73,14 @@ func (c *FindingsCmd) Run(env *Env) error {
 		since time.Time
 	)
 
-	// Looked up before the token, which can take long enough for an end.
-	if s := state.FindOpen(sc.read(), sc.name, sc.scope); s != nil {
+	// Looked up before the token and the document, which can take long enough
+	// for an end.
+	records := sc.read()
+	if s := state.FindOpen(records, sc.name, sc.scope); s != nil {
 		key, since = s.Key, s.Opened
 	}
+
+	elsewhere := state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
 
 	reporter, err := newReporter(context.Background(), cfg, log)
 	if err != nil {
@@ -85,19 +89,19 @@ func (c *FindingsCmd) Run(env *Env) error {
 		sc.reporter = reporter
 	}
 
-	return c.report(env, sc, key, since)
+	return c.report(env, sc, key, since, elsewhere)
 }
 
 // report reads the document and reports it: in the open check of the name,
 // which key names if one was open at the start, or as a check run of its own.
-func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since time.Time) error {
+func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since time.Time, elsewhere bool) error {
 	d := c.read(env, since)
 
 	if key != "" && c.addToSession(env, sc, key, d) {
 		return d.exit()
 	}
 
-	var elsewhere, failed, open bool
+	var failed, open bool
 
 	err := sc.locked(func(records []state.Record) error {
 		// One begun since the first read.
@@ -105,7 +109,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since tim
 			key, open = s.Key, true
 		}
 
-		elsewhere = state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
+		elsewhere = elsewhere || state.FindOpenElsewhere(records, sc.name, sc.scope) != nil
 		failed = state.BeginFailed(records, sc.name)
 
 		return nil
@@ -129,7 +133,7 @@ func (c *FindingsCmd) report(env *Env, sc *sessionContext, key string, since tim
 	case key != "":
 		sc.warnf("the check ended before the findings could be added, so no check run is made")
 	case elsewhere:
-		sc.warnf("no open check run from begin in this session, but there is one in another, so no check run is made; " +
+		sc.warnf("no open check run from begin in this session, but there is or was one in another, so no check run is made; " +
 			"set CHECKMUXER_SCOPE to the same value for begin and findings if a tool runs them in different sessions")
 	case failed:
 		sc.warnf("a begin of it couldn't report or was refused, so no check run is made")
