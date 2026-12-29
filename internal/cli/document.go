@@ -233,17 +233,15 @@ func tailBlockOf(data []byte, size int) string {
 // annotate adds an annotation for each finding of the documents that has a
 // line in a file of the workspace, up to maxAnnotations in all.
 func annotate(completion *checks.Completion, cfg config.Config, docs []*document) {
-	said := false
-
 	for _, d := range docs {
 		if d.err != nil {
 			continue
 		}
 
 		if d.dirErr != nil {
-			if !said {
-				completion.Summary += fmt.Sprintf(" They aren't annotated, since the working directory can't be read: %v.", d.dirErr)
-				said = true
+			note := fmt.Sprintf(" Findings from %s aren't annotated, since the working directory can't be read: %v.", d.source, d.dirErr)
+			if !strings.Contains(completion.Summary, note) {
+				completion.Summary += note
 			}
 
 			continue
