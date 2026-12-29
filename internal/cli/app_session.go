@@ -61,9 +61,9 @@ type appSession struct {
 	// hungUp says the first interrupt was a SIGHUP, so it takes two more to
 	// abandon; set before interrupted is closed.
 	hungUp bool
-	// gaveUp says a second interrupt ended a wait, so the command fails,
-	// whatever the code that waited made of it.
-	gaveUp atomic.Bool
+	// gaveUp keeps the error of a wait a second interrupt ended, so the
+	// command fails with it, whatever became of it on the way.
+	gaveUp atomic.Pointer[error]
 	// limits keeps the first rate limit any call hits, which cancels ctx
 	// and refuses every change after it.
 	limits *github.RateLimits
@@ -149,14 +149,20 @@ func runApp(env *Env, flags appFlags, apply, noBrowser bool, fn func(*appSession
 	return err
 }
 
-// withGivenUp is err, or when a second interrupt ended a wait and nothing
-// says so, errSecondInterrupt.
+// withGivenUp is err, saying which wait a second interrupt ended when it
+// doesn't already, such as when go-github gives the context's error in place
+// of the token source's.
 func (s *appSession) withGivenUp(err error) error {
-	if err == nil && s.gaveUp.Load() {
-		return fmt.Errorf("stopped %w", errSecondInterrupt)
-	}
+	gaveUp := s.gaveUp.Load()
 
-	return err
+	switch {
+	case gaveUp == nil || errors.Is(err, errSecondInterrupt):
+		return err
+	case err == nil || onlyCancelled(err):
+		return *gaveUp
+	default:
+		return errors.Join(*gaveUp, err)
+	}
 }
 
 // withRateLimit is err, given the rate limit the session keeps: err as it

@@ -235,3 +235,19 @@ func TestAStoppedKeyReadPromisesNoBrowserSteps(t *testing.T) {
 		t.Errorf("stderr = %s", got)
 	}
 }
+
+// go-github gives a cancelled context's error in place of the token source's.
+func TestAStoppedWaitForGHsTokenIsNamed(t *testing.T) {
+	abandoned := make(chan struct{})
+	close(abandoned)
+	s := &appSession{abandoned: abandoned}
+
+	if _, err := s.waitForGHToken(func() ([]byte, error) { return nil, nil }); err == nil {
+		t.Fatal("gh was asked")
+	}
+
+	err := s.withGivenUp(context.Canceled)
+	if !errors.Is(err, errSecondInterrupt) || !strings.Contains(err.Error(), "gh auth token") {
+		t.Errorf("err = %v", err)
+	}
+}

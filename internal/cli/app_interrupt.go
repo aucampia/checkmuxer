@@ -110,12 +110,19 @@ var errSecondInterrupt = errors.New("after a second interrupt")
 func (s *appSession) notAsking(what string) error {
 	select {
 	case <-s.abandoned:
-		s.gaveUp.Store(true)
-
-		return fmt.Errorf("didn't ask %s %w", what, errSecondInterrupt)
+		return s.giveUp("didn't ask", what)
 	default:
 		return nil
 	}
+}
+
+// giveUp is the error of a wait for what that a second interrupt ended, and
+// keeps it.
+func (s *appSession) giveUp(did, what string) error {
+	err := fmt.Errorf("%s %s %w", did, what, errSecondInterrupt)
+	s.gaveUp.Store(&err)
+
+	return err
 }
 
 // waitLocal waits for fn, which waits on something on this computer that no
@@ -160,9 +167,7 @@ func waitLocal[T any](s *appSession, what string, fn func() (T, error)) (T, erro
 
 			s.warnf("still waiting for %s. Interrupt %s to stop waiting.", what, more)
 		case <-s.abandoned:
-			s.gaveUp.Store(true)
-
-			return none, fmt.Errorf("stopped waiting for %s %w", what, errSecondInterrupt)
+			return none, s.giveUp("stopped waiting for", what)
 		}
 	}
 }
