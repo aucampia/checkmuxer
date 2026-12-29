@@ -89,10 +89,11 @@ Write commit messages as Conventional Commits, such as `feat: ...`,
 Push the commits to their branch's remote once they validate, without asking.
 Bring a branch up to date by rebasing it onto its base rather than merging
 the base in. Rebase your own PR branches and push them with
-`--force-with-lease --force-if-includes`, without asking. The demo branches
-follow [Demo PRs](#demo-prs). Any other force-push or history rewrite needs
-the user's sign-off each time. Never force-push the default branch, `main`,
-or rewrite its history.
+`--force-with-lease --force-if-includes`, without asking. Rewriting and
+force-pushing the demo branches never needs sign-off either, and follows
+[Demo PRs](#demo-prs). Any other force-push or history rewrite needs the user's
+sign-off each time. Never force-push the default branch, `main`, or rewrite its
+history.
 
 ## Demo PRs
 
@@ -104,7 +105,10 @@ Two draft PRs show checkmuxer's checks on GitHub, and stay open for good:
   breaks every check on purpose, one breakage per check, so every check
   fails.
 
-Rebase both onto `main` only when the operator asks, not each time `main`
+Rebasing, amending and force-pushing `demo/pass` and `demo/fail` never need
+sign-off.
+
+Rebase both onto `main` when needed; they needn't be rebased each time `main`
 moves:
 
 ```sh
@@ -115,22 +119,46 @@ git switch -C demo/pass origin/demo/pass &&
 git switch -C demo/fail origin/demo/fail &&
   git rebase origin/main &&
   git push --force-with-lease=demo/fail:OLD_SHA origin HEAD
-git switch main
+git switch --detach origin/main
 ```
 
 `switch -C` resets each local demo branch to the one on `origin`, discarding any
 unpushed commits on it. OLD_SHA is what `git rev-parse origin/demo/<x>` prints
 right after the fetch, so the push fails rather than overwriting a change made
-meanwhile. These force-pushes need no sign-off of their own once the operator
-has asked for the rebase. A conflict is usually in `go.sum`, where both sides
-add lines: keep both, and check with `go mod verify`. After `git rebase
---continue`, run that branch's `git push` line by itself: its `switch -C` would
-discard the rebase. Then run the rest of the block.
+meanwhile. The last line frees `demo/fail` for other worktrees; it detaches
+because `git switch main` fails where another worktree has `main` checked out.
+A conflict is usually in
+`go.sum`, where both sides add lines: keep both, and check with `go mod verify`.
+After `git rebase --continue`, run that branch's `git push` line by itself: its
+`switch -C` would discard the rebase. Then run the rest of the block.
 
-After the push, wait for CI: every check passes on demo-pass-pr and fails on
-demo-fail-pr. When a new check is added to `task check` or `task validate`, add
-a breakage for it to demo-fail-pr's commit, amending it, after a `git fetch
-origin` and the `demo/fail` `switch -C` above.
+When a new check is added to `task check` or `task validate`, add a breakage
+for it to demo-fail-pr's commit, amending it. If `demo/fail` predates the check,
+rebase it onto `main` first, as above.
+
+```sh
+git fetch origin &&
+  git switch -C demo/fail origin/demo/fail
+```
+
+If that fails, stop. Read OLD_SHA again after this fetch, make the breakage and
+`git add` it, then:
+
+```sh
+[ "$(git branch --show-current)" = demo/fail ] &&
+  git commit --amend --no-edit --no-verify &&
+  git push --force-with-lease=demo/fail:OLD_SHA origin HEAD &&
+  git switch --detach origin/main
+```
+
+`--no-verify` is needed because the pre-commit hooks run the checks on the
+staged files, and so refuse a breakage. It skips every pre-commit hook, and
+also the commit-msg hook that refuses a message naming a coding agent. The
+pre-push hook still refuses such a commit, provided the hooks are installed
+(`task configure`).
+
+After either recipe's push, wait for CI: every check passes on demo-pass-pr and
+fails on demo-fail-pr. In the main checkout, run `git switch main` too.
 
 Never merge them, mark them ready for review, or request reviews on them,
 from Copilot or anyone, and don't use the `ia-pr` skill or command on them.
