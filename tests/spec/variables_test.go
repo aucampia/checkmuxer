@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -308,4 +309,30 @@ func TestEveryOptionHasAVariableOrIsAnException(t *testing.T) {
 			t.Errorf("%q is listed as an exception, and no command takes it", term)
 		}
 	}
+}
+
+func TestTheStateDirOptionIsPassedOn(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	work := t.TempDir()
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_STATE_DIR", "from-variable")
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env, Dir: work}, "run", "--state-dir", "state", "--", "sh", "-c", "echo $CHECKMUXER_STATE_DIR")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, filepath.Join(work, "state")+"\n")
+
+	res = spec.Checkmuxer(t, spec.Options{Env: env, Dir: work}, "begin", "--state-dir", "state", "--fifo", "--eval", "lint")
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "export CHECKMUXER_STATE_DIR="+"'"+filepath.Join(work, "state")+"'")
+
+	res = spec.Checkmuxer(t, spec.Options{Env: env, Dir: work}, "finalize", "--state-dir", "state")
+	wantExit(t, res, 0)
+	wantContains(t, "stderr", res.Stderr, "lint")
+
+	res = spec.Checkmuxer(t, spec.Options{Env: env, Dir: work}, "begin", "--fifo", "--eval", "other")
+	wantExit(t, res, 0)
+	wantLacks(t, "stdout", res.Stdout, "export CHECKMUXER_STATE_DIR")
+
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: work}, "end", "other", "0"), 0)
 }

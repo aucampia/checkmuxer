@@ -16,10 +16,14 @@ import (
 )
 
 // FinalizeCmd is `checkmuxer finalize`.
-type FinalizeCmd struct{}
+type FinalizeCmd struct {
+	stateFlags
+}
 
 // Run implements the command.
 func (c *FinalizeCmd) Run(env *Env) error {
+	env.useStateDir(c.StateDir)
+
 	sc, ok := newSessionContext(env, "finalize")
 	if !ok {
 		return nil

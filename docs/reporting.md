@@ -32,6 +32,7 @@ The environment it reads:
   reporting is off.
 - `CHECKMUXER_STATE_DIR`: the state directory, `${RUNNER_TEMP}/checkmuxer`
   under Actions and `.cache/checkmuxer` otherwise.
+  [`--state-dir`](cli.md#the-state-directory) wins over it.
 - `CHECKMUXER_SCOPE`: replaces the session id that `begin`, `tee`, `fifo` and
   `end` use to find each other.
 - `CHECKMUXER_DRY_RUN`: when true, logs each API call instead of making it.

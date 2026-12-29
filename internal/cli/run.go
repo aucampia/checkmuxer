@@ -35,6 +35,8 @@ const (
 
 // RunCmd is `checkmuxer run`.
 type RunCmd struct {
+	stateFlags
+
 	Name         string   `help:"The check run's name. Defaults to MISE_TASK_NAME, then npm_lifecycle_event, then the command's base name." short:"n"`
 	Format       string   `default:""                                                                                                       enum:",sarif,gitlab"                                   help:"Read stdout as a SARIF or GitLab Code Quality document: summarise and annotate its findings, and fail on any." name:"findings-format" placeholder:"sarif|gitlab"`
 	FindingsFile string   `help:"With --findings-format, read the document from this file the command writes, rather than from stdout."     name:"findings-file"                                   placeholder:"PATH"`
@@ -57,6 +59,8 @@ func (c *RunCmd) Validate() error {
 
 // Run implements the command.
 func (c *RunCmd) Run(env *Env) error {
+	env.useStateDir(c.StateDir)
+
 	cfg, log := loadConfig(env)
 
 	argv := c.Command
@@ -75,7 +79,7 @@ func (c *RunCmd) Run(env *Env) error {
 		return errors.New("run: no command given after --")
 	}
 
-	opts := runner.Options{Stdin: env.Stdin, Stdout: env.Stdout, Stderr: env.Stderr}
+	opts := runner.Options{Stdin: env.Stdin, Stdout: env.Stdout, Stderr: env.Stderr, Env: env.childEnviron()}
 	name := c.checkName(env, argv)
 
 	if !cfg.ReportingEnabled() {

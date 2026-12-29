@@ -82,10 +82,25 @@ each for its reason. So do positional arguments, `-h` and `--help`.
 - `--fail`, `-e`, `--env`, `-C`, `--dir`, `--report-dir-name`,
   `serve --env-file`: they describe one run of the fake.
 
+## The state directory
+
+`run`, `begin`, `tee`, `fifo`, `end` and `finalize` take `--state-dir DIR`, a
+[path](#values): the directory that keeps the job's state, described in
+[`state.md`](state.md#where-state-lives). Without it, it is
+`CHECKMUXER_STATE_DIR`, then `$RUNNER_TEMP/checkmuxer` under GitHub Actions,
+then `.cache/checkmuxer`.
+
+Given as the option, it is passed on as an absolute path: `run` sets the
+variable for its command, and `begin --fifo --eval` exports it in the shell
+code, so checkmuxer calls there use the same directory. `--eval` changes no
+other variable. Any other call, such as `end` or `finalize`, needs the option
+given too, and one without it reads another journal, so check runs are silently
+left open, which blocks merging where they are required.
+
 ## run
 
 ```console
-checkmuxer run [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
+checkmuxer run [--state-dir DIR] [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
 ```
 
 Runs the command as the check run NAME, and exits with the command's exit
@@ -117,6 +132,7 @@ when the command exited 0. A document over 64 MiB counts as not one.
 
 Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`-n`, `--name NAME`**: the check run's name. Defaults to `MISE_TASK_NAME`,
   then `npm_lifecycle_event`, then the command's base name.
 - **`--findings-format sarif|gitlab`**: read stdout as a SARIF or GitLab Code
@@ -133,13 +149,14 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 ## begin
 
 ```console
-checkmuxer begin [--fifo [--eval] [--job-log auto|live|at-end]] NAME
+checkmuxer begin [--state-dir DIR] [--fifo [--eval] [--job-log auto|live|at-end]] NAME
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
 every command run between them. Their output reaches the check run through
 [`tee`](#tee), or through the FIFOs that `--fifo` opens.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--fifo`**: opens a FIFO each for stdout and stderr, read by a collector
   in the background. [`fifo`](#fifo) prints their paths, for commands to
   redirect into.
@@ -153,7 +170,7 @@ every command run between them. Their output reaches the check run through
 ## end
 
 ```console
-checkmuxer end NAME EXIT_CODE
+checkmuxer end [--state-dir DIR] NAME EXIT_CODE
 ```
 
 Completes the check run NAME, which [`begin`](#begin) opened, with the
@@ -161,35 +178,43 @@ conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives.
 The check run completes once every `begin NAME` has its `end`. `end` prints
 [the result line](output.md#the-result-line) when it completes the check run.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
 ## tee
 
 ```console
-checkmuxer tee NAME
+checkmuxer tee [--state-dir DIR] NAME
 ```
 
 Copies its stdin to the job log and to the log of the open check run NAME,
 whose tail [`end`](#end) sends. Commands pipe into it with `2>&1 |`, which
 keeps the exact order of their output.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
 ## fifo
 
 ```console
-checkmuxer fifo NAME stdout|stderr
+checkmuxer fifo [--state-dir DIR] NAME stdout|stderr
 ```
 
 Prints the path of the FIFO for stdout or stderr of the check run NAME, which
 [`begin --fifo`](#begin) opened, for commands to redirect into.
 
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
+
 ## finalize
 
 ```console
-checkmuxer finalize
+checkmuxer finalize [--state-dir DIR]
 ```
 
 Runs at the end of the job, under `if: always()`. Marks each check run this job
 started and didn't complete as `cancelled`, printing
 [the result line](output.md#the-result-line) for each, and writes a summary of
 all of them to `GITHUB_STEP_SUMMARY`.
+
+- **`--state-dir DIR`**: [the state directory](#the-state-directory).
 
 ## github app
 
