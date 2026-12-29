@@ -87,7 +87,12 @@ Write commit messages as Conventional Commits, such as `feat: ...`,
 `fix: ...`, `docs: ...` or `chore: ...`, with a scope where it helps.
 
 Push the commits to their branch's remote once they validate, without asking.
-Don't force-push or rewrite history without the user's sign-off each time.
+Bring a branch up to date by rebasing it onto its base rather than merging
+the base in. Rebase your own PR branches and push them with
+`--force-with-lease --force-if-includes`, without asking. The demo branches
+follow [Demo PRs](#demo-prs). Any other force-push or history rewrite needs
+the user's sign-off each time. Never force-push the default branch, `main`,
+or rewrite its history.
 
 ## Demo PRs
 
@@ -115,9 +120,9 @@ git switch main
 
 OLD_SHA is the branch's commit on `origin` before the rebase, so the push
 fails rather than overwriting a change made meanwhile. These force-pushes
-need no sign-off each time, unlike other history rewrites. A conflict is
-usually in `go.sum`, where both sides add lines: keep both, and check with
-`go mod verify`.
+need no sign-off of their own once the operator has asked for the rebase. A
+conflict is usually in `go.sum`, where both sides add lines: keep both, and
+check with `go mod verify`.
 
 After the push, wait for CI: every check passes on demo-pass-pr and fails on
 demo-fail-pr. When a new check is added to `task check` or `task validate`,
