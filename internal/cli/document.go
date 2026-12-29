@@ -239,7 +239,13 @@ func annotate(completion *checks.Completion, cfg config.Config, docs []*document
 		}
 
 		if d.dirErr != nil {
-			note := fmt.Sprintf(" Findings from %s aren't annotated, since the working directory can't be read: %v.", d.source, d.dirErr)
+			// Alone, its findings are all there are.
+			of := "They"
+			if len(docs) > 1 {
+				of = "Findings from " + d.source
+			}
+
+			note := fmt.Sprintf(" %s aren't annotated, since the working directory can't be read: %v.", of, d.dirErr)
 			if !strings.Contains(completion.Summary, note) {
 				completion.Summary += note
 			}
