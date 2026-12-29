@@ -160,7 +160,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	var shell string
 	if c.Eval {
-		shell = state.CallingShell()
+		shell = state.ReadingShell()
 	}
 
 	var opened *state.Record
@@ -356,7 +356,7 @@ func (c *EndCmd) Run(env *Env) error {
 		last    bool
 	)
 
-	shell := state.CallingShell()
+	shell := state.ParentShell()
 
 	err = sc.locked(func(records []state.Record) error {
 		session = state.FindOpen(records, name, sc.scope)

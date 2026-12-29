@@ -75,10 +75,11 @@ after the lock creates the check run, sets it to `in_progress` and appends
 `member` is a random id for this `begin`. `begin` exits 0 either way.
 
 **`begin --fifo --eval`**: `opened` and `joined` also record `shell`, the
-shell that evals the code, as `PID:START@HOST`, and `left` records the shell
-that ran `end`. That shell is the parent of `begin`, or on Linux its first
-ancestor whose stdout isn't the pipe `begin` writes to, which skips the forks a
-shell makes for `$(...)`. A shell with an open session that it has no `left`
+shell that evals the code, as `PID:START@HOST`. That shell is the parent of
+`begin`, or on Linux its first ancestor whose stdout isn't the pipe `begin`
+writes to, which skips the forks a shell makes for `$(...)`. `left` records the
+parent of `end`: its stdout is the script's, which the shell may share with
+whatever started it. A shell with an open session that it has no `left`
 for is refused another, as [`cli.md`](cli.md#begin) says.
 
 **`tee NAME`**: finds the open session for its name and scope without the

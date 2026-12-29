@@ -356,3 +356,39 @@ func TestBeginEvalIsAllowedWhereItLeavesTheOpenCheckAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestAShellThatEndedItsPartOfASharedCheckMayBeginAnother(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	// The script's stdout is a pipe, as in most CI steps, which end shares
+	// with the shell and whatever started it. A subshell keeps the first
+	// check open meanwhile.
+	res := spec.Shell(t, spec.Options{Env: env}, fmt.Sprintf(`
+		set -e
+		cd %q
+		eval "$(checkmuxer begin --fifo --eval first)"
+		(
+			eval "$(checkmuxer begin --fifo --eval first)"
+			touch joined
+			while [ ! -e done ]; do sleep 0.1; done
+		) &
+		while [ ! -e joined ]; do sleep 0.1; done
+		exec >&3 2>&4 3>&- 4>&-
+		checkmuxer end first 0
+		eval "$(checkmuxer begin --fifo --eval second)"
+		touch done
+		wait
+	`, t.TempDir()))
+
+	if res.TimedOut || res.ExitCode != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+
+	runs := fake.CheckRuns()
+	if len(runs) != 2 || runs[0].Conclusion != "success" || runs[1].Conclusion != "success" {
+		t.Errorf("check runs = %+v, want two successes", runs)
+	}
+}
