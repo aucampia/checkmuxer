@@ -671,6 +671,8 @@ func TestGitHubAppTakesARecordedHolders404AsGoneOnlyWhenTheTokenSeesEveryReposit
 	for _, tt := range []struct {
 		name, owner, scopes string
 		member, gone        bool
+		// refused fails the read of gh's membership, which the output says.
+		refused bool
 	}{
 		{name: "the user's own, classic repo token", owner: spec.AppUser, scopes: "repo", gone: true},
 		{name: "the user's own, fine-grained token", owner: spec.AppUser},
@@ -678,6 +680,7 @@ func TestGitHubAppTakesARecordedHolders404AsGoneOnlyWhenTheTokenSeesEveryReposit
 		{name: "an organization's, owner", owner: spec.AppOrg, scopes: "admin:org, repo", gone: true},
 		{name: "an organization's, member", owner: spec.AppOrg, scopes: "admin:org, repo", member: true},
 		{name: "an organization's, fine-grained token", owner: spec.AppOrg},
+		{name: "an organization's, membership unreadable", owner: spec.AppOrg, scopes: "admin:org, repo", refused: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -693,8 +696,16 @@ func TestGitHubAppTakesARecordedHolders404AsGoneOnlyWhenTheTokenSeesEveryReposit
 				w.UserAppFileStore(t, holder)
 			}
 
+			if tt.refused {
+				w.Fake.Fail(githubfake.Failure{PathPrefix: "/user/memberships/", Times: 1, Status: http.StatusInternalServerError, Body: "boom"})
+			}
+
 			res := w.App(t, "key", "list")
 			wantExit(t, res, 0)
+
+			if tt.refused {
+				wantContains(t, "stderr", res.Stderr, "can't read gh's membership of "+tt.owner, "boom")
+			}
 
 			recorded := false
 			for _, k := range w.Record(t)[0].Keys {

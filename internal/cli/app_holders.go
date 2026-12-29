@@ -157,7 +157,7 @@ func (s *appSession) seesEveryRepo(owner string, isOrg bool) (bool, error) {
 			return false, limit
 		}
 
-		s.trace(fmt.Sprintf("can't read gh's membership of %s: %v", owner, err))
+		s.warnf("can't read gh's membership of %s, so a holder there that answers 404 isn't taken as gone: %v", owner, err)
 
 		return false, nil
 	}
