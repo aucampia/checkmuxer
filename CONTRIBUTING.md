@@ -78,7 +78,7 @@ Run `task --list` for every task. The everyday ones:
   `.cache/busybox/`, which mise puts on `PATH`. Elsewhere they use a system
   busybox, or are skipped when there is none.
   Without `task test`, run `task busybox` after the pin changes.
-  Last it runs `task scripts:test`, the tests of the scripts in `scripts/`.
+  First it runs `task scripts:test`, the tests of the scripts in `scripts/`.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.
 - `task coverage`: run the tests, then report their statement coverage with
