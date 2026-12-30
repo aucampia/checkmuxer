@@ -39,6 +39,9 @@ task demo:video                # says what it would do
 task demo:video -- --apply
 ```
 
+How long the video lingers on each page is an option, such as `--failure 6` for
+six seconds on the failed check: `task demo:video -- --help` lists them.
+
 Then watch `.cache/demo-video/demo.mp4`, and commit the README change.
 
 To try a change to the script, run it on a repository of your own, with

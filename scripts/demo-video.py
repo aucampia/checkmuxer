@@ -84,8 +84,6 @@ MARKER_BEGIN = "<!-- demo-video:begin -->"
 MARKER_END = "<!-- demo-video:end -->"
 # GitHub's limit for a video on a free plan.
 UPLOAD_LIMIT = 10_000_000
-# Seconds between pushing a changed base and the head.
-BASE_SETTLE = 15
 # The README's column is about 830 pixels wide, so a wider page would make its
 # text too small; twice the pixels keeps it sharp on a dense screen.
 VIEWPORT: sync_api.ViewportSize = {"width": 960, "height": 720}
@@ -244,15 +242,17 @@ class Branches:
         self,
         project: pathlib.Path,
         files: Iterable[pathlib.Path],
-        base_moved: Callable[[], None],
+        head_run: Callable[[str], None],
     ) -> str:
         """Push both branches and give the new head, which has no checks yet.
 
         The base is made from the project's files, on the one already there, so
-        that the pull request's branches keep their history in common. A base
-        that changed is pushed first, and base_moved waits for GitHub to take it
-        in: with both pushed at once it starts two runs for the head, and the
-        checks checkmuxer reports can land on the cancelled one, out of sight.
+        that the pull request's branches keep their history in common.
+
+        A head pushed right after its base gets two runs, and the checks
+        checkmuxer reports can land on the cancelled one, out of sight. So a
+        changed base gets a head to be replaced first: once head_run has seen
+        its run, GitHub has taken the base in.
         """
         self.git("init", "--quiet")
         exists = bool(self.git("ls-remote", self.remote, f"refs/heads/{BASE_BRANCH}"))
@@ -275,11 +275,16 @@ class Branches:
         if unused == text:
             raise DemoError(f"{CHANGED_FILE} doesn't start with {docstring!r}")
         changed.write_text(unused)
-        head = self.commit(TITLE)
+        refspec = f"HEAD:refs/heads/{HEAD_BRANCH}"
         if changes:
             self.git("push", "--quiet", self.remote, f"{base}:refs/heads/{BASE_BRANCH}")
-            base_moved()
-        refspec = f"{head}:refs/heads/{HEAD_BRANCH}"
+            first = self.commit(f"{TITLE}\n\nReplaced once it has a run.")
+            self.git("push", "--quiet", "--force", self.remote, refspec)
+            head_run(first)
+            self.git("commit", "--quiet", "--amend", "--message", TITLE)
+        else:
+            self.commit(TITLE)
+        head = self.git("rev-parse", "HEAD").strip()
         self.git("push", "--quiet", "--force", self.remote, refspec)
         return head
 
@@ -359,6 +364,17 @@ class Film:
             raise DemoError(f"{video} is {size} bytes, over GitHub's {UPLOAD_LIMIT}")
 
 
+@dataclasses.dataclass(frozen=True)
+class Timing:
+    """How long the video lingers, in seconds."""
+
+    lead: float = 1.5  # Before the first check appears.
+    result: float = 2.5  # On the overview, once every check has ended.
+    listing: float = 2.5  # On the checks page.
+    failure: float = 4  # On the failed check.
+    finding: float = 4  # On the finding in the diff.
+
+
 class Browser:
     """Chromium with a profile of its own, signed in as the test account."""
 
@@ -406,20 +422,19 @@ def sign_in(browser: Browser, account: str, timeout: float = 900) -> None:
     with browser.open(headless=False) as context:
         page = context.new_page()
         page.goto("https://github.com/login")
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                page.wait_for_timeout(1000)
-                login = signed_in_as(page)
-            except sync_api.Error:
-                if page.is_closed():
-                    raise DemoError("the sign-in window was closed") from None
-                continue  # Between two pages.
-            if login.lower() == account.lower():
-                return
-            if login:
-                raise wrong_account(browser.profile, login, account)
-    raise DemoError(f"nobody signed in as {account} within {timeout:g}s")
+        # Empty until someone is signed in; waits through every page on the way.
+        signed_in = 'meta[name="user-login"][content]:not([content=""])'
+        try:
+            page.wait_for_selector(signed_in, state="attached", timeout=timeout * 1000)
+        except sync_api.TimeoutError:
+            raise DemoError(
+                f"nobody signed in as {account} within {timeout:g}s"
+            ) from None
+        except sync_api.Error:
+            raise DemoError("the sign-in window was closed") from None
+        login = signed_in_as(page)
+        if login.lower() != account.lower():
+            raise wrong_account(browser.profile, login, account)
 
 
 class Recording:
@@ -433,7 +448,9 @@ class Recording:
         number: int,
         sha: str,
         screenshot: pathlib.Path,
+        timing: Timing,
     ) -> None:
+        self.timing = timing
         self.page = page
         self.film = film
         self.github = github
@@ -455,11 +472,11 @@ class Recording:
         title = self.page.get_by_role("heading", level=1).last
         # In the empty left margin, so nothing opens under it.
         self.page.mouse.move(4, VIEWPORT["height"] / 2)
-        box = title.bounding_box()
-        if box:
-            # Below the bar that sticks to the top once scrolled.
-            self.page.mouse.wheel(0, box["y"] - 56)
-        self.page.wait_for_timeout(1000)
+        # Below the bar that sticks to the top once scrolled.
+        title.evaluate(
+            "(title) => window.scrollBy(0, title.getBoundingClientRect().top - 56)"
+        )
+        wait_until_drawn(self.page)
 
     def hold(self, seconds: float) -> None:
         start = time.time()
@@ -517,7 +534,8 @@ class Recording:
             # A click before the page's scripts run does nothing.
             if button.is_visible():
                 button.click()
-            self.page.wait_for_timeout(2000)
+            with contextlib.suppress(sync_api.TimeoutError):
+                listed.wait_for(timeout=2000)
 
     def wait_for_first_check(
         self, listed: sync_api.Locator, timeout: float = 300
@@ -554,7 +572,9 @@ class Recording:
             },
             quality=95,
         )
-        page.wait_for_timeout(500)
+        # The screencast's first frame.
+        while not self.film.frames:
+            page.wait_for_timeout(50)
         first = page.get_by_role("listitem", name=check_label(CHECKS[0]))
         if first.count():
             raise DemoError(
@@ -562,12 +582,12 @@ class Recording:
             )
         # The page lags the run's start by seconds, so the cut goes by the page.
         self.wait_for_first_check(first)
-        start = time.time() - 1.5
+        start = time.time() - self.timing.lead
         self.wait_for_checks()
         # The page follows the API by a moment.
         for name in (CHECKS[-1], JOB_CHECK):
             page.get_by_role("listitem", name=check_label(name, "failing")).wait_for()
-        page.wait_for_timeout(2500)
+        page.wait_for_timeout(self.timing.result * 1000)
         self.film.keep(start, time.time())
 
     def checks(self) -> None:
@@ -578,25 +598,25 @@ class Recording:
         link = page.get_by_role("link", name=CHECKS[-1], exact=True)
         link.wait_for()
         # Once the page is there, as a banner can come late.
+        wait_until_drawn(page)
         self.dismiss_banners()
         self.show_title()
-        self.hold(2.5)
+        self.hold(self.timing.listing)
         link.click()
         heading = f"{CHECKS[-1]}: failure"
         page.get_by_role("heading", name=heading).wait_for()
-        page.wait_for_timeout(1000)
         self.show_title()
-        self.hold(4)
+        self.hold(self.timing.failure)
 
     def files(self) -> None:
         """The finding below the line it is about."""
         page = self.page
         page.goto(f"{self.url}/files")
         page.get_by_text("Check failure on line").wait_for()
-        page.wait_for_timeout(1000)
+        wait_until_drawn(page)
         self.dismiss_banners()
         self.show_title()
-        self.hold(4)
+        self.hold(self.timing.finding)
 
     def record(self) -> None:
         try:
@@ -622,6 +642,24 @@ def page_failure(
         page.screenshot(path=screenshot)
         message += f"\nScreenshot: {screenshot}"
     return DemoError(message)
+
+
+def wait_until_drawn(page: sync_api.Page) -> None:
+    """Wait for what is on screen to have loaded and been painted."""
+    # A page that keeps fetching is drawn all the same.
+    with contextlib.suppress(sync_api.TimeoutError):
+        page.wait_for_load_state("networkidle", timeout=10_000)
+    # Images off screen may load lazily, and so never.
+    page.wait_for_function(
+        """() => document.fonts.status === "loaded" && [...document.images].every(
+            (image) => image.complete
+                || image.getBoundingClientRect().top > window.innerHeight
+        )"""
+    )
+    page.evaluate(
+        "() => new Promise((done) =>"
+        " requestAnimationFrame(() => requestAnimationFrame(done)))"
+    )
 
 
 def check_label(name: str, state: str = "") -> re.Pattern[str]:
@@ -652,11 +690,11 @@ def upload(
         form.get_by_role("button", name="Paste, drop, or click to add files").click()
     chooser.value.set_files(video)
     box = form.get_by_role("textbox", name="Markdown value")
-    deadline = time.monotonic() + 300
-    while not (found := re.search(ATTACHMENT_PATTERN, box.input_value())):
-        if time.monotonic() >= deadline:
-            raise DemoError(f"the upload of {video} didn't finish: see {page.url}")
-        page.wait_for_timeout(1000)
+    attached = re.compile(ATTACHMENT_PATTERN)
+    sync_api.expect(box).to_have_value(attached, timeout=300_000)
+    found = attached.search(box.input_value())
+    if not found:
+        raise DemoError(f"the upload of {video} didn't finish: see {page.url}")
     form.get_by_role("button", name="Comment", exact=True).click()
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -673,6 +711,7 @@ class Demo:
     profile: pathlib.Path
     video: pathlib.Path
     readme: pathlib.Path
+    timing: Timing = Timing()
 
     @property
     def links_readme(self) -> bool:
@@ -722,9 +761,10 @@ class Demo:
             with tempfile.TemporaryDirectory() as directory:
                 remote = f"https://github.com/{self.repository}.git"
                 branches = Branches(pathlib.Path(directory), remote)
-                # GitHub doesn't say when it has taken in a push to the base.
                 sha = branches.push(
-                    ROOT / "demo", demo_files(), lambda: time.sleep(BASE_SETTLE)
+                    ROOT / "demo",
+                    demo_files(),
+                    lambda first: self.wait_for_run(github, first),
                 )
             if github.pull_request() is None:
                 github.open_pull_request()
@@ -736,18 +776,27 @@ class Demo:
             ):
                 film = Film(pathlib.Path(directory))
                 page = context.new_page()
-                Recording(page, film, github, number, sha, failed).record()
+                Recording(page, film, github, number, sha, failed, self.timing).record()
                 film.encode(self.video)
             logging.info("recorded %s", self.video)
             with browser.open(headless=True) as context:
                 page = context.new_page()
                 try:
                     url = upload(page, github, number, self.video, self.account)
-                except (sync_api.Error, DemoError) as error:
+                except (sync_api.Error, AssertionError, DemoError) as error:
                     raise page_failure(page, failed, error) from error
         if self.links_readme:
             self.readme.write_text(with_link(self.readme.read_text(), url))
         return url
+
+    def wait_for_run(self, github: GitHub, sha: str, timeout: float = 120) -> None:
+        if github.pull_request() is None:
+            return  # No pull request, so no run until it is opened.
+        deadline = time.monotonic() + timeout
+        while not any(run.name == JOB_CHECK for run in github.check_runs(sha)):
+            if time.monotonic() >= deadline:
+                raise DemoError(f"no run started for {sha} within {timeout:g}s")
+            time.sleep(2)
 
     def wait_for_head(self, github: GitHub, sha: str, timeout: float = 120) -> int:
         deadline = time.monotonic() + timeout
@@ -781,6 +830,21 @@ def cli_run(
     video: Annotated[
         pathlib.Path, typer.Option(help="Where to write the video.")
     ] = ROOT / ".cache/demo-video/demo.mp4",
+    lead: Annotated[
+        float, typer.Option(min=0, help="Seconds shown before the first check.")
+    ] = Timing.lead,
+    result: Annotated[
+        float, typer.Option(min=0, help="Seconds on the checks' results.")
+    ] = Timing.result,
+    listing: Annotated[
+        float, typer.Option(min=0, help="Seconds on the checks page.")
+    ] = Timing.listing,
+    failure: Annotated[
+        float, typer.Option(min=0, help="Seconds on the failed check.")
+    ] = Timing.failure,
+    finding: Annotated[
+        float, typer.Option(min=0, help="Seconds on the finding in the diff.")
+    ] = Timing.finding,
     apply: Annotated[
         bool, typer.Option("--apply", help="Do it, rather than only say.")
     ] = False,
@@ -795,6 +859,7 @@ def cli_run(
         profile=profile or state_home() / "checkmuxer/demo-video/profile",
         video=video.resolve(),
         readme=ROOT / "README.md",
+        timing=Timing(lead, result, listing, failure, finding),
     )
     try:
         if not apply:
@@ -928,13 +993,13 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     config.write_text(f'[url "{tmp_path}/elsewhere"]\n  insteadOf = {remote}\n')
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
 
-    moved: list[None] = []
+    replaced: list[str] = []
 
     def push(name: str) -> str:
         work = tmp_path / name
         work.mkdir()
         branches = Branches(work, str(remote))
-        return branches.push(ROOT / "demo", demo_files(), lambda: moved.append(None))
+        return branches.push(ROOT / "demo", demo_files(), replaced.append)
 
     def git(*args: str) -> str:
         return run(["git", *args], cwd=remote).strip()
@@ -952,7 +1017,8 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     again = push("second")
     assert again != head
     assert git("rev-parse", BASE_BRANCH) == base
-    assert len(moved) == 1
+    assert len(replaced) == 1  # Only when the base changed.
+    assert replaced[0] not in (head, again)
 
 
 @pytest.mark.parametrize("from_page", [False, True])
@@ -983,6 +1049,23 @@ def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Would: Open a draft pull request" in result.output
     assert "in a comment on it" in result.output
     assert "README.md, to be committed" in result.output
+
+
+def test_timing_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[Timing] = []
+
+    def make(demo: Demo) -> str:
+        seen.append(demo.timing)
+        return "url"
+
+    monkeypatch.setattr(Demo, "make", make)
+    runner = typer.testing.CliRunner()
+    options = ["--lead=1", "--result=2", "--listing=3", "--failure=4"]
+    options += ["--finding=5", "--apply"]
+    assert runner.invoke(cli, options).exit_code == 0
+    assert runner.invoke(cli, ["--apply"]).exit_code == 0
+    assert seen == [Timing(1, 2, 3, 4, 5), Timing()]
+    assert runner.invoke(cli, ["--lead=-1"]).exit_code == 2
 
 
 def test_readme_of_this_repository_only() -> None:
