@@ -499,7 +499,7 @@ class Recording:
             "button", name=re.compile("^Checks.*Expand checks$")
         )
         listed = self.page.get_by_role("region", name="Checks", exact=True)
-        button.wait_for()
+        button.or_(listed).first.wait_for()
         deadline = time.monotonic() + timeout
         while not listed.is_visible():
             if time.monotonic() >= deadline:
