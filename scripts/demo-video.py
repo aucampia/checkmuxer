@@ -709,6 +709,8 @@ class Demo:
         changed = ["git", "status", "--porcelain", "--", "demo"]
         if self.links_readme and run(changed, cwd=ROOT).strip():
             raise DemoError("demo/ has uncommitted changes, which would be published")
+        if "libx264" not in run(["ffmpeg", "-hide_banner", "-encoders"]):
+            raise DemoError("ffmpeg has no libx264, which encodes the video")
         # Fails, before anything is done, without an identity to commit as.
         identity_variables()
         # The profile and the frames are for this user alone.
