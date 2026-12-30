@@ -74,7 +74,7 @@ Run `task --list` for every task. The everyday ones:
   [branch coverage](#branch-coverage) counts. It tests every package, or
   those `TEST_PACKAGES` names, separated by spaces. `go test` flags go after
   `--`, as in `task test TEST_PACKAGES=./internal/cli -- -run TestName`; a
-  package there is refused, so write a flag's path value as `-flag=value`.
+  package there is refused, so write a flag's value as `-flag=value`.
   It first runs `task busybox`, or with `VALIDATE_PARALLEL=true` runs it beside
   the builds that come before the tests. That task, on Linux with Docker,
   copies the busybox the spec tests run out of the image

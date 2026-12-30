@@ -219,7 +219,7 @@ tasks:
         msg: >-
           packages go in TEST_PACKAGES, not after --, as in
           task test TEST_PACKAGES=./internal/cli -- -run TestName;
-          write a flag's path value as -flag=value
+          write a flag's value as -flag=value
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
