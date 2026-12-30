@@ -93,8 +93,8 @@ Push the commits to their branch's remote once they validate, without asking.
 Bring a branch up to date by rebasing it onto its base rather than merging the
 base in. Rebase your own PR branches and push them with
 `--force-with-lease --force-if-includes`, without asking. Rewriting and
-force-pushing `demo/pass` and `demo/fail` never needs sign-off either, as
-[Demo PRs](#demo-prs) says. Any other force-push or history rewrite needs the
+force-pushing the demo branches needs no sign-off either where
+[Demo PRs](#demo-prs) says so. Any other force-push or history rewrite needs the
 user's sign-off each time. Never force-push the default branch, `main`, or
 rewrite its history.
 
