@@ -256,6 +256,8 @@ def run(
             }
             | (env or {}),
             check=False,
+            # A key pressed meanwhile is a command to ffmpeg, as q is to stop.
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -1295,6 +1297,10 @@ def test_poll_outlasts_a_failed_command() -> None:
         return answer
 
     assert poll(ask, "no answer", 60, lambda _: None) == 7
+
+
+def test_command_gets_no_input() -> None:
+    assert run(["cat"], timeout=5) == ""
 
 
 def test_command_that_hangs() -> None:
