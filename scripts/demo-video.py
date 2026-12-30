@@ -885,24 +885,28 @@ class Demo:
         else:
             yield f"Leave README.md alone, as this isn't {REPOSITORY}."
 
+    def check(self) -> None:
+        """Raise when something that making the video needs isn't there."""
+        DemoChecks.read(ROOT / "demo")
+        if self.links_readme:
+            with_link(self.readme.read_text(), "")
+            if run(["git", "status", "--porcelain", "--", "demo"], cwd=ROOT).strip():
+                raise DemoError(
+                    "demo/ has uncommitted changes, which would be published"
+                )
+        for tool in ("ffmpeg", "gh", "git"):
+            if not shutil.which(tool):
+                raise DemoError(f"{tool} isn't installed")
+        if "libx264" not in run(["ffmpeg", "-hide_banner", "-encoders"]):
+            raise DemoError("ffmpeg has no libx264, which encodes the video")
+        run(["gh", "auth", "status", "--active", "--hostname", "github.com"])
+        identity_variables()
+
     def make(self) -> str:
         """Make the video, and give its URL."""
         github = GitHub(self.repository)
         checks = DemoChecks.read(ROOT / "demo")
-        if self.links_readme:
-            # Before anything is pushed or recorded.
-            with_link(self.readme.read_text(), "")
-        for tool in ("ffmpeg", "gh", "git"):
-            if not shutil.which(tool):
-                raise DemoError(f"{tool} isn't installed")
         failed = self.video.with_suffix(".failed.png")
-        changed = ["git", "status", "--porcelain", "--", "demo"]
-        if self.links_readme and run(changed, cwd=ROOT).strip():
-            raise DemoError("demo/ has uncommitted changes, which would be published")
-        if "libx264" not in run(["ffmpeg", "-hide_banner", "-encoders"]):
-            raise DemoError("ffmpeg has no libx264, which encodes the video")
-        # Fails, before anything is done, without an identity to commit as.
-        identity_variables()
         # The profile and the frames are for this user alone.
         os.umask(0o077)
         run([sys.executable, "-P", "-m", "playwright", "install", "chromium"])
@@ -1013,6 +1017,7 @@ def cli_run(
         timing=Timing(lead, result, listing, failure, finding),
     )
     try:
+        demo.check()
         if not apply:
             for line in demo.plan(GitHub(repository).pull_request()):
                 print(f"Would: {line}")
@@ -1264,6 +1269,7 @@ def test_page_failure(from_page: bool, tmp_path: pathlib.Path) -> None:
 
 
 def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Demo, "check", lambda _: None)
     monkeypatch.setattr(GitHub, "pull_request", lambda _: None)
 
     def make(_: Demo) -> str:
@@ -1277,6 +1283,20 @@ def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "README.md, to be committed" in result.output
 
 
+def test_dry_run_reports_what_is_missing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def check(_: Demo) -> None:
+        raise DemoError("ffmpeg isn't installed")
+
+    monkeypatch.setattr(Demo, "check", check)
+    # Not through CliRunner, which can't run what logs under pytest's log_cli.
+    with pytest.raises(typer.Exit) as raised:
+        cli_run()
+    assert raised.value.exit_code == 1
+    assert "Would:" not in capsys.readouterr().out
+
+
 def test_timing_options(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[Timing] = []
 
@@ -1284,6 +1304,7 @@ def test_timing_options(monkeypatch: pytest.MonkeyPatch) -> None:
         seen.append(demo.timing)
         return "url"
 
+    monkeypatch.setattr(Demo, "check", lambda _: None)
     monkeypatch.setattr(Demo, "make", make)
     runner = typer.testing.CliRunner()
     options = ["--lead=1", "--result=2", "--listing=3", "--failure=4"]
