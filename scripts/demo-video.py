@@ -323,6 +323,17 @@ class GitHub:
         return [comment for page in pages for comment in page]
 
 
+def check_scopes(response: str) -> None:
+    """Raise when GitHub's response says gh's token can't push a workflow."""
+    # A fine-grained token has no scopes, and so no such header.
+    header = re.search(r"^x-oauth-scopes:(.*)$", response, re.IGNORECASE | re.MULTILINE)
+    if header and "workflow" not in re.split(r"[,\s]+", header[1]):
+        raise DemoError(
+            "gh's token lacks the workflow scope, which pushing the demo's workflow"
+            " needs: run gh auth refresh --scopes workflow"
+        )
+
+
 def identity_variables() -> dict[str, str]:
     """Who git commits as in this repository, as environment variables.
 
@@ -951,7 +962,7 @@ class Demo:
                 raise DemoError(f"{tool} isn't installed")
         if "libx264" not in run(["ffmpeg", "-hide_banner", "-encoders"]):
             raise DemoError("ffmpeg has no libx264, which encodes the video")
-        run(["gh", "auth", "status", "--active", "--hostname", "github.com"])
+        check_scopes(run(["gh", "api", "--include", "user"]))
         identity_variables()
 
     def make(self) -> str:
@@ -1347,6 +1358,13 @@ def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Would: Open a draft pull request" in result.output
     assert "in a comment on it" in result.output
     assert "README.md, to be committed" in result.output
+
+
+def test_token_needs_the_workflow_scope() -> None:
+    check_scopes("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: repo, workflow\r\n\r\n{}")
+    check_scopes("HTTP/2.0 200 OK\r\n\r\n{}")
+    with pytest.raises(DemoError, match="workflow scope"):
+        check_scopes("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: repo, gist\r\n\r\n{}")
 
 
 def test_video_has_to_be_an_mp4(tmp_path: pathlib.Path) -> None:
