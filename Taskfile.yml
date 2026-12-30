@@ -36,6 +36,10 @@ vars:
   # spend much of their time waiting, so CI, whose machine does nothing else,
   # runs more than it has CPUs; elsewhere half, to leave the computer usable.
   TEST_PARALLEL: '{{.TEST_PARALLEL | default (ternary (mul numCPU 4) (max 1 (div numCPU 2)) (eq .GITHUB_ACTIONS "true"))}}'
+  # With VALIDATE_PARALLEL=true, check's slower commands run at a lower
+  # priority, so the tests running beside them get the CPUs first. It doesn't
+  # reach the Docker daemon's work.
+  NICE: '{{if eq .VALIDATE_PARALLEL "true"}}nice{{end}}'
   MISE_EXEC: '{{.MISE_EXEC | default "mise exec --"}}'
   # README.md links to this repository's files by URL, to work from the release
   # archives, which don't hold them: lychee checks the file in the checkout,
@@ -356,14 +360,14 @@ tasks:
         {{.MISE_EXEC}} goreleaser check &&
         {{.MISE_EXEC}} goreleaser release --snapshot --clean
     cmds:
-      - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
+      - '{{.CM}} {{.NICE}} sh -c {{shellQuote .SCRIPT}}'
 
   golangci-lint:
     desc: Lint Go code
     env:
       CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
     cmds:
-      - '{{.CM}} {{.GOLANGCI_LINT}} run {{if .GITHUB_ACTIONS}}--output.sarif.path=stdout --output.text.path=stderr --show-stats=false {{end}}./...'
+      - '{{.CM}} {{.NICE}} {{.GOLANGCI_LINT}} run {{if .GITHUB_ACTIONS}}--output.sarif.path=stdout --output.text.path=stderr --show-stats=false {{end}}./...'
 
   golangci-lint:fix:
     desc: Apply lint autofixes and format Go code
@@ -374,12 +378,12 @@ tasks:
   golangci-lint:fmt:check:
     desc: Check Go formatting
     cmds:
-      - '{{.CM}} {{.GOLANGCI_LINT}} fmt --diff'
+      - '{{.CM}} {{.NICE}} {{.GOLANGCI_LINT}} fmt --diff'
 
   govulncheck:
     desc: Scan for vulnerable dependencies
     cmds:
-      - '{{.CM}} {{.MISE_EXEC}} govulncheck ./...'
+      - '{{.CM}} {{.NICE}} {{.MISE_EXEC}} govulncheck ./...'
 
   deadcode:
     desc: Check for functions nothing calls, tests included
@@ -388,7 +392,7 @@ tasks:
       # tests build checkmuxer with, which imports internal/speccover and
       # shortens its waits.
       - >-
-        {{.CM}} sh -c 'out=$({{.MISE_EXEC}} deadcode -test -tags speccover ./...) || exit;
+        {{.CM}} {{.NICE}} sh -c 'out=$({{.MISE_EXEC}} deadcode -test -tags speccover ./...) || exit;
         [ -z "$out" ] || { printf "%s\n" "$out" >&2; exit 1; }'
 
   mise:update:ranges:

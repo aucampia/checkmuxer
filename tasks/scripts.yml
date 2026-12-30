@@ -14,7 +14,7 @@ tasks:
     desc: Check the single-file scripts' formatting, lint and types
     cmds:
       - for: {var: SCRIPTS}
-        cmd: '{{.CM}} {{.MISE_EXEC}} uv run --script {{.ITEM | q}} --devmode check'
+        cmd: '{{.CM}} {{.NICE}} {{.MISE_EXEC}} uv run --script {{.ITEM | q}} --devmode check'
 
   test:
     desc: Run the single-file scripts' tests

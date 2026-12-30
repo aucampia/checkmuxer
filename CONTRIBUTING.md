@@ -64,7 +64,9 @@ Run `task --list` for every task. The everyday ones:
 - `task check`: run every static check without changing files. One of them,
   `renovate:validate`, needs Docker. `goreleaser:check` builds the release
   archives into `.cache/goreleaser/`, with the licences `go-licenses` collects,
-  as [`.goreleaser.yaml`](.goreleaser.yaml) configures.
+  as [`.goreleaser.yaml`](.goreleaser.yaml) configures. With
+  `VALIDATE_PARALLEL=true` the slower checks run under `nice`, so the tests
+  running beside them get the CPUs first.
 - `task test`: run the tests, writing coverage profiles to
   `.cache/coverage/`: `cover.out` for the code the tests run themselves,
   `spec.out` for the binaries they run (the checkmuxer the spec tests and
