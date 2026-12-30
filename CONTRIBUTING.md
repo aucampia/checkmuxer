@@ -57,7 +57,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   of the pages in `docs/tools/` and `docs/integration.md` are copied from,
   between `<!-- snippet: ... -->` and `<!-- endSnippet -->`. Change the code
   here, not on the page, and `task fix`, or `task snippets:fix`, copies it
-  in; `task check` fails on a block that doesn't match.
+  in; `task check` fails on a block that doesn't match. The README copies
+  `demo/Taskfile.yml` the same way.
 - `tools/snippets/` — the command that copies and checks those blocks.
 - `tools/busybox/` — the Dockerfile that pins the busybox the spec tests run,
   which Renovate updates.
