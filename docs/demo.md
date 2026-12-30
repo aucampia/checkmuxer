@@ -12,6 +12,14 @@ the PRs is ever merged, marked ready for review or reviewed.
 - **`demo/video`**: one commit on `demo/video-base` with an unused import. Its
   PR is what the demo video shows.
 
+Every demo PR carries the `demo` label, which
+[Terraform](../infra/tf/README.md) creates. Add it to a new one, such as one the
+video script opens:
+
+```sh
+gh pr edit NUMBER --repo aucampia/checkmuxer --add-label demo
+```
+
 ## The video
 
 [`scripts/demo-video.py`](../scripts/demo-video.py) makes `demo/video-base` and
