@@ -200,30 +200,40 @@ class GitHub:
         return [comment for page in adapter.validate_json(pages) for comment in page]
 
 
+def identity_variables() -> dict[str, str]:
+    """Who git commits as in this repository, as environment variables.
+
+    Raises without an identity to commit as.
+    """
+    variables = {}
+    for role in ("AUTHOR", "COMMITTER"):
+        ident = run(["git", "var", f"GIT_{role}_IDENT"], cwd=ROOT)
+        name, _, rest = ident.partition(" <")
+        variables[f"GIT_{role}_NAME"] = name
+        variables[f"GIT_{role}_EMAIL"] = rest.partition(">")[0]
+    return variables
+
+
 class Branches:
     """The demo branches, built in a repository of their own."""
 
     def __init__(self, directory: pathlib.Path, remote: str) -> None:
         self.directory = directory
         self.remote = remote
+        self.identity = identity_variables()
 
     def git(self, *args: str) -> str:
         # Without the maintainer's config, whose URL rewrites would push with
         # other credentials than gh's token, and whose hooks and signing
         # aren't for these commits. Only their identity is taken from it.
-        values = {
-            key: run(["git", "config", "--default=", key], cwd=ROOT).strip()
-            for key in ("user.name", "user.email")
-        }
-        identity = [f"{key}={value}" for key, value in values.items() if value]
-        config = [
-            *identity,
-            "credential.helper=",
-            "credential.helper=!gh auth git-credential",
-        ]
+        config = ["credential.helper=", "credential.helper=!gh auth git-credential"]
         options = [option for value in config for option in ("-c", value)]
         isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        return run(["git", *options, *args], cwd=self.directory, env=isolated)
+        return run(
+            ["git", *options, *args],
+            cwd=self.directory,
+            env=isolated | self.identity,
+        )
 
     def commit(self, message: str) -> str:
         self.git("add", "--all", "--force")
@@ -700,7 +710,7 @@ class Demo:
         if self.links_readme and run(changed, cwd=ROOT).strip():
             raise DemoError("demo/ has uncommitted changes, which would be published")
         # Fails, before anything is done, without an identity to commit as.
-        run(["git", "var", "GIT_COMMITTER_IDENT"], cwd=ROOT)
+        identity_variables()
         # The profile and the frames are for this user alone.
         os.umask(0o077)
         run([sys.executable, "-P", "-m", "playwright", "install", "chromium"])
