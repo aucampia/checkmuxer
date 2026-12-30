@@ -30,9 +30,10 @@
 
 It makes demo/video-base from demo/, and demo/video as one commit on it, opens
 a draft pull request between them when there is none, records its pages while
-the checks run, uploads the video in a comment on it and, for this project's
-repository, puts the video's link in README.md, leaving that to be committed.
-Without --apply it only says what it would do.
+the checks run and, once you have watched the video and said so, uploads it in
+a comment on it and, for this project's repository, puts the video's link in
+README.md, leaving that to be committed. Without a terminal to ask on, it only
+uploads with --yes. Without --apply it only says what it would do.
 
 It pushes and opens the pull request as whoever gh is signed in as, and views,
 uploads and comments as the test account, signed in in a browser profile of
@@ -138,6 +139,7 @@ class App(pydantic.BaseModel):
 
 
 class CheckRun(pydantic.BaseModel):
+    id: int
     app: App | None
     name: str
     status: str
@@ -599,8 +601,7 @@ class Timing:
 
     lead: float = 1.5  # Before the first check appears.
     result: float = 2.5  # On the overview, once every check has ended.
-    listing: float = 2.5  # On the checks page.
-    failure: float = 4  # On the failed check.
+    failure: float = 4  # On the failed check, on the checks page.
     finding: float = 4  # On the finding in the diff.
 
 
@@ -898,18 +899,22 @@ class Recording:
             self.film.keep(start, time.time())
 
     def checks(self) -> None:
-        """The checks page, then the failed check on it."""
+        """The failed check on the checks page, beside the list of the others."""
         page = self.page
-        page.goto(f"{self.url}/checks")
+        failed = poll(
+            lambda: self.check_runs().get(FAILING_CHECK),
+            f"no {FAILING_CHECK} check run on {self.sha}",
+            60,
+            self.wait,
+        )
+        # Plain /checks can leave the list collapsed and nothing selected, as it
+        # does when other apps have check suites on the commit.
+        page.goto(f"{self.url}/checks?check_run_id={failed.id}")
         page.get_by_role("button", name=self.sha[:7]).wait_for()
-        link = page.get_by_role("link", name=FAILING_CHECK, exact=True)
-        link.wait_for()
+        page.get_by_role("heading", name=f"{FAILING_CHECK}: failure").wait_for()
+        for name in (self.demo_checks.job, *self.demo_checks.reported):
+            page.get_by_role("link", name=name, exact=True).wait_for()
         self.dismiss_banners()
-        self.show_title()
-        self.hold(self.timing.listing)
-        link.click()
-        heading = f"{FAILING_CHECK}: failure"
-        page.get_by_role("heading", name=heading).wait_for()
         self.show_title()
         self.hold(self.timing.failure)
 
@@ -1005,6 +1010,7 @@ class Demo:
     video: pathlib.Path
     readme: pathlib.Path
     timing: Timing = Timing()
+    yes: bool = False
 
     @property
     def links_readme(self) -> bool:
@@ -1022,6 +1028,8 @@ class Demo:
         else:
             yield f"Update pull request #{pull.number}."
         yield f"Record its pages while the checks run, into {self.video}."
+        if not self.yes:
+            yield "Ask you to watch it, and stop there unless you say to upload it."
         yield f"Upload the video in a comment on it, as {self.account}."
         if self.links_readme:
             yield f"Put the video's link in {self.readme}, to be committed."
@@ -1063,8 +1071,36 @@ class Demo:
             raise DemoError(f"gh's account may not push to {self.repository}")
         identity_variables()
 
-    def make(self) -> str:
-        """Make the video, and give its URL."""
+    def approved(self) -> bool:
+        """Whether to upload the video, asking when there is a terminal to."""
+        if self.yes:
+            return True
+        print(f"Recorded {self.video}")
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("No terminal to ask on: --yes uploads without asking.")
+            return False
+        if opener := shutil.which("xdg-open"):
+            # Not waited for, as it can last as long as the player it starts.
+            subprocess.Popen(
+                [opener, str(self.video)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        return typer.confirm("Upload it?")
+
+    def publish(self, upload_video: Callable[[], str]) -> str | None:
+        """Upload the video and link it, when approved, and give its URL."""
+        if not self.approved():
+            return None
+        url = upload_video()
+        if self.links_readme:
+            self.readme.write_text(with_link(self.readme.read_text(), url))
+        return url
+
+    def make(self) -> str | None:
+        """Make the video, and give its URL if it was uploaded."""
         github = GitHub(self.repository)
         checks = DemoChecks.read(ROOT / "demo")
         failed = self.video.with_suffix(".failed.png")
@@ -1100,15 +1136,18 @@ class Demo:
                 ).record()
                 film.encode(self.video)
             logging.info("recorded %s", self.video)
-            with browser.open(headless=True) as context:
-                page = context.new_page()
-                try:
-                    url = upload(page, github, pull.number, self.video, self.account)
-                except (sync_api.Error, AssertionError, DemoError) as error:
-                    raise page_failure(page, failed, error) from error
-        if self.links_readme:
-            self.readme.write_text(with_link(self.readme.read_text(), url))
-        return url
+
+            def upload_video() -> str:
+                with browser.open(headless=True) as context:
+                    page = context.new_page()
+                    try:
+                        return upload(
+                            page, github, pull.number, self.video, self.account
+                        )
+                    except (sync_api.Error, AssertionError, DemoError) as error:
+                        raise page_failure(page, failed, error) from error
+
+            return self.publish(upload_video)
 
     def wait_for_run(self, github: GitHub, sha: str, job: str) -> None:
         if github.pull_request() is None:
@@ -1155,9 +1194,6 @@ def cli_run(
     result: Annotated[
         float, typer.Option(min=0, help="Seconds on the checks' results.")
     ] = Timing.result,
-    listing: Annotated[
-        float, typer.Option(min=0, help="Seconds on the checks page.")
-    ] = Timing.listing,
     failure: Annotated[
         float, typer.Option(min=0, help="Seconds on the failed check.")
     ] = Timing.failure,
@@ -1166,6 +1202,9 @@ def cli_run(
     ] = Timing.finding,
     apply: Annotated[
         bool, typer.Option("--apply", help="Do it, rather than only say.")
+    ] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Upload the video without asking.")
     ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
@@ -1178,7 +1217,8 @@ def cli_run(
         profile=profile or state_home() / "checkmuxer/demo-video/profile",
         video=video.resolve(),
         readme=ROOT / "README.md",
-        timing=Timing(lead, result, listing, failure, finding),
+        timing=Timing(lead, result, failure, finding),
+        yes=yes,
     )
     try:
         demo.check()
@@ -1187,7 +1227,8 @@ def cli_run(
                 print(f"Would: {line}")
             print("Run with --apply to do it.")
             return
-        print(f"Video: {demo.make()}")
+        url = demo.make()
+        print(f"Video: {url}" if url else f"Not uploaded. Video: {demo.video}")
     except (DemoError, OSError, sync_api.Error) as error:
         logging.error("%s", error)
         raise typer.Exit(1) from None
@@ -1516,11 +1557,11 @@ def test_timing_options(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Demo, "check", lambda _: None)
     monkeypatch.setattr(Demo, "make", make)
     runner = typer.testing.CliRunner()
-    options = ["--lead=1", "--result=2", "--listing=3", "--failure=4"]
-    options += ["--finding=5", "--apply"]
+    options = ["--lead=1", "--result=2", "--failure=3"]
+    options += ["--finding=4", "--apply"]
     assert runner.invoke(cli, options).exit_code == 0
     assert runner.invoke(cli, ["--apply"]).exit_code == 0
-    assert seen == [Timing(1, 2, 3, 4, 5), Timing()]
+    assert seen == [Timing(1, 2, 3, 4), Timing()]
     assert runner.invoke(cli, ["--lead=-1"]).exit_code == 2
 
 
@@ -1529,6 +1570,42 @@ def test_readme_of_this_repository_only() -> None:
     demo = Demo("o/r", ACCOUNT, here, here, here)
     assert not demo.links_readme
     assert "Leave README.md alone" in list(demo.plan(None))[-1]
+
+
+@pytest.mark.parametrize(
+    ("yes", "terminal", "answer", "uploaded"),
+    [
+        (False, True, True, True),
+        (False, True, False, False),
+        (False, False, True, False),
+        (True, False, False, True),
+    ],
+)
+def test_upload_needs_a_yes(
+    yes: bool,
+    terminal: bool,
+    answer: bool,
+    uploaded: bool,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[list[str]] = []
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: terminal)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
+    monkeypatch.setattr(shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **_: opened.append(args))
+    monkeypatch.setattr(typer, "confirm", lambda _: answer)
+    readme = tmp_path / "README.md"
+    before = f"{MARKER_BEGIN}\n{MARKER_END}\n"
+    readme.write_text(before)
+    video = tmp_path / "demo.mp4"
+    video.write_bytes(b"video")
+    demo = Demo(REPOSITORY, ACCOUNT, tmp_path, video, readme, yes=yes)
+    url = demo.publish(lambda: "https://video")
+    assert url == ("https://video" if uploaded else None)
+    assert ("https://video" in readme.read_text()) is uploaded
+    assert video.exists()
+    assert opened == ([["xdg-open", str(video)]] if terminal and not yes else [])
 
 
 ########################################################################
