@@ -59,10 +59,11 @@ Both inputs are optional:
 The outputs are `version`, as `vX.Y.Z`, and `path`, the binary's absolute path,
 such as for mounting the static Linux binary into a container.
 
-The action needs the [GitHub CLI](https://cli.github.com/), which GitHub's
-runners have. It checks the archive's [attestation](#download), which has to be
-from this repository's release workflow on `main`, and the binary's version,
-and fails without adding anything to `PATH` when either is wrong.
+The action needs the [GitHub CLI](https://cli.github.com/) 2.68.0 or newer,
+which GitHub's runners have. It checks the archive's [attestation](#download),
+which has to be from this repository's release workflow on `main`, and the
+binary's version, and fails without adding anything to `PATH` when either is
+wrong.
 
 ## Go
 
