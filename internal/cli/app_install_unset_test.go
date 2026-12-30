@@ -67,3 +67,19 @@ func TestAppSaysNothingWasSetOnlyOfAWaitCutShort(t *testing.T) {
 		}
 	}
 }
+
+func TestAppSaysNothingWasSetAfterASecondInterrupt(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	ctx, limits := github.NewRateLimits(ctx)
+	s := &appSession{ctx: ctx, limits: limits}
+	gaveUp := s.giveUp("stopped waiting for", "gh auth token")
+
+	err := s.withGivenUp(s.nothingSet(context.Canceled, "octo"))
+	if !errors.Is(err, gaveUp) || !strings.HasSuffix(err.Error(), "; nothing was set on octo") {
+		t.Errorf("err = %v", err)
+	}
+}

@@ -67,6 +67,13 @@ func TestAppSaysNothingWasRegisteredWhenInterruptedBeforehand(t *testing.T) {
 func interruptAt(t *testing.T, w *spec.AppWorld, path string, args ...string) spec.Result {
 	t.Helper()
 
+	return interruptAfter(t, w, path, func(*spec.Process) {}, args...)
+}
+
+// interruptAfter is interruptAt, doing what act does once args run.
+func interruptAfter(t *testing.T, w *spec.AppWorld, path string, act func(*spec.Process), args ...string) spec.Result {
+	t.Helper()
+
 	reached, answer := make(chan struct{}), make(chan struct{})
 	// Before the fake closes, which waits for its requests.
 	t.Cleanup(func() { close(answer) })
@@ -79,6 +86,7 @@ func interruptAt(t *testing.T, w *spec.AppWorld, path string, args ...string) sp
 	})
 
 	proc := w.StartApp(t, args...)
+	act(proc)
 
 	select {
 	case <-reached:
@@ -107,11 +115,15 @@ func TestAppInstallSaysNothingWasSetWhenInterruptedBeforeInstalling(t *testing.T
 		target  string
 		args    []string
 	}{
-		"the plan, for a repository":       {path: plan, target: spec.OrgRepo, args: repo},
-		"the plan, for an organization":    {path: plan, target: spec.AppOrg, args: org},
-		"the check, for a repository":      {path: "/repos/" + spec.OrgRepo + "/installation", target: spec.OrgRepo, args: repo},
-		"the listing, for a repository":    {keyless: true, path: plan + "/installations", target: spec.OrgRepo, args: repo},
-		"the listing, for an organization": {keyless: true, path: plan + "/installations", target: spec.AppOrg, args: org},
+		"the plan, for a repository":          {path: plan, target: spec.OrgRepo, args: repo},
+		"the plan, for an organization":       {path: plan, target: spec.AppOrg, args: org},
+		"the check, for a repository":         {path: "/repos/" + spec.OrgRepo + "/installation", target: spec.OrgRepo, args: repo},
+		"the listing, for a repository":       {keyless: true, path: plan + "/installations", target: spec.OrgRepo, args: repo},
+		"the listing, for an organization":    {keyless: true, path: plan + "/installations", target: spec.AppOrg, args: org},
+		"the repository itself":               {path: "/repos/" + spec.OrgRepo, target: spec.OrgRepo, args: repo},
+		"the variables, for an organization":  {path: plan + "/actions/variables", target: spec.AppOrg, args: org},
+		"the stored key, for a repository":    {path: "/app", target: spec.OrgRepo, args: repo},
+		"the stored key, for an organization": {path: "/app", target: spec.AppOrg, args: org},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -127,7 +139,7 @@ func TestAppInstallSaysNothingWasSetWhenInterruptedBeforeInstalling(t *testing.T
 			res := interruptAt(t, w, tt.path, tt.args...)
 			wantExit(t, res, 1)
 			wantContains(t, "stderr", res.Stderr, "context canceled; nothing was set on "+tt.target)
-			wantLacks(t, "stderr", res.Stderr, "GitHub Free", "can't check")
+			wantLacks(t, "stderr", res.Stderr, "GitHub Free", "can't check the installation", "can't use the stored key")
 			wantNoAppChanges(t, w)
 		})
 	}
@@ -142,4 +154,29 @@ func TestAppSaysNothingOfRegistrationWhenInterruptedFinishingAnOrgApp(t *testing
 	wantExit(t, res, 1)
 	wantContains(t, "stderr", res.Stderr, "context canceled")
 	wantLacks(t, "stderr", res.Stderr, "nothing was registered")
+}
+
+func TestAppInstallSaysNothingWasSetWhenInterruptedCheckingANewKey(t *testing.T) {
+	t.Parallel()
+
+	for target, args := range map[string][]string{
+		spec.OrgRepo: installRepo(spec.OrgRepo),
+		spec.AppOrg:  {"install", "--org", spec.AppOrg, "--no-browser"},
+	} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+
+			w := spec.NewAppWorld(t, spec.WorldOptions{})
+			storeApp(t, w, spec.AppOrg, "none", "")
+			w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
+
+			res := interruptAfter(t, w, "/app", func(proc *spec.Process) {
+				proc.WaitForStdout(t, waitingForKey)
+				downloadKey(t, w, spec.OrgAppSlug, w.Keys[1])
+			}, append(args, "--key-source", "new", "--apply")...)
+			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "; nothing was set on "+target)
+			wantNoAppChanges(t, w)
+		})
+	}
 }

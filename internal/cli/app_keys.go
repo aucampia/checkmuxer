@@ -96,8 +96,8 @@ func (s *appSession) keyAtHand(app *ghapp.App) reading[*ghapp.Key] {
 	}
 
 	if err := s.verifyKey(app, key); err != nil {
-		// A rate limit stops the command, which says so itself.
-		if s.limits.Err() != nil {
+		// A rate limit or an interrupt stops the command, which says so itself.
+		if s.limits.Err() != nil || s.ctx.Err() != nil {
 			return unread[*ghapp.Key](err)
 		}
 

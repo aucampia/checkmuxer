@@ -145,7 +145,16 @@ type orgSelectionPlan struct {
 	create [][2]string
 }
 
-func (s *appSession) installRepo(full string, in installOpts) error {
+func (s *appSession) installRepo(full string, in installOpts) (err error) {
+	// Until the plan is applied, an interrupt leaves full as it was.
+	applying := false
+
+	defer func() {
+		if !applying {
+			err = s.nothingSet(err, full)
+		}
+	}()
+
 	r, err := s.repo(full)
 	if err != nil {
 		return err
@@ -178,6 +187,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 	}}
 
 	if p.setUpAlready() {
+		applying = true
+
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
 			full, p.app.Slug, orDash(namedKey(p.repoVars)), p.installed.ID)
 
@@ -232,6 +243,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 			return err
 		}
 	}
+
+	applying = true
 
 	if err := s.applyPlan(plan); err != nil {
 		return err
@@ -363,7 +376,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 
 	if isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) {
 		if freePrivate, err = s.orgFree(owner); err != nil {
-			return nil, s.nothingSet(err, full)
+			return nil, err
 		}
 	}
 
@@ -630,7 +643,7 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 				return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", p.key.Fingerprint, full, p.app.Slug, err)
 			}
 
-			if cut := s.checkCutShort(full); cut != nil {
+			if cut := s.checkCutShort(); cut != nil {
 				return cut
 			}
 
@@ -658,14 +671,14 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 
 	p.maybeInstall = p.installed == nil
 
-	return s.checkCutShort(full)
+	return s.checkCutShort()
 }
 
 // checkCutShort is the context's error once it is done, since a check of the
 // installation that it cut short says nothing of the installation.
-func (s *appSession) checkCutShort(target string) error {
+func (s *appSession) checkCutShort() error {
 	if err := s.ctx.Err(); err != nil {
-		return s.nothingSet(fmt.Errorf("checking the installation: %w", err), target)
+		return fmt.Errorf("checking the installation: %w", err)
 	}
 
 	return nil
@@ -725,7 +738,7 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 			p.key = key
 		}
 
-		return err
+		return s.nothingSet(err, p.repo.FullName)
 	}
 
 	// An app known by its client id alone gets its id from the key.
@@ -832,14 +845,16 @@ func typedHint(terminal bool) string {
 	return ""
 }
 
-// nothingSet is err, from a wait that install makes before it sets anything on
+// nothingSet is err, from a step that install takes before it sets anything on
 // target, saying so when an interrupt or the wait's timeout ended it.
 func (s *appSession) nothingSet(err error, target string) error {
 	if s.limits.Err() != nil || s.ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 
-	return fmt.Errorf("%w; nothing was set on %s", err, target)
+	// As in nothingRegistered, before runApp would put the error of a wait a
+	// second interrupt ended in place of this one.
+	return fmt.Errorf("%w; nothing was set on %s", s.withGivenUp(err), target)
 }
 
 // installSpot is where an app is to be installed: one repository, or with
@@ -1130,7 +1145,16 @@ func (s *appSession) selectRepoInOrg(org string, r repoInfo, sel orgSelectionPla
 }
 
 // installOrg installs the app on the organization as a whole, as B20 says.
-func (s *appSession) installOrg(org string, in installOpts) error {
+func (s *appSession) installOrg(org string, in installOpts) (err error) {
+	// Until the plan is applied, an interrupt leaves org as it was.
+	applying := false
+
+	defer func() {
+		if !applying {
+			err = s.nothingSet(err, org)
+		}
+	}()
+
 	orgID, err := s.requireOrg(org)
 	if err != nil {
 		return err
@@ -1259,7 +1283,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	free, err := s.orgFree(org)
 	if err != nil {
-		return s.nothingSet(err, org)
+		return err
 	}
 
 	if free {
@@ -1298,7 +1322,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		}
 	}
 
-	if err := s.checkCutShort(org); err != nil {
+	if err := s.checkCutShort(); err != nil {
 		return err
 	}
 
@@ -1364,7 +1388,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 					key = nil
 				}
 
-				return err
+				return s.nothingSet(err, org)
 			}
 
 			if err := s.wantedApp(app); err != nil {
