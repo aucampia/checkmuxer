@@ -26,7 +26,8 @@ env:
 
 vars:
   # CI sets it to true, to run validate's checks in parallel, so every
-  # failing check is reported rather than only the first.
+  # failing check is reported rather than only the first, and test to run
+  # busybox beside its builds.
   VALIDATE_PARALLEL: '{{.VALIDATE_PARALLEL | default "false"}}'
   # go test's -parallel in test: how many tests of a package run at once. Tests
   # spend much of their time waiting, so CI, whose machine does nothing else,
