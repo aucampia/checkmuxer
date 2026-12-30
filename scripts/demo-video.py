@@ -726,9 +726,9 @@ class Recording:
 
     def show_title(self) -> None:
         """Scroll past the repository's header, to the pull request's title."""
-        # A comment can have headings too.
+        # The first, as a comment further down can have the same heading.
         titles = self.page.get_by_role("heading", level=1, name=self.title)
-        title = titles.last
+        title = titles.first
         # In the empty left margin, so nothing opens under it.
         self.page.mouse.move(4, VIEWPORT["height"] / 2)
         # Below the bar that sticks to the top once scrolled.
