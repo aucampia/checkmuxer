@@ -233,7 +233,14 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 		return nil, err
 	}
 
-	free := reg.isOrg && s.orgFree(reg.owner)
+	var free bool
+
+	if reg.isOrg {
+		if free, err = s.orgFree(reg.owner); err != nil {
+			// With reg, which says whether an app is registered already.
+			return reg, err
+		}
+	}
 
 	if reg.keyFile != "" {
 		reg.store = ghapp.StoreFile

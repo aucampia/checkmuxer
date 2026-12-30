@@ -209,11 +209,16 @@ func (s *appSession) precheckSetupRepo(reg *registration, repo string) error {
 		return fmt.Errorf("%s belongs to %s, not %s, the app's owner; a private app can only be installed on its owner's account", repo, r.ownerName(), reg.owner+s.env.from("owner"))
 	}
 
-	free := reg.store == ghapp.StoreOrg && r.Visibility != visibilityPublic && s.orgFree(reg.owner)
+	if reg.store == ghapp.StoreOrg && r.Visibility != visibilityPublic {
+		free, err := s.orgFree(reg.owner)
+		if err != nil {
+			return err
+		}
 
-	if free {
-		return fmt.Errorf("%s is on GitHub Free, where the organization's secret doesn't reach %s, which is %s; pick another key store with --key-store",
-			reg.owner, repo, r.Visibility)
+		if free {
+			return fmt.Errorf("%s is on GitHub Free, where the organization's secret doesn't reach %s, which is %s; pick another key store with --key-store",
+				reg.owner, repo, r.Visibility)
+		}
 	}
 
 	switch has := s.hasSecret(repo); has.state {

@@ -172,6 +172,8 @@ func TestAppInstallStopsWaitingForANewKey(t *testing.T) {
 
 			res := proc.Wait()
 			wantExit(t, res, 1)
+			wantContains(t, "stderr", res.Stderr, "waiting for the private key", "; nothing was set on "+target[2])
+			wantSaidOnce(t, res.Stderr)
 			wantNoAppChanges(t, w)
 		})
 

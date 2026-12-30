@@ -145,7 +145,16 @@ type orgSelectionPlan struct {
 	create [][2]string
 }
 
-func (s *appSession) installRepo(full string, in installOpts) error {
+func (s *appSession) installRepo(full string, in installOpts) (err error) {
+	// Until the plan is applied, an interrupt leaves full as it was.
+	applying := false
+
+	defer func() {
+		if !applying {
+			err = s.nothingSet(err, full)
+		}
+	}()
+
 	r, err := s.repo(full)
 	if err != nil {
 		return err
@@ -178,6 +187,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 	}}
 
 	if p.setUpAlready() {
+		applying = true
+
 		s.sayf("%s is set up already: it holds the app %s's credentials, with the key %s, and the app is installed on it (installation %d).",
 			full, p.app.Slug, orDash(namedKey(p.repoVars)), p.installed.ID)
 
@@ -232,6 +243,8 @@ func (s *appSession) installRepo(full string, in installOpts) error {
 			return err
 		}
 	}
+
+	applying = true
 
 	if err := s.applyPlan(plan); err != nil {
 		return err
@@ -356,8 +369,16 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 	case absent:
 	}
 
-	freePrivate := isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) &&
-		s.orgFree(owner)
+	var (
+		freePrivate bool
+		err         error
+	)
+
+	if isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) {
+		if freePrivate, err = s.orgFree(owner); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := s.pickRepoKey(p, in, fileKey, freePrivate); err != nil {
 		return nil, err
@@ -377,7 +398,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 	case in.key != nil:
 		p.pollKey = in.key
 	case p.app.KeyStore == ghapp.StoreFile || p.app.KeyStore == ghapp.StoreKeyring:
-		switch key := s.keyAtHand(p.app); key.state {
+		switch key := s.keyAtHand(p.app, false); key.state {
 		case present:
 			p.pollKey = key.value
 		case absent, unknown:
@@ -622,6 +643,10 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 				return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", p.key.Fingerprint, full, p.app.Slug, err)
 			}
 
+			if cut := s.checkCutShort(); cut != nil {
+				return cut
+			}
+
 			s.warnf("can't check the installation as the app: %v", err)
 			p.pollKey, p.checkFailed = nil, true
 		} else {
@@ -645,6 +670,16 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	}
 
 	p.maybeInstall = p.installed == nil
+
+	return s.checkCutShort()
+}
+
+// checkCutShort is the context's error once it is done, since a check of the
+// installation that it cut short says nothing of the installation.
+func (s *appSession) checkCutShort() error {
+	if err := s.ctx.Err(); err != nil {
+		return fmt.Errorf("checking the installation: %w", err)
+	}
 
 	return nil
 }
@@ -690,7 +725,7 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 
 	key, err := s.generateKey(p.app)
 	if err != nil {
-		return err
+		return s.nothingSet(err, p.repo.FullName)
 	}
 
 	if !s.apply {
@@ -703,7 +738,7 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 			p.key = key
 		}
 
-		return err
+		return s.nothingSet(err, p.repo.FullName)
 	}
 
 	// An app known by its client id alone gets its id from the key.
@@ -718,6 +753,10 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 
 		if inst, _, err := s.installationAsApp(s.ctx, issuer(p.app), key, p.repo.ownerName(), name); err == nil {
 			p.installed = inst
+		}
+
+		if err := s.checkCutShort(); err != nil {
+			return s.nothingSet(err, p.repo.FullName)
 		}
 	}
 
@@ -808,6 +847,18 @@ func typedHint(terminal bool) string {
 	}
 
 	return ""
+}
+
+// nothingSet is err, from a step that install takes before it sets anything on
+// target, saying so when an interrupt or the wait's timeout ended it.
+func (s *appSession) nothingSet(err error, target string) error {
+	if err == nil || s.limits.Err() != nil || s.ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+
+	// As in nothingRegistered, before runApp would put the error of a wait a
+	// second interrupt ended in place of this one.
+	return fmt.Errorf("%w; nothing was set on %s", s.withGivenUp(err), target)
 }
 
 // installSpot is where an app is to be installed: one repository, or with
@@ -902,7 +953,11 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 	s.openPage("the app's install page", "install the app "+s.bold(app.Slug)+" there, on "+what, page)
 
 	if key == nil {
-		return s.waitEnter("Waiting for the installation.")
+		if err := s.waitEnter("Waiting for the installation."); err != nil {
+			return s.nothingSet(fmt.Errorf("waiting for the installation: %w", err), cmp.Or(repo, owner))
+		}
+
+		return nil
 	}
 
 	inst, err := s.pollInstallation(app, key, owner, repo)
@@ -1094,7 +1149,16 @@ func (s *appSession) selectRepoInOrg(org string, r repoInfo, sel orgSelectionPla
 }
 
 // installOrg installs the app on the organization as a whole, as B20 says.
-func (s *appSession) installOrg(org string, in installOpts) error {
+func (s *appSession) installOrg(org string, in installOpts) (err error) {
+	// Until the plan is applied, an interrupt leaves org as it was.
+	applying := false
+
+	defer func() {
+		if !applying {
+			err = s.nothingSet(err, org)
+		}
+	}()
+
 	orgID, err := s.requireOrg(org)
 	if err != nil {
 		return err
@@ -1221,7 +1285,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			org, sec.Visibility)
 	}
 
-	free := s.orgFree(org)
+	free, err := s.orgFree(org)
+	if err != nil {
+		return err
+	}
 
 	if free {
 		s.warnFreeOrg(org)
@@ -1230,7 +1297,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 	pollKey := key
 	// A new key isn't made yet, so the stored one checks the installation.
 	if (pollKey == nil || pollKey.Fingerprint == "") && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
-		stored := s.keyAtHand(app)
+		stored := s.keyAtHand(app, false)
 		if err := s.cantInstall(app); err != nil {
 			return err
 		}
@@ -1257,6 +1324,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		if inst := s.orgAppInstallationIfKnown(org, app); inst != nil {
 			installed, instID, selection = true, inst.ID, inst.RepositorySelection
 		}
+	}
+
+	if err := s.checkCutShort(); err != nil {
+		return err
 	}
 
 	if installed && selection != visibilityAll {
@@ -1304,8 +1375,12 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	if in.source == sourceNew {
 		plan.key = &step{"get a new key", func() error {
-			if key, err = s.generateKey(app); err != nil || !s.apply {
-				return err
+			if key, err = s.generateKey(app); err != nil {
+				return s.nothingSet(err, org)
+			}
+
+			if !s.apply {
+				return nil
 			}
 
 			pollKey = key
@@ -1317,7 +1392,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 					key = nil
 				}
 
-				return err
+				return s.nothingSet(err, org)
 			}
 
 			if err := s.wantedApp(app); err != nil {
@@ -1337,6 +1412,8 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			return err
 		}
 	}
+
+	applying = true
 
 	if err := s.applyPlan(plan); err != nil {
 		return err

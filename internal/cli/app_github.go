@@ -135,29 +135,35 @@ func (s *appSession) account(name string) (ghAccount, error) {
 
 // orgFree says whether org is on GitHub Free, as GET /orgs/ORG's plan.name
 // says; one that can't be read is taken as Free, the safe side, with a
-// warning.
-func (s *appSession) orgFree(org string) bool {
+// warning. A read the session's end cut short says nothing of the plan, so
+// gives the context's error.
+func (s *appSession) orgFree(org string) (bool, error) {
+	var o *gogh.Organization
+
 	client, err := s.client()
+	if err == nil {
+		if o, _, err = client.Organizations.Get(s.ctx, org); err != nil {
+			err = s.callError(err)
+		}
+	}
+
+	if ctxErr := s.ctx.Err(); ctxErr != nil {
+		return false, ctxErr
+	}
+
 	if err != nil {
 		s.warnf("can't read %s's plan, so taking it as GitHub Free: %v", org, err)
 
-		return true
-	}
-
-	o, _, err := client.Organizations.Get(s.ctx, org)
-	if err != nil {
-		s.warnf("can't read %s's plan, so taking it as GitHub Free: %v", org, s.callError(err))
-
-		return true
+		return true, nil
 	}
 
 	if o.Plan == nil {
 		s.warnf("can't read %s's plan, which needs an owner of it; taking it as GitHub Free", org)
 
-		return true
+		return true, nil
 	}
 
-	return o.Plan.GetName() == planFree
+	return o.Plan.GetName() == planFree, nil
 }
 
 // variables reads the Actions variables of a repository, OWNER/NAME, or of
