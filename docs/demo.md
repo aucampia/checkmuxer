@@ -17,8 +17,9 @@ the PRs is ever merged, marked ready for review or reviewed.
 [`scripts/demo-video.py`](../scripts/demo-video.py) makes `demo/video-base` and
 `demo/video` from `demo/`: it commits what changed onto the first and
 force-pushes the second. Never edit them by hand: change `demo/` instead. It
-opens the draft PR when there is none, records it while its checks run, uploads
-the video in a comment on it and puts the link in the [README](../README.md).
+opens the draft PR when there is none, records it while its checks run and, once
+you say so, uploads the video in a comment on it and puts the link in the
+[README](../README.md).
 
 ### When to record again
 
@@ -53,7 +54,14 @@ task demo:video -- --apply
 How long the video lingers on each page is an option, such as `--failure 6` for
 six seconds on the failed check: `task demo:video -- --help` lists them.
 
-Then watch `.cache/demo-video/demo.mp4`, and commit the README change.
+After recording, it opens `.cache/demo-video/demo.mp4` with `xdg-open` and asks
+whether to upload it. Watch it first. On a no, it uploads nothing, leaves the
+README alone and keeps the file; the demo branches stay pushed. Without a
+terminal on stdin and stderr, as with `2>&1 | tee`, it doesn't ask or upload.
+`--yes` uploads without asking.
+There is no way to upload a kept file: run it again.
+
+After an upload, commit the README change.
 
 To try a change to the script, run it on a repository of your own, with
 `--repository OWNER/NAME`, which leaves the README alone. It has to be public,
