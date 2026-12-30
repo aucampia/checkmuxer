@@ -209,7 +209,8 @@ session, is set to `cancelled`, with a session's output, and gets a
 all of them without one, it appends to `GITHUB_STEP_SUMMARY` a `## Checks`
 heading and one line per check run in the order they started, as in
 `- ✅ [lint](URL): success in 1.2s`, then appends `finalized`. With none it
-does neither, so running `finalize` twice does nothing the second time.
+does neither, so running `finalize` twice writes no second summary, though it
+tries again to cancel a check run the first couldn't.
 A check run it couldn't cancel shows as ⏳, and one never created as ➖. It
 logs every failure and exits 0, so it never changes the job's outcome.
 

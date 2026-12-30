@@ -382,6 +382,7 @@ func TestFinalizeWarnsOfChecksLeftOpenAfterANamespaceWasFinalized(t *testing.T) 
 	spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--namespace", "linux")
 
 	killed := spec.StartCheckmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--name", "killed", "--", "sleep", "60")
+	t.Cleanup(func() { killed.KillSession(); killed.Wait() })
 
 	journal := state.Journal{Dir: filepath.Join(env["CHECKMUXER_STATE_DIR"], "42-1-validate", "ns", "linux")}
 	created := func() int {
