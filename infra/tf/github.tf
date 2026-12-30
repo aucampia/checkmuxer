@@ -35,6 +35,15 @@ resource "github_repository" "checkmuxer" {
   }
 }
 
+# github_issue_label manages this label alone: the others, some made by
+# Renovate and release-please, stay unmanaged.
+resource "github_issue_label" "demo" {
+  repository  = github_repository.checkmuxer.name
+  name        = "demo"
+  description = "Demonstrates checkmuxer; never merged"
+  color       = "5319e7"
+}
+
 resource "github_repository_vulnerability_alerts" "checkmuxer" {
   repository = github_repository.checkmuxer.name
   enabled    = true
