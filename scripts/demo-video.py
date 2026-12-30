@@ -32,9 +32,9 @@ It makes demo/video-base from demo/, and demo/video as one commit on it, opens
 a draft pull request between them when there is none, records its pages while
 the checks run and, once you have watched the video and said so, uploads it in
 a comment on it and, for this project's repository, opens a pull request that
-puts the video's link in README.md, set to auto-merge. It never changes the checkout it runs in.
-Without a terminal to ask on, it only uploads with --yes. Without --apply it
-only says what it would do.
+puts the video's link in README.md, set to auto-merge. It never changes the
+checkout it runs in. Without a terminal to ask on, it only uploads with --yes.
+Without --apply it only says what it would do.
 
 It pushes and opens the pull request as whoever gh is signed in as, and views,
 uploads and comments as the test account, signed in in a browser profile of
@@ -156,6 +156,19 @@ class CheckRun(pydantic.BaseModel):
 
 class CheckRuns(pydantic.BaseModel):
     check_runs: list[CheckRun]
+
+
+class Verification(pydantic.BaseModel):
+    verified: bool
+    reason: str
+
+
+class CommitDetails(pydantic.BaseModel):
+    verification: Verification
+
+
+class Commit(pydantic.BaseModel):
+    commit: CommitDetails
 
 
 class Content(pydantic.BaseModel):
@@ -345,6 +358,10 @@ class GitHub:
         """Have the pull request squash merged once it meets main's rules."""
         run(["gh", "pr", "merge", url, "--auto", "--squash"])
 
+    def verification(self, ref: str) -> Verification:
+        """Whether GitHub trusts the signature of the commit there."""
+        return self.get(Commit, f"commits/{ref}").commit.verification
+
     def readme(self) -> str:
         """README.md as it is on main."""
         content = self.get(Content, "contents/README.md?ref=main").content
@@ -375,7 +392,11 @@ class GitHub:
         if found := self.pull_request("main", README_BRANCH):
             url = f"https://github.com/{self.repository}/pull/{found.number}"
             # The demo pull request can be another than the last video's.
-            run(["gh", "pr", "edit", url, "--body", body])
+            try:
+                run(["gh", "pr", "edit", url, "--body", body])
+            except CommandError as error:
+                # Not worth leaving the rest undone, such as auto-merge.
+                logging.warning("%s has the last video's description: %s", url, error)
             return url
         return run(
             [
@@ -1256,6 +1277,12 @@ class Demo:
                 f" is none: {error}"
             ) from error
         try:
+            signature = github.verification(README_BRANCH)
+            if not signature.verified:
+                print(
+                    f"GitHub doesn't verify the commit's signature ({signature.reason}),"
+                    f" so main's rules would keep {pull} from merging."
+                )
             if github.allows_auto_merge():
                 github.auto_merge(pull)
             else:
@@ -1831,18 +1858,23 @@ def test_readme_pull_request_is_reused(
 
 @pytest.mark.parametrize("allowed", [True, False])
 def test_readme_pull_request_auto_merges(
-    allowed: bool, monkeypatch: pytest.MonkeyPatch
+    allowed: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     merged: list[str] = []
     monkeypatch.setattr(Branches, "push_link", lambda *_: True)
     monkeypatch.setattr(Branches, "__init__", lambda *_: None)
     monkeypatch.setattr(GitHub, "open_readme_pull_request", lambda *_: "pull")
     monkeypatch.setattr(GitHub, "allows_auto_merge", lambda _: allowed)
+    unverified = Verification(verified=False, reason="unsigned")
+    monkeypatch.setattr(GitHub, "verification", lambda *_: unverified)
     monkeypatch.setattr(GitHub, "auto_merge", lambda _, url: merged.append(url))
     here = pathlib.Path()
     demo = Demo(REPOSITORY, ACCOUNT, here, here)
     assert demo.open_readme_pull_request(GitHub(REPOSITORY), "url", 1) == "pull"
     assert merged == (["pull"] if allowed else [])
+    assert "signature (unsigned)" in capsys.readouterr().out
 
 
 def test_failed_pull_request_keeps_the_video_url(
