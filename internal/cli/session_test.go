@@ -306,6 +306,27 @@ checkmuxer fifo d stdout`)
 	wantContains(t, "stdout", res.Stdout, "/sessions/k/stdout\n")
 }
 
+func TestFifoSaysACollectorHasNotStarted(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_SCOPE", "s")
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "begin", "other"), 0)
+
+	records, _ := spec.Journal(t, env)
+	res := spec.Shell(t, spec.Options{Env: env}, jobDir+`cat >>"$job/journal.jsonl" <<'END'
+`+journalLines(t,
+		state.Record{Event: state.EventOpened, Key: "k", Name: "d", Scope: records[0].Scope, Member: "m", FIFO: true},
+		state.Record{Event: state.EventCreated, Key: "k", CheckRunID: 2},
+	)+`END
+checkmuxer fifo d stdout`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "/dev/stdout\n")
+	wantContains(t, "stderr", res.Stderr,
+		"d: the check is open, but its collector hasn't started, so this stdout only goes to the job log")
+}
+
 func TestEndWarnsOfACollectorItCantStop(t *testing.T) {
 	t.Parallel()
 

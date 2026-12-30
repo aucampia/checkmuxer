@@ -87,7 +87,7 @@ func (c *FifoCmd) Run(env *Env) error {
 		switch down := collectorDown(s); {
 		case down == "":
 			why = ""
-		case !s.CreateFailed && !s.Completed:
+		case s.CheckRunID != 0 && !s.Completed:
 			why = "the check is open, but " + down
 		}
 	}
