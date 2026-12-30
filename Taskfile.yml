@@ -148,7 +148,7 @@ tasks:
       - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
   test:
-    desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads, after the scripts' tests
+    desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads, then the scripts' tests
     vars:
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
       BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
@@ -194,18 +194,21 @@ tasks:
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
       # Not a dep, which would fail before the last run's profiles are removed.
       - task: busybox
-      # Before the defer: a failure after PROFILES would run it a second time,
-      # on the profiles it has already rewritten.
-      - task: scripts:test
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
-      - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
+      # Not once PROFILES has written merged.out, as when scripts:test fails:
+      # a second run would read the profiles the first one rewrote.
+      - defer: |-
+          {{if .EXIT_CODE}}if [ ! -e {{shellQuote (print .COVERAGE_DIR "/merged.out")}} ]; then
+          {{.PROFILES}}
+          fi{{end}}
       # The build is part of the test check, which it can fail. prepare gets the
       # flags of the tests, and of the binaries they build. Without the
       # commit in the binary, go's cache of what it rewrote outlives a commit.
       # -count=1, as a cached result would leave the built binaries' coverage out.
       - '{{.CM}} sh -c {{shellQuote .TEST}}'
       - '{{.PROFILES}}'
+      - task: scripts:test
 
   test:integration:
     desc: Run the integration tests against real GitHub, in the test accounts the CHECKMUXER_TEST_GITHUB_* vars name, as CONTRIBUTING.md says
