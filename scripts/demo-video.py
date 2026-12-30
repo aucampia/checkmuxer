@@ -1001,11 +1001,14 @@ class Demo:
             raise DemoError(f"{self.video} has to end in .mp4")
         if self.links_readme:
             with_link(self.readme.read_text(), "")
-            if run(["git", "status", "--porcelain", "--", "demo"], cwd=ROOT).strip():
-                raise DemoError(
-                    "demo/ has uncommitted changes or untracked files:"
-                    " commit or remove them"
-                )
+        status = run(["git", "status", "--porcelain", "--", "demo"], cwd=ROOT)
+        if "?? " in status:
+            raise DemoError(
+                "demo/ has untracked files, which would be left out:"
+                " git add or remove them"
+            )
+        if self.links_readme and status:
+            raise DemoError("demo/ has uncommitted changes: commit or drop them")
         for tool in ("ffmpeg", "gh", "git"):
             if not shutil.which(tool):
                 raise DemoError(f"{tool} isn't installed")
