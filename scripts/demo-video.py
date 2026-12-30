@@ -39,6 +39,7 @@ its own.
 
 import dataclasses
 import pathlib
+lazy import contextlib
 lazy import logging
 lazy import os
 lazy import re
@@ -496,11 +497,22 @@ class Recording:
             self.files()
             self.page.screencast.stop()
         except (sync_api.Error, DemoError) as error:
-            self.page.screenshot(path=self.screenshot)
-            raise DemoError(
-                f"{self.page.url} isn't as expected, see {self.screenshot}; GitHub's"
-                f" pages may have changed: {error}"
-            ) from error
+            raise page_failure(self.page, self.screenshot, error) from error
+
+
+def page_failure(
+    page: sync_api.Page, screenshot: pathlib.Path, error: Exception
+) -> DemoError:
+    """What went wrong on a page, with a screenshot of it when it still can."""
+    message = str(error)
+    if isinstance(error, sync_api.Error):
+        message = (
+            f"{page.url} isn't as expected; GitHub's pages may have changed: {error}"
+        )
+    with contextlib.suppress(sync_api.Error):
+        page.screenshot(path=screenshot)
+        message += f"\nScreenshot: {screenshot}"
+    return DemoError(message)
 
 
 def check_label(name: str, state: str = "") -> re.Pattern[str]:
@@ -576,6 +588,7 @@ class Demo:
         for tool in ("ffmpeg", "gh", "git"):
             if not shutil.which(tool):
                 raise DemoError(f"{tool} isn't installed")
+        failed = self.video.with_suffix(".failed.png")
         # The profile and the frames are for this user alone.
         os.umask(0o077)
         run([sys.executable, "-P", "-m", "playwright", "install", "chromium"])
@@ -596,12 +609,15 @@ class Demo:
             ):
                 film = Film(pathlib.Path(directory))
                 page = context.new_page()
-                failed = self.video.with_suffix(".failed.png")
                 Recording(page, film, github, number, sha, failed).record()
                 film.encode(self.video)
             logging.info("recorded %s", self.video)
             with browser.open(headless=True) as context:
-                url = upload(context.new_page(), github, number, self.video)
+                page = context.new_page()
+                try:
+                    url = upload(page, github, number, self.video)
+                except (sync_api.Error, DemoError) as error:
+                    raise page_failure(page, failed, error) from error
         if self.links_readme:
             self.readme.write_text(with_link(self.readme.read_text(), url))
         return url
@@ -660,7 +676,7 @@ def cli_run(
             print("Run with --apply to do it.")
             return
         print(f"Video: {demo.make()}")
-    except DemoError as error:
+    except (DemoError, OSError, sync_api.Error) as error:
         logging.error("%s", error)
         raise typer.Exit(1) from None
 
@@ -794,6 +810,22 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     again = push("second")
     assert again != head
     assert git("rev-parse", BASE_BRANCH) == base
+
+
+@pytest.mark.parametrize("from_page", [False, True])
+def test_page_failure(from_page: bool, tmp_path: pathlib.Path) -> None:
+    error = sync_api.Error("timed out") if from_page else DemoError("checks failed")
+
+    class Closed:
+        url = "https://page"
+
+        def screenshot(self, **_: object) -> None:
+            raise sync_api.Error("closed")
+
+    failure = str(page_failure(Closed(), tmp_path / "s.png", error))  # type: ignore[arg-type]
+    assert ("pages may have changed" in failure) is from_page
+    assert str(error) in failure
+    assert "Screenshot" not in failure
 
 
 def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
