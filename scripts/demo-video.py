@@ -117,9 +117,14 @@ class CheckRuns(pydantic.BaseModel):
     check_runs: list[CheckRun]
 
 
+class User(pydantic.BaseModel):
+    login: str
+
+
 class Comment(pydantic.BaseModel):
     id: int
     body: str
+    user: User
 
 
 def run(
@@ -558,11 +563,22 @@ def check_label(name: str, state: str = "") -> re.Pattern[str]:
     return re.compile(rf"^Checks \/ {name} \(pull_request\) {state}")
 
 
+def posted(comments: Iterable[Comment], account: str, url: str) -> bool:
+    """Whether the account posted the URL, as anyone may comment."""
+    return any(
+        comment.user.login.lower() == account.lower() and url in comment.body
+        for comment in comments
+    )
+
+
 def upload(
-    page: sync_api.Page, github: GitHub, number: int, video: pathlib.Path
+    page: sync_api.Page,
+    github: GitHub,
+    number: int,
+    video: pathlib.Path,
+    account: str,
 ) -> str:
     """Post the video in a comment on the pull request and give its URL."""
-    before = {comment.id for comment in github.comments(number)}
     page.goto(f"https://github.com/{github.repository}/pull/{number}?overview=true")
     form = page.get_by_role("form", name="Add comment form")
     with page.expect_file_chooser() as chooser:
@@ -570,7 +586,7 @@ def upload(
     chooser.value.set_files(video)
     box = form.get_by_role("textbox", name="Markdown value")
     deadline = time.monotonic() + 300
-    while not re.search(ATTACHMENT_PATTERN, box.input_value()):
+    while not (found := re.search(ATTACHMENT_PATTERN, box.input_value())):
         if time.monotonic() >= deadline:
             raise DemoError(f"the upload of {video} didn't finish: see {page.url}")
         page.wait_for_timeout(1000)
@@ -578,11 +594,8 @@ def upload(
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         page.wait_for_timeout(2000)
-        for comment in github.comments(number):
-            if comment.id not in before and (
-                found := re.search(ATTACHMENT_PATTERN, comment.body)
-            ):
-                return found.group()
+        if posted(github.comments(number), account, found.group()):
+            return found.group()
     raise DemoError(f"the comment with the video wasn't posted: see {page.url}")
 
 
@@ -655,7 +668,7 @@ class Demo:
             with browser.open(headless=True) as context:
                 page = context.new_page()
                 try:
-                    url = upload(page, github, number, self.video)
+                    url = upload(page, github, number, self.video, self.account)
                 except (sync_api.Error, DemoError) as error:
                     raise page_failure(page, failed, error) from error
         if self.links_readme:
@@ -783,6 +796,13 @@ def a_film(directory: pathlib.Path, *times: float) -> Film:
             }
         )
     return film
+
+
+def test_only_the_accounts_own_comment_counts() -> None:
+    other = Comment(id=1, body="https://video", user=User(login="someone"))
+    ours = Comment(id=2, body="https://video", user=User(login="Test-A"))
+    assert not posted([other], "test-a", "https://video")
+    assert posted([other, ours], "test-a", "https://video")
 
 
 def test_film_shows_only_the_kept_spans(tmp_path: pathlib.Path) -> None:
