@@ -7,11 +7,19 @@ step of a Taskfile, a script, a build tool or any other tool that runs steps
 as its own check run, uploads SARIF to code scanning, and closes out the checks
 a cancelled job leaves behind.
 
-A CI job that formats, tests and lints is one check on a pull request, so when
-it fails you have to search its log for which step failed, and why. With
-checkmuxer each step is a check of its own, with its result, the end of its
-output and its findings on the lines they name, while the job stays one job, on
-one runner, set up once.
+Without checkmuxer, a job that formats, tests and lints is a single check on a
+pull request. When it fails, you have to dig through the job's log to find out
+which step broke, and why.
+
+With it, `format`, `test` and `lint` each get a check of their own, which shows
+whether it passed, the end of its output, and any findings, also marked on the
+lines of the diff. It is still one job on one runner, so it is set up only once.
+
+## Example
+
+[`demo/`](https://github.com/aucampia/checkmuxer/tree/main/demo) is a small
+project with those three steps. In the video, its pull request gets a check for
+each as the job runs, and `lint` fails on an unused import.
 
 <!-- demo-video:begin -->
 
@@ -20,12 +28,8 @@ https://github.com/user-attachments/assets/132fc03e-4fb8-4628-bb5e-b10edd10543d
 
 <!-- demo-video:end -->
 
-## Use it in a project
-
-This is the project in the video,
-[`demo/`](https://github.com/aucampia/checkmuxer/tree/main/demo).
-It takes a Taskfile, a workflow and a `.mise.toml`. Its `ruff` and `pytest`
-are stand-ins; put your own commands in their place.
+The project takes a Taskfile, a workflow and a `.mise.toml`. Its `ruff` and
+`pytest` are stand-ins; put your own commands in their place.
 
 ### `Taskfile.yml`
 
