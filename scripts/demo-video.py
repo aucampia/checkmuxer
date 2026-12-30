@@ -1023,6 +1023,12 @@ class Demo:
             )
         if self.links_readme and status:
             raise DemoError("demo/ has uncommitted changes: commit or drop them")
+        if self.links_readme:
+            remote = f"https://github.com/{self.repository}.git"
+            run(["git", "fetch", "--quiet", remote, "main"], cwd=ROOT)
+            newer = ["git", "rev-list", "HEAD..FETCH_HEAD", "--", "demo"]
+            if run(newer, cwd=ROOT).strip():
+                raise DemoError("main has newer changes to demo/: bring them in first")
         for tool in ("ffmpeg", "gh", "git"):
             if not shutil.which(tool):
                 raise DemoError(f"{tool} isn't installed")
