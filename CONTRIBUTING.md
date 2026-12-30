@@ -23,6 +23,10 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `tools/ruleguard/` — checkmuxer's own lint rules, which golangci-lint's
   `gocritic` runs, with their test cases in `cases/`; a rule that is
   broken on purpose takes a `//nolint:gocritic` that says why.
+- `scripts/merge-release-pr.py` — what merges the release PR; see
+  [Releases](#releases). Its tests are in the file; `task scripts:check`,
+  `task scripts:test` and `task scripts:fix` run its dev tasks, and are part
+  of `check`, `test` and `fix`.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`, which `internal/cli`'s command tests use too.
@@ -74,6 +78,7 @@ Run `task --list` for every task. The everyday ones:
   `.cache/busybox/`, which mise puts on `PATH`. Elsewhere they use a system
   busybox, or are skipped when there is none.
   Without `task test`, run `task busybox` after the pin changes.
+  Last it runs `task scripts:test`, the tests of the scripts in `scripts/`.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.
 - `task coverage`: run the tests, then report their statement coverage with
@@ -115,7 +120,10 @@ A PR's title becomes the subject of its squash commit, from which
 `fix(end): print the output`. The `pr-title` check refuses any other:
 
 - **Type**: one of `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
-  `refactor`, `revert`, `style` and `test`, in lower case.
+  `refactor`, `revert`, `style` and `test`, in lower case. `feat`, `fix`,
+  `perf`, `revert`, `docs` and `refactor` [make a release](#releases), so title
+  a change to internal documentation only, such as `AGENTS.md` or
+  `CONTRIBUTING.md`, `chore: ...` rather than `docs: ...`.
 - **Scope**: optional, in parentheses.
 - **Breaking change**: a `!` before the colon.
 - **Description**: after a colon and one space.
@@ -127,18 +135,48 @@ button titles a PR `Revert "..."`: retitle it `revert: ...`.
 
 [release-please](https://github.com/googleapis/release-please) keeps a release
 PR open with the next version and its notes, once a `feat`, `fix`, `perf`,
-`revert` or breaking change is on `main`. Below `1.0.0`, a breaking change and
-`feat` bump the minor version, and `fix` the patch version. Merging the release
-PR makes the release: the [`Release` workflow](.github/workflows/release.yml)
-tags the merge commit, builds and attests the assets, and publishes it. A
-published release's tag and assets can't be changed; its notes can. Above
-release-please's notes, the workflow puts how to install the release, from
+`revert`, `docs`, `refactor` or breaking change is on `main`. Below `1.0.0`, a
+breaking change and `feat` bump the minor version, and the others the patch
+version. Merging the release PR, each week or by hand, makes the release: the
+[`Release` workflow](.github/workflows/release.yml) tags the merge commit,
+builds and attests the assets, and publishes it. A published release's tag and
+assets can't be changed; its notes can. Above release-please's notes, the
+workflow puts how to install the release, from
 [`release-notes-install.md`](.github/release-notes-install.md), with `X.Y.Z`
-replaced by the version; change it and [docs/installing.md](docs/installing.md)
-together. `task release:notes` prints the result; `task --summary release:notes`
-shows how to try it.
+replaced by the version; change it and
+[docs/installing.md](docs/installing.md) together. `task release:notes` prints
+the result; `task --summary release:notes` shows how to try it.
 
-- **When to merge it**: only once the `Release` workflow and `validate` have
+- **Weekly releases**: every Monday at about 06:00 UTC, the
+  [`Merge release PR` workflow](.github/workflows/merge-release-pr.yml) merges
+  the release PR, once the `Release` workflow and `validate` have passed for the
+  newest commit on `main`, and `validate` and `pr-title` for the PR. It waits up
+  to 45 minutes for those still running.
+
+  - **Release sooner**: run it, or do the same from a checkout of `main`,
+    which makes the same checks and only says what it would do without
+    `--apply`, as the workflow does with `dry-run`:
+
+    ```sh
+    gh workflow run merge-release-pr.yml
+    gh workflow run merge-release-pr.yml -f dry-run=true
+
+    task release:merge
+    task release:merge -- --apply
+    ```
+
+  - **Hold a release back**: make the release PR a draft, with
+    `gh pr ready --undo PR_NUMBER`, and it stays one as release-please updates
+    it. Mark it ready, with `gh pr ready PR_NUMBER`, to release again. The
+    weekly run still fails, held back or not, when the `Release` workflow failed
+    on `main` or an earlier release is still a draft.
+
+  - **A failed run**: its error annotation says why. Fix or re-run the check it
+    names, or finish the draft release, as below, then run the workflow again,
+    or leave it to the next Monday. Nothing was released, unless it says to
+    check whether the release PR was merged.
+
+- **Merging by hand**: only once the `Release` workflow and `validate` have
   passed for the newest commit on `main`. Otherwise a PR merged since the
   release PR was last updated ships without being in the notes or counting
   towards the version, and no later release lists it.
@@ -147,9 +185,11 @@ shows how to try it.
   `Release-As: X.Y.Z` footer, and the release PR takes that version. Not one
   with a suffix, such as `-rc.1`: nothing marks a release as a prerelease.
 
-- **A new major version**, from `2.0.0` on: Go needs the module path in
-  `go.mod` and the imports to end in `/v2`, and so on, changed before the
-  release PR is merged, along with the module path in the `go` commands of
+- **A new major version**, from `2.0.0` on: Go needs the module path in `go.mod`
+  and the imports to end in `/v2`, and so on, changed before the release PR is
+  merged. That is merged weekly without anyone looking, so make the change in
+  the PR that brings the new major version, along with the module path in the
+  `go` commands of
   [`release-notes-install.md`](.github/release-notes-install.md) and
   [docs/installing.md](docs/installing.md).
 

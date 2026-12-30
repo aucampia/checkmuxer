@@ -13,7 +13,9 @@ on:
 permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Not true: release-please updates its pull request with two events at once,
+  # and GitHub refuses the merge when the run created last was cancelled.
+  cancel-in-progress: false
 jobs:
   pr-title:
     name: pr-title

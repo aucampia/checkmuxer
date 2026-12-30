@@ -173,7 +173,8 @@ resource "github_repository_ruleset" "release_tags" {
 
 # Holds the credentials of the GitHub App that makes releases, set by hand so
 # the key stays out of the state (see docs/github.md). Only jobs running on main
-# can use them. No reviewers: merging the release PR is the approval.
+# can use them. No reviewers: merging the release PR, by hand or weekly, is the
+# approval.
 resource "github_repository_environment" "release" {
   repository        = github_repository.checkmuxer.name
   environment       = "release"

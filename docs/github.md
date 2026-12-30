@@ -63,9 +63,11 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   `RELEASE_APP_PRIVATE_KEY` and variables `RELEASE_APP_CLIENT_ID`,
   `RELEASE_APP_ID`, `RELEASE_APP_SLUG` and `RELEASE_APP_KEY_FINGERPRINT`.
 
-- **Why**: to make releases. The `release tags` ruleset lets the App bypass it,
-  by its App ID in [`github.tf`](../infra/tf/github.tf), to create release tags;
-  bypassing covers moving and deleting them too.
+- **Why**: to make releases: to open the release PR, to merge it each week,
+  since a merge made with `GITHUB_TOKEN` starts no release workflow, and to tag.
+  The `release tags` ruleset lets the App bypass it, by its App ID in
+  [`github.tf`](../infra/tf/github.tf), to create release tags; bypassing covers
+  moving and deleting them too.
 
 - **Set**:
   1. [Register an App](https://github.com/settings/apps/new), with its webhook
@@ -99,9 +101,10 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
      rm PRIVATE_KEY.pem
      ```
 
-  The [release workflow](../.github/workflows/release.yml) makes a token of the
-  App with the client ID and the private key; the other three variables only
-  record which App and key these are.
+  The [release workflow](../.github/workflows/release.yml) and the
+  [`Merge release PR` workflow](../.github/workflows/merge-release-pr.yml) make
+  a token of the App with the client ID and the private key; the other three
+  variables only record which App and key these are.
 
 - **Check**:
 

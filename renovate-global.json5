@@ -26,7 +26,12 @@
                 "gomod",
                 "terraform",
                 "dockerfile",
+                "pep723",
             ],
+            // Off by default, since any Python file can have the metadata.
+            "pep723": {
+                "managerFilePatterns": ["/^scripts/.+\\.py$/"],
+            },
             "labels": ["dependencies"],
             // Leaves time to pull a compromised or broken release before it
             // merges. Renovate exempts security updates, but the delays the
@@ -155,6 +160,12 @@
                         "vladopajic/go-test-coverage",
                     ],
                     "groupName": "go-test-coverage",
+                },
+                {
+                    // These are the release scripts' own, so an update changes
+                    // nothing checkmuxer ships and must not make a release.
+                    "matchManagers": ["pep723"],
+                    "semanticCommitType": "chore",
                 },
             ],
         },

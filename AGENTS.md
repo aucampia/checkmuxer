@@ -83,8 +83,10 @@ asked". If something about the commit itself is genuinely in question (e.g.
 whether to include a file), resolve that directly rather than turning it
 into a yes/no confirmation prompt.
 
-Write commit messages as Conventional Commits, such as `feat: ...`,
-`fix: ...`, `docs: ...` or `chore: ...`, with a scope where it helps.
+Write commit messages as Conventional Commits, such as `feat: ...`, `fix: ...`,
+`docs: ...` or `chore: ...`, with a scope where it helps. `docs` makes a
+release, so a change to internal documentation only, such as this file, is
+`chore: ...`; see [Pull request titles](./CONTRIBUTING.md#pull-request-titles).
 
 Push the commits to their branch's remote once they validate, without asking.
 Bring a branch up to date by rebasing it onto its base rather than merging

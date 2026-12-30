@@ -18,6 +18,9 @@ includes:
   # The steps of the Release workflow, as task release:notes.
   release:
     taskfile: tasks/release.yml
+  # The dev tasks of the Python scripts in scripts/, as task scripts:test.
+  scripts:
+    taskfile: tasks/scripts.yml
 
 # Names each task's check run after the task, for checkmuxer run, begin, tee,
 # fifo and end alike.
@@ -107,7 +110,7 @@ tasks:
     desc: Run every static check without changing files, in parallel with VALIDATE_PARALLEL=true
     vars:
       CHECKS: >-
-        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check mise:lock:check go:mod:tidy:check renovate:validate goreleaser:check
+        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check mise:lock:check go:mod:tidy:check renovate:validate goreleaser:check scripts:check
       # Exactly one is non-empty, and an empty for var runs nothing.
       CHECK_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.CHECKS}}{{end}}'
       CHECK_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.CHECKS}}{{end}}'
@@ -123,6 +126,7 @@ tasks:
     cmds:
       - task: go:mod:tidy
       - task: golangci-lint:fix
+      - task: scripts:fix
       - task: terraform:fix
       - task: shfmt:fix
       - task: snippets:fix
@@ -144,7 +148,7 @@ tasks:
       - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
   test:
-    desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads
+    desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads, then the scripts' tests
     vars:
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
       BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
@@ -192,13 +196,19 @@ tasks:
       - task: busybox
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
-      - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
+      # Not once PROFILES has written merged.out, as when scripts:test fails:
+      # a second run would read the profiles the first one rewrote.
+      - defer: |-
+          {{if .EXIT_CODE}}if [ ! -e {{shellQuote (print .COVERAGE_DIR "/merged.out")}} ]; then
+          {{.PROFILES}}
+          fi{{end}}
       # The build is part of the test check, which it can fail. prepare gets the
       # flags of the tests, and of the binaries they build. Without the
       # commit in the binary, go's cache of what it rewrote outlives a commit.
       # -count=1, as a cached result would leave the built binaries' coverage out.
       - '{{.CM}} sh -c {{shellQuote .TEST}}'
       - '{{.PROFILES}}'
+      - task: scripts:test
 
   test:integration:
     desc: Run the integration tests against real GitHub, in the test accounts the CHECKMUXER_TEST_GITHUB_* vars name, as CONTRIBUTING.md says

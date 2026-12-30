@@ -1,0 +1,69 @@
+# Releases checkmuxer weekly, by merging the release pull request; see
+# "Releases" in CONTRIBUTING.md.
+name: Merge release PR
+on:
+  schedule:
+    # Mondays, off the full hour, when GitHub's scheduler is busiest.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only say whether the release pull request would be merged
+        type: boolean
+        default: false
+permissions: {}
+# Not the Release workflow's group: GitHub keeps only one waiting run per group,
+# so this one could replace the run that was to update the release pull request.
+concurrency:
+  group: merge-release-pr
+  cancel-in-progress: false
+jobs:
+  merge-release-pr:
+    name: merge-release-pr
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    # Holds the release App's credentials.
+    environment: release
+    permissions:
+      actions: read # Reads the results of the other workflows.
+      contents: read # Checks out the tool.
+    env:
+      MISE_LOCKED: "1"
+      # mise exec would otherwise install every tool .mise.toml pins.
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache, so that nothing another run saved gets to the App's token.
+      - name: Install mise and uv
+        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          cache: false
+          install_args: uv
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Before the token is made, so installing gets none. uv brings the Python
+      # and the packages, as the script's metadata says.
+      - name: Install what the script needs
+        run: mise exec -- uv sync --script scripts/merge-release-pr.py
+      # A token of the App, since a merge made with GITHUB_TOKEN starts no
+      # Release workflow. It lasts an hour, longer than the job can.
+      - name: Make a token for the release App
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Contents write also lists draft releases.
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Merge the release pull request once everything has passed
+        run: mise exec -- uv run --script scripts/merge-release-pr.py "${APPLY}"
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_TOKEN: ${{ github.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          # A scheduled run has no inputs, so it merges.
+          APPLY: ${{ inputs.dry-run != true && '--apply' || '--no-apply' }}
