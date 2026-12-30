@@ -299,8 +299,10 @@ a task runner can then set per task. More goes in the name where the option's
 alone isn't clear:
 
 - **A group of commands has its own prefix**: `CHECKMUXER_APP_*` for
-  `github app` and `CHECKMUXER_FAKE_*` for `github fake`. They aren't part of a
-  job, and share names such as `--name` with commands that are.
+  `github app` and `CHECKMUXER_FAKE_*` for `github fake`. Their options aren't
+  a job's, although reporting reads the app's credentials,
+  `CHECKMUXER_APP_CLIENT_ID` and `CHECKMUXER_APP_PRIVATE_KEY`, and they share
+  names such as `--name` with options that are.
   `CHECKMUXER_DATA_DIR` and `CHECKMUXER_DOWNLOAD_DIR`, which only `github app`
   reads, go without one.
 - **The command's name comes in where an option's name says too little by
