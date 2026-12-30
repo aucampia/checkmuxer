@@ -136,7 +136,7 @@ func RateLimit(resp *http.Response, message string, now time.Time) (time.Time, b
 
 	msg := strings.ToLower(message)
 
-	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || strings.Contains(msg, "rate limit") || strings.Contains(msg, "abuse detection")
+	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || after != "" || strings.Contains(msg, "rate limit") || strings.Contains(msg, "abuse detection")
 }
 
 // message is GitHub's message in an error answer's body, or the body as it
