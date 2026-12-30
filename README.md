@@ -120,7 +120,10 @@ task = "3"
 ```
 
 This installs [go-task](https://taskfile.dev/) and checkmuxer in the job, and
-on your machine with `mise install`. Replace `X.Y.Z` with a
+on your machine with `mise install`, after which `task` and `checkmuxer` are on
+`PATH` in a shell with
+[mise activated](https://mise.jdx.dev/getting-started.html#activate-mise).
+Replace `X.Y.Z` with a
 [release](https://github.com/aucampia/checkmuxer/releases), without the `v`.
 Whatever your tasks run has to be installed too.
 
