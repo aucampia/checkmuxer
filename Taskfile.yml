@@ -556,7 +556,7 @@ tasks:
   actionlint:
     desc: Lint the GitHub Actions workflows
     cmds:
-      - '{{.CM}} {{.MISE_EXEC}} actionlint .github/workflows/*.yml demo/.github/workflows/*.yml'
+      - '{{.CM}} {{.MISE_EXEC}} actionlint .github/workflows/*.y*ml demo/.github/workflows/*.y*ml'
 
   renovate:validate:
     desc: Check renovate-global.json5 with Renovate's validator, which needs Docker
