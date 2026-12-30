@@ -118,12 +118,8 @@ func RateLimit(resp *http.Response, message string, now time.Time) (time.Time, b
 	}
 
 	after := resp.Header.Get("Retry-After")
-	if secs, err := strconv.Atoi(after); err == nil && secs > 0 {
-		return now.Add(time.Duration(secs) * time.Second), true
-	}
-
-	if date, err := http.ParseTime(after); err == nil && date.After(now) {
-		return date, true
+	if until := retryAfter(after, now); !until.IsZero() {
+		return until, true
 	}
 
 	if resp.Header.Get("X-Ratelimit-Remaining") == "0" {
@@ -137,6 +133,20 @@ func RateLimit(resp *http.Response, message string, now time.Time) (time.Time, b
 	msg := strings.ToLower(message)
 
 	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || after != "" || strings.Contains(msg, "rate limit") || strings.Contains(msg, "abuse detection")
+}
+
+// retryAfter is the time a Retry-After header's value names, in seconds from
+// now or as an HTTP date, or zero when it names none after now.
+func retryAfter(value string, now time.Time) time.Time {
+	if secs, err := strconv.Atoi(value); err == nil && secs > 0 {
+		return now.Add(time.Duration(secs) * time.Second)
+	}
+
+	if date, err := http.ParseTime(value); err == nil && date.After(now) {
+		return date
+	}
+
+	return time.Time{}
 }
 
 // message is GitHub's message in an error answer's body, or the body as it
