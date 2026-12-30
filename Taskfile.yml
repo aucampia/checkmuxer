@@ -211,7 +211,7 @@ tasks:
               -args | --args) break ;;
               -*run | -*skip | -*bench | -*fuzz | -*list | -*vet) value=1 ;;
               -*) ;;
-              ./* | ../* | */... | *.go | github.com/aucampia/checkmuxer* | all | std | cmd | ...) exit 1 ;;
+              ./* | ../* | *...* | *.go | github.com/aucampia/checkmuxer* | all | std | cmd | tool | work) exit 1 ;;
               *) [ ! -d "$a" ] || exit 1 ;;
             esac
           done
