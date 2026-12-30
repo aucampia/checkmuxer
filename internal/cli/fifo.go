@@ -80,8 +80,20 @@ func (c *FifoCmd) Run(env *Env) error {
 	}
 
 	s := state.FindOpen(records, name, state.CurrentScope(cfg.Scope).String())
-	if s == nil || !collectorRunning(s) {
-		log.warning(fmt.Sprintf("%s: no open check run from begin --fifo, so this %s only goes to the job log", label, stream))
+	const noCheck = "no open check run from begin --fifo"
+
+	why := noCheck
+	if s != nil {
+		switch down := collectorDown(s); {
+		case down == "":
+			why = ""
+		case s.CheckRunID != 0 && !s.Completed:
+			why = "the check is open, but " + down
+		}
+	}
+
+	if why != "" {
+		log.warning(fmt.Sprintf("%s: %s, so this %s only goes to the job log", label, why, stream))
 		fmt.Fprintln(env.Stdout, fallback)
 
 		return nil
@@ -275,11 +287,26 @@ func fileOf(w io.Writer) io.Writer {
 }
 
 func collectorRunning(s *state.Session) bool {
-	if !s.FIFO || s.CollectorPID == 0 || s.CollectorStopped {
-		return false
-	}
+	return collectorDown(s) == ""
+}
 
-	return collectorAlive(s)
+// collectorDown says why the session has no running collector, or is empty
+// when it has one.
+func collectorDown(s *state.Session) string {
+	switch {
+	case !s.FIFO:
+		return "its first begin had no --fifo"
+	case s.CollectorPID == 0 && s.CollectorStopped:
+		return "its collector couldn't start"
+	case s.CollectorPID == 0:
+		return "its collector hasn't started"
+	case s.CollectorStopped:
+		return "its collector has stopped"
+	case !collectorAlive(s):
+		return "its collector died"
+	default:
+		return ""
+	}
 }
 
 // collectorAlive says the session's collector process still runs, which

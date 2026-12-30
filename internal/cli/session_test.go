@@ -83,10 +83,13 @@ func TestBeginThatCantMakeItsFIFOsStillReports(t *testing.T) {
 		checkmuxer begin first
 		`+jobDir+`rm -r "$job/sessions"; touch "$job/sessions"
 		checkmuxer begin --fifo d
+		checkmuxer fifo d stdout
 	`)
 
 	wantExit(t, res, 0)
-	wantContains(t, "stderr", res.Stderr, "d: mkdir ", "could not start collecting output, so it only goes to the job log: mkfifo")
+	wantContains(t, "stdout", res.Stdout, "/dev/stdout\n")
+	wantContains(t, "stderr", res.Stderr, "d: mkdir ", "could not start collecting output, so it only goes to the job log: mkfifo",
+		"d: the check is open, but its collector couldn't start, so this stdout only goes to the job log")
 
 	if runs := fake.CheckRuns(); len(runs) != 2 {
 		t.Errorf("check runs = %+v, want d reported too", runs)
@@ -198,12 +201,57 @@ func TestEndOfACheckNeverCreatedSaysSo(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "could not create the check run", "the check run was never created, so it isn't completed")
 }
 
+func TestFifoSaysWhyAnOpenCheckTakesNoOutput(t *testing.T) {
+	t.Parallel()
+
+	res, _ := shell(t, `
+		checkmuxer begin plain
+		checkmuxer fifo plain stderr
+		checkmuxer fifo absent stdout
+	`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "/dev/stderr\n/dev/stdout\n")
+	wantContains(t, "stderr", res.Stderr,
+		"plain: the check is open, but its first begin had no --fifo, so this stderr only goes to the job log",
+		"absent: no open check run from begin --fifo, so this stdout only goes to the job log")
+}
+
+func TestFifoDoesNotCallACheckOpenThatHasNoOpenCheckRun(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		refused bool
+		script  string
+	}{
+		"never created": {refused: true, script: `checkmuxer begin d; checkmuxer fifo d stdout`},
+		"finalized":     {script: `checkmuxer begin d; checkmuxer finalize; checkmuxer fifo d stdout`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			if tt.refused {
+				fake.Fail(githubfake.Failure{Method: http.MethodPost, PathPrefix: "/repos/octo/repo/check-runs", Status: http.StatusForbidden})
+			}
+
+			res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, tt.script)
+
+			wantExit(t, res, 0)
+			wantContains(t, "stderr", res.Stderr, "d: no open check run from begin --fifo, so this stdout only goes to the job log")
+		})
+	}
+}
+
 func TestFifoAfterTheCollectorDiedSendsOutputToTheJobLog(t *testing.T) {
 	t.Parallel()
 
-	for name, tt := range map[string]struct{ signal, warned string }{
-		"stopped": {signal: "TERM"},
-		"killed":  {signal: "KILL", warned: "the collector exited without recording that it stopped"},
+	for name, tt := range map[string]struct{ signal, fifo, warned string }{
+		"stopped": {signal: "TERM", fifo: "its collector has stopped"},
+		"killed": {
+			signal: "KILL", fifo: "its collector died",
+			warned: "the collector exited without recording that it stopped",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -221,7 +269,8 @@ func TestFifoAfterTheCollectorDiedSendsOutputToTheJobLog(t *testing.T) {
 
 			wantExit(t, res, 0)
 			wantContains(t, "stdout", res.Stdout, "/dev/stdout\n", "trap ")
-			wantContains(t, "stderr", res.Stderr, "only goes to the job log")
+			wantContains(t, "stderr", res.Stderr,
+				"d: the check is open, but "+tt.fifo+", so this stdout only goes to the job log")
 			wantLacks(t, "stdout", res.Stdout, "exec 3>&1")
 			wantLacks(t, "stderr", res.Stderr, "didn't stop")
 
@@ -255,6 +304,27 @@ checkmuxer fifo d stdout`)
 
 	wantExit(t, res, 0)
 	wantContains(t, "stdout", res.Stdout, "/sessions/k/stdout\n")
+}
+
+func TestFifoSaysACollectorHasNotStarted(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_SCOPE", "s")
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "begin", "other"), 0)
+
+	records, _ := spec.Journal(t, env)
+	res := spec.Shell(t, spec.Options{Env: env}, jobDir+`cat >>"$job/journal.jsonl" <<'END'
+`+journalLines(t,
+		state.Record{Event: state.EventOpened, Key: "k", Name: "d", Scope: records[0].Scope, Member: "m", FIFO: true},
+		state.Record{Event: state.EventCreated, Key: "k", CheckRunID: 2},
+	)+`END
+checkmuxer fifo d stdout`)
+
+	wantExit(t, res, 0)
+	wantContains(t, "stdout", res.Stdout, "/dev/stdout\n")
+	wantContains(t, "stderr", res.Stderr,
+		"d: the check is open, but its collector hasn't started, so this stdout only goes to the job log")
 }
 
 func TestEndWarnsOfACollectorItCantStop(t *testing.T) {
