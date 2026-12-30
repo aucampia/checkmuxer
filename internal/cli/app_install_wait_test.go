@@ -19,7 +19,7 @@ import (
 var waitingForKey = regexp.MustCompile(`Waiting for the key's download`)
 
 // downloadKey saves key as the browser does, under the app slug's name.
-func downloadKey(t *testing.T, w *spec.AppWorld, slug string, key spec.App) string {
+func downloadKey(t *testing.T, w *spec.AppWorld, slug string, key spec.App) {
 	t.Helper()
 
 	path := filepath.Join(w.Downloads(), slug+".2026-12-19.private-key.pem")
@@ -31,8 +31,6 @@ func downloadKey(t *testing.T, w *spec.AppWorld, slug string, key spec.App) stri
 	if err := os.Rename(partial, path); err != nil {
 		t.Fatal(err)
 	}
-
-	return path
 }
 
 // runWithKey runs args, and downloads key when the command waits for it.

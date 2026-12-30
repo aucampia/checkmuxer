@@ -314,8 +314,8 @@ type rotation struct {
 	orgSecrets map[string]orgSecretVisibility
 	// given got the new key, and keep still hold the old one.
 	given, keep []string
-	// usable says the new key was got and is the app's, and recorded that
-	// the App record has the rotation.
+	// usable says the new key was got and is the app's, or couldn't be
+	// checked, and recorded that the App record has the rotation.
 	usable, recorded bool
 }
 
@@ -574,6 +574,9 @@ func (s *appSession) newRotationKey(r *rotation) error {
 
 	if r.key.Fingerprint != "" {
 		if err := s.verifyKey(r.app, r.key); err != nil {
+			// One GitHub didn't get to check may still be the app's.
+			r.usable = errors.Is(err, errKeyUnchecked)
+
 			return err
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -779,4 +780,62 @@ func TestAppKeyListLeavesOutAnotherAppsVariables(t *testing.T) {
 	wantContains(t, "stdout", res.Stdout, fp)
 	wantLacks(t, "stdout", res.Stdout, spec.OrgRepo)
 	wantHolders(t, w, fp)
+}
+
+func TestAppKeyRotateNamesTheDownloadedKeyToFinishWith(t *testing.T) {
+	t.Parallel()
+
+	// The key is downloaded once GET /app is set to fail, or for a key that
+	// isn't the app's.
+	rotate := func(t *testing.T, key int, status int) (*spec.AppWorld, spec.Result) {
+		t.Helper()
+
+		w := spec.NewAppWorld(t, spec.WorldOptions{})
+		w.UserAppFileStore(t, spec.UserRepo)
+		repoCreds(t, w, spec.UserRepo)
+
+		proc := w.StartApp(t, "key", "rotate", "--apply", "--no-browser")
+		proc.WaitForStdout(t, waitingForKey)
+
+		if status != 0 {
+			w.Fake.Fail(githubfake.Failure{Method: http.MethodGet, Path: "/app", Times: 1, Status: status, Body: "broken read"})
+		}
+
+		downloadKey(t, w, spec.UserAppSlug, w.Keys[key])
+		res := proc.Wait()
+		wantExit(t, res, 1)
+
+		return w, res
+	}
+
+	t.Run("the key can't be checked", func(t *testing.T) {
+		t.Parallel()
+
+		w, res := rotate(t, 2, http.StatusInternalServerError)
+		wantContains(t, "stderr", res.Stderr, "can't check whether the key", "Finish rotating the key with")
+		wantNamedKeyFile(t, res.Stderr)
+
+		named := regexp.MustCompile(`checkmuxer github app (key rotate .*)`).FindStringSubmatch(res.Stderr)
+		if named == nil {
+			t.Fatalf("no command named:\n%s", res.Stderr)
+		}
+
+		wantExit(t, w.App(t, strings.Fields(named[1])...), 0)
+
+		if sec, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); sec != w.Keys[2].KeyPEM {
+			t.Error("the secret doesn't hold the new key")
+		}
+
+		wantHolders(t, w, spec.Fingerprint(t, w.Keys[2]), spec.UserRepo)
+		wantNoDownload(t, w)
+	})
+
+	t.Run("the key is refused", func(t *testing.T) {
+		t.Parallel()
+
+		// GitHub has no Keys[3] for the app.
+		_, res := rotate(t, 3, 0)
+		wantContains(t, "stderr", res.Stderr, "isn't the app")
+		wantLacks(t, "stderr", res.Stderr, "Finish rotating the key with")
+	})
 }
