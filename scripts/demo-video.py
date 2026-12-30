@@ -31,9 +31,10 @@
 It makes demo/video-base from demo/, and demo/video as one commit on it, opens
 a draft pull request between them when there is none, records its pages while
 the checks run and, once you have watched the video and said so, uploads it in
-a comment on it and, for this project's repository, puts the video's link in
-README.md, leaving that to be committed. Without a terminal to ask on, it only
-uploads with --yes. Without --apply it only says what it would do.
+a comment on it and, for this project's repository, opens a pull request that
+puts the video's link in README.md, set to auto-merge. It never changes the
+checkout it runs in. Without a terminal to ask on, it only uploads with --yes.
+Without --apply it only says what it would do.
 
 It pushes and opens the pull request as whoever gh is signed in as, and views,
 uploads and comments as the test account, signed in in a browser profile of
@@ -44,6 +45,7 @@ import dataclasses
 import pathlib
 import time
 lazy import ast
+lazy import base64
 lazy import concurrent.futures
 lazy import contextlib
 lazy import logging
@@ -83,6 +85,10 @@ BASE_BRANCH = "demo/video-base"
 HEAD_BRANCH = "demo/video"
 TITLE = "feat: import os in greet"
 BODY = "A demo of checkmuxer's checks. The tools in bin/ are stand-ins."
+# The pull request that puts the video's link in the README.
+README_BRANCH = "demo/video-link"
+# Not docs:, which would make a release.
+README_TITLE = "chore: link the new demo video in the README"
 CHANGED_FILE = "src/greet.py"
 # What the job runs, and the task of its that the unused import fails. The rest is
 # read from demo/: see DemoChecks.
@@ -150,6 +156,23 @@ class CheckRun(pydantic.BaseModel):
 
 class CheckRuns(pydantic.BaseModel):
     check_runs: list[CheckRun]
+
+
+class Verification(pydantic.BaseModel):
+    verified: bool
+    reason: str
+
+
+class CommitDetails(pydantic.BaseModel):
+    verification: Verification
+
+
+class Commit(pydantic.BaseModel):
+    commit: CommitDetails
+
+
+class Content(pydantic.BaseModel):
+    content: str
 
 
 class User(pydantic.BaseModel):
@@ -240,6 +263,7 @@ class Permissions(pydantic.BaseModel):
 
 class Repository(pydantic.BaseModel):
     permissions: Permissions
+    allow_auto_merge: bool = False
 
 
 class Comment(pydantic.BaseModel):
@@ -327,9 +351,27 @@ class GitHub:
     def may_push(self) -> bool:
         return self.get(Repository, "").permissions.push
 
-    def pull_request(self) -> PullRequest | None:
+    def allows_auto_merge(self) -> bool:
+        return self.get(Repository, "").allow_auto_merge
+
+    def auto_merge(self, url: str) -> None:
+        """Have the pull request squash merged once it meets main's rules."""
+        run(["gh", "pr", "merge", url, "--auto", "--squash"])
+
+    def verification(self, ref: str) -> Verification:
+        """Whether GitHub trusts the signature of the commit there."""
+        return self.get(Commit, f"commits/{ref}").commit.verification
+
+    def readme(self) -> str:
+        """README.md as it is on main."""
+        content = self.get(Content, "contents/README.md?ref=main").content
+        return base64.b64decode(content).decode()
+
+    def pull_request(
+        self, base: str = BASE_BRANCH, head: str = HEAD_BRANCH
+    ) -> PullRequest | None:
         owner = self.repository.split("/")[0]
-        path = f"pulls?state=open&base={BASE_BRANCH}&head={owner}:{HEAD_BRANCH}"
+        path = f"pulls?state=open&base={base}&head={owner}:{head}"
         found = poll(
             lambda: self.get(list[PullRequest], path), "GitHub didn't answer", 30
         )
@@ -343,6 +385,26 @@ class GitHub:
                 *("--title", TITLE, "--body", BODY),
             ]
         )
+
+    def open_readme_pull_request(self, demo_number: int) -> str:
+        """Open the pull request of README_BRANCH, or update it, and give its URL."""
+        body = f"The video of https://github.com/{self.repository}/pull/{demo_number}."
+        if found := self.pull_request("main", README_BRANCH):
+            url = f"https://github.com/{self.repository}/pull/{found.number}"
+            # The demo pull request can be another than the last video's.
+            try:
+                run(["gh", "pr", "edit", url, "--body", body])
+            except CommandError as error:
+                # Not worth leaving the rest undone, such as auto-merge.
+                logging.warning("%s has the last video's description: %s", url, error)
+            return url
+        return run(
+            [
+                *("gh", "pr", "create", "--repo", self.repository),
+                *("--base", "main", "--head", README_BRANCH),
+                *("--title", README_TITLE, "--body", body),
+            ]
+        ).strip()
 
     def check_runs(self, sha: str) -> list[CheckRun]:
         """Those of GitHub Actions, as another app's can have the same names."""
@@ -381,8 +443,19 @@ def identity_variables() -> dict[str, str]:
     return variables
 
 
+def signing_options() -> list[str]:
+    """How git signs commits in this repository, as options."""
+    pattern = r"^(user\.signingkey|gpg\..*)$"
+    try:
+        found = run(["git", "config", "--null", "--get-regexp", pattern], cwd=ROOT)
+    except CommandError:
+        return []  # None set, so git's defaults.
+    settings = (entry.replace("\n", "=", 1) for entry in found.split("\0") if entry)
+    return [option for setting in settings for option in ("-c", setting)]
+
+
 class Branches:
-    """The demo branches, built in a repository of their own."""
+    """The branches the script pushes, built in a repository of their own."""
 
     def __init__(self, directory: pathlib.Path, remote: str) -> None:
         self.directory = directory
@@ -460,6 +533,41 @@ class Branches:
         head = self.git("rev-parse", "HEAD").strip()
         self.git("push", "--quiet", "--force", self.remote, refspec)
         return head
+
+    def sign(self, message: str, *options: str) -> None:
+        """Commit, signed as the maintainer signs: main takes no unsigned commit."""
+        commit = ["commit", "--quiet", "--gpg-sign", "--message", message]
+        self.git(*signing_options(), *commit, *options)
+
+    def check_signing(self) -> None:
+        self.git("init", "--quiet")
+        try:
+            self.sign("check signing", "--allow-empty")
+        except CommandError as error:
+            raise DemoError(
+                "git can't sign a commit, which the README's pull request needs:"
+                f" {error}"
+            ) from error
+
+    def push_link(self, url: str) -> bool:
+        """Push README_BRANCH: main with the link in its README.
+
+        Not when main already has it.
+        """
+        self.git("init", "--quiet")
+        self.git("fetch", "--quiet", "--depth=1", self.remote, "main")
+        self.git("checkout", "--quiet", "--detach", "FETCH_HEAD")
+        readme = self.directory / "README.md"
+        before = readme.read_bytes().decode()
+        after = with_link(before, url)
+        if after == before:
+            return False
+        readme.write_bytes(after.encode())
+        self.git("add", "README.md")
+        self.sign(README_TITLE)
+        refspec = f"HEAD:refs/heads/{README_BRANCH}"
+        self.git("push", "--quiet", "--force", self.remote, refspec)
+        return True
 
 
 def with_unused_import(source: str) -> str:
@@ -1010,13 +1118,23 @@ class Demo:
     account: str
     profile: pathlib.Path
     video: pathlib.Path
-    readme: pathlib.Path
     timing: Timing = Timing()
     yes: bool = False
+    # For another repository too, to try it there.
+    link_readme: bool = False
+
+    @property
+    def is_project(self) -> bool:
+        return self.repository.lower() == REPOSITORY
+
+    @property
+    def auto_merge_note(self) -> str:
+        """What can be promised: only the project has to allow auto-merge."""
+        return "auto-merge" if self.is_project else "auto-merge where allowed"
 
     @property
     def links_readme(self) -> bool:
-        return self.repository.lower() == REPOSITORY
+        return self.is_project or self.link_readme
 
     def plan(self, pull: PullRequest | None) -> Iterator[str]:
         """What --apply would do."""
@@ -1034,7 +1152,10 @@ class Demo:
             yield "Ask you to watch it, and stop there unless you say to upload it."
         yield f"Upload the video in a comment on it, as {self.account}."
         if self.links_readme:
-            yield f"Put the video's link in {self.readme}, to be committed."
+            yield (
+                "Open a pull request into main, or update the open one, that puts the"
+                f" video's link in README.md, from {README_BRANCH}, with {self.auto_merge_note}."
+            )
         else:
             yield f"Leave README.md alone, as this isn't {REPOSITORY}."
 
@@ -1046,8 +1167,6 @@ class Demo:
         DemoChecks.read(ROOT / "demo")
         if self.video.suffix != ".mp4":
             raise DemoError(f"{self.video} has to end in .mp4")
-        if self.links_readme:
-            with_link(self.readme.read_text(), "")
         listing = ["git", "status", "--porcelain", "--untracked-files=all"]
         status = run([*listing, "--", "demo"], cwd=ROOT)
         if "?? " in status:
@@ -1055,9 +1174,9 @@ class Demo:
                 "demo/ has untracked files, which would be left out:"
                 " git add or remove them"
             )
-        if self.links_readme and status:
+        if self.is_project and status:
             raise DemoError("demo/ has uncommitted changes: commit or drop them")
-        if self.links_readme:
+        if self.is_project:
             remote = f"https://github.com/{self.repository}.git"
             run(["git", "fetch", "--quiet", remote, "main"], cwd=ROOT)
             newer = ["git", "rev-list", "HEAD..FETCH_HEAD", "--", "demo"]
@@ -1071,7 +1190,20 @@ class Demo:
         # Without asking again, as a mistyped name stays wrong.
         if not GitHub(self.repository).may_push():
             raise DemoError(f"gh's account may not push to {self.repository}")
+        if self.links_readme:
+            # Only a must for the project: a free private repository, to try
+            # this on, can't have it.
+            if self.is_project and not GitHub(self.repository).allows_auto_merge():
+                raise DemoError(f"{self.repository} doesn't allow auto-merge")
+            # That main's README has the markers.
+            try:
+                with_link(GitHub(self.repository).readme(), "")
+            except DemoError as error:
+                raise DemoError(f"on {self.repository}'s main, {error}") from error
         identity_variables()
+        if self.links_readme:
+            with tempfile.TemporaryDirectory() as directory:
+                Branches(pathlib.Path(directory), "").check_signing()
 
     def approved(self, umask: int = -1) -> bool:
         """Whether to upload the video, asking when there is a terminal to."""
@@ -1095,16 +1227,69 @@ class Demo:
             )
         # A key pressed while recording would answer before the video is seen.
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
-        return typer.confirm("Upload it?", err=True)
+        question = "Upload it?"
+        if self.links_readme:
+            question = (
+                "Upload it, and open a PR that links it in README.md, with"
+                f" {self.auto_merge_note}?"
+            )
+        return typer.confirm(question, err=True)
 
-    def publish(self, upload_video: Callable[[], str], umask: int = -1) -> str | None:
+    def publish(
+        self,
+        upload_video: Callable[[], str],
+        link: Callable[[str], str | None],
+        umask: int = -1,
+    ) -> str | None:
         """Upload the video and link it, when approved, and give its URL."""
         if not self.approved(umask):
             return None
         url = upload_video()
-        if self.links_readme:
-            self.readme.write_text(with_link(self.readme.read_text(), url))
+        # At once, as what follows can fail or be interrupted.
+        print(f"Uploaded: {url}", flush=True)
+        if not self.links_readme:
+            return url
+        try:
+            pull = link(url)
+        except (DemoError, OSError) as error:
+            raise DemoError(
+                f"the video was uploaded, but linking it in README.md failed: {error}"
+            ) from error
+        if pull:
+            print(f"Pull request: {pull}")
+        else:
+            print("main's README.md already has the link, so no pull request.")
         return url
+
+    def open_readme_pull_request(
+        self, github: GitHub, url: str, demo_number: int
+    ) -> str | None:
+        """Put the link on main through a pull request, and give its URL."""
+        with tempfile.TemporaryDirectory() as directory:
+            remote = f"https://github.com/{self.repository}.git"
+            if not Branches(pathlib.Path(directory), remote).push_link(url):
+                return None
+        try:
+            pull = github.open_readme_pull_request(demo_number)
+        except DemoError as error:
+            raise DemoError(
+                f"{README_BRANCH} is pushed: open its pull request by hand if there"
+                f" is none: {error}"
+            ) from error
+        try:
+            signature = github.verification(README_BRANCH)
+            if not signature.verified:
+                print(
+                    f"GitHub doesn't verify the commit's signature ({signature.reason}),"
+                    f" so main's rules would keep {pull} from merging."
+                )
+            if github.allows_auto_merge():
+                github.auto_merge(pull)
+            else:
+                print(f"{self.repository} doesn't allow auto-merge: merge {pull}.")
+        except DemoError as error:
+            raise DemoError(f"{pull} isn't set to auto-merge: {error}") from error
+        return pull
 
     def make(self) -> str | None:
         """Make the video, and give its URL if it was uploaded."""
@@ -1154,7 +1339,11 @@ class Demo:
                     except (sync_api.Error, AssertionError, DemoError) as error:
                         raise page_failure(page, failed, error) from error
 
-            return self.publish(upload_video, umask)
+            return self.publish(
+                upload_video,
+                lambda url: self.open_readme_pull_request(github, url, pull.number),
+                umask,
+            )
 
     def wait_for_run(self, github: GitHub, sha: str, job: str) -> None:
         if github.pull_request() is None:
@@ -1213,6 +1402,13 @@ def cli_run(
     yes: Annotated[
         bool, typer.Option("--yes", help="Upload the video without asking.")
     ] = False,
+    link_readme: Annotated[
+        bool,
+        typer.Option(
+            "--link-readme",
+            help="Open the README's pull request on another --repository too.",
+        ),
+    ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
     """Make the demo video of checkmuxer's checks on a pull request."""
@@ -1223,9 +1419,9 @@ def cli_run(
         account=account,
         profile=profile or state_home() / "checkmuxer/demo-video/profile",
         video=video.resolve(),
-        readme=ROOT / "README.md",
         timing=Timing(lead, result, failure, finding),
         yes=yes,
+        link_readme=link_readme,
     )
     try:
         demo.check()
@@ -1521,7 +1717,8 @@ def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0, result.output
     assert "Would: Open a draft pull request" in result.output
     assert "in a comment on it" in result.output
-    assert "README.md, to be committed" in result.output
+    assert "Open a pull request into main" in result.output
+    assert "with auto-merge." in result.output
 
 
 def test_token_needs_the_workflow_scope() -> None:
@@ -1531,11 +1728,23 @@ def test_token_needs_the_workflow_scope() -> None:
         check_scopes("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: repo, gist\r\n\r\n{}")
 
 
+def test_signing_is_checked(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+    options = ["-c", "gpg.program=false", "-c", "gpg.format=openpgp"]
+    monkeypatch.setattr(sys.modules[__name__], "signing_options", lambda: options)
+    with pytest.raises(DemoError, match="can't sign"):
+        Branches(tmp_path, "").check_signing()
+
+
 def test_video_has_to_be_an_mp4(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(shutil, "which", lambda tool: tool)  # CI has no ffmpeg.
-    demo = Demo("o/r", ACCOUNT, tmp_path, tmp_path / "demo.webm", tmp_path / "README")
+    demo = Demo("o/r", ACCOUNT, tmp_path, tmp_path / "demo.webm")
     with pytest.raises(DemoError, match="has to end in"):
         demo.check()
 
@@ -1574,9 +1783,111 @@ def test_timing_options(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_readme_of_this_repository_only() -> None:
     here = pathlib.Path()
-    demo = Demo("o/r", ACCOUNT, here, here, here)
+    demo = Demo("o/r", ACCOUNT, here, here)
     assert not demo.links_readme
     assert "Leave README.md alone" in list(demo.plan(None))[-1]
+    assert dataclasses.replace(demo, link_readme=True).links_readme
+
+
+def test_link_is_pushed_from_main(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+    remote = tmp_path / "remote.git"
+    run(["git", "init", "--quiet", "--bare", str(remote)])
+    key = tmp_path / "key"
+    run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)])
+    # Over whatever the maintainer's own config says.
+    settings = {
+        "gpg.format": "ssh",
+        "gpg.ssh.program": "ssh-keygen",
+        "user.signingkey": str(key),
+    }
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(settings)))
+    for index, (name, value) in enumerate(settings.items()):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", name)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+
+    def branches(name: str) -> Branches:
+        (tmp_path / name).mkdir()
+        return Branches(tmp_path / name, str(remote))
+
+    def git(*args: str) -> str:
+        return run(["git", *args], cwd=remote)
+
+    main = branches("main")
+    main.git("init", "--quiet")
+    (main.directory / "README.md").write_text(f"a\n{MARKER_BEGIN}\n{MARKER_END}\n")
+    main.commit("first")
+    main.git("push", "--quiet", str(remote), "HEAD:refs/heads/main")
+
+    assert branches("one").push_link("https://one")
+    assert branches("two").push_link("https://two")
+    # One commit on main, whatever was on the branch before.
+    assert git("rev-parse", f"{README_BRANCH}^") == git("rev-parse", "main")
+    assert git("diff", "--name-only", "main", README_BRANCH) == "README.md\n"
+    assert "https://two" in git("show", f"{README_BRANCH}:README.md")
+    assert "BEGIN SSH SIGNATURE" in git("cat-file", "commit", README_BRANCH)
+
+    git("update-ref", "refs/heads/main", README_BRANCH)
+    assert not branches("three").push_link("https://two")
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_readme_pull_request_is_reused(
+    found: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pull = PullRequest(number=7, title="t", head=Head(sha="s")) if found else None
+    monkeypatch.setattr(GitHub, "pull_request", lambda *_: pull)
+    created: list[list[str]] = []
+
+    def create(args: list[str], **_: object) -> str:
+        created.append(args)
+        return "https://github.com/o/r/pull/8\n"
+
+    monkeypatch.setattr(sys.modules[__name__], "run", create)
+    url = GitHub("o/r").open_readme_pull_request(3)
+    assert url == f"https://github.com/o/r/pull/{7 if found else 8}"
+    [args] = created
+    assert args[2] == ("edit" if found else "create")
+    assert args[-1] == "The video of https://github.com/o/r/pull/3."
+    assert not any("--draft" in args for args in created)
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_readme_pull_request_auto_merges(
+    allowed: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    merged: list[str] = []
+    monkeypatch.setattr(Branches, "push_link", lambda *_: True)
+    monkeypatch.setattr(Branches, "__init__", lambda *_: None)
+    monkeypatch.setattr(GitHub, "open_readme_pull_request", lambda *_: "pull")
+    monkeypatch.setattr(GitHub, "allows_auto_merge", lambda _: allowed)
+    unverified = Verification(verified=False, reason="unsigned")
+    monkeypatch.setattr(GitHub, "verification", lambda *_: unverified)
+    monkeypatch.setattr(GitHub, "auto_merge", lambda _, url: merged.append(url))
+    here = pathlib.Path()
+    demo = Demo(REPOSITORY, ACCOUNT, here, here)
+    assert demo.open_readme_pull_request(GitHub(REPOSITORY), "url", 1) == "pull"
+    assert merged == (["pull"] if allowed else [])
+    assert "signature (unsigned)" in capsys.readouterr().out
+
+
+def test_failed_pull_request_keeps_the_video_url(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def link(_: str) -> str:
+        raise CommandError("HTTP 502")
+
+    here = pathlib.Path()
+    demo = Demo(REPOSITORY, ACCOUNT, here, here, yes=True)
+    with pytest.raises(DemoError, match=r"linking it in README\.md failed: HTTP 502"):
+        demo.publish(lambda: "https://video", link)
+    assert "Uploaded: https://video" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -1603,20 +1914,25 @@ def test_upload_needs_a_yes(
     monkeypatch.setattr(termios, "tcflush", lambda stream, _: flushed.append(stream))
     monkeypatch.setattr(shutil, "which", lambda tool: tool)
     monkeypatch.setattr(subprocess, "Popen", lambda args, **_: opened.append(args))
-    monkeypatch.setattr(typer, "confirm", lambda *_, **__: answer)
-    readme = tmp_path / "README.md"
-    before = f"{MARKER_BEGIN}\n{MARKER_END}\n"
-    readme.write_text(before)
+    questions: list[str] = []
+
+    def confirm(question: str, **_: object) -> bool:
+        questions.append(question)
+        return answer
+
+    monkeypatch.setattr(typer, "confirm", confirm)
+    linked: list[str] = []
     video = tmp_path / "demo.mp4"
     video.write_bytes(b"video")
-    demo = Demo(REPOSITORY, ACCOUNT, tmp_path, video, readme, yes=yes)
-    url = demo.publish(lambda: "https://video")
+    demo = Demo(REPOSITORY, ACCOUNT, tmp_path, video, yes=yes)
+    url = demo.publish(lambda: "https://video", linked.append)
     assert url == ("https://video" if uploaded else None)
-    assert ("https://video" in readme.read_text()) is uploaded
+    assert linked == (["https://video"] if uploaded else [])
     assert video.exists()
     asked = terminal and not yes
     assert opened == ([["xdg-open", str(video)]] if asked else [])
     assert bool(flushed) is asked
+    assert ["with auto-merge?" in question for question in questions] == [True] * asked
 
 
 ########################################################################
