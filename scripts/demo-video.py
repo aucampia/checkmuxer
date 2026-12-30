@@ -493,6 +493,25 @@ class Recording:
                 button.click()
             self.page.wait_for_timeout(2000)
 
+    def wait_for_first_check(
+        self, listed: sync_api.Locator, timeout: float = 300
+    ) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                listed.wait_for(timeout=3000)
+            except sync_api.TimeoutError:
+                runs = {run.name: run for run in self.github.check_runs(self.sha)}
+                job = runs.get(JOB_CHECK)
+                if job and job.status == "completed" and CHECKS[0] not in runs:
+                    raise DemoError(
+                        f"{JOB_CHECK} ended without a {CHECKS[0]} check:"
+                        f" see {job.html_url}"
+                    ) from None
+            else:
+                return
+        raise DemoError(f"{CHECKS[0]} wasn't listed within {timeout:g}s")
+
     def overview(self) -> None:
         """The checks appearing and finishing, from before the first one."""
         page = self.page
@@ -516,7 +535,7 @@ class Recording:
                 f"{CHECKS[0]} started before the page was ready: run this again"
             )
         # The page lags the run's start by seconds, so the cut goes by the page.
-        first.wait_for(timeout=300_000)
+        self.wait_for_first_check(first)
         start = time.time() - 1.5
         self.wait_for_checks()
         # The page follows the API by a moment.
