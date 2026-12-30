@@ -710,13 +710,16 @@ class Recording:
         """Wait through the page, which lets its frames arrive."""
         self.page.wait_for_timeout(seconds * 1000)
 
-    def check_runs(self) -> dict[str, CheckRun]:
+    def check_runs(
+        self, meanwhile: Callable[[], None] = lambda: None
+    ) -> dict[str, CheckRun]:
         # In a thread, as the page gets no more frames once a few have waited
         # for this one, and never gives the last again.
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             asked = pool.submit(self.github.check_runs, self.sha)
             while not asked.done():
                 self.wait(0.05)
+                meanwhile()
         return {run.name: run for run in asked.result()}
 
     def wait_for_job(self) -> None:
@@ -771,16 +774,25 @@ class Recording:
             with contextlib.suppress(sync_api.TimeoutError):
                 listed.wait_for(timeout=2000)
 
-    def wait_for_first_check(self, listed: sync_api.Locator) -> None:
+    def wait_for_first_check(self, listed: sync_api.Locator) -> float:
+        """Wait for the page to list it, and give when it did."""
         first = self.demo_checks.reported[0]
         created: float | None = None
+        appeared: float | None = None
 
-        def shown() -> bool | None:
+        def look() -> None:
+            nonlocal appeared
+            if appeared is None and listed.is_visible():
+                appeared = time.time()
+
+        def shown() -> float | None:
             nonlocal created
             with contextlib.suppress(sync_api.TimeoutError):
                 listed.wait_for(timeout=2000)
-                return True
-            runs = self.check_runs()
+                return time.time()
+            runs = self.check_runs(look)
+            if appeared is not None:
+                return appeared
             job = runs.get(self.demo_checks.job)
             if first in runs:
                 created = created or time.monotonic()
@@ -793,7 +805,7 @@ class Recording:
             return None
 
         # It waits for the page itself.
-        poll(shown, f"{first} wasn't listed", 300, lambda _: None)
+        return poll(shown, f"{first} wasn't listed", 300, lambda _: None)
 
     def overview(self) -> None:
         """The checks appearing and finishing, from before the first one."""
@@ -825,8 +837,7 @@ class Recording:
                 f"{checks.reported[0]} started before the page was ready: run this again"
             )
         # The page lags the run's start by seconds, so the cut goes by the page.
-        self.wait_for_first_check(first)
-        start = time.time() - self.timing.lead
+        start = self.wait_for_first_check(first) - self.timing.lead
         self.wait_for_checks()
         # The page follows the API by a moment.
         failed = [
