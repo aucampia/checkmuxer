@@ -123,6 +123,9 @@ class Config(pydantic.BaseModel):
     poll: float
 
 
+MAX_RETRY_AFTER = 300
+
+
 def is_transient(error: BaseException) -> bool | float:
     """Whether a read is worth making again, and after how long, if GitHub said."""
     if isinstance(error, httpx.TransportError):
@@ -132,7 +135,8 @@ def is_transient(error: BaseException) -> bool | float:
     response = error.response
     limited = response.status_code in (403, 429)
     if limited and (after := response.headers.get("retry-after", "")).isdigit():
-        return float(after)
+        # Longer than this would outlast the job.
+        return float(after) if float(after) <= MAX_RETRY_AFTER else False
     return response.status_code == 429 or response.status_code >= 500
 
 
@@ -159,7 +163,8 @@ class Merger:
         def once() -> httpx.Response:
             return client.get(url, params=params or None).raise_for_status()
 
-        return stamina.retry(on=is_transient, attempts=5)(once)()
+        # Without stamina's 45s limit, which would skip a longer retry-after.
+        return stamina.retry(on=is_transient, attempts=5, timeout=None)(once)()
 
     def pages(self, url: str) -> Iterator[Any]:
         response = self.get(self.app, url, per_page=100)
@@ -516,10 +521,8 @@ class FakeGitHub:
         return httpx.Response(404)
 
 
-def run_fake(
-    fake: FakeGitHub, *, apply: bool = True, wait: float = 60
-) -> tuple[int, list[tuple[str, bytes]]]:
-    config = Config(
+def a_config(*, apply: bool = True, wait: float = 60) -> Config:
+    return Config(
         repository=REPOSITORY,
         app_slug="releaser",
         branch="main",
@@ -531,6 +534,12 @@ def run_fake(
         wait=wait,
         poll=0,
     )
+
+
+def run_fake(
+    fake: FakeGitHub, *, apply: bool = True, wait: float = 60
+) -> tuple[int, list[tuple[str, bytes]]]:
+    config = a_config(apply=apply, wait=wait)
     stamina.set_testing(True, attempts=2)
     try:
         transport = httpx.MockTransport(fake)
@@ -627,6 +636,20 @@ def test_release(
     assert says in capsys.readouterr().out
 
 
+def test_long_retry_after_is_waited_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    fake = FakeGitHub(pulls=[a_pr()])
+    limited = [httpx.Response(429, headers={"retry-after": "60"})]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return limited.pop() if limited else fake(request)
+
+    with client("https://api.example", "t", httpx.MockTransport(handler)) as github:
+        assert release(a_config(), github, github) == 0
+    assert waits == [60.0]
+
+
 def test_without_apply(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -653,6 +676,7 @@ def test_deadline(capsys: pytest.CaptureFixture[str]) -> None:
         (429, {"retry-after": "3"}, 3.0),
         (403, {"retry-after": "3"}, 3.0),
         (403, {}, False),
+        (429, {"retry-after": "3600"}, False),
         (422, {}, False),
     ],
 )
