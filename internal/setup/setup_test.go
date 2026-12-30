@@ -161,6 +161,11 @@ func TestConversionFails(t *testing.T) {
 			`{"message":"You have exceeded a secondary rate limit","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits"}`,
 			true, true,
 		},
+		{
+			"a secondary rate limit with an unreadable Retry-After", http.StatusForbidden, map[string]string{"Retry-After": "soon"},
+			`{"documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits"}`,
+			true, false,
+		},
 		{"too many requests", http.StatusTooManyRequests, map[string]string{"Retry-After": "3600"}, `{}`, true, true},
 		{"a 403 with Retry-After alone", http.StatusForbidden, map[string]string{"Retry-After": "3600"}, `{}`, true, true},
 	}

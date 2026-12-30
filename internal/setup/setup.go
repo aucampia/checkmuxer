@@ -314,7 +314,8 @@ func rateLimited(err error) (time.Time, bool) {
 	}
 
 	if abuse, ok := errors.AsType[*gh.AbuseRateLimitError](err); ok {
-		if abuse.RetryAfter != nil {
+		// go-github gives a header it can't read, or a past date, as 0.
+		if abuse.RetryAfter != nil && *abuse.RetryAfter > 0 {
 			return time.Now().Add(*abuse.RetryAfter), true
 		}
 
