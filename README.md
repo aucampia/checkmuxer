@@ -183,7 +183,8 @@ checkmuxer github fake run -- checkmuxer run -- echo hello
   or one line that
   [covers the rest of a script](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#redirecting-a-script).
 - **Cancelled runs**: an interrupted check completes as `cancelled`, and
-  `checkmuxer finalize` cancels those still open. Scripts that use `begin` need
+  `checkmuxer finalize` cancels those still open. Scripts that use `begin`
+  without `--eval` need
   [signal traps](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#cancelled-runs).
 
 ## Tools
