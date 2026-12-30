@@ -812,7 +812,8 @@ func TestAppKeyRotateNamesTheDownloadedKeyToFinishWith(t *testing.T) {
 		t.Parallel()
 
 		w, res := rotate(t, 2, http.StatusInternalServerError)
-		wantContains(t, "stderr", res.Stderr, "can't check whether the key", "Finish rotating the key with")
+		wantContains(t, "stderr", res.Stderr, "can't check whether the key", "Finish rotating the key with",
+			"also where the error below says to run this again")
 		wantNamedKeyFile(t, res.Stderr)
 
 		named := regexp.MustCompile(`checkmuxer github app (key rotate .*)`).FindStringSubmatch(res.Stderr)

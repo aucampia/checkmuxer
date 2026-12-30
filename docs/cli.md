@@ -996,10 +996,10 @@ repository that its secret is.
 After any failure that follows a change, it prints the command that finishes the
 rotation, with `--fingerprint` and `--import-key-file`. That command gives the
 new key to those still holding the old one, and goes on to the end when every
-holder has the new one already. A failure after the new key is downloaded
-prints that command even with nothing changed, since running the same command
-again would ask for another key; a key that GitHub refuses, or that isn't the
-app's, gets none.
+holder has the new one already. After downloading the new key, it prints that
+command for a failure even with nothing changed, when the key is the app's or
+GitHub didn't get to check it, since running the same command again would ask
+for another key.
 
 It refuses an orphaned key, a key nothing holds, and, with store `none`, to
 guess the key without `--fingerprint`. Before changing anything, it refuses a

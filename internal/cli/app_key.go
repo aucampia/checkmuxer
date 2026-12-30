@@ -397,7 +397,12 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 					args += " --forget-key"
 				}
 
-				fmt.Fprintf(s.env.Stderr, "Finish rotating the key with:\n\n  %s\n\n", s.cmd(args+" --apply"))
+				how := "Finish rotating the key with"
+				if c.ImportKeyFile == "" {
+					how += " the command below, also where the error below says to run this again, which would ask for another key"
+				}
+
+				fmt.Fprintf(s.env.Stderr, "%s:\n\n  %s\n\n", how, s.cmd(args+" --apply"))
 			}
 
 			return err
