@@ -609,6 +609,8 @@ class Recording:
         self.url = f"https://github.com/{github.repository}/pull/{pull.number}"
 
     def dismiss_banners(self) -> None:
+        # Once the page is there, as a banner can come late.
+        wait_until_drawn(self.page)
         # The two-factor banner, the diff's line height tip, and Copilot's.
         for name in ("Dismiss this message", "Dismiss", "Dismiss suggestion"):
             buttons = self.page.get_by_role("button", name=name, exact=True)
@@ -787,8 +789,6 @@ class Recording:
         page.get_by_role("button", name=self.sha[:7]).wait_for()
         link = page.get_by_role("link", name=FAILING_CHECK, exact=True)
         link.wait_for()
-        # Once the page is there, as a banner can come late.
-        wait_until_drawn(page)
         self.dismiss_banners()
         self.show_title()
         self.hold(self.timing.listing)
@@ -803,7 +803,6 @@ class Recording:
         page = self.page
         page.goto(f"{self.url}/files")
         page.get_by_text("Check failure on line").wait_for()
-        wait_until_drawn(page)
         self.dismiss_banners()
         self.show_title()
         self.hold(self.timing.finding)
