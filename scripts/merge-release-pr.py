@@ -71,7 +71,7 @@ class BlockedError(Exception):
 
 
 class MergeUnknownError(Exception):
-    """A merge that got no answer, so it may or may not have happened."""
+    """A merge without a clear answer, so it may or may not have happened."""
 
 
 class Repository(pydantic.BaseModel):
@@ -316,6 +316,11 @@ class Merger:
                 f"No answer to merging release pull request #{pr.number}: {error}."
                 " Check whether it was merged."
             ) from error
+        if response.is_server_error:
+            raise MergeUnknownError(
+                f"Merging release pull request #{pr.number} got"
+                f" {response.status_code}. Check whether it was merged."
+            )
         if response.is_error:
             raise BlockedError(
                 f"GitHub refused to merge release pull request #{pr.number}:"
@@ -358,7 +363,8 @@ def release(config: Config, app: httpx.Client, actions: httpx.Client) -> int:
     except MergeUnknownError as error:
         annotate("error", str(error))
         return 1
-    except (BlockedError, httpx.HTTPError, pydantic.ValidationError) as error:
+    # ValueError: an answer that isn't the JSON expected.
+    except (BlockedError, httpx.HTTPError, ValueError) as error:
         annotate("error", f"Nothing was released: {error}")
         return 1
     return 0
@@ -710,6 +716,24 @@ def test_merge_without_an_answer(capsys: pytest.CaptureFixture[str]) -> None:
     says = capsys.readouterr().out
     assert "Check whether it was merged" in says
     assert "Nothing was released" not in says
+
+
+def test_merge_answered_with_a_server_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = FakeGitHub(pulls=[a_pr()], broken="PUT ", status=502)
+    code, _ = run_fake(fake)
+    assert code == 1
+    says = capsys.readouterr().out
+    assert "Check whether it was merged" in says
+    assert "Nothing was released" not in says
+
+
+def test_answer_that_is_not_json(capsys: pytest.CaptureFixture[str]) -> None:
+    fake = FakeGitHub(broken="GET releases", status=200)
+    code, _ = run_fake(fake)
+    assert code == 1
+    assert "Nothing was released" in capsys.readouterr().out
 
 
 def test_without_apply(

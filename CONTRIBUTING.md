@@ -171,9 +171,10 @@ the result; `task --summary release:notes` shows how to try it.
     weekly run still fails, held back or not, when the `Release` workflow failed
     on `main` or an earlier release is still a draft.
 
-  - **A failed run**: nothing was released, and its error annotation says why.
-    Fix or re-run the check it names, or finish the draft release, as below,
-    then run the workflow again, or leave it to the next Monday.
+  - **A failed run**: its error annotation says why. Fix or re-run the check it
+    names, or finish the draft release, as below, then run the workflow again,
+    or leave it to the next Monday. Nothing was released, unless it says to
+    check whether the release PR was merged.
 
 - **Merging by hand**: only once the `Release` workflow and `validate` have
   passed for the newest commit on `main`. Otherwise a PR merged since the
