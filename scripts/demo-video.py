@@ -424,10 +424,11 @@ class Recording:
     def dismiss_banners(self) -> None:
         # The two-factor banner, the diff's line height tip, and Copilot's.
         for name in ("Dismiss this message", "Dismiss", "Dismiss suggestion"):
-            button = self.page.get_by_role("button", name=name, exact=True)
-            if button.count() and button.first.is_visible():
-                button.first.click()
-                button.first.wait_for(state="hidden")
+            buttons = self.page.get_by_role("button", name=name, exact=True)
+            shown = buttons.filter(visible=True)
+            while count := shown.count():
+                shown.first.click()
+                sync_api.expect(shown).to_have_count(count - 1)
 
     def show_title(self) -> None:
         """Scroll past the repository's header, to the pull request's title."""
@@ -497,8 +498,8 @@ class Recording:
         page = self.page
         self.wait_for_check(JOB_CHECK, 300)
         page.goto(f"{self.url}?overview=true")
-        self.dismiss_banners()
         self.expand_checks()
+        self.dismiss_banners()
         self.show_title()
         page.screencast.start(
             on_frame=self.film.add,
@@ -528,10 +529,11 @@ class Recording:
         """The checks page, then the failed check on it."""
         page = self.page
         page.goto(f"{self.url}/checks")
-        self.dismiss_banners()
         page.get_by_role("button", name=self.sha[:7]).wait_for()
         link = page.get_by_role("link", name=CHECKS[-1], exact=True)
         link.wait_for()
+        # Once the page is there, as a banner can come late.
+        self.dismiss_banners()
         self.show_title()
         self.hold(2.5)
         link.click()
@@ -557,7 +559,8 @@ class Recording:
             self.checks()
             self.files()
             self.page.screencast.stop()
-        except (sync_api.Error, DemoError) as error:
+        # AssertionError: a banner that stayed.
+        except (sync_api.Error, AssertionError, DemoError) as error:
             raise page_failure(self.page, self.screenshot, error) from error
 
 
