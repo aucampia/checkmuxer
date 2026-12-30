@@ -414,6 +414,17 @@ def identity_variables() -> dict[str, str]:
     return variables
 
 
+def signing_options() -> list[str]:
+    """How git signs commits in this repository, as options."""
+    pattern = r"^(user\.signingkey|gpg\..*)$"
+    try:
+        found = run(["git", "config", "--null", "--get-regexp", pattern], cwd=ROOT)
+    except CommandError:
+        return []  # None set, so git's defaults.
+    settings = (entry.replace("\n", "=", 1) for entry in found.split("\0") if entry)
+    return [option for setting in settings for option in ("-c", setting)]
+
+
 class Branches:
     """The branches the script pushes, built in a repository of their own."""
 
@@ -494,6 +505,21 @@ class Branches:
         self.git("push", "--quiet", "--force", self.remote, refspec)
         return head
 
+    def sign(self, message: str, *options: str) -> None:
+        """Commit, signed as the maintainer signs: main takes no unsigned commit."""
+        commit = ["commit", "--quiet", "--gpg-sign", "--message", message]
+        self.git(*signing_options(), *commit, *options)
+
+    def check_signing(self) -> None:
+        self.git("init", "--quiet")
+        try:
+            self.sign("check signing", "--allow-empty")
+        except CommandError as error:
+            raise DemoError(
+                "git can't sign a commit, which the README's pull request needs:"
+                f" {error}"
+            ) from error
+
     def push_link(self, url: str) -> bool:
         """Push README_BRANCH: main with the link in its README.
 
@@ -508,7 +534,8 @@ class Branches:
         if after == before:
             return False
         readme.write_bytes(after.encode())
-        self.commit(README_TITLE)
+        self.git("add", "README.md")
+        self.sign(README_TITLE)
         refspec = f"HEAD:refs/heads/{README_BRANCH}"
         self.git("push", "--quiet", "--force", self.remote, refspec)
         return True
@@ -1136,6 +1163,9 @@ class Demo:
             except DemoError as error:
                 raise DemoError(f"on {self.repository}'s main, {error}") from error
         identity_variables()
+        if self.links_readme:
+            with tempfile.TemporaryDirectory() as directory:
+                Branches(pathlib.Path(directory), "").check_signing()
 
     def approved(self, umask: int = -1) -> bool:
         """Whether to upload the video, asking when there is a terminal to."""
@@ -1643,6 +1673,18 @@ def test_token_needs_the_workflow_scope() -> None:
         check_scopes("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: repo, gist\r\n\r\n{}")
 
 
+def test_signing_is_checked(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+    options = ["-c", "gpg.program=false", "-c", "gpg.format=openpgp"]
+    monkeypatch.setattr(sys.modules[__name__], "signing_options", lambda: options)
+    with pytest.raises(DemoError, match="can't sign"):
+        Branches(tmp_path, "").check_signing()
+
+
 def test_video_has_to_be_an_mp4(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1700,6 +1742,14 @@ def test_link_is_pushed_from_main(
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
     remote = tmp_path / "remote.git"
     run(["git", "init", "--quiet", "--bare", str(remote)])
+    key = tmp_path / "key"
+    run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)])
+    # Over whatever the maintainer's own config says.
+    settings = {"gpg.format": "ssh", "user.signingkey": str(key)}
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(settings)))
+    for index, (name, value) in enumerate(settings.items()):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", name)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
 
     def branches(name: str) -> Branches:
         (tmp_path / name).mkdir()
@@ -1720,6 +1770,7 @@ def test_link_is_pushed_from_main(
     assert git("rev-parse", f"{README_BRANCH}^") == git("rev-parse", "main")
     assert git("diff", "--name-only", "main", README_BRANCH) == "README.md\n"
     assert "https://two" in git("show", f"{README_BRANCH}:README.md")
+    assert "BEGIN SSH SIGNATURE" in git("cat-file", "commit", README_BRANCH)
 
     git("update-ref", "refs/heads/main", README_BRANCH)
     assert not branches("three").push_link("https://two")

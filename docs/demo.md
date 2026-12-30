@@ -54,7 +54,9 @@ more than one workflow or job.
 It needs Linux with a desktop, `ffmpeg` with libx264, `gh` signed in as someone
 who may push to the repository, and `uv`. `gh`'s token needs the `workflow`
 scope, as the branches hold a workflow: `gh auth refresh --scopes workflow` adds
-it. The script installs the Chromium it drives.
+it. git has to sign your commits with a key GitHub knows, as `main` takes no
+unsigned commit, the README PR's included. The script installs the Chromium it
+drives.
 
 ```console
 task demo:video                # says what it would do
