@@ -71,8 +71,10 @@ Run `task --list` for every task. The everyday ones:
   `spec.out` for the binaries they run (the checkmuxer the spec tests and
   `internal/cli`'s command tests build, and
   `tools/branchcover`'s own), and `merged.out` for both, with the
-  [branch coverage](#branch-coverage) counts. Extra `go test` arguments go
-  after `--`, as in `task test -- -run TestName ./internal/cli`.
+  [branch coverage](#branch-coverage) counts. It tests every package, or
+  those `TEST_PACKAGES` names, separated by spaces. `go test` flags go after
+  `--`, as in `task test TEST_PACKAGES=./internal/cli -- -run TestName`; a
+  package there is refused, so write a flag's path value as `-flag=value`.
   It first runs `task busybox`, or with `VALIDATE_PARALLEL=true` runs it beside
   the builds that come before the tests. That task, on Linux with Docker,
   copies the busybox the spec tests run out of the image

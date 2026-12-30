@@ -149,12 +149,14 @@ tasks:
       - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
   test:
-    desc: Run the tests, TEST_PARALLEL of a package at once, with extra go test arguments after --, writing the coverage profiles coverage reads, then the scripts' tests
+    desc: Run the tests of TEST_PACKAGES, all by default, TEST_PARALLEL of a package at once, with go test flags after --, writing the coverage profiles coverage reads, then the scripts' tests
     vars:
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
       BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
       PLAN: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/plan.json'
       # go splits it on spaces, but for quoted parts.
+      # Several packages are separated by spaces.
+      TEST_PACKAGES: '{{.TEST_PACKAGES | default "./..."}}'
       TOOLEXEC: '{{print "\"" .BRANCHCOVER "\" toolexec \"--plan=" .PLAN "\""}}'
       # covdata writes an empty file when no test ran checkmuxer. Each
       # checkmuxer process wrote to a directory of its own, whose files are
@@ -194,10 +196,26 @@ tasks:
         {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... \
           -parallel={{shellQuote .TEST_PARALLEL}} \
           -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} \
-          -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}
+          -toolexec={{shellQuote .TOOLEXEC}} {{.TEST_PACKAGES}} {{.CLI_ARGS}}
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
+    preconditions:
+      # A package after -- would be tested along with TEST_PACKAGES, or, after
+      # a flag, be handed to the test binaries, so it is refused.
+      - sh: |
+          for a in {{.CLI_ARGS}}; do
+            case $a in
+              -args | --args) break ;;
+              -*) ;;
+              ./* | ../* | */... | *.go | github.com/aucampia/checkmuxer*) exit 1 ;;
+              *) [ ! -d "$a" ] || exit 1 ;;
+            esac
+          done
+        msg: >-
+          packages go in TEST_PACKAGES, not after --, as in
+          task test TEST_PACKAGES=./internal/cli -- -run TestName;
+          write a flag's path value as -flag=value
     cmds:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
