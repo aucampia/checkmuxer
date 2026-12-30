@@ -171,17 +171,25 @@ tasks:
         [ -s "$dir/spec.out" ] || echo 'mode: atomic' > "$dir/spec.out"
         { cat "$dir/cover.out"; tail -n +2 "$dir/spec.out"; } > "$dir/merged.out"
         {{shellQuote .BRANCHCOVER}} strip --plan "$dir/plan.json" "$dir/cover.out" "$dir/spec.out"
+      # busybox runs first, or with VALIDATE_PARALLEL=true beside the build,
+      # which doesn't need it, and is waited for before the tests, which do.
+      BUSYBOX_FIRST: '{{if ne .VALIDATE_PARALLEL "true"}}busybox{{end}}'
       # Outside Actions no run removes the task's name, which the tests must
       # not take for that of the commands they run.
-      TEST: >-
-        unset CHECKMUXER_RUN_NAME &&
+      TEST: |
+        unset CHECKMUXER_RUN_NAME
+        busybox=
+        {{if eq .VALIDATE_PARALLEL "true"}}{{shellQuote .TASK_EXE}} busybox & busybox=$!{{end}}
         {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
-        {{.MISE_EXEC}} {{shellQuote .BRANCHCOVER}} prepare --plan {{shellQuote .PLAN}}
-        --build-flag=-race --build-flag=-tags=speccover ./... &&
-        {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./...
-        -parallel={{shellQuote .TEST_PARALLEL}}
-        -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}}
-        -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}
+          {{.MISE_EXEC}} {{shellQuote .BRANCHCOVER}} prepare --plan {{shellQuote .PLAN}} \
+            --build-flag=-race --build-flag=-tags=speccover ./...
+        status=$?
+        [ -z "$busybox" ] || wait "$busybox" || exit
+        [ "$status" -eq 0 ] || exit "$status"
+        {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... \
+          -parallel={{shellQuote .TEST_PARALLEL}} \
+          -coverprofile={{shellQuote (print .COVERAGE_DIR "/cover.out")}} \
+          -toolexec={{shellQuote .TOOLEXEC}} {{.CLI_ARGS | default "./..."}}
     env:
       CHECKMUXER_SPEC_COVERDIR: '{{.SPEC_COVERDIR}}'
       CHECKMUXER_SPEC_TOOLEXEC: '{{.TOOLEXEC}}'
@@ -189,7 +197,8 @@ tasks:
       - rm -rf {{shellQuote .COVERAGE_DIR}}
       - mkdir -p {{shellQuote .SPEC_COVERDIR}}
       # Not a dep, which would fail before the last run's profiles are removed.
-      - task: busybox
+      - for: {var: BUSYBOX_FIRST}
+        task: '{{.ITEM}}'
       # When the tests fail, so coverage can still report on them; task
       # ignores a deferred command's failure, so it can't be the only run.
       - defer: '{{if .EXIT_CODE}}{{.PROFILES}}{{end}}'
