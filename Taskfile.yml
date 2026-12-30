@@ -209,6 +209,7 @@ tasks:
             [ -z "$value" ] || { value=; continue; }
             case $a in
               -args | --args) break ;;
+              -*=*) ;;
               -*run | -*skip | -*bench | -*fuzz | -*list | -*vet) value=1 ;;
               -*) ;;
               ./* | ../* | *...* | *.go | github.com/aucampia/checkmuxer* | all | std | cmd | tool | work) exit 1 ;;
