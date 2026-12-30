@@ -52,7 +52,8 @@ and [Renovate](https://docs.renovatebot.com/) and
 Both inputs are optional:
 
 - **`version`**: another release, exactly, such as `0.2.0` or `v0.2.0`. There
-  is no `latest` and there are no ranges.
+  is no `latest` and there are no ranges. Leave the input out, rather than
+  passing it empty, to get the action's own release.
 - **`token`**: a github.com token, which reads the release and its attestation,
   and needs no permissions. On github.com it defaults to `github.token`.
   Elsewhere, such as on GitHub Enterprise Server, whose own token isn't sent to
