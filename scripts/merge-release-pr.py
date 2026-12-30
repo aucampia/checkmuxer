@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 
-# /// dev-instructions
+# dev-instructions:begin
 # Place tests inside this file.
 # List the available dev tasks:
 #   ./merge-release-pr.py --devmode --help
@@ -8,7 +8,7 @@
 #   ./merge-release-pr.py --devmode autofix
 # Run linting and tests:
 #   ./merge-release-pr.py --devmode lint test
-# ///
+# dev-instructions:end
 
 # /// script
 # requires-python = ">=3.15"
