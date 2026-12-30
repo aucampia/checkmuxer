@@ -362,7 +362,7 @@ tasks:
       - '{{.CM}} {{.GO}} mod tidy -diff'
 
   mise:lock:check:
-    desc: Check that mise.lock has every version .mise.toml pins
+    desc: Check that mise.lock has every version .mise.toml pins, and no platform it doesn't list
     vars:
       # With a data directory of its own, so no tool counts as installed, and
       # no config but the project's.
@@ -370,7 +370,15 @@ tasks:
         dir=$(mktemp -d)
         trap 'rm -rf "$dir"' EXIT
         MISE_DATA_DIR="$dir/data" MISE_CONFIG_DIR="$dir/config" MISE_GLOBAL_CONFIG_FILE="$dir/config.toml" \
-          MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_LOCKED=1 MISE_OFFLINE=1 MISE_DISABLE_TOOLS= mise install --dry-run
+          MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_LOCKED=1 MISE_OFFLINE=1 MISE_DISABLE_TOOLS= mise install --dry-run || exit
+        # Renovate keeps whatever platforms mise.lock records.
+        listed=$(MISE_TRUSTED_CONFIG_PATHS="$PWD" mise settings get lockfile_platforms) || exit
+        for platform in $(sed -n 's/.*\."platforms\.\(.*\)"]$/\1/p' mise.lock | sort -u); do
+          case $listed in
+            *"\"$platform\""*) ;;
+            *) echo "mise.lock records $platform, which lockfile_platforms doesn't list" >&2; exit 1 ;;
+          esac
+        done
     cmds:
       - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
