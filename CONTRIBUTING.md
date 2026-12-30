@@ -11,7 +11,7 @@ and how it is built is in [SPEC.md](./SPEC.md).
   the `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. `pr-title.yml`
   checks [PR titles](#pull-request-titles), and `release.yml` makes
   [releases](#releases), as `release-please-config.json` configures. The
-  release and Renovate workflows are skipped in forks.
+  release and Renovate workflows run only in `aucampia/checkmuxer`.
 - `renovate-global.json5` — what [Renovate](https://docs.renovatebot.com/)
   updates, and how. `.github/workflows/renovate.yml` runs it every day.
   It can't lock `codespell`, so its update PR fails `validate` until
