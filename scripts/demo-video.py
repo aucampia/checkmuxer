@@ -970,7 +970,7 @@ def upload(
     url = found.group()
     poll(
         lambda: posted(github.comments(number), account, url) or None,
-        f"the comment with the video wasn't posted on {page.url}",
+        f"the comment with {url} wasn't seen on {page.url}, though it may be there,",
         60,
         lambda seconds: page.wait_for_timeout(seconds * 1000),
     )
