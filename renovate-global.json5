@@ -96,12 +96,6 @@
             // position.
             "packageRules": [
                 {
-                    // These are the release scripts' own, so an update changes
-                    // nothing checkmuxer ships and must not make a release.
-                    "matchManagers": ["pep723"],
-                    "semanticCommitType": "chore",
-                },
-                {
                     // These have no release date, without which an update is
                     // held for good. Docker Hub images do have one, and are
                     // still delayed.
@@ -166,6 +160,12 @@
                         "vladopajic/go-test-coverage",
                     ],
                     "groupName": "go-test-coverage",
+                },
+                {
+                    // These are the release scripts' own, so an update changes
+                    // nothing checkmuxer ships and must not make a release.
+                    "matchManagers": ["pep723"],
+                    "semanticCommitType": "chore",
                 },
             ],
         },
