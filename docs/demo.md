@@ -30,7 +30,9 @@ the video in a comment on it and puts the link in the [README](../README.md).
 ### Recording
 
 It needs Linux with a desktop, `ffmpeg`, `gh` signed in as someone who may push
-to the repository, and `uv`. It installs the Chromium it drives.
+to the repository, and `uv`. `gh`'s token needs the `workflow` scope, as the
+branches hold a workflow: `gh auth refresh --scopes workflow` adds it. The
+script installs the Chromium it drives.
 
 ```console
 task demo:video                # says what it would do
