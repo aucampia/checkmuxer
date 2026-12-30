@@ -292,26 +292,46 @@ first, and for the XDG step alone needs a wrapper larger than the rule it
 brings; the other libraries looked at use a relative path as it is or read the
 process's environment.
 
-**Variables of one check are `CHECKMUXER_RUN_*`**: the name, findings format,
-findings file and code scanning of one check can each be a variable, so a task
-runner can set them per task. "Run" is as in check run, GitHub's word, so the
-names fit the `run` command and the others that name a check;
-`CHECKMUXER_CHECK_*` was set aside, as the docs and `--help` say "check run".
-They are removed from what `run` starts and unset by `begin --fifo --eval`, so
-nothing nested takes another check's name or format. A bad findings format or
-code scanning value is a usage error rather than the warning other reporting
-variables give, since leaving a mistyped format out would let a check with
-findings pass.
+**A variable is named after its option**, as `CHECKMUXER_NAMESPACE` is after
+`--namespace`, so it can be guessed from the option, and the docs say which are
+for one check: the name, findings format, findings file and code scanning, which
+a task runner can then set per task. More goes in the name where the option's
+alone isn't clear:
+
+- **A group of commands has its own prefix**: `CHECKMUXER_APP_*` for
+  `github app` and `CHECKMUXER_FAKE_*` for `github fake`. They aren't part of a
+  job, and share names such as `--name`, `--verbose` and `--report` with
+  commands that are. `CHECKMUXER_DATA_DIR` and `CHECKMUXER_DOWNLOAD_DIR`, which
+  only `github app` reads, go without one.
+- **The command's name comes in where an option's name says too little by
+  itself, or means something else in another command**: `findings --format` and
+  `--file` are `CHECKMUXER_FINDINGS_FORMAT` and `CHECKMUXER_FINDINGS_FILE`,
+  which `run --findings-format` and `--findings-file` share. By the same rule
+  the variable of an option of `run` could have `RUN_` in its name.
+- **Being for one command isn't enough by itself**, as with
+  `CHECKMUXER_JOB_LOG` for `begin`, since another command may take the option
+  later.
+
+A `RUN_` prefix for the variables of one check, "run" being short for check run,
+was set aside: only someone who knows the rule sees it, and it looks like the
+`run` command, although `begin` and `findings` read them too. A `CHECK_` prefix,
+as in `CHECKMUXER_CHECK_NAME`, was set aside as it doesn't match `--name`.
+
+The variables of one check are removed from what `run` starts and unset by
+`begin --fifo --eval`, so nothing nested takes another check's name or format. A
+bad findings format or code scanning value is a usage error rather than the
+warning other reporting variables give, since leaving a mistyped format out
+would let a check with findings pass.
 
 **No tool known by name**: checkmuxer reads no variable of a task runner's, and
 no option, value or default is named after a tool or chosen for one. What a
 tool needs, its page in [`tools/`](tools/README.md) says, and where a tool
 would work better with behaviour checkmuxer lacks, that becomes a value named
 for what it does, as `at-end` is. So a `run` without `--name` or
-`CHECKMUXER_RUN_NAME` takes the command's base name: a tool that names its
+`CHECKMUXER_NAME` takes the command's base name: a tool that names its
 tasks in a variable can pass it on, as in `--name "$MISE_TASK_NAME"`. A
 variable listing which variables to try, such as
-`CHECKMUXER_RUN_NAME_FROM=MISE_TASK_NAME`, was set aside, as `--name` says the
+`CHECKMUXER_NAME_FROM=MISE_TASK_NAME`, was set aside, as `--name` says the
 same without a new setting, and keeping the mise and npm variables as defaults
 was set aside since each new tool would need a code change.
 

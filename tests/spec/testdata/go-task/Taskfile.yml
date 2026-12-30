@@ -1,11 +1,11 @@
 # Each integration method under go-task, which names the check with .TASK
-# through CHECKMUXER_RUN_NAME and ends a check from a deferred command.
+# through CHECKMUXER_NAME and ends a check from a deferred command.
 version: '3'
 
 set: [errexit, nounset, pipefail]
 
 env:
-  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+  CHECKMUXER_NAME: '{{.TASK}}'
 
 tasks:
   validate:

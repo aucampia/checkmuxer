@@ -81,8 +81,8 @@ func TestFindingsReadsTheVariablesOfOneCheck(t *testing.T) {
 
 	dir := t.TempDir()
 	put(t, dir, "report", oneFinding())
-	env := spec.LocalEnv(t).With("CHECKMUXER_RUN_NAME", "lint", "CHECKMUXER_RUN_FINDINGS_FORMAT", "sarif",
-		"CHECKMUXER_RUN_FINDINGS_FILE", "report", "CHECKMUXER_RUN_CODE_SCANNING", "true")
+	env := spec.LocalEnv(t).With("CHECKMUXER_NAME", "lint", "CHECKMUXER_FINDINGS_FORMAT", "sarif",
+		"CHECKMUXER_FINDINGS_FILE", "report", "CHECKMUXER_CODE_SCANNING", "true")
 
 	// The file the variable names wins over what is piped in.
 	res := spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir, Stdin: sarif()}, "findings")
@@ -105,8 +105,8 @@ func TestFindingsUsageErrorsReadNothing(t *testing.T) {
 		"no name":                 {nil, []string{"--format", "sarif"}, "no check run name"},
 		"an empty name":           {nil, []string{"--format", "sarif", ""}, "NAME is empty"},
 		"no format":               {nil, []string{"lint"}, "no format"},
-		"a format turned off":     {[]string{"CHECKMUXER_RUN_FINDINGS_FORMAT", "sarif"}, []string{"--format=", "lint"}, "no format"},
-		"a bad format":            {[]string{"CHECKMUXER_RUN_FINDINGS_FORMAT", "xml"}, []string{"lint"}, "CHECKMUXER_RUN_FINDINGS_FORMAT"},
+		"a format turned off":     {[]string{"CHECKMUXER_FINDINGS_FORMAT", "sarif"}, []string{"--format=", "lint"}, "no format"},
+		"a bad format":            {[]string{"CHECKMUXER_FINDINGS_FORMAT", "xml"}, []string{"lint"}, "CHECKMUXER_FINDINGS_FORMAT"},
 		"code scanning of gitlab": {nil, []string{"--format", "gitlab", "--code-scanning", "lint"}, "--code-scanning needs --format sarif"},
 		"an argument too many":    {nil, []string{"--format", "sarif", "lint", "extra"}, "extra"},
 	} {

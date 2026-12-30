@@ -12,7 +12,7 @@ commands simplest.
 ### Wrapping a command
 
 go-task doesn't export the task's name to the environment, so the Taskfile's
-`env:` sets [`CHECKMUXER_RUN_NAME`](../cli.md#variables-of-one-check) from
+`env:` sets [`CHECKMUXER_NAME`](../cli.md#variables-of-one-check) from
 `{{.TASK}}`, which names each task's check, for `run`, `begin`, `tee`, `fifo`
 and `end` alike, and a var gives the prefix:
 
@@ -24,7 +24,7 @@ set: [errexit, nounset, pipefail]
 
 # Each task's check run is named after the task.
 env:
-  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+  CHECKMUXER_NAME: '{{.TASK}}'
 
 vars:
   CM: checkmuxer run --
@@ -50,7 +50,7 @@ more than one command names each. `validate` runs the checks in parallel, and
 `task --concurrency 1 validate` one at a time. With `task --output group`,
 go-task's own `::group::` lines also fold each task's output in the job log. A
 task whose tool writes SARIF to stdout sets
-`CHECKMUXER_RUN_FINDINGS_FORMAT: sarif` in its own `env:`, which is for that
+`CHECKMUXER_FINDINGS_FORMAT: sarif` in its own `env:`, which is for that
 task alone, not for a task it calls, as
 [Wrapping a command](../integration.md#wrapping-a-command) says. A variable
 already set in the environment wins over the Taskfile's `env:`, so a `task`

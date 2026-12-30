@@ -120,7 +120,7 @@ writes the lines itself, as above.
 A tool that writes SARIF or GitLab Code Quality to stdout is piped into
 [`checkmuxer findings`](../cli.md#findings), which adds its findings to the
 open check, as [Findings](../integration.md#findings) says. Each method takes
-it the same way. After `--eval`, which unsets `CHECKMUXER_RUN_NAME`, give it
+it the same way. After `--eval`, which unsets `CHECKMUXER_NAME`, give it
 the check's name:
 
 <!-- snippet: bash/code/checks.sh#findings -->

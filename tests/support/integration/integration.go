@@ -18,12 +18,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/aucampia/checkmuxer/internal/cli"
 	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/tests/support/integration/pace"
 )
@@ -275,7 +277,7 @@ func (r *Run) env(user string) []string {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if name == "GH_TOKEN" || name == "GITHUB_TOKEN" || name == "GH_HOST" || name == "GH_REPO" || name == "BROWSER" ||
-			strings.HasPrefix(name, "GITHUB_") || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CHECKMUXER_RUN_") || name == "DBUS_SESSION_BUS_ADDRESS" {
+			strings.HasPrefix(name, "GITHUB_") || strings.HasPrefix(name, "XDG_") || slices.Contains(cli.CheckVariables(), name) || name == "DBUS_SESSION_BUS_ADDRESS" {
 			continue
 		}
 

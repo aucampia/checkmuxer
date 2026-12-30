@@ -12,7 +12,7 @@ the last two under `.ONESHELL:`.
 ### Wrapping a command
 
 `$@` names the target, so
-[`CHECKMUXER_RUN_NAME`](../cli.md#variables-of-one-check), exported as a
+[`CHECKMUXER_NAME`](../cli.md#variables-of-one-check), exported as a
 recursively expanded variable, set with `=` rather than `:=`, names each
 recipe's check after its target, for `run`, `begin`, `tee`, `fifo` and `end`
 alike. A variable exported for one target also reaches the targets it depends
@@ -23,7 +23,7 @@ the recipes to one command, which matters under `.ONESHELL:`. A pipeline goes to
 <!-- snippet: make/code/Makefile#wrap -->
 ```make
 # Each target's check run is named after the target.
-export CHECKMUXER_RUN_NAME = $@
+export CHECKMUXER_NAME = $@
 CM = checkmuxer run --
 
 .PHONY: validate lint test-unit test-integration shellcheck
@@ -120,7 +120,7 @@ A tool that writes SARIF or GitLab Code Quality to stdout is piped into
 [`checkmuxer findings`](../cli.md#findings), which adds its findings to the
 target's open check, as [Findings](../integration.md#findings) says. It exits 1
 on a finding, so the recipe fails there. After `--eval`, which unsets
-`CHECKMUXER_RUN_NAME`, `$@` names the check:
+`CHECKMUXER_NAME`, `$@` names the check:
 
 <!-- snippet: make/code/Makefile#findings -->
 ```make

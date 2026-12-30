@@ -1,6 +1,6 @@
 # Every way of using checkmuxer with GNU make. See ../README.md to run it.
 # Each target's check run is named after the target.
-export CHECKMUXER_RUN_NAME = $@
+export CHECKMUXER_NAME = $@
 CM = checkmuxer run --
 
 # bash in strict mode: pipefail keeps a command's own exit code when it

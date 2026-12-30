@@ -61,13 +61,19 @@ func (e *Env) configure(cfg *config.Config) {
 	cfg.Namespace, cfg.Separator = e.namespace, e.separator
 }
 
-// runVariables are those that set up one check, so what run starts, and the
+// checkVariables are those that set up one check, so what run starts, and the
 // rest of a script after begin --fifo --eval, don't take them for their own.
-var runVariables = []string{
-	"CHECKMUXER_RUN_NAME",
-	"CHECKMUXER_RUN_FINDINGS_FORMAT",
-	"CHECKMUXER_RUN_FINDINGS_FILE",
-	"CHECKMUXER_RUN_CODE_SCANNING",
+var checkVariables = []string{
+	"CHECKMUXER_NAME",
+	"CHECKMUXER_FINDINGS_FORMAT",
+	"CHECKMUXER_FINDINGS_FILE",
+	"CHECKMUXER_CODE_SCANNING",
+}
+
+// CheckVariables returns the names of the environment variables that set up
+// one check.
+func CheckVariables() []string {
+	return slices.Clone(checkVariables)
 }
 
 // childEnviron is the environment for a command run starts.
@@ -79,7 +85,7 @@ func (e *Env) childEnviron() []string {
 
 	env := slices.DeleteFunc(slices.Clone(base), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(runVariables, name)
+		return slices.Contains(checkVariables, name)
 	})
 
 	for _, kv := range e.passed {

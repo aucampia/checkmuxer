@@ -12,14 +12,14 @@ import (
 // sarifFinding is a SARIF document with one finding.
 const sarifFinding = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"t"}},"results":[{"ruleId":"R1","level":"error","message":{"text":"bad"}}]}]}`
 
-const printRunVariables = `env | grep '^CHECKMUXER_RUN_' || echo none`
+const printRunVariables = `env | grep -E '^CHECKMUXER_(NAME|FINDINGS_FORMAT|FINDINGS_FILE|CODE_SCANNING)=' || echo none`
 
 func allRunVariables() []string {
 	return []string{
-		"CHECKMUXER_RUN_NAME", "given",
-		"CHECKMUXER_RUN_FINDINGS_FORMAT", "sarif",
-		"CHECKMUXER_RUN_FINDINGS_FILE", "report.sarif",
-		"CHECKMUXER_RUN_CODE_SCANNING", "true",
+		"CHECKMUXER_NAME", "given",
+		"CHECKMUXER_FINDINGS_FORMAT", "sarif",
+		"CHECKMUXER_FINDINGS_FILE", "report.sarif",
+		"CHECKMUXER_CODE_SCANNING", "true",
 	}
 }
 
@@ -65,9 +65,9 @@ func TestAVariableThatDoesNotApplyToTheFormatIsIgnored(t *testing.T) {
 	t.Parallel()
 
 	for name, set := range map[string][]string{
-		"a findings file without a format": {"CHECKMUXER_RUN_FINDINGS_FILE", "report"},
-		"code scanning without a format":   {"CHECKMUXER_RUN_CODE_SCANNING", "true"},
-		"code scanning with gitlab":        {"CHECKMUXER_RUN_CODE_SCANNING", "true", "CHECKMUXER_RUN_FINDINGS_FORMAT", "gitlab"},
+		"a findings file without a format": {"CHECKMUXER_FINDINGS_FILE", "report"},
+		"code scanning without a format":   {"CHECKMUXER_CODE_SCANNING", "true"},
+		"code scanning with gitlab":        {"CHECKMUXER_CODE_SCANNING", "true", "CHECKMUXER_FINDINGS_FORMAT", "gitlab"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -88,8 +88,8 @@ func TestABadVariableOfOneCheckIsAUsageError(t *testing.T) {
 	t.Parallel()
 
 	for variable, value := range map[string]string{
-		"CHECKMUXER_RUN_FINDINGS_FORMAT": "SARIF",
-		"CHECKMUXER_RUN_CODE_SCANNING":   "2",
+		"CHECKMUXER_FINDINGS_FORMAT": "SARIF",
+		"CHECKMUXER_CODE_SCANNING":   "2",
 	} {
 		t.Run(variable, func(t *testing.T) {
 			t.Parallel()
@@ -113,7 +113,7 @@ func TestRunRemovesTheVariablesOfOneCheckFromItsCommand(t *testing.T) {
 			t.Parallel()
 
 			fake := spec.Fake(t)
-			env := spec.ActionsEnv(t, fake).With("GITHUB_ACTIONS", reporting).With("CHECKMUXER_RUN_NAME", "outer")
+			env := spec.ActionsEnv(t, fake).With("GITHUB_ACTIONS", reporting).With("CHECKMUXER_NAME", "outer")
 
 			res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--", "sh", "-c", printRunVariables)
 			wantExit(t, res, 0)
@@ -169,14 +169,17 @@ func TestTheFakesCommandGetsNoVariablesOfOneCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantLacks(t, "environment", string(got), "CHECKMUXER_RUN_")
+	variables := allRunVariables()
+	for i := 0; i < len(variables); i += 2 {
+		wantLacks(t, "environment", string(got), variables[i]+"=")
+	}
 }
 
 func TestNameMayBeLeftToTheVariable(t *testing.T) {
 	t.Parallel()
 
 	fake := spec.Fake(t)
-	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "docs")
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_NAME", "docs")
 
 	res := spec.Shell(t, spec.Options{Env: env}, `set -e
 		checkmuxer begin --fifo
@@ -196,7 +199,7 @@ func TestANameGivenWinsOverTheVariable(t *testing.T) {
 	t.Parallel()
 
 	fake := spec.Fake(t)
-	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "other")
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_NAME", "other")
 
 	wantExit(t, spec.Shell(t, spec.Options{Env: env}, `set -e; checkmuxer begin docs; checkmuxer end docs 0`), 0)
 
@@ -209,7 +212,7 @@ func TestBeginEvalEndsTheCheckTheVariableNamed(t *testing.T) {
 	t.Parallel()
 
 	fake := spec.Fake(t)
-	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "docs")
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_NAME", "docs")
 
 	wantExit(t, spec.Shell(t, spec.Options{Env: env}, `eval "$(checkmuxer begin --fifo --eval)"; echo built`), 0)
 
@@ -235,7 +238,7 @@ func TestACheckCommandWithoutANameIsAUsageError(t *testing.T) {
 
 			res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, args...)
 			wantExit(t, res, 2)
-			wantContains(t, "stderr", res.Stderr, "CHECKMUXER_RUN_NAME")
+			wantContains(t, "stderr", res.Stderr, "CHECKMUXER_NAME")
 		})
 	}
 }
@@ -252,7 +255,7 @@ func TestEndAndFifoRefuseTheWrongNumberOfArguments(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 
-			env := spec.LocalEnv(t).With("CHECKMUXER_RUN_NAME", "docs")
+			env := spec.LocalEnv(t).With("CHECKMUXER_NAME", "docs")
 			wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, args...), 2)
 		})
 	}
@@ -307,7 +310,7 @@ func TestAnEmptyNameIsNotLeftToTheVariable(t *testing.T) {
 		t.Run(strings.Join(args, ","), func(t *testing.T) {
 			t.Parallel()
 
-			env := spec.LocalEnv(t).With("CHECKMUXER_RUN_NAME", "docs")
+			env := spec.LocalEnv(t).With("CHECKMUXER_NAME", "docs")
 
 			res := spec.Checkmuxer(t, spec.Options{Env: env}, args...)
 			wantExit(t, res, 2)
@@ -340,7 +343,7 @@ func TestALoneArgumentToEndThatIsNotAnExitCodeIsAUsageError(t *testing.T) {
 			t.Parallel()
 
 			fake := spec.Fake(t)
-			env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "lint")
+			env := spec.ActionsEnv(t, fake).With("CHECKMUXER_NAME", "lint")
 			wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env}, "begin"), 0)
 
 			res := spec.Checkmuxer(t, spec.Options{Env: env}, "end", arg)
@@ -377,7 +380,7 @@ func TestBeginEvalEndsACheckWhoseNameStartsWithADash(t *testing.T) {
 	t.Parallel()
 
 	fake := spec.Fake(t)
-	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_RUN_NAME", "-x")
+	env := spec.ActionsEnv(t, fake).With("CHECKMUXER_NAME", "-x")
 
 	res := spec.Shell(t, spec.Options{Env: env}, `eval "$(checkmuxer begin --fifo --eval)"; echo built`)
 	wantExit(t, res, 0)
@@ -413,7 +416,7 @@ func TestARefusedBeginEvalStopsTheScript(t *testing.T) {
 func TestALoneArgumentToFifoThatIsNotAStreamSaysItIsTheStream(t *testing.T) {
 	t.Parallel()
 
-	env := spec.LocalEnv(t).With("CHECKMUXER_RUN_NAME", "lint")
+	env := spec.LocalEnv(t).With("CHECKMUXER_NAME", "lint")
 
 	res := spec.Checkmuxer(t, spec.Options{Env: env}, "fifo", "docs")
 	wantExit(t, res, 2)
