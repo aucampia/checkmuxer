@@ -1080,7 +1080,7 @@ class Demo:
         print(f"Recorded {self.video}", flush=True)
         # Not stdout, which can be piped to a log with someone still there.
         if not (sys.stdin.isatty() and sys.stderr.isatty()):
-            print("No terminal to ask on: --yes uploads without asking.")
+            print("Not asking, as stdin and stderr aren't both a terminal.")
             return False
         if opener := shutil.which("xdg-open"):
             # Not waited for, as it can last as long as the player it starts.

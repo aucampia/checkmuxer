@@ -57,7 +57,8 @@ six seconds on the failed check: `task demo:video -- --help` lists them.
 After recording, it opens `.cache/demo-video/demo.mp4` with `xdg-open` and asks
 whether to upload it. Watch it first. On a no, it uploads nothing, leaves the
 README alone and keeps the file; the demo branches stay pushed. Without a
-terminal to ask on, it doesn't upload either. `--yes` uploads without asking.
+terminal on stdin and stderr, as with `2>&1 | tee`, it doesn't ask or upload.
+`--yes` uploads without asking.
 There is no way to upload a kept file: run it again.
 
 After an upload, commit the README change.
