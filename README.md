@@ -102,7 +102,8 @@ jobs:
 - `checks: write` lets the job's token create check runs. On pull requests from
   forks it can't, and the commands run without being reported.
 - `CHECKMUXER_HEAD_SHA` puts the checks on the PR's head. To run on pushes too,
-  make it `${{ github.event.pull_request.head.sha || github.sha }}`.
+  add `push` under `on:` and make it
+  `${{ github.event.pull_request.head.sha || github.sha }}`.
 - `GITHUB_TOKEN` is what checkmuxer reports with.
 - `mise-action` installs what `.mise.toml` names.
 - `task validate` runs the checks, and `checkmuxer finalize` then cancels any
