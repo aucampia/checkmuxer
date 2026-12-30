@@ -165,6 +165,13 @@ class Taskfile(pydantic.BaseModel):
     tasks: dict[str, object]
 
 
+def read_yaml[M: pydantic.BaseModel](path: pathlib.Path, model: type[M]) -> M:
+    try:
+        return model.model_validate(yaml.safe_load(path.read_text()))
+    except (yaml.YAMLError, pydantic.ValidationError) as error:
+        raise DemoError(f"{path} isn't as expected: {error}") from error
+
+
 @dataclasses.dataclass(frozen=True)
 class DemoChecks:
     """The checks on the demo pull request, as demo/ defines them."""
@@ -180,18 +187,23 @@ class DemoChecks:
         if len(paths) != 1:
             raise DemoError(f"{project} has {len(paths)} workflows, not one")
         [path] = paths
-        workflow = Workflow.model_validate(yaml.safe_load(path.read_text()))
+        workflow = read_yaml(path, Workflow)
         if len(workflow.jobs) != 1:
             raise DemoError(f"{path} has {len(workflow.jobs)} jobs, not one")
         [(key, job)] = workflow.jobs.items()
-        taskfile = Taskfile.model_validate(
-            yaml.safe_load((project / "Taskfile.yml").read_text())
-        )
-        validate = ValidateTask.model_validate(taskfile.tasks.get(VALIDATE_TASK))
+        path = project / "Taskfile.yml"
+        task = read_yaml(path, Taskfile).tasks.get(VALIDATE_TASK)
+        try:
+            validate = ValidateTask.model_validate(task)
+        except pydantic.ValidationError as error:
+            raise DemoError(
+                f"{path} has no {VALIDATE_TASK} task of only `task:` commands:"
+                f" change VALIDATE_TASK if it was renamed: {error}"
+            ) from error
         names = [call.task for call in validate.cmds]
         if FAILING_CHECK not in names:
             raise DemoError(
-                f"the {VALIDATE_TASK} task in {project} runs {names}, without"
+                f"{path}'s {VALIDATE_TASK} task runs {names}, without"
                 f" {FAILING_CHECK}: change FAILING_CHECK if it was renamed"
             )
         end = names.index(FAILING_CHECK) + 1
@@ -1162,6 +1174,26 @@ def test_demo_checks_follow_the_project(tmp_path: pathlib.Path) -> None:
     listed = "CI/PR / lint (pull_request) failing after 5s"
     assert checks.label("lint", "failing").match(listed)
     assert not checks.label("lint", "failing").match(listed.replace("lint", "all"))
+
+
+@pytest.mark.parametrize(
+    ("taskfile", "message"),
+    [
+        ("tasks: {check: {cmds: [{task: lint}]}}", "change VALIDATE_TASK"),
+        ("tasks: {validate: {cmds: [{task: lint}, echo]}}", "only `task:` commands"),
+        ("tasks: {validate: {cmds: [{task: ruff}]}}", "change FAILING_CHECK"),
+        ("tasks: [", "isn't as expected"),
+    ],
+)
+def test_demo_the_script_cannot_follow(
+    taskfile: str, message: str, tmp_path: pathlib.Path
+) -> None:
+    workflows = tmp_path / ".github/workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "checks.yml").write_text("name: Checks\njobs: {validate: {}}\n")
+    (tmp_path / "Taskfile.yml").write_text(taskfile)
+    with pytest.raises(DemoError, match=message):
+        DemoChecks.read(tmp_path)
 
 
 @pytest.mark.parametrize(
