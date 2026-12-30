@@ -46,12 +46,12 @@ repos:
         name: shfmt
         entry: task shfmt:fix --
         language: system
-        files: \.sh$
+        files: \.sh$|^demo/bin/
       - id: shellcheck
         name: shellcheck
         entry: task shellcheck --
         language: system
-        files: \.sh$
+        files: \.sh$|^demo/bin/
       - id: scripts
         name: scripts
         entry: task scripts:check
