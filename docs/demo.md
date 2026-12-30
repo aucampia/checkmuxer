@@ -49,6 +49,10 @@ task the job runs, the check that fails and the file that gets the import. Its
 tests, which `task test` runs, fail when `demo/` no longer has these, or has
 more than one workflow or job.
 
+The [README](../README.md) shows the project too. `task check` fails when its
+copy of `demo/Taskfile.yml` is stale, but its workflow and `.mise.toml` are
+written by hand, so change them there as well.
+
 ### Recording
 
 It needs Linux with a desktop, `ffmpeg` with libx264, `gh` signed in as someone
