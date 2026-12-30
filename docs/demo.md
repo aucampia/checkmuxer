@@ -1,7 +1,9 @@
 # Demo branches
 
 Maintaining the branches behind the demo PRs, which stay open for good. None of
-the PRs is ever merged, marked ready for review or reviewed.
+the demo PRs is ever merged, marked ready for review or reviewed. The video
+script's [README PR](#the-video), from `demo/video-link`, isn't one of them: it
+opens ready for review, to be merged, without the `demo` label.
 
 - **`demo/pass`**: one commit on `main` that adds an empty `.demo`, so every
   check passes and its report shows.

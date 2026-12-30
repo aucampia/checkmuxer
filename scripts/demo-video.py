@@ -362,15 +362,18 @@ class GitHub:
         )
 
     def open_readme_pull_request(self, demo_number: int) -> str:
-        """Open the pull request of README_BRANCH, or find it, and give its URL."""
+        """Open the pull request of README_BRANCH, or update it, and give its URL."""
+        body = f"The video of https://github.com/{self.repository}/pull/{demo_number}."
         if found := self.pull_request("main", README_BRANCH):
-            return f"https://github.com/{self.repository}/pull/{found.number}"
-        demo = f"https://github.com/{self.repository}/pull/{demo_number}"
+            url = f"https://github.com/{self.repository}/pull/{found.number}"
+            # The demo pull request can be another than the last video's.
+            run(["gh", "pr", "edit", url, "--body", body])
+            return url
         return run(
             [
                 *("gh", "pr", "create", "--repo", self.repository),
                 *("--base", "main", "--head", README_BRANCH),
-                *("--title", README_TITLE, "--body", f"The video of {demo}."),
+                *("--title", README_TITLE, "--body", body),
             ]
         ).strip()
 
@@ -1128,7 +1131,10 @@ class Demo:
             raise DemoError(f"gh's account may not push to {self.repository}")
         if self.links_readme:
             # That main's README has the markers.
-            with_link(GitHub(self.repository).readme(), "")
+            try:
+                with_link(GitHub(self.repository).readme(), "")
+            except DemoError as error:
+                raise DemoError(f"on {self.repository}'s main, {error}") from error
         identity_variables()
 
     def approved(self, umask: int = -1) -> bool:
@@ -1153,7 +1159,10 @@ class Demo:
             )
         # A key pressed while recording would answer before the video is seen.
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
-        return typer.confirm("Upload it?", err=True)
+        question = "Upload it?"
+        if self.links_readme:
+            question = "Upload it, and open a pull request that links it in README.md?"
+        return typer.confirm(question, err=True)
 
     def publish(
         self,
@@ -1165,12 +1174,13 @@ class Demo:
         if not self.approved(umask):
             return None
         url = upload_video()
+        # At once, as what follows can fail or be interrupted.
+        print(f"Uploaded: {url}", flush=True)
         if not self.links_readme:
             return url
         try:
             pull = link(url)
         except (DemoError, OSError) as error:
-            print(f"Video: {url}", flush=True)
             raise DemoError(
                 "the video was uploaded, but the pull request for its link in"
                 f" README.md wasn't opened or updated: {error}"
@@ -1189,7 +1199,13 @@ class Demo:
             remote = f"https://github.com/{self.repository}.git"
             if not Branches(pathlib.Path(directory), remote).push_link(url):
                 return None
-        return github.open_readme_pull_request(demo_number)
+        try:
+            return github.open_readme_pull_request(demo_number)
+        except DemoError as error:
+            raise DemoError(
+                f"{README_BRANCH} is pushed, so its pull request can be opened by"
+                f" hand: {error}"
+            ) from error
 
     def make(self) -> str | None:
         """Make the video, and give its URL if it was uploaded."""
@@ -1724,7 +1740,9 @@ def test_readme_pull_request_is_reused(
     monkeypatch.setattr(sys.modules[__name__], "run", create)
     url = GitHub("o/r").open_readme_pull_request(3)
     assert url == f"https://github.com/o/r/pull/{7 if found else 8}"
-    assert bool(created) is not found
+    [args] = created
+    assert args[2] == ("edit" if found else "create")
+    assert args[-1] == "The video of https://github.com/o/r/pull/3."
     assert not any("--draft" in args for args in created)
 
 
@@ -1738,7 +1756,7 @@ def test_failed_pull_request_keeps_the_video_url(
     demo = Demo(REPOSITORY, ACCOUNT, here, here, yes=True)
     with pytest.raises(DemoError, match="wasn't opened or updated: HTTP 502"):
         demo.publish(lambda: "https://video", link)
-    assert "Video: https://video" in capsys.readouterr().out
+    assert "Uploaded: https://video" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -1765,7 +1783,13 @@ def test_upload_needs_a_yes(
     monkeypatch.setattr(termios, "tcflush", lambda stream, _: flushed.append(stream))
     monkeypatch.setattr(shutil, "which", lambda tool: tool)
     monkeypatch.setattr(subprocess, "Popen", lambda args, **_: opened.append(args))
-    monkeypatch.setattr(typer, "confirm", lambda *_, **__: answer)
+    questions: list[str] = []
+
+    def confirm(question: str, **_: object) -> bool:
+        questions.append(question)
+        return answer
+
+    monkeypatch.setattr(typer, "confirm", confirm)
     linked: list[str] = []
     video = tmp_path / "demo.mp4"
     video.write_bytes(b"video")
@@ -1777,6 +1801,7 @@ def test_upload_needs_a_yes(
     asked = terminal and not yes
     assert opened == ([["xdg-open", str(video)]] if asked else [])
     assert bool(flushed) is asked
+    assert ["pull request" in question for question in questions] == [True] * asked
 
 
 ########################################################################
