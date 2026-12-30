@@ -300,9 +300,9 @@ alone isn't clear:
 
 - **A group of commands has its own prefix**: `CHECKMUXER_APP_*` for
   `github app` and `CHECKMUXER_FAKE_*` for `github fake`. They aren't part of a
-  job, and share names such as `--name`, `--verbose` and `--report` with
-  commands that are. `CHECKMUXER_DATA_DIR` and `CHECKMUXER_DOWNLOAD_DIR`, which
-  only `github app` reads, go without one.
+  job, and share names such as `--name` with commands that are.
+  `CHECKMUXER_DATA_DIR` and `CHECKMUXER_DOWNLOAD_DIR`, which only `github app`
+  reads, go without one.
 - **The command's name comes in where an option's name says too little by
   itself, or means something else in another command**: `findings --format` and
   `--file` are `CHECKMUXER_FINDINGS_FORMAT` and `CHECKMUXER_FINDINGS_FILE`,
