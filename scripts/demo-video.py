@@ -374,6 +374,13 @@ def signed_in_as(page: sync_api.Page) -> str:
     return (meta.get_attribute("content") or "") if meta.count() else ""
 
 
+def wrong_account(profile: pathlib.Path, login: str, account: str) -> DemoError:
+    return DemoError(
+        f"{profile} is signed in as {login}, not {account}:"
+        " delete that directory and run this again"
+    )
+
+
 def sign_in(browser: Browser, account: str, timeout: float = 900) -> None:
     """Open a window to sign in with, only when the saved session has expired."""
     with browser.open(headless=True) as context:
@@ -383,7 +390,7 @@ def sign_in(browser: Browser, account: str, timeout: float = 900) -> None:
     if login.lower() == account.lower():
         return
     if login:
-        raise DemoError(f"{browser.profile} is signed in as {login}, not {account}")
+        raise wrong_account(browser.profile, login, account)
     print(f"Sign in as {account} in the window that opens.", flush=True)
     with browser.open(headless=False) as context:
         page = context.new_page()
@@ -399,6 +406,8 @@ def sign_in(browser: Browser, account: str, timeout: float = 900) -> None:
                 continue  # Between two pages.
             if login.lower() == account.lower():
                 return
+            if login:
+                raise wrong_account(browser.profile, login, account)
     raise DemoError(f"nobody signed in as {account} within {timeout:g}s")
 
 
