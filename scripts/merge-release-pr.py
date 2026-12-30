@@ -260,9 +260,11 @@ class Merger:
         author = f"{self.config.app_slug}[bot]"
         found = [pr for pr in ours if pr.user.login == author]
         if ours and not found:
-            raise BlockedError(
-                f"release pull request #{ours[0].number} is by {ours[0].user.login},"
-                f" not by {author}. Close it, or set the release App's slug."
+            # A wrong slug would otherwise look like nothing to release.
+            annotate(
+                "warning",
+                f"Ignoring pull request #{ours[0].number} on the release branch:"
+                f" it is by {ours[0].user.login}, not by {author}.",
             )
         if len(found) > 1:
             raise BlockedError(
@@ -785,7 +787,7 @@ def test_timeout_says_why_there_may_be_no_run(
 def test_release_pr_by_another_author(capsys: pytest.CaptureFixture[str]) -> None:
     other = {**a_pr(), "user": {"login": "someone"}}
     code, merged = run_fake(FakeGitHub(pulls=[other]))
-    assert (code, merged) == (1, [])
+    assert (code, merged) == (0, [])
     assert "not by releaser[bot]" in capsys.readouterr().out
 
 
