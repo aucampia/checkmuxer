@@ -338,10 +338,19 @@ class Branches:
     def git(self, *args: str) -> str:
         # Without the maintainer's config, whose URL rewrites would push with
         # other credentials than gh's token, and whose hooks and signing
-        # aren't for these commits. Only their identity is taken from it.
+        # aren't for these commits. Only their identity is taken from it. And
+        # with no prompt, on the terminal or in a window, for a password.
         config = ["credential.helper=", "credential.helper=!gh auth git-credential"]
         options = [option for value in config for option in ("-c", value)]
-        isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        isolated = {
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "0",
+            "GIT_CONFIG_PARAMETERS": "",
+            "GIT_TEMPLATE_DIR": "",
+            "GIT_ASKPASS": "",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
         return run(
             ["git", *options, *args],
             cwd=self.directory,
@@ -1223,6 +1232,9 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     config = tmp_path / "gitconfig"
     config.write_text(f'[url "{tmp_path}/elsewhere"]\n  insteadOf = {remote}\n')
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path}/elsewhere.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(remote))
 
     replaced: list[str] = []
 
