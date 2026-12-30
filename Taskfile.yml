@@ -178,14 +178,13 @@ tasks:
       # not take for that of the commands they run.
       TEST: |
         unset CHECKMUXER_RUN_NAME
-        busybox=; t0=$(date +%s.%N)
+        busybox=
         {{if eq .VALIDATE_PARALLEL "true"}}{{shellQuote .TASK_EXE}} busybox & busybox=$!{{end}}
         {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
           {{.MISE_EXEC}} {{shellQuote .BRANCHCOVER}} prepare --plan {{shellQuote .PLAN}} \
             --build-flag=-race --build-flag=-tags=speccover ./...
-        status=$?; t1=$(date +%s.%N)
+        status=$?
         [ -z "$busybox" ] || wait "$busybox" || exit
-        echo "TIMING build=$(echo "$t1 - $t0" | bc) wait=$(echo "$(date +%s.%N) - $t1" | bc)"
         [ "$status" -eq 0 ] || exit "$status"
         {{.GO}} test -count=1 -race -shuffle=on -covermode=atomic -coverpkg=./... \
           -parallel={{shellQuote .TEST_PARALLEL}} \
