@@ -1483,7 +1483,10 @@ def test_token_needs_the_workflow_scope() -> None:
         check_scopes("HTTP/2.0 200 OK\r\nX-Oauth-Scopes: repo, gist\r\n\r\n{}")
 
 
-def test_video_has_to_be_an_mp4(tmp_path: pathlib.Path) -> None:
+def test_video_has_to_be_an_mp4(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda tool: tool)  # CI has no ffmpeg.
     demo = Demo("o/r", ACCOUNT, tmp_path, tmp_path / "demo.webm", tmp_path / "README")
     with pytest.raises(DemoError, match="has to end in"):
         demo.check()
