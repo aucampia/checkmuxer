@@ -220,10 +220,12 @@ class Branches:
 
 
 def demo_files() -> list[pathlib.Path]:
-    """The files of demo/ that git doesn't ignore, relative to it."""
-    args = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-    listed = run(args, cwd=ROOT / "demo").split("\0")
-    return [pathlib.Path(name) for name in listed if name]
+    """The files of demo/ that git tracks and are there, relative to it.
+
+    Not the untracked ones, as whatever is pushed is published.
+    """
+    listed = run(["git", "ls-files", "-z"], cwd=ROOT / "demo").split("\0")
+    return [pathlib.Path(name) for name in listed if (ROOT / "demo" / name).is_file()]
 
 
 def with_link(readme: str, url: str) -> str:
