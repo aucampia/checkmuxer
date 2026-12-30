@@ -84,6 +84,8 @@ MARKER_BEGIN = "<!-- demo-video:begin -->"
 MARKER_END = "<!-- demo-video:end -->"
 # GitHub's limit for a video on a free plan.
 UPLOAD_LIMIT = 10_000_000
+# Seconds between pushing a changed base and the head.
+BASE_SETTLE = 15
 # The README's column is about 830 pixels wide, so a wider page would make its
 # text too small; twice the pixels keeps it sharp on a dense screen.
 VIEWPORT: sync_api.ViewportSize = {"width": 960, "height": 720}
@@ -102,7 +104,6 @@ class Head(pydantic.BaseModel):
 class PullRequest(pydantic.BaseModel):
     number: int
     head: Head
-    base: Head
 
 
 class CheckRun(pydantic.BaseModel):
@@ -208,7 +209,7 @@ class Branches:
         self,
         project: pathlib.Path,
         files: Iterable[pathlib.Path],
-        base_moved: Callable[[str], None],
+        base_moved: Callable[[], None],
     ) -> str:
         """Push both branches and give the new head, which has no checks yet.
 
@@ -242,7 +243,7 @@ class Branches:
         head = self.commit(TITLE)
         if changes:
             self.git("push", "--quiet", self.remote, f"{base}:refs/heads/{BASE_BRANCH}")
-            base_moved(base)
+            base_moved()
         refspec = f"{head}:refs/heads/{HEAD_BRANCH}"
         self.git("push", "--quiet", "--force", self.remote, refspec)
         return head
@@ -632,10 +633,9 @@ class Demo:
             with tempfile.TemporaryDirectory() as directory:
                 remote = f"https://github.com/{self.repository}.git"
                 branches = Branches(pathlib.Path(directory), remote)
+                # GitHub doesn't say when it has taken in a push to the base.
                 sha = branches.push(
-                    ROOT / "demo",
-                    demo_files(),
-                    lambda base: self.wait_for_base(github, base),
+                    ROOT / "demo", demo_files(), lambda: time.sleep(BASE_SETTLE)
                 )
             if github.pull_request() is None:
                 github.open_pull_request()
@@ -659,15 +659,6 @@ class Demo:
         if self.links_readme:
             self.readme.write_text(with_link(self.readme.read_text(), url))
         return url
-
-    def wait_for_base(self, github: GitHub, sha: str, timeout: float = 120) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            pull = github.pull_request()
-            if pull is None or pull.base.sha == sha:
-                return
-            time.sleep(2)
-        raise DemoError(f"the pull request's base isn't {sha} after {timeout:g}s")
 
     def wait_for_head(self, github: GitHub, sha: str, timeout: float = 120) -> int:
         deadline = time.monotonic() + timeout
@@ -839,13 +830,13 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     config.write_text(f'[url "{tmp_path}/elsewhere"]\n  insteadOf = {remote}\n')
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
 
-    moved: list[str] = []
+    moved: list[None] = []
 
     def push(name: str) -> str:
         work = tmp_path / name
         work.mkdir()
         branches = Branches(work, str(remote))
-        return branches.push(ROOT / "demo", demo_files(), moved.append)
+        return branches.push(ROOT / "demo", demo_files(), lambda: moved.append(None))
 
     def git(*args: str) -> str:
         return run(["git", *args], cwd=remote).strip()
@@ -863,7 +854,7 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     again = push("second")
     assert again != head
     assert git("rev-parse", BASE_BRANCH) == base
-    assert moved == [base]
+    assert len(moved) == 1
 
 
 @pytest.mark.parametrize("from_page", [False, True])
