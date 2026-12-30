@@ -419,7 +419,10 @@ class Branches:
 def with_unused_import(source: str) -> str:
     """The module with an unused import, where a module's imports start."""
     lines = source.splitlines(keepends=True)
-    end = 0
+    # A shebang or licence, which ast leaves out.
+    end = next(
+        (at for at, line in enumerate(lines) if not line.startswith("#")), len(lines)
+    )
     for node in ast.parse(source).body:
         match node:
             case ast.Expr(value=ast.Constant(value=str()), end_lineno=int(line)):
@@ -1251,6 +1254,7 @@ def test_demo_the_script_cannot_follow(
         ('"""Doc."""\n\nx = 1\n', '"""Doc."""\n\nimport os\n\nx = 1\n'),
         ('"""Doc.\n\nMore.\n"""\n', '"""Doc.\n\nMore.\n"""\n\nimport os\n'),
         ("x = 1\n", "import os\n\nx = 1\n"),
+        ("#!/bin/x\n# (c)\n\nx = 1\n", "#!/bin/x\n# (c)\n\nimport os\n\nx = 1\n"),
         (
             '"""Doc."""\n\nfrom __future__ import annotations\n',
             '"""Doc."""\n\nfrom __future__ import annotations\n\nimport os\n',
