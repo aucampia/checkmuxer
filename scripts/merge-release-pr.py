@@ -5,9 +5,9 @@
 # List the available dev tasks:
 #   ./merge-release-pr.py --devmode --help
 # Format the code and fix auto-fixable linting issues:
-#   ./merge-release-pr.py --devmode autofix
-# Run linting and tests:
-#   ./merge-release-pr.py --devmode lint test
+#   ./merge-release-pr.py --devmode fix
+# Run the checks, then the tests:
+#   ./merge-release-pr.py --devmode validate
 # dev-instructions:end
 
 # /// script
@@ -56,10 +56,13 @@ lazy import stamina
 
 SCRIPT_PATH = pathlib.Path(__file__).resolve()
 
+DEV_EPILOG = "Dev tasks: run with --devmode --help as the first argument."
+
+# Without no_args_is_help, as the environment can give every option.
 cli = typer.Typer(
     pretty_exceptions_enable=False,
     context_settings={"help_option_names": ["--help", "-h"]},
-    epilog="Dev tasks: run with --devmode --help as the first argument.",
+    epilog=DEV_EPILOG,
 )
 
 
@@ -333,7 +336,8 @@ def release(config: Config, app: httpx.Client, actions: httpx.Client) -> int:
     return 0
 
 
-@cli.command()
+# Typer drops the app's epilog when there is only one command.
+@cli.command(epilog=DEV_EPILOG)
 def cli_run(
     repository: Annotated[
         str, typer.Option(envvar="GITHUB_REPOSITORY", help="OWNER/NAME.")
@@ -412,7 +416,7 @@ def main() -> None:
 
 def setup_logging() -> None:
     logging.basicConfig(
-        level=os.environ.get("PYTHON_LOGGING_LEVEL", logging.INFO),
+        level=(os.environ.get("PYTHON_LOGGING_LEVEL") or "INFO").upper(),
         stream=sys.stderr,
         datefmt="%Y-%m-%dT%H:%M:%S",
         format=(
@@ -694,11 +698,16 @@ DEV_TASK_PREFIX = "dev_task_"
 RUFF_TARGET = "--target-version=py315"
 RUFF_CHECK_ARGS = [
     "--isolated",
+    "--no-cache",
     RUFF_TARGET,
+    # Stops directories under the working directory counting as first party.
+    "--config=src=[]",
     "--select=E,W,F,I,N,RUF,UP,FA,ANN,PLE,ASYNC,B,S,C4,PT,SLF,FLY,RSE,Q,ISC,PGH,G,DTZ,PLW,BLE,RET,SIM,PIE,PERF,FURB,PTH,ARG,TRY002,TRY201,TRY203,TRY401,COM818,FBT003,TID255",
     "--ignore=E501,E203,E231,E251,UP007,UP045,ANN401,S101,S404,S607,S403,RUF067,S603",
+    # Removing an unused import would drop one made for its side effects.
+    "--unfixable=F401",
 ]
-RUFF_FORMAT_ARGS = ["--isolated", RUFF_TARGET]
+RUFF_FORMAT_ARGS = ["--isolated", "--no-cache", RUFF_TARGET]
 MYPY_ARGS = [
     # An empty --config-file keeps the settings of a project the script sits
     # in out of the type check, as --isolated does for ruff.
@@ -719,24 +728,28 @@ PYTEST_LOG_FORMAT = r"%(asctime)s %(process)d %(thread)d %(levelno)03d:%(levelna
 PYTEST_LOG_DATE_FORMAT = r"%Y-%m-%dT%H:%M:%S"
 
 
-def _devtask_run(args: list[str]) -> None:
+def _devtask_run(args: list[str], cwd: pathlib.Path | None = None) -> None:
     sys.stderr.write(f"+ {shlex.join(args)}\n")
-    subprocess.run(args, check=True)
+    subprocess.run(args, cwd=cwd, check=True)
 
 
-def dev_task_autofix() -> None:
-    """Format the code and fix auto-fixable linting issues."""
-    ruff = [sys.executable, "-m", "ruff"]
-    _devtask_run([*ruff, "check", "--fix-only", *RUFF_CHECK_ARGS, str(SCRIPT_PATH)])
-    _devtask_run([*ruff, "format", *RUFF_FORMAT_ARGS, str(SCRIPT_PATH)])
-
-
-def dev_task_lint() -> None:
+def dev_task_check() -> None:
     """Check formatting and linting, then type check with mypy --strict."""
-    ruff = [sys.executable, "-m", "ruff"]
+    ruff = [sys.executable, "-P", "-m", "ruff"]
     _devtask_run([*ruff, "format", *RUFF_FORMAT_ARGS, "--check", str(SCRIPT_PATH)])
     _devtask_run([*ruff, "check", *RUFF_CHECK_ARGS, str(SCRIPT_PATH)])
-    _devtask_run([sys.executable, "-m", "mypy", *MYPY_ARGS, str(SCRIPT_PATH)])
+    # mypy searches its working directory for imports.
+    _devtask_run(
+        [sys.executable, "-P", "-m", "mypy", *MYPY_ARGS, str(SCRIPT_PATH)],
+        cwd=SCRIPT_PATH.parent,
+    )
+
+
+def dev_task_fix() -> None:
+    """Format the code and fix auto-fixable linting issues."""
+    ruff = [sys.executable, "-P", "-m", "ruff"]
+    _devtask_run([*ruff, "check", "--fix-only", *RUFF_CHECK_ARGS, str(SCRIPT_PATH)])
+    _devtask_run([*ruff, "format", *RUFF_FORMAT_ARGS, str(SCRIPT_PATH)])
 
 
 def dev_task_test() -> None:
@@ -744,8 +757,11 @@ def dev_task_test() -> None:
     _devtask_run(
         [
             sys.executable,
+            "-P",
             "-m",
             "pytest",
+            # An enclosing project's conftest.py stays out too.
+            "--noconftest",
             # An empty config file keeps the settings of a project the script
             # sits in, such as --cov options in its addopts, out of its tests.
             "-c",
@@ -761,6 +777,12 @@ def dev_task_test() -> None:
             str(SCRIPT_PATH),
         ]
     )
+
+
+def dev_task_validate() -> None:
+    """Run check, then test."""
+    dev_task_check()
+    dev_task_test()
 
 
 def _devtasks() -> dict[str, Callable[[], None]]:
@@ -781,6 +803,7 @@ def _devtask_resolve(name: str) -> Callable[[], None]:
 
 
 dev_cli = typer.Typer(
+    add_completion=False,
     pretty_exceptions_enable=False,
     context_settings={"help_option_names": ["--help", "-h"]},
     no_args_is_help=True,
