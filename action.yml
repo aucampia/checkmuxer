@@ -6,9 +6,10 @@ inputs:
     required: false
     default: "0.2.0" # x-release-please-version
   token:
-    description: The token that reads the release and its attestation, which needs no permissions
+    description: A github.com token that reads the release and its attestation and needs no permissions; defaults to github.token on github.com, and has to be passed elsewhere
     required: false
-    default: ${{ github.token }}
+    # A GitHub Enterprise Server's own token mustn't be sent to github.com.
+    default: ${{ github.server_url == 'https://github.com' && github.token || '' }}
 outputs:
   version:
     description: The installed version, as vX.Y.Z

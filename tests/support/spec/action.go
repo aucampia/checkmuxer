@@ -55,6 +55,9 @@ type ActionRun struct {
 	DownloadFailures int
 	// RefuseAttestation makes the attestation's verification fail.
 	RefuseAttestation bool
+	// NoToken leaves the token input empty, as its default is outside
+	// github.com.
+	NoToken bool
 	// NoGH leaves gh off PATH.
 	NoGH bool
 }
@@ -147,7 +150,12 @@ func RunAction(t *testing.T, run ActionRun) ActionResult {
 	cmd := exec.CommandContext(t.Context(), filepath.Join(bin, "bash"),
 		"--noprofile", "--norc", "-eo", "pipefail", "-c", step.Run)
 
-	inputs := strings.NewReplacer("${{ inputs.version }}", run.Version, "${{ inputs.token }}", "token")
+	token := "token"
+	if run.NoToken {
+		token = ""
+	}
+
+	inputs := strings.NewReplacer("${{ inputs.version }}", run.Version, "${{ inputs.token }}", token)
 
 	cmd.Env = []string{
 		"PATH=" + bin,

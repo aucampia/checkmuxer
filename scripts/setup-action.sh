@@ -24,6 +24,9 @@ macOS/ARM64) platform=darwin_arm64 ;;
 *) fail "checkmuxer supports Linux and macOS runners, on X64 and ARM64, not ${RUNNER_OS} on ${RUNNER_ARCH}" ;;
 esac
 
+[[ -n ${GH_TOKEN} ]] ||
+    fail "pass a github.com token in the token input, which has no default outside github.com"
+
 command -v gh >/dev/null ||
     fail "the GitHub CLI, gh, is needed to download and verify checkmuxer, and isn't on PATH"
 

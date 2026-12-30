@@ -53,8 +53,10 @@ Both inputs are optional:
 
 - **`version`**: another release, exactly, such as `0.2.0` or `v0.2.0`. There
   is no `latest` and there are no ranges.
-- **`token`**: what reads the release and its attestation. It defaults to
-  `github.token`, and needs no permissions.
+- **`token`**: a github.com token, which reads the release and its attestation,
+  and needs no permissions. On github.com it defaults to `github.token`.
+  Elsewhere, such as on GitHub Enterprise Server, whose own token isn't sent to
+  github.com, pass one, or the step fails.
 
 The outputs are `version`, as `vX.Y.Z`, and `path`, the binary's absolute path,
 such as for mounting the static Linux binary into a container.

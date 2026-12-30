@@ -29,8 +29,8 @@ func TestActionOnlyPassesInputsAndOutputs(t *testing.T) {
 	}
 
 	if len(action.Inputs) != 2 || action.Inputs["version"].Required || action.Inputs["token"].Required ||
-		action.Inputs["token"].Default != "${{ github.token }}" {
-		t.Errorf("inputs = %+v, want an optional version and an optional token, github.token by default", action.Inputs)
+		action.Inputs["token"].Default != "${{ github.server_url == 'https://github.com' && github.token || '' }}" {
+		t.Errorf("inputs = %+v, want an optional version and an optional token, github.token by default on github.com only", action.Inputs)
 	}
 
 	if len(action.Outputs) != 2 {
@@ -119,6 +119,7 @@ func TestActionRefusesAndAddsNothingToPATH(t *testing.T) {
 	}{
 		"a refused attestation":   {run: spec.ActionRun{RefuseAttestation: true}, says: "attestation"},
 		"another version":         {run: spec.ActionRun{Binary: "v1.2.4"}, says: "v1.2.4, not v1.2.3", ran: true},
+		"no token":                {run: spec.ActionRun{NoToken: true}, says: "github.com token"},
 		"no gh":                   {run: spec.ActionRun{NoGH: true}, says: "gh"},
 		"a Windows runner":        {run: spec.ActionRun{OS: "Windows"}, says: "Linux and macOS runners, on X64 and ARM64"},
 		"a 32-bit runner":         {run: spec.ActionRun{Arch: "X86"}, says: "Linux and macOS runners, on X64 and ARM64"},
@@ -142,6 +143,10 @@ func TestActionRefusesAndAddsNothingToPATH(t *testing.T) {
 			res := spec.RunAction(t, c.run)
 			if res.ExitCode == 0 || !strings.Contains(res.Output, "::error::") || !strings.Contains(res.Output, c.says) {
 				t.Errorf("exit code = %d, output = %q, want an error saying %q", res.ExitCode, res.Output, c.says)
+			}
+
+			if c.run.NoToken && res.GHCalls != nil {
+				t.Errorf("gh calls = %q, want none without a token", res.GHCalls)
 			}
 
 			if res.Path != nil || res.Outputs != nil || (res.Runs != nil) != c.ran {
