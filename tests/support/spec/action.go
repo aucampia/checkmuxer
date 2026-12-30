@@ -106,12 +106,9 @@ func RunAction(t *testing.T, run ActionRun) ActionResult {
 		link(path, tool)
 	}
 
-	noSleep, err := exec.LookPath("true")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	link(noSleep, "sleep")
+	// A script rather than a link to true, which a multicall binary, such as
+	// busybox, would run as sleep.
+	link(filepath.Join(repoRoot, "tests", "support", "spec", "action", "sleep"), "sleep")
 
 	if !run.NoGH {
 		link(filepath.Join(repoRoot, "tests", "support", "spec", "action", "gh"), "gh")
@@ -136,6 +133,7 @@ func RunAction(t *testing.T, run ActionRun) ActionResult {
 	// a change to them.
 	RepoFile(t, "scripts/setup-action.sh")
 	RepoFile(t, "tests/support/spec/action/gh")
+	RepoFile(t, "tests/support/spec/action/sleep")
 
 	action := Action(t)
 	if len(action.Runs.Steps) != 1 {
