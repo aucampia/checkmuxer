@@ -492,7 +492,9 @@ func (s *appSession) nothingRegistered(reg *registration, err error) error {
 		return err
 	}
 
-	return fmt.Errorf("nothing was registered: %w", err)
+	// Here rather than in runApp, which would put the error of a wait a second
+	// interrupt ended in place of this one.
+	return fmt.Errorf("nothing was registered: %w", s.withGivenUp(err))
 }
 
 // register runs the manifest flow and returns the app, with its key in

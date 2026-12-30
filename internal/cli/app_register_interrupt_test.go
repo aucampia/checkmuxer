@@ -177,3 +177,20 @@ func TestAppSaysNothingOfRegistrationOnceAnAppIsUnfinished(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestAppSaysNothingWasRegisteredAfterASecondInterrupt(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	ctx, limits := github.NewRateLimits(ctx)
+	s := &appSession{ctx: ctx, limits: limits}
+	gaveUp := s.giveUp("stopped waiting for", "gh auth token")
+
+	// What runApp makes of it, with go-github's error in place of the wait's.
+	err := s.withGivenUp(s.nothingRegistered(nil, context.Canceled))
+	if !errors.Is(err, gaveUp) || !strings.HasPrefix(err.Error(), "nothing was registered: ") {
+		t.Errorf("err = %v", err)
+	}
+}
