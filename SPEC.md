@@ -34,14 +34,14 @@ says so.
   with checkmuxer in place gets the same signals, input and terminal, gives the
   same output and exit code, and ends when it would without it. Where a method
   can't do that, the docs say so. Reading findings is such a case, on purpose:
-  `run --findings-format` and `findings` fail on a finding, and print the
-  findings in place of a document that would go to stdout.
-  - Not yet: `run` and the code of `begin --eval` handle signals differently
-    from the command or script alone.
+  `run --findings-format` and `findings` take a document to report its findings
+  rather than pass it on, and fail on a finding.
+  - Not yet: `run`, and in a job the code of `begin --eval`, handle signals
+    differently from the command or script alone.
   - Not yet: in a job, `run` waits for background processes that hold its output
     open, reads on when its stdout is closed, and can reorder stdout and stderr.
-  - Not yet: in a job, the code of `begin --eval` sends the script's stdout to
-    stderr and replaces its traps.
+  - Not yet: in a job, the code of `begin --eval` puts the script's stdout and
+    stderr on one stream and replaces its traps.
   - Not yet: the docs don't say everywhere that a method can't do this.
 - **One prefix for most commands**: the same `checkmuxer run --` goes in front
   of at least 80% of the commands people want as checks, and does the right
@@ -73,8 +73,9 @@ the code runs, and by default your commands alone decide how the job ends.
 - **Silent outside GitHub Actions**: not reporting is expected there, so
   checkmuxer doesn't mention it. Your code runs as if checkmuxer weren't there:
   the same output, exit code and terminal, nothing left behind and no noticeable
-  delay. It needs no condition around it. Errors, and warnings about a bad
-  setting, are still printed.
+  delay. It needs no condition around it. The exceptions are reading findings,
+  as above, and piping into `tee`, which takes the terminal away. Errors, and
+  warnings about a bad setting, are still printed.
   - Not yet: `run` prints a result line there.
   - Not yet: `findings` and `run --findings-format` say there when they find
     nothing.
