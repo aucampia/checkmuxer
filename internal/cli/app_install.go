@@ -363,7 +363,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 
 	if isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) {
 		if freePrivate, err = s.orgFree(owner); err != nil {
-			return nil, err
+			return nil, s.nothingSet(err, full)
 		}
 	}
 
@@ -630,6 +630,10 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 				return fmt.Errorf("the key %s, which would go in %s's secret, doesn't work as the app %s: %w", p.key.Fingerprint, full, p.app.Slug, err)
 			}
 
+			if cut := s.checkCutShort(full); cut != nil {
+				return cut
+			}
+
 			s.warnf("can't check the installation as the app: %v", err)
 			p.pollKey, p.checkFailed = nil, true
 		} else {
@@ -653,6 +657,16 @@ func (s *appSession) checkInstalled(p *repoPlan, owner, full string, isOrg bool)
 	}
 
 	p.maybeInstall = p.installed == nil
+
+	return s.checkCutShort(full)
+}
+
+// checkCutShort is the context's error once it is done, since a check of the
+// installation that it cut short says nothing of the installation.
+func (s *appSession) checkCutShort(target string) error {
+	if err := s.ctx.Err(); err != nil {
+		return s.nothingSet(fmt.Errorf("checking the installation: %w", err), target)
+	}
 
 	return nil
 }
@@ -1245,7 +1259,7 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	free, err := s.orgFree(org)
 	if err != nil {
-		return err
+		return s.nothingSet(err, org)
 	}
 
 	if free {
@@ -1282,6 +1296,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 		if inst := s.orgAppInstallationIfKnown(org, app); inst != nil {
 			installed, instID, selection = true, inst.ID, inst.RepositorySelection
 		}
+	}
+
+	if err := s.checkCutShort(org); err != nil {
+		return err
 	}
 
 	if installed && selection != visibilityAll {

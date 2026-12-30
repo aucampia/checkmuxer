@@ -237,7 +237,8 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 
 	if reg.isOrg {
 		if free, err = s.orgFree(reg.owner); err != nil {
-			return nil, err
+			// With reg, which says whether an app is registered already.
+			return reg, err
 		}
 	}
 
