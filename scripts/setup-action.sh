@@ -10,6 +10,16 @@ fail() {
     exit 1
 }
 
+# Runs a command up to 4 times, until it succeeds.
+retry() {
+    local attempt=1
+    until "$@"; do
+        [[ ${attempt} -lt 4 ]] || return 1
+        sleep "$((attempt * 5))"
+        attempt="$((attempt + 1))"
+    done
+}
+
 version_pattern='^v?([0-9]+\.[0-9]+\.[0-9]+)$'
 [[ ${INPUT_VERSION} =~ ${version_pattern} ]] ||
     fail "version has to be an exact release, such as 0.2.0 or v0.2.0, not $(printf '%q' "${INPUT_VERSION}")"
@@ -33,20 +43,16 @@ command -v gh >/dev/null ||
 dir="$(mktemp -d "${RUNNER_TEMP}/checkmuxer.XXXXXX")"
 archive="checkmuxer_${version}_${platform}.tar.gz"
 
-attempt=1
-until gh release download "${tag}" --repo "${repo}" --pattern "${archive}" --dir "${dir}" --clobber; do
-    [[ ${attempt} -lt 4 ]] || fail "downloading ${archive} of ${tag} failed ${attempt} times"
-    sleep "$((attempt * 5))"
-    attempt="$((attempt + 1))"
-done
+retry gh release download "${tag}" --repo "${repo}" --pattern "${archive}" --dir "${dir}" --clobber ||
+    fail "downloading ${archive} of ${tag} failed 4 times"
 
 # The source ref refuses an archive that the release workflow built from a
 # branch other than main.
-gh attestation verify "${dir}/${archive}" \
+retry gh attestation verify "${dir}/${archive}" \
     --repo "${repo}" \
     --signer-workflow "${repo}/.github/workflows/release.yml" \
     --source-ref refs/heads/main ||
-    fail "the attestation of ${archive} couldn't be verified"
+    fail "the attestation of ${archive} couldn't be verified, which needs gh 2.68.0 or newer"
 
 mkdir "${dir}/bin"
 tar -xzf "${dir}/${archive}" -C "${dir}/bin" checkmuxer

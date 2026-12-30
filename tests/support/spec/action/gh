@@ -30,6 +30,10 @@ SCRIPT
     tar -czf "${dir}/${pattern}" -C "${content}" checkmuxer
     ;;
 "attestation verify")
+    if [[ $(grep -c '^attestation verify ' "${FAKE_GH_LOG}") -le ${FAKE_VERIFY_FAILURES} ]]; then
+        echo "HTTP 502" >&2
+        exit 1
+    fi
     exit "${FAKE_ATTESTATION_STATUS}"
     ;;
 *)

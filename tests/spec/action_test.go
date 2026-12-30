@@ -156,10 +156,10 @@ func TestActionRefusesAndAddsNothingToPATH(t *testing.T) {
 	}
 }
 
-func TestActionRetriesAFailedDownload(t *testing.T) {
+func TestActionRetriesAFailedDownloadAndVerification(t *testing.T) {
 	t.Parallel()
 
-	res := spec.RunAction(t, spec.ActionRun{Version: "1.2.3", Binary: "v1.2.3", DownloadFailures: 2})
+	res := spec.RunAction(t, spec.ActionRun{Version: "1.2.3", Binary: "v1.2.3", DownloadFailures: 2, VerifyFailures: 2})
 	if res.ExitCode != 0 || len(res.Path) != 1 {
 		t.Errorf("exit code = %d, PATH = %q, gh calls = %q: %s", res.ExitCode, res.Path, res.GHCalls, res.Output)
 	}

@@ -53,6 +53,8 @@ type ActionRun struct {
 	Binary string
 	// DownloadFailures is how many downloads fail before one succeeds.
 	DownloadFailures int
+	// VerifyFailures is how many verifications fail before one gets an answer.
+	VerifyFailures int
 	// RefuseAttestation makes the attestation's verification fail.
 	RefuseAttestation bool
 	// NoToken leaves the token input empty, as its default is outside
@@ -170,6 +172,7 @@ func RunAction(t *testing.T, run ActionRun) ActionResult {
 		"FAKE_CHECKMUXER_LOG=" + file("checkmuxer.log"),
 		"FAKE_VERSION=" + run.Binary,
 		"FAKE_DOWNLOAD_FAILURES=" + strconv.Itoa(run.DownloadFailures),
+		"FAKE_VERIFY_FAILURES=" + strconv.Itoa(run.VerifyFailures),
 		"FAKE_ATTESTATION_STATUS=" + strconv.Itoa(status),
 	}
 
