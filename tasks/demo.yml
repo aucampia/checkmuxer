@@ -16,6 +16,8 @@ tasks:
     cmds:
       - defer: rm -rf {{.COPY | q}}
       - tar -C demo --exclude=./.task -cf - . | tar -C {{.COPY | q}} -xf -
+      # tar gave it demo/'s mode, in place of mktemp's private one.
+      - chmod 700 {{.COPY | q}}
       - >-
         for v in $(env | sed -n 's/^\(CHECKMUXER_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done;
         PATH="$({{.MISE_EXEC}} sh -c 'printf %s "${PATH}"')" &&
