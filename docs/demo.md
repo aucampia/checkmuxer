@@ -27,6 +27,16 @@ the video in a comment on it and puts the link in the [README](../README.md).
   annotations.
 - GitHub's pages have changed enough that the video looks dated.
 
+### Changing the demo project
+
+The script reads the names of the workflow, its job and the checks, and their
+order, from `demo/`, so renaming, adding or reordering them needs no change to
+it. The video shows the checks up to `lint`, which fails on the unused import
+and so ends the job. What the script does fix is in constants at its top: the
+task the job runs, the check that fails and the file that gets the import. Its
+tests, which `task test` runs, fail when `demo/` no longer has these, or has
+more than one workflow or job.
+
 ### Recording
 
 It needs Linux with a desktop, `ffmpeg` with libx264, `gh` signed in as someone

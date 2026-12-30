@@ -16,6 +16,8 @@
 #   "typer>=0.32.0,<0.33.0",
 #   "playwright>=1.66.0,<2.0.0",
 #   "pydantic>=2.13.0,<3.0.0",
+#   "pyyaml>=6.0.0,<7.0.0",
+#   "types-pyyaml",
 #   "pytest",
 #   "mypy",
 #   "ruff",
@@ -39,6 +41,7 @@ its own.
 
 import dataclasses
 import pathlib
+lazy import ast
 lazy import contextlib
 lazy import logging
 lazy import os
@@ -50,12 +53,13 @@ lazy import sys
 lazy import tempfile
 lazy import time
 lazy from collections.abc import Callable, Iterable, Iterator
-lazy from typing import Annotated
+lazy from typing import Annotated, Self
 
 import pydantic
 import pytest
 import typer
 import typer.testing
+lazy import yaml
 lazy from playwright import sync_api
 
 SCRIPT_PATH = pathlib.Path(__file__).resolve()
@@ -77,9 +81,12 @@ HEAD_BRANCH = "demo/video"
 TITLE = "feat: import os in greet"
 BODY = "A demo of checkmuxer's checks. The tools in bin/ are stand-ins."
 CHANGED_FILE = "src/greet.py"
-# The job's own check, then those checkmuxer reports, in the order they run.
-JOB_CHECK = "validate"
-CHECKS = ("format", "test", "lint")
+# What the job runs, and the task of its that the unused import fails. The rest is
+# read from demo/: see DemoChecks.
+VALIDATE_TASK = "validate"
+FAILING_CHECK = "lint"
+# How many seconds the overview gets to show what the API already says.
+PAGE_LAG = 10
 MARKER_BEGIN = "<!-- demo-video:begin -->"
 MARKER_END = "<!-- demo-video:end -->"
 # GitHub's limit for a video on a free plan.
@@ -131,6 +138,72 @@ class CheckRuns(pydantic.BaseModel):
 
 class User(pydantic.BaseModel):
     login: str
+
+
+class Job(pydantic.BaseModel):
+    name: str | None = None
+
+
+class Workflow(pydantic.BaseModel):
+    name: str
+    jobs: dict[str, Job]
+
+
+class TaskCall(pydantic.BaseModel):
+    task: str
+
+
+class ValidateTask(pydantic.BaseModel):
+    cmds: list[TaskCall]
+
+
+class Taskfile(pydantic.BaseModel):
+    tasks: dict[str, object]
+
+
+@dataclasses.dataclass(frozen=True)
+class DemoChecks:
+    """The checks on the demo pull request, as demo/ defines them."""
+
+    workflow: str
+    job: str
+    # Those checkmuxer reports, in order, up to the one that fails and ends the job.
+    reported: tuple[str, ...]
+
+    @classmethod
+    def read(cls, project: pathlib.Path) -> Self:
+        paths = list((project / ".github/workflows").glob("*.y*ml"))
+        if len(paths) != 1:
+            raise DemoError(f"{project} has {len(paths)} workflows, not one")
+        [path] = paths
+        workflow = Workflow.model_validate(yaml.safe_load(path.read_text()))
+        if len(workflow.jobs) != 1:
+            raise DemoError(f"{path} has {len(workflow.jobs)} jobs, not one")
+        [(key, job)] = workflow.jobs.items()
+        taskfile = Taskfile.model_validate(
+            yaml.safe_load((project / "Taskfile.yml").read_text())
+        )
+        validate = ValidateTask.model_validate(taskfile.tasks.get(VALIDATE_TASK))
+        names = [call.task for call in validate.cmds]
+        if FAILING_CHECK not in names:
+            raise DemoError(
+                f"the {VALIDATE_TASK} task in {project} runs {names}, without"
+                f" {FAILING_CHECK}: change FAILING_CHECK if it was renamed"
+            )
+        end = names.index(FAILING_CHECK) + 1
+        return cls(workflow.name, job.name or key, tuple(names[:end]))
+
+    @property
+    def results(self) -> dict[str, str]:
+        """How each check ends."""
+        passing = dict.fromkeys(self.reported[:-1], "success")
+        return passing | {FAILING_CHECK: "failure", self.job: "failure"}
+
+    def label(self, name: str, state: str = "") -> re.Pattern[str]:
+        """How the overview's list names a check run of the job."""
+        # Playwright reads it as a JavaScript pattern, where a bare slash ends it.
+        listed = re.escape(f"{self.workflow} / {name} (").replace("/", r"\/")
+        return re.compile(rf"^{listed}\w+\) {state}")
 
 
 class Comment(pydantic.BaseModel):
@@ -269,12 +342,7 @@ class Branches:
             self.commit("chore: the demo project")
         base = self.git("rev-parse", "HEAD").strip()
         changed = self.directory / CHANGED_FILE
-        text = changed.read_text()
-        docstring = '"""Greetings."""\n'
-        unused = text.replace(docstring, f"{docstring}\nimport os\n", 1)
-        if unused == text:
-            raise DemoError(f"{CHANGED_FILE} doesn't start with {docstring!r}")
-        changed.write_text(unused)
+        changed.write_text(with_unused_import(changed.read_text()))
         refspec = f"HEAD:refs/heads/{HEAD_BRANCH}"
         if changes:
             self.git("push", "--quiet", self.remote, f"{base}:refs/heads/{BASE_BRANCH}")
@@ -287,6 +355,16 @@ class Branches:
         head = self.git("rev-parse", "HEAD").strip()
         self.git("push", "--quiet", "--force", self.remote, refspec)
         return head
+
+
+def with_unused_import(source: str) -> str:
+    """The module with an unused import, below its docstring if it has one."""
+    match ast.parse(source).body:
+        case [ast.Expr(value=ast.Constant(value=str()), end_lineno=int(end)), *_]:
+            lines = source.splitlines(keepends=True)
+            return "".join([*lines[:end], "\nimport os\n", *lines[end:]])
+        case _:
+            return f"import os\n\n{source}"
 
 
 def demo_files() -> list[pathlib.Path]:
@@ -447,9 +525,11 @@ class Recording:
         github: GitHub,
         number: int,
         sha: str,
+        demo_checks: DemoChecks,
         screenshot: pathlib.Path,
         timing: Timing,
     ) -> None:
+        self.demo_checks = demo_checks
         self.timing = timing
         self.page = page
         self.film = film
@@ -498,22 +578,21 @@ class Recording:
         while time.monotonic() < deadline:
             runs = self.github.check_runs(self.sha)
             names = {run.name for run in runs if run.status == "completed"}
-            if names >= {JOB_CHECK, *CHECKS}:
+            expected = self.demo_checks.results
+            if names >= expected.keys():
                 results = {
                     run.name: run.conclusion for run in runs if run.name in names
                 }
-                expected = dict.fromkeys(CHECKS, "success")
-                expected |= {"lint": "failure", JOB_CHECK: "failure"}
                 # Another app's check runs don't matter.
                 if {name: results[name] for name in expected} != expected:
                     raise DemoError(
                         f"the checks ended as {results}, not {expected}: see {self.url}"
                     )
                 return
-            job = next((run for run in runs if run.name == JOB_CHECK), None)
+            job = next((run for run in runs if run.name == self.demo_checks.job), None)
             if job and job.status == "completed":
                 raise DemoError(
-                    f"{JOB_CHECK} ended with checks missing or unfinished:"
+                    f"{job.name} ended with checks missing or unfinished:"
                     f" see {job.html_url}"
                 )
             # Waiting through the page lets its frames arrive.
@@ -540,26 +619,27 @@ class Recording:
     def wait_for_first_check(
         self, listed: sync_api.Locator, timeout: float = 300
     ) -> None:
+        first = self.demo_checks.reported[0]
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
                 listed.wait_for(timeout=3000)
             except sync_api.TimeoutError:
                 runs = {run.name: run for run in self.github.check_runs(self.sha)}
-                job = runs.get(JOB_CHECK)
-                if job and job.status == "completed" and CHECKS[0] not in runs:
+                job = runs.get(self.demo_checks.job)
+                if job and job.status == "completed" and first not in runs:
                     raise DemoError(
-                        f"{JOB_CHECK} ended without a {CHECKS[0]} check:"
-                        f" see {job.html_url}"
+                        f"{job.name} ended without a {first} check: see {job.html_url}"
                     ) from None
             else:
                 return
-        raise DemoError(f"{CHECKS[0]} wasn't listed within {timeout:g}s")
+        raise DemoError(f"{first} wasn't listed within {timeout:g}s")
 
     def overview(self) -> None:
         """The checks appearing and finishing, from before the first one."""
         page = self.page
-        self.wait_for_check(JOB_CHECK, 300)
+        checks = self.demo_checks
+        self.wait_for_check(checks.job, 300)
         page.goto(f"{self.url}?overview=true")
         self.expand_checks()
         self.dismiss_banners()
@@ -575,27 +655,44 @@ class Recording:
         # The screencast's first frame.
         while not self.film.frames:
             page.wait_for_timeout(50)
-        first = page.get_by_role("listitem", name=check_label(CHECKS[0]))
+        first = page.get_by_role("listitem", name=checks.label(checks.reported[0]))
         if first.count():
             raise DemoError(
-                f"{CHECKS[0]} started before the page was ready: run this again"
+                f"{checks.reported[0]} started before the page was ready: run this again"
             )
         # The page lags the run's start by seconds, so the cut goes by the page.
         self.wait_for_first_check(first)
         start = time.time() - self.timing.lead
         self.wait_for_checks()
         # The page follows the API by a moment.
-        for name in (CHECKS[-1], JOB_CHECK):
-            page.get_by_role("listitem", name=check_label(name, "failing")).wait_for()
-        page.wait_for_timeout(self.timing.result * 1000)
-        self.film.keep(start, time.time())
+        failed = [
+            page.get_by_role("listitem", name=checks.label(name, "failing"))
+            for name in (FAILING_CHECK, checks.job)
+        ]
+        seen = time.time()
+        try:
+            for item in failed:
+                item.wait_for(timeout=PAGE_LAG * 1000)
+        except sync_api.TimeoutError:
+            # The page can miss an update for good, so cut to a fresh one.
+            self.film.keep(start, seen)
+            page.reload()
+            self.expand_checks()
+            for item in failed:
+                item.wait_for()
+            self.dismiss_banners()
+            self.show_title()
+            self.hold(self.timing.result)
+        else:
+            page.wait_for_timeout(self.timing.result * 1000)
+            self.film.keep(start, time.time())
 
     def checks(self) -> None:
         """The checks page, then the failed check on it."""
         page = self.page
         page.goto(f"{self.url}/checks")
         page.get_by_role("button", name=self.sha[:7]).wait_for()
-        link = page.get_by_role("link", name=CHECKS[-1], exact=True)
+        link = page.get_by_role("link", name=FAILING_CHECK, exact=True)
         link.wait_for()
         # Once the page is there, as a banner can come late.
         wait_until_drawn(page)
@@ -603,7 +700,7 @@ class Recording:
         self.show_title()
         self.hold(self.timing.listing)
         link.click()
-        heading = f"{CHECKS[-1]}: failure"
+        heading = f"{FAILING_CHECK}: failure"
         page.get_by_role("heading", name=heading).wait_for()
         self.show_title()
         self.hold(self.timing.failure)
@@ -660,12 +757,6 @@ def wait_until_drawn(page: sync_api.Page) -> None:
         "() => new Promise((done) =>"
         " requestAnimationFrame(() => requestAnimationFrame(done)))"
     )
-
-
-def check_label(name: str, state: str = "") -> re.Pattern[str]:
-    """How the overview's list names a check run of the demo's job."""
-    # Playwright reads it as a JavaScript pattern, where a bare slash ends it.
-    return re.compile(rf"^Checks \/ {name} \(pull_request\) {state}")
 
 
 def posted(comments: Iterable[Comment], account: str, url: str) -> bool:
@@ -738,6 +829,7 @@ class Demo:
     def make(self) -> str:
         """Make the video, and give its URL."""
         github = GitHub(self.repository)
+        checks = DemoChecks.read(ROOT / "demo")
         if self.links_readme:
             # Before anything is pushed or recorded.
             with_link(self.readme.read_text(), "")
@@ -764,7 +856,7 @@ class Demo:
                 sha = branches.push(
                     ROOT / "demo",
                     demo_files(),
-                    lambda first: self.wait_for_run(github, first),
+                    lambda first: self.wait_for_run(github, first, checks.job),
                 )
             if github.pull_request() is None:
                 github.open_pull_request()
@@ -776,7 +868,9 @@ class Demo:
             ):
                 film = Film(pathlib.Path(directory))
                 page = context.new_page()
-                Recording(page, film, github, number, sha, failed, self.timing).record()
+                Recording(
+                    page, film, github, number, sha, checks, failed, self.timing
+                ).record()
                 film.encode(self.video)
             logging.info("recorded %s", self.video)
             with browser.open(headless=True) as context:
@@ -789,11 +883,13 @@ class Demo:
             self.readme.write_text(with_link(self.readme.read_text(), url))
         return url
 
-    def wait_for_run(self, github: GitHub, sha: str, timeout: float = 120) -> None:
+    def wait_for_run(
+        self, github: GitHub, sha: str, job: str, timeout: float = 120
+    ) -> None:
         if github.pull_request() is None:
             return  # No pull request, so no run until it is opened.
         deadline = time.monotonic() + timeout
-        while not any(run.name == JOB_CHECK for run in github.check_runs(sha)):
+        while not any(run.name == job for run in github.check_runs(sha)):
             if time.monotonic() >= deadline:
                 raise DemoError(f"no run started for {sha} within {timeout:g}s")
             time.sleep(2)
@@ -980,6 +1076,41 @@ def test_video_has_to_fit_the_upload_limit(
         film.encode(video)
     listing = (tmp_path / "frames.txt").read_text()
     assert listing == "file '000000.jpg'\nduration 1.000\nfile '000000.jpg'\n"
+
+
+def test_demo_has_what_the_video_shows() -> None:
+    """Fails when demo/ changes in a way the script can't follow."""
+    checks = DemoChecks.read(ROOT / "demo")
+    assert len(checks.reported) > 1, "the video shows a check that passes"
+    assert checks.job not in checks.reported
+    ast.parse((ROOT / "demo" / CHANGED_FILE).read_text())
+
+
+def test_demo_checks_follow_the_project(tmp_path: pathlib.Path) -> None:
+    workflows = tmp_path / ".github/workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yaml").write_text("name: CI/PR\njobs: {all: {}}\n")
+    (tmp_path / "Taskfile.yml").write_text(
+        "tasks:\n  validate:\n    cmds: [{task: types}, {task: lint}, {task: test}]\n"
+        "  lint: ruff check\n"
+    )
+    checks = DemoChecks.read(tmp_path)
+    assert checks.results == {"types": "success", "lint": "failure", "all": "failure"}
+    listed = "CI/PR / lint (pull_request) failing after 5s"
+    assert checks.label("lint", "failing").match(listed)
+    assert not checks.label("lint", "failing").match(listed.replace("lint", "all"))
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ('"""Doc."""\n\nx = 1\n', '"""Doc."""\n\nimport os\n\nx = 1\n'),
+        ('"""Doc.\n\nMore.\n"""\n', '"""Doc.\n\nMore.\n"""\n\nimport os\n'),
+        ("x = 1\n", "import os\n\nx = 1\n"),
+    ],
+)
+def test_unused_import(source: str, expected: str) -> None:
+    assert with_unused_import(source) == expected
 
 
 def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
