@@ -154,9 +154,9 @@ tasks:
       SPEC_COVERDIR: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/spec'
       BRANCHCOVER: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/bin/branchcover'
       PLAN: '{{.ROOT_DIR}}/{{.COVERAGE_DIR}}/plan.json'
-      # go splits it on spaces, but for quoted parts.
       # Several packages are separated by spaces.
       TEST_PACKAGES: '{{.TEST_PACKAGES | default "./..."}}'
+      # go splits it on spaces, but for quoted parts.
       TOOLEXEC: '{{print "\"" .BRANCHCOVER "\" toolexec \"--plan=" .PLAN "\""}}'
       # covdata writes an empty file when no test ran checkmuxer. Each
       # checkmuxer process wrote to a directory of its own, whose files are
