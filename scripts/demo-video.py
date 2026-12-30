@@ -818,11 +818,14 @@ def wait_until_drawn(page: sync_api.Page) -> None:
     # A page that keeps fetching is drawn all the same.
     with contextlib.suppress(sync_api.TimeoutError):
         page.wait_for_load_state("networkidle", timeout=10_000)
-    # Images off screen may load lazily, and so never.
+    # Images that are hidden or off screen may load lazily, and so never.
     page.wait_for_function(
         """() => document.fonts.status === "loaded" && [...document.images].every(
-            (image) => image.complete
-                || image.getBoundingClientRect().top > window.innerHeight
+            (image) => {
+                const { top, bottom } = image.getBoundingClientRect();
+                return image.complete || !image.checkVisibility()
+                    || top > window.innerHeight || bottom < 0;
+            }
         )"""
     )
     page.evaluate(
