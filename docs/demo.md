@@ -3,14 +3,6 @@
 Maintaining the branches behind the demo PRs, which stay open for good. None of
 the PRs is ever merged, marked ready for review or reviewed.
 
-Every demo PR carries the `demo` label, which
-[Terraform](../infra/tf/README.md) creates. Add it to a new one, such as one the
-video script opens:
-
-```sh
-gh pr edit NUMBER --repo aucampia/checkmuxer --add-label demo
-```
-
 - **`demo/pass`**: one commit on `main` that adds an empty `.demo`, so every
   check passes and its report shows.
 - **`demo/fail`**: one commit on `main` that adds an empty `.demo` and breaks
@@ -19,6 +11,14 @@ gh pr edit NUMBER --repo aucampia/checkmuxer --add-label demo
   the root.
 - **`demo/video`**: one commit on `demo/video-base` with an unused import. Its
   PR is what the demo video shows.
+
+Every demo PR carries the `demo` label, which
+[Terraform](../infra/tf/README.md) creates. Add it to a new one, such as one the
+video script opens:
+
+```sh
+gh pr edit NUMBER --repo aucampia/checkmuxer --add-label demo
+```
 
 ## The video
 
