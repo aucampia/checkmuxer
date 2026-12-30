@@ -1107,6 +1107,11 @@ class Demo:
         return self.repository.lower() == REPOSITORY
 
     @property
+    def auto_merge_note(self) -> str:
+        """What can be promised: only the project has to allow auto-merge."""
+        return "auto-merge" if self.is_project else "auto-merge where allowed"
+
+    @property
     def links_readme(self) -> bool:
         return self.is_project or self.link_readme
 
@@ -1128,7 +1133,7 @@ class Demo:
         if self.links_readme:
             yield (
                 "Open a pull request into main, or update the open one, that puts the"
-                f" video's link in README.md, from {README_BRANCH}, with auto-merge on."
+                f" video's link in README.md, from {README_BRANCH}, with {self.auto_merge_note}."
             )
         else:
             yield f"Leave README.md alone, as this isn't {REPOSITORY}."
@@ -1165,11 +1170,11 @@ class Demo:
         if not GitHub(self.repository).may_push():
             raise DemoError(f"gh's account may not push to {self.repository}")
         if self.links_readme:
-            # That main's README has the markers.
             # Only a must for the project: a free private repository, to try
             # this on, can't have it.
             if self.is_project and not GitHub(self.repository).allows_auto_merge():
                 raise DemoError(f"{self.repository} doesn't allow auto-merge")
+            # That main's README has the markers.
             try:
                 with_link(GitHub(self.repository).readme(), "")
             except DemoError as error:
@@ -1204,7 +1209,8 @@ class Demo:
         question = "Upload it?"
         if self.links_readme:
             question = (
-                "Upload it, and open an auto-merging PR that links it in README.md?"
+                "Upload it, and open a PR that links it in README.md, with"
+                f" {self.auto_merge_note}?"
             )
         return typer.confirm(question, err=True)
 
@@ -1226,8 +1232,7 @@ class Demo:
             pull = link(url)
         except (DemoError, OSError) as error:
             raise DemoError(
-                "the video was uploaded, but the pull request for its link in"
-                f" README.md wasn't opened or updated: {error}"
+                f"the video was uploaded, but linking it in README.md failed: {error}"
             ) from error
         if pull:
             print(f"Pull request: {pull}")
@@ -1247,8 +1252,8 @@ class Demo:
             pull = github.open_readme_pull_request(demo_number)
         except DemoError as error:
             raise DemoError(
-                f"{README_BRANCH} is pushed, so its pull request can be opened by"
-                f" hand: {error}"
+                f"{README_BRANCH} is pushed: open its pull request by hand if there"
+                f" is none: {error}"
             ) from error
         try:
             if github.allows_auto_merge():
@@ -1686,7 +1691,7 @@ def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Would: Open a draft pull request" in result.output
     assert "in a comment on it" in result.output
     assert "Open a pull request into main" in result.output
-    assert "with auto-merge on" in result.output
+    assert "with auto-merge." in result.output
 
 
 def test_token_needs_the_workflow_scope() -> None:
@@ -1768,7 +1773,11 @@ def test_link_is_pushed_from_main(
     key = tmp_path / "key"
     run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)])
     # Over whatever the maintainer's own config says.
-    settings = {"gpg.format": "ssh", "user.signingkey": str(key)}
+    settings = {
+        "gpg.format": "ssh",
+        "gpg.ssh.program": "ssh-keygen",
+        "user.signingkey": str(key),
+    }
     monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(settings)))
     for index, (name, value) in enumerate(settings.items()):
         monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", name)
@@ -1844,7 +1853,7 @@ def test_failed_pull_request_keeps_the_video_url(
 
     here = pathlib.Path()
     demo = Demo(REPOSITORY, ACCOUNT, here, here, yes=True)
-    with pytest.raises(DemoError, match="wasn't opened or updated: HTTP 502"):
+    with pytest.raises(DemoError, match=r"linking it in README\.md failed: HTTP 502"):
         demo.publish(lambda: "https://video", link)
     assert "Uploaded: https://video" in capsys.readouterr().out
 
@@ -1891,7 +1900,7 @@ def test_upload_needs_a_yes(
     asked = terminal and not yes
     assert opened == ([["xdg-open", str(video)]] if asked else [])
     assert bool(flushed) is asked
-    assert ["auto-merging PR" in question for question in questions] == [True] * asked
+    assert ["with auto-merge?" in question for question in questions] == [True] * asked
 
 
 ########################################################################
