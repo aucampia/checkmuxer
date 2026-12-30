@@ -69,6 +69,7 @@ func TestStopKeepsARateLimitAndRefusesEveryCallAfterIt(t *testing.T) {
 	}{
 		{name: "spent", status: http.StatusForbidden, header: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "1800000000"}},
 		{name: "secondary, by Retry-After", status: http.StatusForbidden, header: map[string]string{"Retry-After": "60"}},
+		{name: "secondary, by a Retry-After date", status: http.StatusForbidden, header: map[string]string{"Retry-After": time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)}},
 		{name: "secondary, by its message", status: http.StatusForbidden, body: `{"message":"You have exceeded a secondary rate limit"}`},
 		{name: "secondary, as abuse detection", status: http.StatusForbidden, body: `{"message":"You have triggered an abuse detection mechanism and have been temporarily blocked from content creation."}`},
 		{name: "429", status: http.StatusTooManyRequests},

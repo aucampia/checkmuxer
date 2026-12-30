@@ -259,9 +259,9 @@ func (t *RetryTransport) attemptRequest(req *http.Request, attempt int) (*http.R
 }
 
 // classify says whether resp is worth retrying, and how long GitHub asked to
-// wait first, if it did: a rate limit, as rateLimit reads it, or a 5xx.
+// wait first, if it did: a rate limit, as RateLimit reads it, or a 5xx.
 func (t *RetryTransport) classify(resp *http.Response, msg string) (time.Duration, bool) {
-	if until, ok := rateLimit(resp, msg, t.now()); ok {
+	if until, ok := RateLimit(resp, msg, t.now()); ok {
 		// GitHub asks to wait at least a minute when it doesn't say how long.
 		if until.IsZero() {
 			return secondaryWait, true

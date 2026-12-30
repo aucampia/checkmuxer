@@ -109,16 +109,21 @@ func CallError(ctx context.Context, err error) error {
 	return err
 }
 
-// rateLimit says whether resp is a rate limit, as GitHub documents it: a
+// RateLimit says whether resp is a rate limit, as GitHub documents it: a
 // 429, or a 403 with Retry-After, with X-RateLimit-Remaining 0, or whose
 // message names one, or the abuse detection older secondary limits name. until is when it lifts, when GitHub says.
-func rateLimit(resp *http.Response, message string, now time.Time) (time.Time, bool) {
+func RateLimit(resp *http.Response, message string, now time.Time) (time.Time, bool) {
 	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return time.Time{}, false
 	}
 
-	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
+	after := resp.Header.Get("Retry-After")
+	if secs, err := strconv.Atoi(after); err == nil && secs > 0 {
 		return now.Add(time.Duration(secs) * time.Second), true
+	}
+
+	if date, err := http.ParseTime(after); err == nil && date.After(now) {
+		return date, true
 	}
 
 	if resp.Header.Get("X-Ratelimit-Remaining") == "0" {

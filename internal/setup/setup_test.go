@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	gh "github.com/google/go-github/v94/github"
+
 	"github.com/aucampia/checkmuxer/internal/github"
 	"github.com/aucampia/checkmuxer/internal/setup"
 )
@@ -159,7 +161,8 @@ func TestConversionFails(t *testing.T) {
 			`{"message":"You have exceeded a secondary rate limit","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits"}`,
 			true, true,
 		},
-		{"too many requests", http.StatusTooManyRequests, map[string]string{"Retry-After": "3600"}, `{}`, true, false},
+		{"too many requests", http.StatusTooManyRequests, map[string]string{"Retry-After": "3600"}, `{}`, true, true},
+		{"a 403 with Retry-After alone", http.StatusForbidden, map[string]string{"Retry-After": "3600"}, `{}`, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -186,6 +189,17 @@ func TestConversionFails(t *testing.T) {
 				t.Errorf("until = %v, want one: %v", limit.Until, tt.lifts)
 			}
 		})
+	}
+}
+
+// Not through the server: the conversion waits a minute on a 429 that doesn't
+// say when it lifts.
+func TestATooManyRequestsWithoutRetryAfter(t *testing.T) {
+	t.Parallel()
+
+	err := &gh.ErrorResponse{Response: &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}}
+	if until, ok := setup.RateLimited(err); !ok || !until.IsZero() {
+		t.Errorf("RateLimited = %v, %v, want a rate limit without a time", until, ok)
 	}
 }
 

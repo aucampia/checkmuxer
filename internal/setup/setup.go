@@ -321,8 +321,9 @@ func rateLimited(err error) (time.Time, bool) {
 		return time.Time{}, true
 	}
 
-	if er, ok := errors.AsType[*gh.ErrorResponse](err); ok && er.Response != nil && er.Response.StatusCode == http.StatusTooManyRequests {
-		return time.Time{}, true
+	// go-github knows a secondary limit by its documentation_url alone.
+	if er, ok := errors.AsType[*gh.ErrorResponse](err); ok && er.Response != nil {
+		return github.RateLimit(er.Response, er.Message, time.Now())
 	}
 
 	return time.Time{}, false
