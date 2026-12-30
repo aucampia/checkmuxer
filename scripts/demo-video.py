@@ -939,6 +939,8 @@ class Demo:
     def check(self) -> None:
         """Raise when something that making the video needs isn't there."""
         DemoChecks.read(ROOT / "demo")
+        if self.video.suffix != ".mp4":
+            raise DemoError(f"{self.video} has to end in .mp4")
         if self.links_readme:
             with_link(self.readme.read_text(), "")
             if run(["git", "status", "--porcelain", "--", "demo"], cwd=ROOT).strip():
@@ -1034,7 +1036,7 @@ def cli_run(
         typer.Option(help="The browser's profile, which holds its session."),
     ] = None,
     video: Annotated[
-        pathlib.Path, typer.Option(help="Where to write the video.")
+        pathlib.Path, typer.Option(help="Where to write the video, an .mp4.")
     ] = ROOT / ".cache/demo-video/demo.mp4",
     lead: Annotated[
         float, typer.Option(min=0, help="Seconds shown before the first check.")
@@ -1346,6 +1348,12 @@ def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Would: Open a draft pull request" in result.output
     assert "in a comment on it" in result.output
     assert "README.md, to be committed" in result.output
+
+
+def test_video_has_to_be_an_mp4(tmp_path: pathlib.Path) -> None:
+    demo = Demo("o/r", ACCOUNT, tmp_path, tmp_path / "demo.webm", tmp_path / "README")
+    with pytest.raises(DemoError, match="has to end in"):
+        demo.check()
 
 
 def test_dry_run_reports_what_is_missing(
