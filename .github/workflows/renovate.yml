@@ -2,6 +2,7 @@ name: Renovate
 on:
   schedule:
     - cron: 0 10 * * *
+      timezone: Europe/Oslo
   workflow_dispatch:
     inputs:
       dryRun:

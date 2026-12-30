@@ -5,6 +5,7 @@ on:
   schedule:
     # Mondays, off the full hour, when GitHub's scheduler is busiest.
     - cron: '17 6 * * 1'
+      timezone: Europe/Oslo
   workflow_dispatch:
     inputs:
       dry-run:

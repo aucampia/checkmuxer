@@ -148,7 +148,7 @@ replaced by the version; change it and
 [docs/installing.md](docs/installing.md) together. `task release:notes` prints
 the result; `task --summary release:notes` shows how to try it.
 
-- **Weekly releases**: every Monday at about 06:00 UTC, the
+- **Weekly releases**: every Monday at about 06:17 Oslo time, the
   [`Merge release PR` workflow](.github/workflows/merge-release-pr.yml) merges
   the release PR, once the `Release` workflow and `validate` have passed for the
   newest commit on `main`, and `validate` and `pr-title` for the PR. It waits up
