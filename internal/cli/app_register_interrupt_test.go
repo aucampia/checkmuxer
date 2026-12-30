@@ -132,11 +132,6 @@ func TestAppInstallPollSaysNothingWasSetWhenItsCallIsCutShort(t *testing.T) {
 			parent, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
-			if tt.timeout {
-				parent, cancel = context.WithDeadline(parent, time.Now())
-				defer cancel()
-			}
-
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if !tt.interrupt {
 					w.WriteHeader(http.StatusInternalServerError)
@@ -150,6 +145,10 @@ func TestAppInstallPollSaysNothingWasSetWhenItsCallIsCutShort(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			s, key := signingSession(parent, t, srv.URL)
+			if tt.timeout {
+				// Over at once, while the session's context lives on.
+				s.installWait = time.Nanosecond
+			}
 
 			_, err := s.pollInstallation(&ghapp.App{ClientID: "Iv23test"}, key, "octo", "octo/tools")
 			if err == nil || tt.want != nil && !errors.Is(err, tt.want) {

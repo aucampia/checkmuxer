@@ -926,7 +926,7 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 // than every five seconds or the x-poll-interval GitHub gives, up to an
 // hour.
 func (s *appSession) pollInstallation(app *ghapp.App, key *ghapp.Key, owner, repo string) (*ghapp.Installation, error) {
-	ctx, cancel := context.WithTimeout(s.ctx, browserWait)
+	ctx, cancel := context.WithTimeout(s.ctx, cmp.Or(s.installWait, browserWait))
 	defer cancel()
 
 	_, name := "", ""

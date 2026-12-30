@@ -486,7 +486,8 @@ func (s *appSession) describeRegistration(reg *registration) error {
 
 // nothingRegistered is err, from create or setup before registering, saying
 // that nothing was registered when an interrupt may have caused it. It doesn't
-// say so of an unfinished app, which is registered already.
+// say so once reg has an unfinished app, which is registered already; before
+// that, it speaks of this run only.
 func (s *appSession) nothingRegistered(reg *registration, err error) error {
 	if err == nil || s.ctx.Err() == nil || s.limits.Err() != nil || reg != nil && reg.unfinished != nil {
 		return err

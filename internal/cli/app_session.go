@@ -47,6 +47,9 @@ type appFlags struct {
 type appSession struct {
 	// downloadDir is --download-dir, when given.
 	downloadDir string
+	// installWait is how long to wait for an installation; a test's stands
+	// in for browserWait.
+	installWait time.Duration
 	env         *Env
 	ctx         context.Context //nolint:containedctx // One per command run.
 	flags       appFlags
