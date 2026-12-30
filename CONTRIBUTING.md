@@ -78,7 +78,7 @@ Run `task --list` for every task. The everyday ones:
   `.cache/busybox/`, which mise puts on `PATH`. Elsewhere they use a system
   busybox, or are skipped when there is none.
   Without `task test`, run `task busybox` after the pin changes.
-  First it runs `task scripts:test`, the tests of the scripts in `scripts/`.
+  Last it runs `task scripts:test`, the tests of the scripts in `scripts/`.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.
 - `task coverage`: run the tests, then report their statement coverage with
@@ -185,9 +185,11 @@ the result; `task --summary release:notes` shows how to try it.
   `Release-As: X.Y.Z` footer, and the release PR takes that version. Not one
   with a suffix, such as `-rc.1`: nothing marks a release as a prerelease.
 
-- **A new major version**, from `2.0.0` on: Go needs the module path in
-  `go.mod` and the imports to end in `/v2`, and so on, changed before the
-  release PR is merged, along with the module path in the `go` commands of
+- **A new major version**, from `2.0.0` on: Go needs the module path in `go.mod`
+  and the imports to end in `/v2`, and so on, changed before the release PR is
+  merged. That is merged weekly without anyone looking, so make the change in
+  the PR that brings the new major version, along with the module path in the
+  `go` commands of
   [`release-notes-install.md`](.github/release-notes-install.md) and
   [docs/installing.md](docs/installing.md).
 
