@@ -314,8 +314,8 @@ type rotation struct {
 	orgSecrets map[string]orgSecretVisibility
 	// given got the new key, and keep still hold the old one.
 	given, keep []string
-	// usable says the new key was got and is the app's, and recorded that
-	// the App record has the rotation.
+	// usable says the new key was got and is the app's, or couldn't be
+	// checked, and recorded that the App record has the rotation.
 	usable, recorded bool
 }
 
@@ -397,7 +397,12 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 					args += " --forget-key"
 				}
 
-				fmt.Fprintf(s.env.Stderr, "Finish rotating the key with:\n\n  %s\n\n", s.cmd(args+" --apply"))
+				how := "Finish rotating the key with"
+				if c.ImportKeyFile == "" {
+					how += " the command below, also where another message here says to run this again, which would ask for another key"
+				}
+
+				fmt.Fprintf(s.env.Stderr, "%s:\n\n  %s\n\n", how, s.cmd(args+" --apply"))
 			}
 
 			return err
@@ -574,6 +579,9 @@ func (s *appSession) newRotationKey(r *rotation) error {
 
 	if r.key.Fingerprint != "" {
 		if err := s.verifyKey(r.app, r.key); err != nil {
+			// One GitHub didn't get to check may still be the app's.
+			r.usable = errors.Is(err, errKeyUnchecked)
+
 			return err
 		}
 	}
