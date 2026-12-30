@@ -12,6 +12,7 @@ concurrency:
 jobs:
   release-please:
     name: release-please
+    if: github.repository == 'aucampia/checkmuxer'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Holds the release App's credentials.

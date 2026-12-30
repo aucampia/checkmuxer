@@ -22,6 +22,7 @@ concurrency:
 jobs:
   renovate:
     name: renovate
+    if: github.repository == 'aucampia/checkmuxer'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
