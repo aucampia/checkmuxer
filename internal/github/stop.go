@@ -59,7 +59,7 @@ func (t *stopTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		t.trace(call, resp.StatusCode, body)
 	}
 
-	if until, ok := rateLimit(resp, message(body), t.now()); ok {
+	if until, ok := RateLimit(resp, message(body), t.now()); ok {
 		return nil, t.limits.Report(&RateLimitError{Call: call, Until: until})
 	}
 

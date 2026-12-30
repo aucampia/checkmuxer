@@ -7,3 +7,5 @@ import "net"
 func (f *Flow) WrapListener(wrap func(net.Listener) net.Listener) {
 	f.listener = wrap(f.listener)
 }
+
+var RateLimited = rateLimited

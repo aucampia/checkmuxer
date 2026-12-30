@@ -307,23 +307,29 @@ func (e redactedError) Error() string { return strings.ReplaceAll(e.err.Error(),
 func (e redactedError) Unwrap() error { return e.err }
 
 // rateLimited says whether err is GitHub refusing a call on a rate limit,
-// and when it lifts, when GitHub says.
+// and when it lifts, when GitHub says, as github.RateLimit reads it.
 func rateLimited(err error) (time.Time, bool) {
+	var (
+		resp    *http.Response
+		message string
+		// limit is go-github saying it is a rate limit.
+		limit bool
+	)
+
 	if rl, ok := errors.AsType[*gh.RateLimitError](err); ok {
-		return rl.Rate.Reset.Time, true
+		resp, message, limit = rl.Response, rl.Message, true
+	} else if abuse, ok := errors.AsType[*gh.AbuseRateLimitError](err); ok {
+		resp, message, limit = abuse.Response, abuse.Message, true
+	} else if er, ok := errors.AsType[*gh.ErrorResponse](err); ok {
+		// go-github knows a secondary limit by its documentation_url alone.
+		resp, message = er.Response, er.Message
 	}
 
-	if abuse, ok := errors.AsType[*gh.AbuseRateLimitError](err); ok {
-		if abuse.RetryAfter != nil {
-			return time.Now().Add(*abuse.RetryAfter), true
-		}
-
-		return time.Time{}, true
+	if resp == nil {
+		return time.Time{}, limit
 	}
 
-	if er, ok := errors.AsType[*gh.ErrorResponse](err); ok && er.Response != nil && er.Response.StatusCode == http.StatusTooManyRequests {
-		return time.Time{}, true
-	}
+	until, ok := github.RateLimit(resp, message, time.Now())
 
-	return time.Time{}, false
+	return until, ok || limit
 }

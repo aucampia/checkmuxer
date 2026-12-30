@@ -109,20 +109,21 @@ func CallError(ctx context.Context, err error) error {
 	return err
 }
 
-// rateLimit says whether resp is a rate limit, as GitHub documents it: a
+// RateLimit says whether resp is a rate limit, as GitHub documents it: a
 // 429, or a 403 with Retry-After, with X-RateLimit-Remaining 0, or whose
 // message names one, or the abuse detection older secondary limits name. until is when it lifts, when GitHub says.
-func rateLimit(resp *http.Response, message string, now time.Time) (time.Time, bool) {
+func RateLimit(resp *http.Response, message string, now time.Time) (time.Time, bool) {
 	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return time.Time{}, false
 	}
 
-	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
-		return now.Add(time.Duration(secs) * time.Second), true
+	after := resp.Header.Get("Retry-After")
+	if until := retryAfter(after, now); !until.IsZero() {
+		return until, true
 	}
 
 	if resp.Header.Get("X-Ratelimit-Remaining") == "0" {
-		if reset, err := strconv.ParseInt(resp.Header.Get("X-Ratelimit-Reset"), 10, 64); err == nil {
+		if reset, err := strconv.ParseInt(resp.Header.Get("X-Ratelimit-Reset"), 10, 64); err == nil && reset > 0 {
 			return time.Unix(reset, 0), true
 		}
 
@@ -131,7 +132,21 @@ func rateLimit(resp *http.Response, message string, now time.Time) (time.Time, b
 
 	msg := strings.ToLower(message)
 
-	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || strings.Contains(msg, "rate limit") || strings.Contains(msg, "abuse detection")
+	return time.Time{}, resp.StatusCode == http.StatusTooManyRequests || after != "" || strings.Contains(msg, "rate limit") || strings.Contains(msg, "abuse detection")
+}
+
+// retryAfter is the time a Retry-After header's value names, in seconds from
+// now or as an HTTP date, or zero when it names none after now.
+func retryAfter(value string, now time.Time) time.Time {
+	if secs, err := strconv.Atoi(value); err == nil && secs > 0 {
+		return now.Add(time.Duration(secs) * time.Second)
+	}
+
+	if date, err := http.ParseTime(value); err == nil && date.After(now) {
+		return date
+	}
+
+	return time.Time{}
 }
 
 // message is GitHub's message in an error answer's body, or the body as it

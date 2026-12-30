@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -259,9 +258,9 @@ func (t *RetryTransport) attemptRequest(req *http.Request, attempt int) (*http.R
 }
 
 // classify says whether resp is worth retrying, and how long GitHub asked to
-// wait first, if it did: a rate limit, as rateLimit reads it, or a 5xx.
+// wait first, if it did: a rate limit, as RateLimit reads it, or a 5xx.
 func (t *RetryTransport) classify(resp *http.Response, msg string) (time.Duration, bool) {
-	if until, ok := rateLimit(resp, msg, t.now()); ok {
+	if until, ok := RateLimit(resp, msg, t.now()); ok {
 		// GitHub asks to wait at least a minute when it doesn't say how long.
 		if until.IsZero() {
 			return secondaryWait, true
@@ -272,22 +271,14 @@ func (t *RetryTransport) classify(resp *http.Response, msg string) (time.Duratio
 
 	switch resp.StatusCode {
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return parseRetryAfter(resp.Header.Get("Retry-After")), true
+		if until := retryAfter(resp.Header.Get("Retry-After"), t.now()); !until.IsZero() {
+			return until.Sub(t.now()), true
+		}
+
+		return 0, true
 	default:
 		return 0, false
 	}
-}
-
-func parseRetryAfter(v string) time.Duration {
-	if v == "" {
-		return 0
-	}
-
-	if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
-		return time.Duration(secs) * time.Second
-	}
-
-	return 0
 }
 
 // peekMessage is GitHub's message in resp's buffered body.
