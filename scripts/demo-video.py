@@ -473,6 +473,12 @@ class Recording:
                         f"the checks ended as {results}, not {expected}: see {self.url}"
                     )
                 return
+            job = next((run for run in runs if run.name == JOB_CHECK), None)
+            if job and job.status == "completed":
+                raise DemoError(
+                    f"{JOB_CHECK} ended with checks missing or unfinished:"
+                    f" see {job.html_url}"
+                )
             # Waiting through the page lets its frames arrive.
             self.page.wait_for_timeout(3000)
         raise DemoError(f"the checks didn't finish within {timeout:g}s: see {self.url}")
