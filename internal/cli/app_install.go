@@ -754,6 +754,10 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 		if inst, _, err := s.installationAsApp(s.ctx, issuer(p.app), key, p.repo.ownerName(), name); err == nil {
 			p.installed = inst
 		}
+
+		if err := s.checkCutShort(); err != nil {
+			return s.nothingSet(err, p.repo.FullName)
+		}
 	}
 
 	return nil

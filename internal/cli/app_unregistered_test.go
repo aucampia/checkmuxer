@@ -214,3 +214,20 @@ func TestAppUninstallSaysWhyItLeftTheKeyWhenInterrupted(t *testing.T) {
 	res := interruptAt(t, w, "/app", "uninstall", "--repo", spec.UserRepo, "--no-browser", "--apply")
 	wantContains(t, "stderr", res.Stderr, "can't use the stored key")
 }
+
+func TestAppInstallAsksForNoInstallOnceInterruptedCheckingForOne(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	storeApp(t, w, spec.AppOrg, "none", "")
+
+	res := interruptAfter(t, w, http.MethodGet, "/repos/"+spec.OrgRepo+"/installation", func(proc *spec.Process) {
+		proc.WaitForStdout(t, waitingForKey)
+		downloadKey(t, w, spec.OrgAppSlug, w.Keys[1])
+	}, installRepo(spec.OrgRepo, "--key-source", "new", "--apply")...)
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "; nothing was set on "+spec.OrgRepo)
+	wantSaidOnce(t, res.Stderr)
+	wantLacks(t, "stdout", res.Stdout, "install page")
+	wantLacks(t, "stderr", res.Stderr, "install page")
+}
