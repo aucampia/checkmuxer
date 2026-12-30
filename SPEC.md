@@ -43,10 +43,11 @@ it says so.
   - Not yet: in a job, `run`, `tee` and the FIFOs read on when their stdout is
     closed, so the command isn't stopped.
   - Not yet: in a job, `run` waits for background processes that hold its output
-    open. `run` and the FIFOs can reorder stdout and stderr.
+    open, and the FIFOs are closed on them when the check ends. `run` and the
+    FIFOs can reorder stdout and stderr.
   - Not yet: in a job, the code of `begin --eval` puts the script's stdout and
-    stderr on one stream and replaces its traps. So does `--job-log at-end` for
-    what goes into the FIFOs, which `end` prints on stdout.
+    stderr on one stream, and replaces its traps and file descriptors 3 and 4.
+    `--job-log at-end` puts what goes into the FIFOs on stdout too.
   - Not yet: the docs don't say everywhere that a method can't do this.
 - **One prefix for most commands**: the same `checkmuxer run --` goes in front
   of at least 80% of the commands people want as checks, and does the right
@@ -92,16 +93,17 @@ the code runs, and by default your commands alone decide how the job ends.
 - **Never silent in GitHub Actions**: checkmuxer is expected to report there.
   When it can't report a check, whatever the reason, it warns on stderr that the
   check isn't reported, and why. Only a job that turns reporting off itself is
-  left in peace. It still doesn't change the outcome: your commands run, and
-  their exit code counts. Only findings that checkmuxer was asked to read, or a
-  document of them that it can't read, can fail a command that passed. A usage
-  error, such as a bad value of an option, still stops a command, as does a
-  second `begin --eval` in a shell with a check open.
+  left in peace. Without strict mode, it doesn't change the outcome: your
+  commands run, and their exit code counts. Only findings that checkmuxer was
+  asked to read, or a document of them that it can't read, can fail a command
+  that passed. A usage error, such as a bad value of an option, still stops a
+  command, as does a second `begin --eval` in a shell with a check open.
   - Not yet: a job that lacks a setting reporting needs, such as a token, gets
     no warning.
   - Not yet: a job can't say that it turns reporting off.
   - Not yet: a check is left open without a warning when `end` and `finalize`
-    read another state directory or namespace than `begin` did.
+    read another state directory than `begin` did, or `finalize` is given
+    another namespace.
 - **Strict makes that a failure**: a job that must have its checks turns strict
   mode on. Where checkmuxer would warn that a check isn't reported, it then
   prints an error and exits 1.
