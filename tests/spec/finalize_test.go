@@ -383,16 +383,22 @@ func TestFinalizeWarnsOfChecksLeftOpenAfterANamespaceWasFinalized(t *testing.T) 
 
 	killed := spec.StartCheckmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--name", "killed", "--", "sleep", "60")
 
+	journal := state.Journal{Dir: filepath.Join(env["CHECKMUXER_STATE_DIR"], "42-1-validate", "ns", "linux")}
+	created := func() int {
+		records, _ := journal.Read()
+
+		return len(slices.DeleteFunc(records, func(r state.Record) bool { return r.Event != state.EventCreated }))
+	}
+
 	deadline := time.Now().Add(15 * time.Second)
-	for len(fake.CheckRuns()) < 2 {
+	for created() < 2 {
 		if time.Now().After(deadline) {
-			t.Fatalf("check runs = %+v, want two", fake.CheckRuns())
+			t.Fatalf("check runs = %+v, want two recorded", fake.CheckRuns())
 		}
 
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	time.Sleep(500 * time.Millisecond)
 	killed.KillSession()
 	killed.Wait()
 
