@@ -18,6 +18,12 @@ With [mise](https://mise.jdx.dev/):
 mise use -g github:aucampia/checkmuxer
 ```
 
+In a GitHub Actions job, on Linux or macOS:
+
+```yaml
+- uses: aucampia/checkmuxer@<sha> # vX.Y.Z
+```
+
 Or with Go:
 
 ```sh

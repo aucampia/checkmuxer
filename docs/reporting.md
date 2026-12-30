@@ -69,6 +69,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
+A repository that doesn't use mise installs it with
+[the action](installing.md#github-actions) instead, in place of the
+`jdx/mise-action` step:
+
+```yaml
+- uses: aucampia/checkmuxer@<sha> # vX.Y.Z
+```
+
 `.mise.toml` pins checkmuxer as
 `"github:aucampia/checkmuxer" = "X.Y.Z"`, and
 [`installing.md`](installing.md) has other ways to install it. Each check

@@ -1,0 +1,29 @@
+name: Set up checkmuxer
+description: Download, verify and install checkmuxer on Linux and macOS runners
+inputs:
+  version:
+    description: An exact release to install, such as 0.2.0 or v0.2.0; defaults to the release of the action's ref
+    required: false
+    default: "0.2.0" # x-release-please-version
+  token:
+    description: The token that reads the release and its attestation, which needs no permissions
+    required: false
+    default: ${{ github.token }}
+outputs:
+  version:
+    description: The installed version, as vX.Y.Z
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: The absolute path of the checkmuxer binary
+    value: ${{ steps.install.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - name: Install checkmuxer
+      id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ inputs.token }}
+        GH_HOST: github.com
+      run: bash "${GITHUB_ACTION_PATH}/scripts/setup-action.sh"

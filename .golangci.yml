@@ -206,6 +206,13 @@ linters:
       - linters:
           - forbidigo
         path: ^internal/cli/app_[^/]+_test\.go$
+      # A GitHub Actions expression, as action.yml's tests expect one, names a
+      # credential rather than being it.
+      - linters:
+          - gosec
+        path: ^tests/spec/
+        text: "^G101: "
+        source: '"\$\{\{ [a-z_.]+ \}\}"'
       # The integration tests' API proxy passes each call's path on to
       # GitHub's API, a fixed host, and GitHub's answer back, as its job is.
       - linters:

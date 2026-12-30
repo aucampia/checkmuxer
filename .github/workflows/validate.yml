@@ -116,6 +116,35 @@ jobs:
           find . -mindepth 2 -maxdepth 2 -name '*-a' -mmin -90 -exec awk '{print substr($3, 1, 2) "/" $3 "-d"}' {} + |
             xargs -r touch -c
           find . -mindepth 2 -maxdepth 2 -name '*-[ad]' -mmin +90 -exec rm -rf {} +
+  # Runs the action of the commit under review on a published release, as the
+  # default version of a release pull request isn't published yet.
+  action:
+    name: action (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up checkmuxer
+        # Not $/, which zizmor asks for and actionlint doesn't accept.
+        uses: ./ # zizmor: ignore[self-repository]
+        with:
+          version: v0.2.0
+      - name: Check the version of the installed checkmuxer
+        run: |
+          version="$(checkmuxer --version)"
+          if [ "${version}" != v0.2.0 ]; then
+            echo "::error::The installed checkmuxer's version is ${version}, not v0.2.0"
+            exit 1
+          fi
   # Kept apart from validate so that only this job, which runs none of the
   # repository's tools, can push.
   coverage-badge:

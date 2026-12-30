@@ -14,6 +14,12 @@ mise use -g github:aucampia/checkmuxer@X.Y.Z
 go install github.com/aucampia/checkmuxer@vX.Y.Z
 ```
 
+Install it in a GitHub Actions job:
+
+```yaml
+- uses: aucampia/checkmuxer@COMMIT_SHA # vX.Y.Z
+```
+
 Run it once, without installing it:
 
 ```sh

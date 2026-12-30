@@ -12,6 +12,10 @@ and how it is built is in [SPEC.md](./SPEC.md).
   checks [PR titles](#pull-request-titles), and `release.yml` makes
   [releases](#releases), as `release-please-config.json` configures. The
   release and Renovate workflows run only in `aucampia/checkmuxer`.
+- `action.yml` — the GitHub Action that installs a release, which only passes
+  inputs and outputs to `scripts/setup-action.sh`. That script holds the logic,
+  so the spec tests cover it, and has to run with bash 3.2, as macOS runners'
+  composite steps do.
 - `renovate-global.json5` — what [Renovate](https://docs.renovatebot.com/)
   updates, and how. `.github/workflows/renovate.yml` runs it every day.
   It can't lock `codespell`, so its update PR fails `validate` until
@@ -155,9 +159,12 @@ builds and attests the assets, and publishes it. A published release's tag and
 assets can't be changed; its notes can. Above release-please's notes, the
 workflow puts how to install the release, from
 [`release-notes-install.md`](.github/release-notes-install.md), with `X.Y.Z`
-replaced by the version; change it and
+replaced by the version and `COMMIT_SHA` by the tagged commit; change it and
 [docs/installing.md](docs/installing.md) together. `task release:notes` prints
-the result; `task --summary release:notes` shows how to try it.
+the result; `task --summary release:notes` shows how to try it. release-please
+also sets the default version of [`action.yml`](action.yml) to the release's,
+so from the release PR's merge until the release is published, the action on
+`main` installs a release that doesn't exist yet.
 
 - **Weekly releases**: every Monday at about 06:17 Oslo time, the
   [`Merge release PR` workflow](.github/workflows/merge-release-pr.yml) merges

@@ -553,13 +553,13 @@ tasks:
       - '{{.MISE_EXEC}} yamlfmt {{.CLI_ARGS | default (.YAML_FILES | catLines)}}'
 
   zizmor:
-    desc: Audit the GitHub Actions workflows for security issues
+    desc: Audit the GitHub Actions workflows and action.yml for security issues
     env:
       CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
     cmds:
       # zizmor rejects GH_TOKEN and friends when they are set but empty, and
       # --offline never needs them.
-      - '{{.CM}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline .github/workflows demo/.github/workflows'
+      - '{{.CM}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline action.yml .github/workflows demo/.github/workflows'
 
   actionlint:
     desc: Lint the GitHub Actions workflows
