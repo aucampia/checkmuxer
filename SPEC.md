@@ -79,12 +79,14 @@ the code runs, and by default your commands alone decide how the job ends.
   delay. It needs no condition around it. The exceptions are reading findings,
   as above, piping into `tee`, which does what any pipe does, such as taking
   the terminal away, and redirecting to what `fifo` prints, which fails where
-  stdout is a socket. Errors, and warnings about a bad setting, are still
+  the stream is a socket. Errors, and warnings about a bad setting, are still
   printed.
   - Not yet: `run` prints a result line there.
   - Not yet: `findings` and `run --findings-format` say there when they find
     nothing.
   - Not yet: `tee` warns there when its stdout is closed early.
+  - Not yet: there, when a script's output goes to a file, what it redirects to
+    what `fifo` prints can be overwritten.
 - **Never silent in GitHub Actions**: checkmuxer is expected to report there.
   When it can't report a check, whatever the reason, it warns on stderr that the
   check isn't reported, and why. Only a job that turns reporting off itself is
@@ -96,6 +98,8 @@ the code runs, and by default your commands alone decide how the job ends.
   - Not yet: a job that lacks a setting reporting needs, such as a token, gets
     no warning.
   - Not yet: a job can't say that it turns reporting off.
+  - Not yet: a check is left open without a warning when `end` and `finalize`
+    read another state directory than `begin` did.
 - **Strict makes that a failure**: a job that must have its checks turns strict
   mode on. Where checkmuxer would warn that a check isn't reported, it then
   prints an error and exits 1.
