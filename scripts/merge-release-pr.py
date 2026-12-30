@@ -13,7 +13,7 @@
 # /// script
 # requires-python = ">=3.15"
 # dependencies = [
-#   "typer>=0.29.3,<0.30.0",
+#   "typer>=0.30.1,<0.31.0",
 #   "httpx>=0.28.1,<0.29.0",
 #   "stamina>=26.1.0,<27.0.0",
 #   "pydantic>=2.13.0,<3.0.0",
