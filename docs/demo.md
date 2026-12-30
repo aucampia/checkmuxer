@@ -26,8 +26,8 @@ gh pr edit NUMBER --repo aucampia/checkmuxer --add-label demo
 `demo/video` from `demo/`: it commits what changed onto the first and
 force-pushes the second. Never edit them by hand: change `demo/` instead. It
 opens the draft PR when there is none, records it while its checks run and, once
-you say so, uploads the video in a comment on it and puts the link in the
-[README](../README.md).
+you say so, uploads the video in a comment on it and opens a PR that puts the
+link in the [README](../README.md).
 
 ### When to record again
 
@@ -69,11 +69,19 @@ terminal on stdin and stderr, as with `2>&1 | tee`, it doesn't ask or upload.
 `--yes` uploads without asking.
 There is no way to upload a kept file: run it again.
 
-After an upload, commit the README change.
+After an upload, merge the PR the script printed. It commits the link onto the
+repository's `main`, on `demo/video-link`, and leaves your checkout as it was.
+While that PR is open, a new video updates it.
 
 To try a change to the script, run it on a repository of your own, with
 `--repository OWNER/NAME`, which leaves the README alone. It has to be public,
-or one that `--account` can comment on.
+or one that `--account` can comment on. Add `--link-readme` to try the README's
+PR there too; that repository's `README.md` on `main` needs the two markers:
+
+```markdown
+<!-- demo-video:begin -->
+<!-- demo-video:end -->
+```
 
 ### Signing in
 
