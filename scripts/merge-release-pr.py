@@ -128,6 +128,7 @@ class Config(pydantic.BaseModel):
 
 
 MAX_RETRY_AFTER = 300
+NO_RUN = " (no run yet)"
 
 
 def is_transient(error: BaseException) -> bool | float:
@@ -162,13 +163,17 @@ class Merger:
         self.app = app
         self.actions = actions
         self.base = f"/repos/{config.repository}"
+        self.deadline = time.monotonic() + config.wait
 
     def get(self, client: httpx.Client, url: str, **params: Any) -> httpx.Response:
         def once() -> httpx.Response:
             return client.get(url, params=params or None).raise_for_status()
 
-        # Without stamina's 45s limit, which would skip a longer retry-after.
-        return stamina.retry(on=is_transient, attempts=5, timeout=None)(once)()
+        # Past stamina's 45s default, which would skip a longer retry-after, but
+        # not so far past the deadline that the job is cancelled.
+        last = self.deadline + MAX_RETRY_AFTER + 30
+        timeout = max(45.0, last - time.monotonic())
+        return stamina.retry(on=is_transient, attempts=5, timeout=timeout)(once)()
 
     def pages(self, url: str) -> Iterator[Any]:
         response = self.get(self.app, url, per_page=100)
@@ -211,7 +216,9 @@ class Merger:
                 ),
                 None,
             )
-            if run is None or run.status != "completed":
+            if run is None:
+                pending.append(f"{name}{NO_RUN}")
+            elif run.status != "completed":
                 pending.append(name)
             elif run.conclusion == "cancelled" and self.moved(event, sha):
                 # A newer commit's run took its place; look at that one next.
@@ -245,13 +252,18 @@ class Merger:
             base=self.config.branch,
             head=f"{owner}:{self.config.release_branch}",
         )
-        found = [
+        ours = [
             pr
             for pr in map(PullRequest.model_validate, response.json())
-            if pr.head.repo
-            and pr.head.repo.full_name == self.config.repository
-            and pr.user.login == f"{self.config.app_slug}[bot]"
+            if pr.head.repo and pr.head.repo.full_name == self.config.repository
         ]
+        author = f"{self.config.app_slug}[bot]"
+        found = [pr for pr in ours if pr.user.login == author]
+        if ours and not found:
+            raise BlockedError(
+                f"release pull request #{ours[0].number} is by {ours[0].user.login},"
+                f" not by {author}. Close it, or set the release App's slug."
+            )
         if len(found) > 1:
             raise BlockedError(
                 f"{len(found)} release pull requests are open;"
@@ -311,7 +323,7 @@ class Merger:
                 f"{self.base}/pulls/{pr.number}/merge",
                 json={"sha": pr.head.sha, "merge_method": "squash"},
             )
-        except httpx.TransportError as error:
+        except httpx.RequestError as error:
             raise MergeUnknownError(
                 f"No answer to merging release pull request #{pr.number}: {error}."
                 " Check whether it was merged."
@@ -321,7 +333,7 @@ class Merger:
                 f"Merging release pull request #{pr.number} got"
                 f" {response.status_code}. Check whether it was merged."
             )
-        if response.is_error:
+        if not response.is_success:
             raise BlockedError(
                 f"GitHub refused to merge release pull request #{pr.number}:"
                 f" {response.status_code} {response.text}"
@@ -329,13 +341,17 @@ class Merger:
         annotate("notice", f"Merged release pull request #{pr.number}.")
 
     def run(self) -> None:
-        deadline = time.monotonic() + self.config.wait
         while (pending := self.attempt()) is not None:
             waiting = ", ".join(pending)
-            if time.monotonic() >= deadline:
+            if time.monotonic() >= self.deadline:
+                advice = " Run this again once that has passed."
+                if NO_RUN in waiting:
+                    advice += (
+                        " A commit that skips CI, or a pull request with conflicts,"
+                        " never gets a run: push a commit that does."
+                    )
                 raise BlockedError(
-                    f"still waiting after {self.config.wait:g}s for {waiting}."
-                    " Run this again once that has passed."
+                    f"still waiting after {self.config.wait:g}s for {waiting}.{advice}"
                 )
             print(f"Waiting for {waiting}", flush=True)
             time.sleep(self.config.poll)
@@ -734,6 +750,55 @@ def test_answer_that_is_not_json(capsys: pytest.CaptureFixture[str]) -> None:
     code, _ = run_fake(fake)
     assert code == 1
     assert "Nothing was released" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [("redirect", "refused"), ("garbled", "Check whether it was merged")],
+)
+def test_odd_merge_answers(
+    answer: str, says: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeGitHub(pulls=[a_pr()])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method != "PUT":
+            return fake(request)
+        if answer == "garbled":
+            raise httpx.DecodingError("bad gzip")
+        return httpx.Response(307, headers={"location": "https://else"})
+
+    with client("https://api.example", "t", httpx.MockTransport(handler)) as github:
+        assert release(a_config(), github, github) == 1
+    assert says in capsys.readouterr().out
+
+
+def test_timeout_says_why_there_may_be_no_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = FakeGitHub(pulls=[a_pr()], runs={"validate.yml push": ["none"]})
+    code, merged = run_fake(fake, wait=0)
+    assert (code, merged) == (1, [])
+    assert "skips CI" in capsys.readouterr().out
+
+
+def test_release_pr_by_another_author(capsys: pytest.CaptureFixture[str]) -> None:
+    other = {**a_pr(), "user": {"login": "someone"}}
+    code, merged = run_fake(FakeGitHub(pulls=[other]))
+    assert (code, merged) == (1, [])
+    assert "not by releaser[bot]" in capsys.readouterr().out
+
+
+def test_no_long_retry_past_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": "60"})
+
+    with client("https://api.example", "t", httpx.MockTransport(handler)) as github:
+        assert release(a_config(wait=-1000), github, github) == 1
+    assert waits == []
 
 
 def test_without_apply(
