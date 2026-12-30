@@ -254,7 +254,9 @@ for people, on a terminal and under GitHub Actions too, whose job log renders
 colour, with `NO_COLOR`, `FORCE_COLOR` and `--color` to choose, spelt as other
 tools spell them. It prints a line on each check's result whether colour is on
 or not, and `run` prints it also when it doesn't report, so a local run shows
-each check's result too. Help stays plain: kong has no colour, and working
+each check's result too; the
+[Silent outside GitHub Actions](../SPEC.md#design-principles) principle is to
+replace that last part. Help stays plain: kong has no colour, and working
 around that wasn't wanted.
 
 **`--findings-format` and `--findings-file`**: `run --format` is renamed

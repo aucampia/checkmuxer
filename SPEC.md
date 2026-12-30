@@ -33,8 +33,11 @@ says so.
   normal flow of your code, in GitHub Actions or outside it. A command or script
   with checkmuxer in place gets the same signals, input and terminal, gives the
   same output and exit code, and ends when it would without it. Where a method
-  can't do that, the docs say so.
-  - Not yet: `run` and the code of `begin --eval` handle signals differently.
+  can't do that, the docs say so. Reading findings is such a case, on purpose:
+  `run --findings-format` and `findings` fail on a finding, and print the
+  findings in place of a document that would go to stdout.
+  - Not yet: `run` and the code of `begin --eval` handle signals differently
+    from the command or script alone.
   - Not yet: in a job, `run` waits for background processes that hold its output
     open, reads on when its stdout is closed, and can reorder stdout and stderr.
   - Not yet: in a job, the code of `begin --eval` sends the script's stdout to
@@ -48,10 +51,9 @@ says so.
   - Not yet: with some tools, such as mise and npm, each task has to pass its
     name on.
   - Not yet: each command that writes findings has to say that it does.
-- **Each check's details and output**: a secondary goal. Each check also shows
-  its failure's details and its own output. Where a tool makes that possible
-  only roughly, a way of integrating that gets each check's status right is
-  still enough.
+- **Each check's details and output**: each check also shows its failure's
+  details and its own output. Where a tool makes that possible only roughly, a
+  way of integrating that gets each check's status right is still enough.
 - **The build stays standard**: the tool's files stay ordinary ones that run the
   same everywhere, and checkmuxer can still be made optional.
 - **Generic over tool-specific**: each way of integrating works for any tool
@@ -71,15 +73,17 @@ the code runs, and by default your commands alone decide how the job ends.
 - **Silent outside GitHub Actions**: not reporting is expected there, so
   checkmuxer doesn't mention it. Your code runs as if checkmuxer weren't there:
   the same output, exit code and terminal, nothing left behind and no noticeable
-  delay. It needs no condition around it.
+  delay. It needs no condition around it. Errors, and warnings about a bad
+  setting, are still printed.
   - Not yet: `run` prints a result line there.
-  - Not yet: `findings` says there when it finds nothing.
+  - Not yet: `findings` and `run --findings-format` say there when they find
+    nothing.
 - **Never silent in GitHub Actions**: checkmuxer is expected to report there.
   When it can't report a check, whatever the reason, it warns on stderr that the
   check isn't reported, and why. Only a job that turns reporting off itself is
   left in peace. It still doesn't change the outcome: your commands run, and
-  their exit code counts. Only findings that checkmuxer was asked to read can
-  fail a command that passed.
+  their exit code counts. Only findings that checkmuxer was asked to read, or a
+  document of them that it can't read, can fail a command that passed.
   - Not yet: a job that lacks a setting reporting needs, such as a token, gets
     no warning.
   - Not yet: a job can't say that it turns reporting off.
