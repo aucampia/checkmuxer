@@ -523,6 +523,45 @@ class Film:
             raise DemoError(f"{video} is {size} bytes, over GitHub's {UPLOAD_LIMIT}")
 
 
+class Traffic:
+    """The requests of a page, to tell when it has loaded what it shows.
+
+    Not Playwright's networkidle, which GitHub's pages never reach: the script
+    of a worker of theirs never counts as finished.
+    """
+
+    def __init__(self, page: sync_api.Page) -> None:
+        self.page = page
+        self.fetches: set[sync_api.Request] = set()
+        self.last = time.monotonic()
+        page.on("request", self.started)
+        page.on("requestfinished", self.ended)
+        page.on("requestfailed", self.ended)
+
+    def started(self, request: sync_api.Request) -> None:
+        # Not those that report usage, which come at any time.
+        if request.resource_type != "ping":
+            self.last = time.monotonic()
+        if request.resource_type in ("fetch", "xhr"):
+            self.fetches.add(request)
+
+    def ended(self, request: sync_api.Request) -> None:
+        if request.resource_type != "ping":
+            self.last = time.monotonic()
+        self.fetches.discard(request)
+
+    def wait_until_quiet(self, quiet: float = 0.5, timeout: float = 10) -> None:
+        """Wait for the requests to stop, or for the timeout.
+
+        A page that keeps fetching is drawn all the same.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if not self.fetches and time.monotonic() - self.last >= quiet:
+                return
+            self.page.wait_for_timeout(50)
+
+
 @dataclasses.dataclass(frozen=True)
 class Timing:
     """How long the video lingers, in seconds."""
@@ -612,6 +651,7 @@ class Recording:
         self.demo_checks = demo_checks
         self.timing = timing
         self.page = page
+        self.traffic = Traffic(page)
         self.film = film
         self.github = github
         self.sha = pull.head.sha
@@ -619,9 +659,27 @@ class Recording:
         self.screenshot = screenshot
         self.url = f"https://github.com/{github.repository}/pull/{pull.number}"
 
+    def wait_until_drawn(self) -> None:
+        """Wait for what is on screen to have loaded and been painted."""
+        self.traffic.wait_until_quiet()
+        # Images that are hidden or off screen may load lazily, and so never.
+        self.page.wait_for_function(
+            """() => document.fonts.status === "loaded" && [...document.images].every(
+                (image) => {
+                    const { top, bottom } = image.getBoundingClientRect();
+                    return image.complete || !image.checkVisibility()
+                        || top > window.innerHeight || bottom < 0;
+                }
+            )"""
+        )
+        self.page.evaluate(
+            "() => new Promise((done) =>"
+            " requestAnimationFrame(() => requestAnimationFrame(done)))"
+        )
+
     def dismiss_banners(self) -> None:
         # Once the page is there, as a banner can come late.
-        wait_until_drawn(self.page)
+        self.wait_until_drawn()
         # The two-factor banner, the diff's line height tip, and Copilot's.
         for name in ("Dismiss this message", "Dismiss", "Dismiss suggestion"):
             buttons = self.page.get_by_role("button", name=name, exact=True)
@@ -641,7 +699,7 @@ class Recording:
         title.evaluate(
             "(title) => window.scrollBy(0, title.getBoundingClientRect().top - 56)"
         )
-        wait_until_drawn(self.page)
+        self.wait_until_drawn()
 
     def hold(self, seconds: float) -> None:
         start = time.time()
@@ -842,27 +900,6 @@ def page_failure(
         page.screenshot(path=screenshot)
         message += f"\nScreenshot: {screenshot}"
     return DemoError(message)
-
-
-def wait_until_drawn(page: sync_api.Page) -> None:
-    """Wait for what is on screen to have loaded and been painted."""
-    # A page that keeps fetching is drawn all the same.
-    with contextlib.suppress(sync_api.TimeoutError):
-        page.wait_for_load_state("networkidle", timeout=10_000)
-    # Images that are hidden or off screen may load lazily, and so never.
-    page.wait_for_function(
-        """() => document.fonts.status === "loaded" && [...document.images].every(
-            (image) => {
-                const { top, bottom } = image.getBoundingClientRect();
-                return image.complete || !image.checkVisibility()
-                    || top > window.innerHeight || bottom < 0;
-            }
-        )"""
-    )
-    page.evaluate(
-        "() => new Promise((done) =>"
-        " requestAnimationFrame(() => requestAnimationFrame(done)))"
-    )
 
 
 def posted(comments: Iterable[Comment], account: str, url: str) -> bool:
