@@ -43,6 +43,7 @@ import dataclasses
 import pathlib
 import time
 lazy import ast
+lazy import concurrent.futures
 lazy import contextlib
 lazy import logging
 lazy import os
@@ -639,7 +640,13 @@ class Recording:
         self.page.wait_for_timeout(seconds * 1000)
 
     def check_runs(self) -> dict[str, CheckRun]:
-        return {run.name: run for run in self.github.check_runs(self.sha)}
+        # In a thread, as the page gets no more frames once a few have waited
+        # for this one, and never gives the last again.
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            asked = pool.submit(self.github.check_runs, self.sha)
+            while not asked.done():
+                self.wait(0.05)
+        return {run.name: run for run in asked.result()}
 
     def wait_for_job(self) -> None:
         job = self.demo_checks.job
