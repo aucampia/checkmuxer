@@ -414,13 +414,13 @@ def cli_run(
     ] = "release.yml",
     main_check: Annotated[
         list[str] | None,
-        typer.Option(help="A workflow that has to pass on the branch [validate.yml]."),
+        typer.Option(help="A workflow that has to pass on the branch (validate.yml)."),
     ] = None,
     pr_check: Annotated[
         list[str] | None,
         typer.Option(
             help="A workflow that has to pass on the pull request"
-            " [validate.yml, pr-title.yml]."
+            " (validate.yml, pr-title.yml)."
         ),
     ] = None,
     apply: Annotated[bool, typer.Option(help="Merge, rather than only say.")] = False,
