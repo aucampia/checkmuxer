@@ -93,6 +93,20 @@ SCALE = 2
 ATTACHMENT_PATTERN = r"https://github\.com/user-attachments/assets/[0-9a-f-]+"
 
 
+# What points git at a repository other than the one it runs in, as git sets for
+# the commands a rebase or a hook runs.
+GIT_REPOSITORY_VARIABLES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_WORK_TREE",
+)
+
+
 class DemoError(Exception):
     """Why no video can be made."""
 
@@ -138,7 +152,12 @@ def run(
     done = subprocess.run(
         args,
         cwd=cwd,
-        env=os.environ | (env or {}),
+        env={
+            name: value
+            for name, value in os.environ.items()
+            if name not in GIT_REPOSITORY_VARIABLES
+        }
+        | (env or {}),
         check=False,
         capture_output=True,
         text=True,
@@ -849,6 +868,7 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
     remote = tmp_path / "remote.git"
     run(["git", "init", "--quiet", "--bare", str(remote)])
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "another.git"))
     config = tmp_path / "gitconfig"
     config.write_text(f'[url "{tmp_path}/elsewhere"]\n  insteadOf = {remote}\n')
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
