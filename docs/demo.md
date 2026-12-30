@@ -56,7 +56,8 @@ six seconds on the failed check: `task demo:video -- --help` lists them.
 Then watch `.cache/demo-video/demo.mp4`, and commit the README change.
 
 To try a change to the script, run it on a repository of your own, with
-`--repository OWNER/NAME`, which leaves the README alone.
+`--repository OWNER/NAME`, which leaves the README alone. It has to be public,
+or one that `--account` can comment on.
 
 ### Signing in
 
