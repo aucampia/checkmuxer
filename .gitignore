@@ -26,3 +26,5 @@ mise.*.local.lock
 .cache/
 # go-task's state, such as its checksums for sources:.
 .task/
+# pytest, on the scripts in scripts/
+__pycache__/

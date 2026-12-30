@@ -52,6 +52,12 @@ repos:
         entry: task shellcheck --
         language: system
         files: \.sh$
+      - id: scripts
+        name: scripts
+        entry: task scripts:check
+        language: system
+        files: ^scripts/.*\.py$
+        pass_filenames: false
       - id: codespell
         name: codespell
         entry: task codespell --
