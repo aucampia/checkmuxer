@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: '3'
+
+# Included from Taskfile.yml as demo, so this runs as task demo:gha:exec. It
+# runs demo/, the project for the demo video's PR, which works as a repository of its
+# own.
+
+tasks:
+  gha:exec:
+    desc: Run a command, task validate by default, in a copy of demo/ as on GitHub Actions, against the fake GitHub API
+    vars:
+      COMMAND: '{{.CLI_ARGS | default "task validate"}}'
+      COPY:
+        sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-demo.XXXXXX"
+    cmds:
+      - defer: rm -rf {{.COPY | q}}
+      # Not a dep, whose failure would leave COPY behind.
+      - task: :example:_build
+      - tar -C demo --exclude=./.task -cf - . | tar -C {{.COPY | q}} -xf -
+      # tar gave it demo/'s mode, in place of mktemp's private one.
+      - chmod 700 {{.COPY | q}}
+      - >-
+        for v in $(env | sed -n 's/^\(CHECKMUXER_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done;
+        PATH="$({{.MISE_EXEC}} sh -c 'printf %s "${PATH}"')" &&
+        {{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name demo -e {{print "PATH=" .COPY "/bin:" .ROOT_DIR "/.cache/bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -- {{.COMMAND}}

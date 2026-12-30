@@ -15,6 +15,9 @@ includes:
   # task doc-example:go-task:gha:exec -- task docs-tee.
   doc-example:
     taskfile: tasks/doc-examples.yml
+  # Runs demo/, the demo video's project, as task demo:gha:exec.
+  demo:
+    taskfile: tasks/demo.yml
   # The steps of the Release workflow, as task release:notes.
   release:
     taskfile: tasks/release.yml
@@ -90,7 +93,7 @@ vars:
   YAML_FILES:
     sh: git ls-files --cached --others --exclude-standard -- '*.yml' '*.yaml' | {{.NOT_GENERATED}} | {{.ON_DISK}}
   SH_FILES:
-    sh: git ls-files --cached --others --exclude-standard -- '*.sh' | {{.NOT_GENERATED}} | {{.ON_DISK}}
+    sh: git ls-files --cached --others --exclude-standard -- '*.sh' 'demo/bin/*' | {{.NOT_GENERATED}} | {{.ON_DISK}}
   # Every file git doesn't ignore, so codespell skips ignored directories.
   ALL_FILES:
     sh: git ls-files --cached --others --exclude-standard | {{.NOT_GENERATED}} | {{.ON_DISK}}
@@ -548,12 +551,12 @@ tasks:
     cmds:
       # zizmor rejects GH_TOKEN and friends when they are set but empty, and
       # --offline never needs them.
-      - '{{.CM}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline .github/workflows'
+      - '{{.CM}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline .github/workflows demo/.github/workflows'
 
   actionlint:
     desc: Lint the GitHub Actions workflows
     cmds:
-      - '{{.CM}} {{.MISE_EXEC}} actionlint'
+      - '{{.CM}} {{.MISE_EXEC}} actionlint .github/workflows/*.y*ml demo/.github/workflows/*.y*ml'
 
   renovate:validate:
     desc: Check renovate-global.json5 with Renovate's validator, which needs Docker

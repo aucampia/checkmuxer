@@ -35,6 +35,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   their helpers in `tests/support/integration/`.
 - `examples/` — runnable examples for each supported runner, with their
   committed reports; see [`examples/README.md`](examples/README.md).
+- `demo/` — the project for the demo video's PR, laid out as a repository of its
+  own, with stand-ins for its tools in `demo/bin/`.
 - `docs/tools/TOOL/code/` — the doc examples, whose regions the code blocks
   of the pages in `docs/tools/` and `docs/integration.md` are copied from,
   between `<!-- snippet: ... -->` and `<!-- endSnippet -->`. Change the code
@@ -113,6 +115,7 @@ Run `task --list` for every task. The everyday ones:
   [`examples/`](examples/) against the fake GitHub API, or with `local` in
   place of `gha`, as outside GitHub Actions; see
   [`examples/README.md`](examples/README.md).
+- `task demo:gha:exec`: run [`demo/`](demo/) against the fake GitHub API.
 - `task test:integration`: run the
   [integration tests](#integration-tests) against real GitHub.
 

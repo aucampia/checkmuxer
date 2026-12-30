@@ -1,0 +1,21 @@
+version: '3'
+
+env:
+  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+
+vars:
+  CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --{{end}}'
+
+tasks:
+  validate:
+    cmds:
+      - task: format
+      - task: test
+      - task: lint
+  format: '{{.CM}} ruff format --check .'
+  test: '{{.CM}} pytest'
+  lint:
+    env:
+      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
+    cmds:
+      - '{{.CM}} ruff check --output-format sarif .'
