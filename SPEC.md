@@ -22,9 +22,7 @@ detail as GitHub Actions would have given it.
 
 ## Goals
 
-In order, so that a later goal gives way to an earlier one. Where the code is
-known not to hold to a goal or a design principle yet, a "Not yet" item under
-it says so.
+In order, so that a later goal gives way to an earlier one:
 
 - **Each step passes or fails as its own check**: the main goal, as making
   checks is why checkmuxer is there. A tool's run reports each of its steps as a
@@ -32,31 +30,13 @@ it says so.
 - **As transparent as possible, everywhere**: checkmuxer doesn't hinder the
   normal flow of your code, in GitHub Actions or outside it. A command or script
   with checkmuxer in place gets the same signals, input and terminal, gives the
-  same output and exit code, and ends when it would without it, but for the time
-  reporting takes. In a job, checkmuxer adds what it has to say about its checks
-  on stderr. Where a method can't do that, the docs say so. Reading findings is
-  such a case, on purpose: `run --findings-format` and `findings` take a
-  document to report its findings rather than pass it on, and fail on a finding.
-  - Not yet: `run`, `tee`, and in a job the code of `begin --eval`, handle
-    signals differently from the command or script alone.
-  - Not yet: `run` fails a script without a `#!` line, which a shell runs.
-  - Not yet: in a job, `run`, `tee` and the FIFOs read on when their stdout is
-    closed, so the command isn't stopped.
-  - Not yet: in a job, and with `--findings-format` anywhere, `run` waits for
-    background processes that hold its output open. The FIFOs are closed on them
-    when the check ends. `run` and the FIFOs can reorder stdout and stderr.
-  - Not yet: in a job, the code of `begin --eval` puts the script's stdout and
-    stderr on one stream, and replaces its traps and file descriptors 3 and 4.
-    `--job-log at-end` puts what goes into the FIFOs on stdout too.
-  - Not yet: the docs don't say everywhere that a method can't do this.
+  same output and exit code, and ends when it would without it. Where a method
+  can't do that, the docs say so.
 - **One prefix for most commands**: the same `checkmuxer run --` goes in front
   of at least 80% of the commands people want as checks, and does the right
   thing for each, with what it needs set once for the whole job. What is said
   for a single command is the exception. checkmuxer knows no tool by name for
   this.
-  - Not yet: with some tools, such as mise and npm, each task has to pass its
-    name on.
-  - Not yet: each command that writes findings has to say that it does.
 - **Each check's details and output**: each check also shows its failure's
   details and its own output. Where a tool makes that possible only roughly, a
   way of integrating that gets each check's status right is still enough.
@@ -79,38 +59,18 @@ the code runs, and by default your commands alone decide how the job ends.
 - **Silent outside GitHub Actions**: not reporting is expected there, so
   checkmuxer doesn't mention it. Your code runs as if checkmuxer weren't there:
   the same output, exit code and terminal, nothing left behind and no noticeable
-  delay. It needs no condition around it. The exceptions are reading findings,
-  as above, piping into `tee`, which does what any pipe does, such as taking
-  the terminal away, and redirecting to what `fifo` prints, which fails where
-  the stream is a socket. Errors, and warnings about a bad setting, are still
-  printed.
-  - Not yet: `run` prints a result line there.
-  - Not yet: `findings` and `run --findings-format` say there when they find
-    nothing.
-  - Not yet: `tee` warns there when its stdout is closed early.
-  - Not yet: there, when a script's output goes to a file, what it redirects to
-    what `fifo` prints can be overwritten.
+  delay. It needs no condition around it.
 - **Never silent in GitHub Actions**: checkmuxer is expected to report there.
   When it can't report a check, whatever the reason, it warns on stderr that the
   check isn't reported, and why. Only a job that turns reporting off itself is
-  left in peace. Without strict mode, it doesn't change the outcome: your
-  commands run, and their exit code counts. Only findings that checkmuxer was
-  asked to read, or a document of them that it can't read, can fail a command
-  that passed. A usage error, such as a bad value of an option, still stops a
-  command, as does a second `begin --eval` in a shell with a check open.
-  - Not yet: a job that lacks a setting reporting needs, such as a token, gets
-    no warning.
-  - Not yet: a job can't say that it turns reporting off.
-  - Not yet: a check is left open without a warning when `end` and `finalize`
-    read another state directory than `begin` did, or `finalize` is given
-    another namespace.
+  left in peace. It still doesn't change the outcome: your commands run, and
+  their exit code counts. Only findings that checkmuxer was asked to read can
+  fail a command that passed.
 - **Strict makes that a failure**: a job that must have its checks turns strict
   mode on. Where checkmuxer would warn that a check isn't reported, it then
   prints an error and exits 1.
-  - Not yet: there is no strict mode.
 - **More on request**: verbose output says anywhere what checkmuxer does and
   doesn't do, also where it is silent by default.
-  - Not yet: the commands that report have no verbose output.
 
 ## Commands
 
