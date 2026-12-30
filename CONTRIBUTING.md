@@ -28,6 +28,9 @@ and how it is built is in [SPEC.md](./SPEC.md).
   [Releases](#releases). Its tests are in the file; `task scripts:check`,
   `task scripts:test` and `task scripts:fix` run its dev tasks, and are part
   of `check`, `test` and `fix`.
+- `scripts/demo-video.py` — what records the demo video, run by
+  `task demo:video`; see [`docs/demo.md`](docs/demo.md). The same
+  `task scripts:` tasks cover it.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`, which `internal/cli`'s command tests use too.
@@ -116,6 +119,8 @@ Run `task --list` for every task. The everyday ones:
   place of `gha`, as outside GitHub Actions; see
   [`examples/README.md`](examples/README.md).
 - `task demo:gha:exec`: run [`demo/`](demo/) against the fake GitHub API.
+- `task demo:video`: say what recording the demo video would do, and do it with
+  `-- --apply`; see [`docs/demo.md`](docs/demo.md).
 - `task test:integration`: run the
   [integration tests](#integration-tests) against real GitHub.
 

@@ -7,6 +7,9 @@ step of a Taskfile, a script, a build tool or any other tool that runs steps
 as its own check run, uploads SARIF to code scanning, and closes out the checks
 a cancelled job leaves behind.
 
+<!-- demo-video:begin -->
+<!-- demo-video:end -->
+
 ## Install
 
 With [mise](https://mise.jdx.dev/):

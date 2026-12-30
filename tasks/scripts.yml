@@ -13,14 +13,22 @@ tasks:
   check:
     desc: Check the single-file scripts' formatting, lint and types
     cmds:
+      # One check for all of the scripts: check runs that share a name hide
+      # each other.
+      - '{{.CM_BEGIN}}'
+      - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{.EXIT_CODE | default 0}}{{end}}'
       - for: {var: SCRIPTS}
-        cmd: '{{.CM}} {{.MISE_EXEC}} uv run --script {{.ITEM | q}} --devmode check'
+        cmd: '{{.MISE_EXEC}} uv run --script {{.ITEM | q}} --devmode check {{.CM_TEE}}'
 
   test:
     desc: Run the single-file scripts' tests
     cmds:
+      # One check for all of the scripts: check runs that share a name hide
+      # each other.
+      - '{{.CM_BEGIN}}'
+      - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{.EXIT_CODE | default 0}}{{end}}'
       - for: {var: SCRIPTS}
-        cmd: '{{.CM}} {{.MISE_EXEC}} uv run --script {{.ITEM | q}} --devmode test'
+        cmd: '{{.MISE_EXEC}} uv run --script {{.ITEM | q}} --devmode test {{.CM_TEE}}'
 
   fix:
     desc: Format the single-file scripts and apply their lint fixes

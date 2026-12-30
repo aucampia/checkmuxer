@@ -18,4 +18,4 @@ tasks:
     env:
       CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
     cmds:
-      - '{{.CM}} ruff check --output-format sarif .'
+      - '{{.CM}} ruff check {{if .GITHUB_ACTIONS}}--output-format sarif {{end}}.'
