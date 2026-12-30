@@ -955,7 +955,8 @@ class Demo:
             with_link(self.readme.read_text(), "")
             if run(["git", "status", "--porcelain", "--", "demo"], cwd=ROOT).strip():
                 raise DemoError(
-                    "demo/ has uncommitted changes, which would be published"
+                    "demo/ has uncommitted changes or untracked files:"
+                    " commit or remove them"
                 )
         for tool in ("ffmpeg", "gh", "git"):
             if not shutil.which(tool):
