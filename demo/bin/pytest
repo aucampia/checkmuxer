@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# A stand-in for pytest, taking a set time, so the check can be seen running.
+set -Eeuo pipefail
+
+echo "============================= test session starts =============================="
+echo "collected 2 items"
+echo
+sleep 10
+echo "tests/test_greet.py ..                                                    [100%]"
+echo
+echo "============================== 2 passed in 10.00s =============================="

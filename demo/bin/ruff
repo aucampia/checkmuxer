@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# A stand-in for ruff, taking a set time, so each check can be seen running.
+set -Eeuo pipefail
+
+case "$*" in
+"format --check .")
+    sleep 5
+    echo "2 files already formatted"
+    ;;
+"check --output-format sarif .")
+    sleep 5
+    status=0
+    results=""
+    if line="$(grep -n -m1 '^import os$' src/greet.py)"; then
+        status=1
+        results='{"ruleId":"F401","level":"error","message":{"text":"`os` imported but unused"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/greet.py"},"region":{"startLine":'"${line%%:*}"',"startColumn":8,"endColumn":10}}}]}'
+    fi
+    printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ruff"}},"results":[%s]}]}\n' "${results}"
+    exit "${status}"
+    ;;
+*)
+    echo "ruff: this stand-in can't run: ruff $*" >&2
+    exit 2
+    ;;
+esac
