@@ -211,10 +211,11 @@ class Branches:
         # Without the maintainer's config, whose URL rewrites would push with
         # other credentials than gh's token, and whose hooks and signing
         # aren't for these commits. Only their identity is taken from it.
-        identity = [
-            f"{key}={run(['git', 'config', '--default=', key], cwd=ROOT).strip()}"
+        values = {
+            key: run(["git", "config", "--default=", key], cwd=ROOT).strip()
             for key in ("user.name", "user.email")
-        ]
+        }
+        identity = [f"{key}={value}" for key, value in values.items() if value]
         config = [
             *identity,
             "credential.helper=",
@@ -698,6 +699,8 @@ class Demo:
         changed = ["git", "status", "--porcelain", "--", "demo"]
         if self.links_readme and run(changed, cwd=ROOT).strip():
             raise DemoError("demo/ has uncommitted changes, which would be published")
+        # Fails, before anything is done, without an identity to commit as.
+        run(["git", "var", "GIT_COMMITTER_IDENT"], cwd=ROOT)
         # The profile and the frames are for this user alone.
         os.umask(0o077)
         run([sys.executable, "-P", "-m", "playwright", "install", "chromium"])
