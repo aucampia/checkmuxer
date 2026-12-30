@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       dryRun:
-        description: Only log what Renovate would do
+        description: Dry run mode
         type: choice
         default: disabled
         options: [disabled, extract, lookup, full]
