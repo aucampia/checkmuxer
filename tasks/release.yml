@@ -23,7 +23,8 @@ tasks:
       - |
         token="$(gh auth token)"
         repository="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-        env APP_TOKEN="${token}" ACTIONS_TOKEN="${token}" APP_SLUG={{.APP_SLUG | q}} \
+        # Assignments rather than env, whose arguments other users can read.
+        APP_TOKEN="${token}" ACTIONS_TOKEN="${token}" APP_SLUG={{.APP_SLUG | q}} \
           GITHUB_REPOSITORY="${repository}" GITHUB_API_URL="${GITHUB_API_URL:-https://api.github.com}" \
           {{.MISE_EXEC}} uv run --script scripts/merge-release-pr.py {{.CLI_ARGS}}
 
