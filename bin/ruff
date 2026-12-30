@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# A stand-in for ruff, taking a set time, so each check can be seen running.
+set -Eeuo pipefail
+
+case "$*" in
+"format --check .")
+    sleep 5
+    echo "2 files already formatted"
+    ;;
+"check ." | "check --output-format sarif .")
+    sleep 5
+    status=0
+    results=""
+    if [[ ! -r src/greet.py ]]; then
+        echo "ruff: this stand-in needs src/greet.py" >&2
+        exit 2
+    fi
+    if line="$(grep -n -m1 '^import os$' src/greet.py)"; then
+        status=1
+        finding="src/greet.py:${line%%:*}:8: F401 [*] \`os\` imported but unused"
+        # shellcheck disable=SC2016 # The backticks are literal, as ruff writes them.
+        results='{"ruleId":"F401","level":"error","message":{"text":"`os` imported but unused"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/greet.py"},"region":{"startLine":'"${line%%:*}"',"startColumn":8,"endColumn":10}}}]}'
+    fi
+    if [[ "$*" == "check ." ]]; then
+        if ((status)); then
+            printf '%s\nFound 1 error.\n' "${finding}"
+        else
+            echo "All checks passed!"
+        fi
+        exit "${status}"
+    fi
+    printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ruff"}},"results":[%s]}]}\n' "${results}"
+    exit "${status}"
+    ;;
+*)
+    echo "ruff: this stand-in can't run: ruff $*" >&2
+    exit 2
+    ;;
+esac
