@@ -229,6 +229,14 @@ class DemoChecks:
         return re.compile(rf"^{listed}\w+\) {state}")
 
 
+class Permissions(pydantic.BaseModel):
+    push: bool
+
+
+class Repository(pydantic.BaseModel):
+    permissions: Permissions
+
+
 class Comment(pydantic.BaseModel):
     id: int
     body: str
@@ -304,12 +312,15 @@ class GitHub:
         self.repository = repository
 
     def get[T](self, kind: type[T], path: str, *options: str) -> T:
-        command = ["gh", "api", *options, f"repos/{self.repository}/{path}"]
+        command = ["gh", "api", *options, f"repos/{self.repository}/{path}".rstrip("/")]
         output = run(command, timeout=30)
         try:
             return pydantic.TypeAdapter(kind).validate_json(output)
         except pydantic.ValidationError as error:
             raise DemoError(f"GitHub's {path} isn't as expected: {error}") from error
+
+    def may_push(self) -> bool:
+        return self.get(Repository, "").permissions.push
 
     def pull_request(self) -> PullRequest | None:
         owner = self.repository.split("/")[0]
@@ -1040,7 +1051,8 @@ class Demo:
             raise DemoError("ffmpeg has no libx264, which encodes the video")
         check_scopes(run(["gh", "api", "--include", "user"]))
         # Without asking again, as a mistyped name stays wrong.
-        run(["gh", "api", f"repos/{self.repository}"])
+        if not GitHub(self.repository).may_push():
+            raise DemoError(f"gh's account may not push to {self.repository}")
         identity_variables()
 
     def make(self) -> str:
