@@ -22,9 +22,9 @@ detail as GitHub Actions would have given it.
 
 ## Goals
 
-In order, so that a later goal gives way to an earlier one. Where the code
-doesn't hold to a goal or a design principle yet, a "Not yet" item under it
-says so.
+In order, so that a later goal gives way to an earlier one. Where the code is
+known not to hold to a goal or a design principle yet, a "Not yet" item under
+it says so.
 
 - **Each step passes or fails as its own check**: the main goal, as making
   checks is why checkmuxer is there. A tool's run reports each of its steps as a
@@ -36,10 +36,13 @@ says so.
   can't do that, the docs say so. Reading findings is such a case, on purpose:
   `run --findings-format` and `findings` take a document to report its findings
   rather than pass it on, and fail on a finding.
-  - Not yet: `run`, and in a job the code of `begin --eval`, handle signals
-    differently from the command or script alone.
+  - Not yet: `run`, `tee`, and in a job the code of `begin --eval`, handle
+    signals differently from the command or script alone.
+  - Not yet: `run` fails a script without a `#!` line, which a shell runs.
+  - Not yet: in a job, `run`, `tee` and the FIFOs read on when their stdout is
+    closed, so the command isn't stopped.
   - Not yet: in a job, `run` waits for background processes that hold its output
-    open, reads on when its stdout is closed, and can reorder stdout and stderr.
+    open, and can reorder stdout and stderr.
   - Not yet: in a job, the code of `begin --eval` puts the script's stdout and
     stderr on one stream and replaces its traps.
   - Not yet: the docs don't say everywhere that a method can't do this.
@@ -74,17 +77,20 @@ the code runs, and by default your commands alone decide how the job ends.
   checkmuxer doesn't mention it. Your code runs as if checkmuxer weren't there:
   the same output, exit code and terminal, nothing left behind and no noticeable
   delay. It needs no condition around it. The exceptions are reading findings,
-  as above, and piping into `tee`, which takes the terminal away. Errors, and
+  as above, piping into `tee`, which takes the terminal away, and redirecting
+  to what `fifo` prints, which fails where stdout is a socket. Errors, and
   warnings about a bad setting, are still printed.
   - Not yet: `run` prints a result line there.
   - Not yet: `findings` and `run --findings-format` say there when they find
     nothing.
+  - Not yet: `tee` warns there when its stdout is closed early.
 - **Never silent in GitHub Actions**: checkmuxer is expected to report there.
   When it can't report a check, whatever the reason, it warns on stderr that the
   check isn't reported, and why. Only a job that turns reporting off itself is
   left in peace. It still doesn't change the outcome: your commands run, and
   their exit code counts. Only findings that checkmuxer was asked to read, or a
-  document of them that it can't read, can fail a command that passed.
+  document of them that it can't read, can fail a command that passed, and a
+  second `begin --eval` in a shell with a check open is refused.
   - Not yet: a job that lacks a setting reporting needs, such as a token, gets
     no warning.
   - Not yet: a job can't say that it turns reporting off.
