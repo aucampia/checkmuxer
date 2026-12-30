@@ -8,13 +8,14 @@ version: '3'
 tasks:
   gha:exec:
     desc: Run a command, task validate by default, in a copy of demo/ as on GitHub Actions, against the fake GitHub API
-    deps: [':example:_build']
     vars:
       COMMAND: '{{.CLI_ARGS | default "task validate"}}'
       COPY:
         sh: mktemp -d "${TMPDIR:-/tmp}/checkmuxer-demo.XXXXXX"
     cmds:
       - defer: rm -rf {{.COPY | q}}
+      # Not a dep, whose failure would leave COPY behind.
+      - task: :example:_build
       - tar -C demo --exclude=./.task -cf - . | tar -C {{.COPY | q}} -xf -
       # tar gave it demo/'s mode, in place of mktemp's private one.
       - chmod 700 {{.COPY | q}}
