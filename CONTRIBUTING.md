@@ -164,7 +164,8 @@ replaced by the version and `COMMIT_SHA` by the tagged commit; change it and
 the result; `task --summary release:notes` shows how to try it. release-please
 also sets the default version of [`action.yml`](action.yml) to the release's,
 so from the release PR's merge until the release is published, the action on
-`main` installs a release that doesn't exist yet.
+`main` installs a release that doesn't exist yet. The same goes for the
+release's tag while the release is a draft, for good if it is given up on.
 
 - **Weekly releases**: every Monday at about 06:17 Oslo time, the
   [`Merge release PR` workflow](.github/workflows/merge-release-pr.yml) merges
