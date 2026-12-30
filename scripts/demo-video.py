@@ -41,6 +41,7 @@ its own.
 
 import dataclasses
 import pathlib
+import time
 lazy import ast
 lazy import contextlib
 lazy import logging
@@ -51,7 +52,6 @@ lazy import shutil
 lazy import subprocess
 lazy import sys
 lazy import tempfile
-lazy import time
 lazy from collections.abc import Callable, Iterable, Iterator
 lazy from typing import Annotated, Self
 
@@ -114,6 +114,10 @@ GIT_REPOSITORY_VARIABLES = (
 
 class DemoError(Exception):
     """Why no video can be made."""
+
+
+class CommandError(DemoError):
+    """A command that failed."""
 
 
 class Head(pydantic.BaseModel):
@@ -234,8 +238,34 @@ def run(
         text=True,
     )
     if done.returncode:
-        raise DemoError(f"{shlex.join(args)} failed: {done.stderr.strip()}")
+        raise CommandError(f"{shlex.join(args)} failed: {done.stderr.strip()}")
     return done.stdout
+
+
+def poll[T](
+    ask: Callable[[], T | None],
+    failure: str,
+    timeout: float,
+    wait: Callable[[float], None] = time.sleep,
+) -> T:
+    """Ask until there is an answer, and give it.
+
+    A command that fails is run again, as one bad response from GitHub
+    shouldn't lose a recording.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        reason = ""
+        try:
+            answer = ask()
+        except CommandError as error:
+            reason = f": {error}"
+        else:
+            if answer is not None:
+                return answer
+        if time.monotonic() >= deadline:
+            raise DemoError(f"{failure} within {timeout:g}s{reason}")
+        wait(2)
 
 
 class GitHub:
@@ -563,41 +593,47 @@ class Recording:
         self.page.wait_for_timeout(seconds * 1000)
         self.film.keep(start, time.time())
 
-    def wait_for_check(self, name: str, timeout: float) -> list[CheckRun]:
-        """Wait until the commit has the check run, and give all it has."""
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            runs = self.github.check_runs(self.sha)
-            if any(run.name == name for run in runs):
-                return runs
-            self.page.wait_for_timeout(2000)
-        raise DemoError(f"no {name} check run on {self.sha} within {timeout:g}s")
+    def wait(self, seconds: float) -> None:
+        """Wait through the page, which lets its frames arrive."""
+        self.page.wait_for_timeout(seconds * 1000)
 
-    def wait_for_checks(self, timeout: float = 600) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            runs = self.github.check_runs(self.sha)
-            names = {run.name for run in runs if run.status == "completed"}
-            expected = self.demo_checks.results
-            if names >= expected.keys():
-                results = {
-                    run.name: run.conclusion for run in runs if run.name in names
-                }
-                # Another app's check runs don't matter.
-                if {name: results[name] for name in expected} != expected:
-                    raise DemoError(
-                        f"the checks ended as {results}, not {expected}: see {self.url}"
-                    )
-                return
-            job = next((run for run in runs if run.name == self.demo_checks.job), None)
-            if job and job.status == "completed":
+    def check_runs(self) -> dict[str, CheckRun]:
+        return {run.name: run for run in self.github.check_runs(self.sha)}
+
+    def wait_for_job(self) -> None:
+        job = self.demo_checks.job
+        poll(
+            lambda: self.check_runs().get(job),
+            f"no {job} check run on {self.sha}",
+            300,
+            self.wait,
+        )
+
+    def wait_for_checks(self) -> None:
+        # Another app's check runs don't matter.
+        expected = self.demo_checks.results
+
+        def ended() -> bool | None:
+            runs = self.check_runs()
+            results = {
+                name: runs[name].conclusion
+                for name in expected
+                if name in runs and runs[name].status == "completed"
+            }
+            if results == expected:
+                return True
+            if results.keys() == expected.keys():
                 raise DemoError(
-                    f"{job.name} ended with checks missing or unfinished:"
-                    f" see {job.html_url}"
+                    f"the checks ended as {results}, not {expected}: see {self.url}"
                 )
-            # Waiting through the page lets its frames arrive.
-            self.page.wait_for_timeout(3000)
-        raise DemoError(f"the checks didn't finish within {timeout:g}s: see {self.url}")
+            if self.demo_checks.job in results:
+                raise DemoError(
+                    f"{self.demo_checks.job} ended with checks missing or unfinished:"
+                    f" see {runs[self.demo_checks.job].html_url}"
+                )
+            return None
+
+        poll(ended, f"the checks on {self.url} didn't finish", 600, self.wait)
 
     def expand_checks(self, timeout: float = 60) -> None:
         """Open the overview's list of checks."""
@@ -616,30 +652,35 @@ class Recording:
             with contextlib.suppress(sync_api.TimeoutError):
                 listed.wait_for(timeout=2000)
 
-    def wait_for_first_check(
-        self, listed: sync_api.Locator, timeout: float = 300
-    ) -> None:
+    def wait_for_first_check(self, listed: sync_api.Locator) -> None:
         first = self.demo_checks.reported[0]
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                listed.wait_for(timeout=3000)
-            except sync_api.TimeoutError:
-                runs = {run.name: run for run in self.github.check_runs(self.sha)}
-                job = runs.get(self.demo_checks.job)
-                if job and job.status == "completed" and first not in runs:
-                    raise DemoError(
-                        f"{job.name} ended without a {first} check: see {job.html_url}"
-                    ) from None
-            else:
-                return
-        raise DemoError(f"{first} wasn't listed within {timeout:g}s")
+        created: float | None = None
+
+        def shown() -> bool | None:
+            nonlocal created
+            with contextlib.suppress(sync_api.TimeoutError):
+                listed.wait_for(timeout=2000)
+                return True
+            runs = self.check_runs()
+            job = runs.get(self.demo_checks.job)
+            if first in runs:
+                created = created or time.monotonic()
+                if time.monotonic() - created > PAGE_LAG:
+                    raise DemoError(f"the page missed {first} starting: run this again")
+            elif job and job.status == "completed":
+                raise DemoError(
+                    f"{job.name} ended without a {first} check: see {job.html_url}"
+                )
+            return None
+
+        # It waits for the page itself.
+        poll(shown, f"{first} wasn't listed", 300, lambda _: None)
 
     def overview(self) -> None:
         """The checks appearing and finishing, from before the first one."""
         page = self.page
         checks = self.demo_checks
-        self.wait_for_check(checks.job, 300)
+        self.wait_for_job()
         page.goto(f"{self.url}?overview=true")
         self.expand_checks()
         self.dismiss_banners()
@@ -652,9 +693,13 @@ class Recording:
             },
             quality=95,
         )
-        # The screencast's first frame.
-        while not self.film.frames:
-            page.wait_for_timeout(50)
+        # A screencast that fails to start raises nothing.
+        poll(
+            lambda: self.film.frames or None,
+            "the screencast gave no frame",
+            30,
+            lambda _: self.wait(0.05),
+        )
         first = page.get_by_role("listitem", name=checks.label(checks.reported[0]))
         if first.count():
             raise DemoError(
@@ -787,12 +832,14 @@ def upload(
     if not found:
         raise DemoError(f"the upload of {video} didn't finish: see {page.url}")
     form.get_by_role("button", name="Comment", exact=True).click()
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        page.wait_for_timeout(2000)
-        if posted(github.comments(number), account, found.group()):
-            return found.group()
-    raise DemoError(f"the comment with the video wasn't posted: see {page.url}")
+    url = found.group()
+    poll(
+        lambda: posted(github.comments(number), account, url) or None,
+        f"the comment with the video wasn't posted on {page.url}",
+        60,
+        lambda seconds: page.wait_for_timeout(seconds * 1000),
+    )
+    return url
 
 
 @dataclasses.dataclass(frozen=True)
@@ -883,25 +930,21 @@ class Demo:
             self.readme.write_text(with_link(self.readme.read_text(), url))
         return url
 
-    def wait_for_run(
-        self, github: GitHub, sha: str, job: str, timeout: float = 120
-    ) -> None:
+    def wait_for_run(self, github: GitHub, sha: str, job: str) -> None:
         if github.pull_request() is None:
             return  # No pull request, so no run until it is opened.
-        deadline = time.monotonic() + timeout
-        while not any(run.name == job for run in github.check_runs(sha)):
-            if time.monotonic() >= deadline:
-                raise DemoError(f"no run started for {sha} within {timeout:g}s")
-            time.sleep(2)
+        poll(
+            lambda: any(run.name == job for run in github.check_runs(sha)) or None,
+            f"no run started for {sha}",
+            120,
+        )
 
-    def wait_for_head(self, github: GitHub, sha: str, timeout: float = 120) -> int:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    def wait_for_head(self, github: GitHub, sha: str) -> int:
+        def number() -> int | None:
             pull = github.pull_request()
-            if pull and pull.head.sha == sha:
-                return pull.number
-            time.sleep(2)
-        raise DemoError(f"no pull request has {sha} as its head after {timeout:g}s")
+            return pull.number if pull and pull.head.sha == sha else None
+
+        return poll(number, f"no pull request had {sha} as its head", 120)
 
 
 def state_home() -> pathlib.Path:
@@ -1076,6 +1119,26 @@ def test_video_has_to_fit_the_upload_limit(
         film.encode(video)
     listing = (tmp_path / "frames.txt").read_text()
     assert listing == "file '000000.jpg'\nduration 1.000\nfile '000000.jpg'\n"
+
+
+def test_poll_outlasts_a_failed_command() -> None:
+    answers = iter([CommandError("HTTP 502"), None, 7])
+
+    def ask() -> int | None:
+        answer = next(answers)
+        if isinstance(answer, CommandError):
+            raise answer
+        return answer
+
+    assert poll(ask, "no answer", 60, lambda _: None) == 7
+
+
+def test_poll_gives_up_with_the_last_error() -> None:
+    def ask() -> None:
+        raise CommandError("HTTP 502")
+
+    with pytest.raises(DemoError, match="no answer within 0s: HTTP 502"):
+        poll(ask, "no answer", 0, lambda _: None)
 
 
 def test_demo_has_what_the_video_shows() -> None:
