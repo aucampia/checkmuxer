@@ -134,7 +134,10 @@ jobs:
 ```
 
 The checks are then `ubuntu-latest/lint` and `macos-latest/lint`, the names
-branch protection requires. checkmuxer never picks a namespace itself. A name
+branch protection requires. checkmuxer never picks a namespace itself. Legs
+that run at the same time and share a
+[state directory](state.md#where-state-lives) also need it to stay out of each
+other's state. A name
 over 1,024 bytes is warned of: GitHub keeps only that much, so a required check
 of the full name never matches.
 

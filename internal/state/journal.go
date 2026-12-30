@@ -41,7 +41,8 @@ const (
 	// EventDocument records a document of findings that findings added to a
 	// session.
 	EventDocument = "document"
-	// EventFinalized records that `finalize` wrote the step summary.
+	// EventFinalized records that `finalize` wrote the step summary of the
+	// check runs started until then.
 	EventFinalized = "finalized"
 )
 
