@@ -695,6 +695,9 @@ class Demo:
             if not shutil.which(tool):
                 raise DemoError(f"{tool} isn't installed")
         failed = self.video.with_suffix(".failed.png")
+        changed = ["git", "status", "--porcelain", "--", "demo"]
+        if self.links_readme and run(changed, cwd=ROOT).strip():
+            raise DemoError("demo/ has uncommitted changes, which would be published")
         # The profile and the frames are for this user alone.
         os.umask(0o077)
         run([sys.executable, "-P", "-m", "playwright", "install", "chromium"])
