@@ -72,8 +72,9 @@ Run `task --list` for every task. The everyday ones:
   `tools/branchcover`'s own), and `merged.out` for both, with the
   [branch coverage](#branch-coverage) counts. Extra `go test` arguments go
   after `--`, as in `task test -- -run TestName ./internal/cli`.
-  It first runs `task busybox`, which on Linux with Docker copies the busybox
-  the spec tests run out of the image
+  It first runs `task busybox`, or with `VALIDATE_PARALLEL=true` runs it beside
+  the builds that come before the tests. That task, on Linux with Docker,
+  copies the busybox the spec tests run out of the image
   [`tools/busybox/Dockerfile`](tools/busybox/Dockerfile) pins into
   `.cache/busybox/`, which mise puts on `PATH`. Elsewhere they use a system
   busybox, or are skipped when there is none.
