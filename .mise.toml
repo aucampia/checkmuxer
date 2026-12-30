@@ -1,6 +1,8 @@
 [settings]
 lockfile = true
-# The platforms mise.lock records; lychee, for one, has no Linux musl builds.
+# The platforms mise.lock records, without Linux musl, which lychee stops
+# building for in 0.25.0. Renovate ignores this setting and keeps to what
+# mise.lock records, so commit no others.
 lockfile_platforms = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64"]
 # The delay mise gives new tool releases, the same as minimumReleaseAge in
 # renovate-global.json5. Go modules get none from `task update`.
