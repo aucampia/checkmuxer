@@ -713,9 +713,14 @@ class Recording:
         for name in ("Dismiss this message", "Dismiss", "Dismiss suggestion"):
             buttons = self.page.get_by_role("button", name=name, exact=True)
             shown = buttons.filter(visible=True)
-            while count := shown.count():
-                shown.first.click()
-                sync_api.expect(shown).to_have_count(count - 1)
+            deadline = time.monotonic() + 10
+            while shown.count():
+                if time.monotonic() >= deadline:
+                    raise DemoError(f"a banner with a {name} button stayed")
+                # It can go by itself, and another can come.
+                with contextlib.suppress(sync_api.TimeoutError):
+                    shown.first.click(timeout=2000)
+                self.wait(0.2)
 
     def show_title(self) -> None:
         """Scroll past the repository's header, to the pull request's title."""
@@ -921,8 +926,7 @@ class Recording:
             self.checks()
             self.files()
             self.page.screencast.stop()
-        # AssertionError: a banner that stayed.
-        except (sync_api.Error, AssertionError, DemoError) as error:
+        except (sync_api.Error, DemoError) as error:
             raise page_failure(self.page, self.screenshot, error) from error
 
 
