@@ -61,7 +61,8 @@ tasks:
 - `validate` runs one task after the other and stops at the first failure.
 - `format` and `test` pass or fail with their command's exit code.
 - `lint` also has `ruff` write SARIF in Actions, which checkmuxer turns into
-  annotations.
+  annotations. For a linter that doesn't write SARIF, leave out this `env:` and
+  `--output-format sarif`, or the check fails.
 
 ### `.github/workflows/checks.yml`
 
