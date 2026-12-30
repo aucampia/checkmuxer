@@ -11,9 +11,11 @@ right but its output only roughly is still worth having; the build staying
 standard, with checkmuxer made to stay in place and still possible to make
 optional, fifth; and generic methods, each for any tool that produces its kind
 of input, without a config file, with a page in [`tools/`](tools/README.md)
-saying which options and patterns a tool takes, sixth. The design principles
-are a section of `SPEC.md` rather than a page of their own, as a few short
-points don't need one more file, and a section can be linked to as well.
+saying which options and patterns a tool takes, sixth.
+
+**Design principles in `SPEC.md`**: they are a section of it rather than a page
+of their own, as a few short points don't need one more file, and a section can
+be linked to as well.
 
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place

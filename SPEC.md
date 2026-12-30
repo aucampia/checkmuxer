@@ -32,7 +32,8 @@ it says so.
 - **As transparent as possible, everywhere**: checkmuxer doesn't hinder the
   normal flow of your code, in GitHub Actions or outside it. A command or script
   with checkmuxer in place gets the same signals, input and terminal, gives the
-  same output and exit code, and ends when it would without it. Where a method
+  same output and exit code, and ends when it would without it. In a job,
+  checkmuxer adds what it has to say about its checks on stderr. Where a method
   can't do that, the docs say so. Reading findings is such a case, on purpose:
   `run --findings-format` and `findings` take a document to report its findings
   rather than pass it on, and fail on a finding.
@@ -42,9 +43,10 @@ it says so.
   - Not yet: in a job, `run`, `tee` and the FIFOs read on when their stdout is
     closed, so the command isn't stopped.
   - Not yet: in a job, `run` waits for background processes that hold its output
-    open, and can reorder stdout and stderr.
+    open. `run` and the FIFOs can reorder stdout and stderr.
   - Not yet: in a job, the code of `begin --eval` puts the script's stdout and
-    stderr on one stream and replaces its traps.
+    stderr on one stream and replaces its traps. So does `--job-log at-end` for
+    what goes into the FIFOs, which `end` prints on stdout.
   - Not yet: the docs don't say everywhere that a method can't do this.
 - **One prefix for most commands**: the same `checkmuxer run --` goes in front
   of at least 80% of the commands people want as checks, and does the right
@@ -99,7 +101,7 @@ the code runs, and by default your commands alone decide how the job ends.
     no warning.
   - Not yet: a job can't say that it turns reporting off.
   - Not yet: a check is left open without a warning when `end` and `finalize`
-    read another state directory than `begin` did.
+    read another state directory or namespace than `begin` did.
 - **Strict makes that a failure**: a job that must have its checks turns strict
   mode on. Where checkmuxer would warn that a check isn't reported, it then
   prints an error and exits 1.
