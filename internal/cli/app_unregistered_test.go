@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"net/http"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -67,18 +68,19 @@ func TestAppSaysNothingWasRegisteredWhenInterruptedBeforehand(t *testing.T) {
 func interruptAt(t *testing.T, w *spec.AppWorld, path string, args ...string) spec.Result {
 	t.Helper()
 
-	return interruptAfter(t, w, path, func(*spec.Process) {}, args...)
+	return interruptAfter(t, w, http.MethodGet, path, func(*spec.Process) {}, args...)
 }
 
-// interruptAfter is interruptAt, doing what act does once args run.
-func interruptAfter(t *testing.T, w *spec.AppWorld, path string, act func(*spec.Process), args ...string) spec.Result {
+// interruptAfter is interruptAt for a call with method, doing what act does
+// once args run.
+func interruptAfter(t *testing.T, w *spec.AppWorld, method, path string, act func(*spec.Process), args ...string) spec.Result {
 	t.Helper()
 
 	reached, answer := make(chan struct{}), make(chan struct{})
 	// Before the fake closes, which waits for its requests.
 	t.Cleanup(func() { close(answer) })
 	w.Fake.Fail(githubfake.Failure{
-		Method: http.MethodGet, Path: path, Times: 1, Status: http.StatusNotFound,
+		Method: method, Path: path, Times: 1, Status: http.StatusNotFound,
 		OnFail: func() {
 			close(reached)
 			<-answer
@@ -170,13 +172,45 @@ func TestAppInstallSaysNothingWasSetWhenInterruptedCheckingANewKey(t *testing.T)
 			storeApp(t, w, spec.AppOrg, "none", "")
 			w.Fake.Install(spec.OrgAppID, spec.AppOrg, "all")
 
-			res := interruptAfter(t, w, "/app", func(proc *spec.Process) {
+			res := interruptAfter(t, w, http.MethodGet, "/app", func(proc *spec.Process) {
 				proc.WaitForStdout(t, waitingForKey)
 				downloadKey(t, w, spec.OrgAppSlug, w.Keys[1])
 			}, append(args, "--key-source", "new", "--apply")...)
 			wantExit(t, res, 1)
 			wantContains(t, "stderr", res.Stderr, "; nothing was set on "+target)
+			wantSaidOnce(t, res.Stderr)
 			wantNoAppChanges(t, w)
 		})
 	}
+}
+
+func wantSaidOnce(t *testing.T, stderr string) {
+	t.Helper()
+
+	if n := strings.Count(stderr, "nothing was set"); n != 1 {
+		t.Errorf("said %d times that nothing was set:\n%s", n, stderr)
+	}
+}
+
+func TestAppInstallOrgDoesNotSayNothingWasSetOnceItSetsTheSecret(t *testing.T) {
+	t.Parallel()
+
+	w, _ := orgFileApp(t)
+
+	res := interruptAfter(t, w, http.MethodPost, "/orgs/"+spec.AppOrg+"/actions/variables", func(*spec.Process) {},
+		"install", "--org", spec.AppOrg, "--no-browser", "--apply")
+	wantExit(t, res, 1)
+	wantContains(t, "stderr", res.Stderr, "context canceled")
+	wantLacks(t, "stderr", res.Stderr, "nothing was set")
+}
+
+// uninstall goes on without the key, so it says why.
+func TestAppUninstallSaysWhyItLeftTheKeyWhenInterrupted(t *testing.T) {
+	t.Parallel()
+
+	w := spec.NewAppWorld(t, spec.WorldOptions{})
+	w.UserAppFileStore(t)
+
+	res := interruptAt(t, w, "/app", "uninstall", "--repo", spec.UserRepo, "--no-browser", "--apply")
+	wantContains(t, "stderr", res.Stderr, "can't use the stored key")
 }

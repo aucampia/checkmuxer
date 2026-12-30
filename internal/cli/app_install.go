@@ -398,7 +398,7 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 	case in.key != nil:
 		p.pollKey = in.key
 	case p.app.KeyStore == ghapp.StoreFile || p.app.KeyStore == ghapp.StoreKeyring:
-		switch key := s.keyAtHand(p.app); key.state {
+		switch key := s.keyAtHand(p.app, false); key.state {
 		case present:
 			p.pollKey = key.value
 		case absent, unknown:
@@ -848,7 +848,7 @@ func typedHint(terminal bool) string {
 // nothingSet is err, from a step that install takes before it sets anything on
 // target, saying so when an interrupt or the wait's timeout ended it.
 func (s *appSession) nothingSet(err error, target string) error {
-	if s.limits.Err() != nil || s.ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || s.limits.Err() != nil || s.ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 
@@ -1293,7 +1293,7 @@ func (s *appSession) installOrg(org string, in installOpts) (err error) {
 	pollKey := key
 	// A new key isn't made yet, so the stored one checks the installation.
 	if (pollKey == nil || pollKey.Fingerprint == "") && (app.KeyStore == ghapp.StoreFile || app.KeyStore == ghapp.StoreKeyring) {
-		stored := s.keyAtHand(app)
+		stored := s.keyAtHand(app, false)
 		if err := s.cantInstall(app); err != nil {
 			return err
 		}
@@ -1408,6 +1408,8 @@ func (s *appSession) installOrg(org string, in installOpts) (err error) {
 			return err
 		}
 	}
+
+	applying = true
 
 	if err := s.applyPlan(plan); err != nil {
 		return err

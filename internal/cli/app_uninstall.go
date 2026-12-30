@@ -401,7 +401,7 @@ func (s *appSession) keyAtHandIfStored(app *ghapp.App) reading[*ghapp.Key] {
 		return missing[*ghapp.Key]()
 	}
 
-	return s.keyAtHand(app)
+	return s.keyAtHand(app, true)
 }
 
 // settleKey checks, once holder no longer holds fingerprint, whether

@@ -83,7 +83,8 @@ func (s *appSession) warnUnreadKey(err error) {
 // keyAtHand is the stored key that signs as app: absent with no stored key
 // or with the app gone, and unknown when it can't be read or checked, which
 // it warns of rather than failing, since the key only saves browser steps.
-func (s *appSession) keyAtHand(app *ghapp.App) reading[*ghapp.Key] {
+// goesOn says the caller carries on after an interrupt, so it warns then too.
+func (s *appSession) keyAtHand(app *ghapp.App, goesOn bool) reading[*ghapp.Key] {
 	key, err := s.storedKey(app)
 	if err != nil {
 		s.warnUnreadKey(err)
@@ -97,7 +98,7 @@ func (s *appSession) keyAtHand(app *ghapp.App) reading[*ghapp.Key] {
 
 	if err := s.verifyKey(app, key); err != nil {
 		// A rate limit or an interrupt stops the command, which says so itself.
-		if s.limits.Err() != nil || s.ctx.Err() != nil {
+		if s.limits.Err() != nil || !goesOn && s.ctx.Err() != nil {
 			return unread[*ghapp.Key](err)
 		}
 
