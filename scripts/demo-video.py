@@ -131,7 +131,12 @@ class PullRequest(pydantic.BaseModel):
     head: Head
 
 
+class App(pydantic.BaseModel):
+    slug: str
+
+
 class CheckRun(pydantic.BaseModel):
+    app: App | None
     name: str
     status: str
     conclusion: str | None = None
@@ -322,8 +327,10 @@ class GitHub:
         )
 
     def check_runs(self, sha: str) -> list[CheckRun]:
+        """Those of GitHub Actions, as another app's can have the same names."""
         path = f"commits/{sha}/check-runs?per_page=100"
-        return self.get(CheckRuns, path).check_runs
+        runs = self.get(CheckRuns, path).check_runs
+        return [run for run in runs if run.app and run.app.slug == "github-actions"]
 
     def comments(self, number: int) -> list[Comment]:
         path = f"issues/{number}/comments?per_page=100"
@@ -740,7 +747,6 @@ class Recording:
         )
 
     def wait_for_checks(self) -> None:
-        # Another app's check runs don't matter.
         expected = self.demo_checks.results
 
         def ended() -> bool | None:
