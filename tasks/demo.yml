@@ -3,7 +3,7 @@ version: '3'
 
 # Included from Taskfile.yml as demo, so this runs as task demo:gha:exec. It
 # runs demo/, the project for the demo video's PR, which works as a repository of its
-# own.
+# own, and records that video.
 
 tasks:
   gha:exec:
@@ -23,3 +23,8 @@ tasks:
         for v in $(env | sed -n 's/^\(CHECKMUXER_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done;
         PATH="$({{.MISE_EXEC}} sh -c 'printf %s "${PATH}"')" &&
         {{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name demo -e {{print "PATH=" .COPY "/bin:" .ROOT_DIR "/.cache/bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -- {{.COMMAND}}
+
+  video:
+    desc: Record the demo video of the demo PR, a dry run without --apply after --
+    cmds:
+      - '{{.MISE_EXEC}} uv run --script scripts/demo-video.py {{.CLI_ARGS}}'

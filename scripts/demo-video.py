@@ -1,0 +1,970 @@
+#!/usr/bin/env -S uv run --script
+
+# dev-instructions:begin
+# Place tests inside this file.
+# List the available dev tasks:
+#   ./demo-video.py --devmode --help
+# Format the code and fix auto-fixable linting issues:
+#   ./demo-video.py --devmode fix
+# Run the checks, then the tests:
+#   ./demo-video.py --devmode validate
+# dev-instructions:end
+
+# /// script
+# requires-python = ">=3.15"
+# dependencies = [
+#   "typer>=0.32.0,<0.33.0",
+#   "playwright>=1.66.0,<2.0.0",
+#   "pydantic>=2.13.0,<3.0.0",
+#   "pytest",
+#   "mypy",
+#   "ruff",
+# ]
+# ///
+
+# pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
+
+"""Record the demo video of checkmuxer's checks on a pull request.
+
+It makes demo/video-base from demo/, and demo/video as one commit on it, opens
+a draft pull request between them when there is none, records its pages while
+the checks run, uploads the video in a comment on it and, for this project's
+repository, puts the video's link in README.md, leaving that to be committed.
+Without --apply it only says what it would do.
+
+It pushes and opens the pull request as whoever gh is signed in as, and views,
+uploads and comments as the test account, signed in in a browser profile of
+its own.
+"""
+
+import dataclasses
+import pathlib
+lazy import logging
+lazy import os
+lazy import re
+lazy import shlex
+lazy import shutil
+lazy import subprocess
+lazy import sys
+lazy import tempfile
+lazy import time
+lazy from collections.abc import Callable, Iterable, Iterator
+lazy from typing import Annotated
+
+import pydantic
+import pytest
+import typer
+import typer.testing
+lazy from playwright import sync_api
+
+SCRIPT_PATH = pathlib.Path(__file__).resolve()
+ROOT = SCRIPT_PATH.parents[1]
+
+DEV_EPILOG = "Dev tasks: run with --devmode --help as the first argument."
+
+# Without no_args_is_help, as every option has a default.
+cli = typer.Typer(
+    pretty_exceptions_enable=False,
+    context_settings={"help_option_names": ["--help", "-h"]},
+    epilog=DEV_EPILOG,
+)
+
+REPOSITORY = "aucampia/checkmuxer"
+ACCOUNT = "aucampia-test-a"
+BASE_BRANCH = "demo/video-base"
+HEAD_BRANCH = "demo/video"
+TITLE = "feat: import os in greet"
+BODY = "A demo of checkmuxer's checks. The tools in bin/ are stand-ins."
+CHANGED_FILE = "src/greet.py"
+# The job's own check, then those checkmuxer reports, in the order they run.
+JOB_CHECK = "validate"
+CHECKS = ("format", "test", "lint")
+MARKER_BEGIN = "<!-- demo-video:begin -->"
+MARKER_END = "<!-- demo-video:end -->"
+# GitHub's limit for a video on a free plan.
+UPLOAD_LIMIT = 10_000_000
+# The README's column is about 830 pixels wide, so a wider page would make its
+# text too small; twice the pixels keeps it sharp on a dense screen.
+VIEWPORT: sync_api.ViewportSize = {"width": 960, "height": 720}
+SCALE = 2
+ATTACHMENT_PATTERN = r"https://github\.com/user-attachments/assets/[0-9a-f-]+"
+
+
+class DemoError(Exception):
+    """Why no video can be made."""
+
+
+class Head(pydantic.BaseModel):
+    sha: str
+
+
+class PullRequest(pydantic.BaseModel):
+    number: int
+    head: Head
+
+
+class CheckRun(pydantic.BaseModel):
+    name: str
+    status: str
+    conclusion: str | None = None
+    html_url: str
+
+
+class CheckRuns(pydantic.BaseModel):
+    check_runs: list[CheckRun]
+
+
+class Comment(pydantic.BaseModel):
+    id: int
+    body: str
+
+
+def run(args: list[str], *, cwd: pathlib.Path | None = None) -> str:
+    """Run a command and give its stdout."""
+    logging.debug("running %s", shlex.join(args))
+    done = subprocess.run(args, cwd=cwd, check=False, capture_output=True, text=True)
+    if done.returncode:
+        raise DemoError(f"{shlex.join(args)} failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+class GitHub:
+    """The API, as whoever gh is signed in as."""
+
+    def __init__(self, repository: str) -> None:
+        self.repository = repository
+
+    def pull_request(self) -> PullRequest | None:
+        owner = self.repository.split("/")[0]
+        query = f"state=open&base={BASE_BRANCH}&head={owner}:{HEAD_BRANCH}"
+        output = run(["gh", "api", f"repos/{self.repository}/pulls?{query}"])
+        found = pydantic.TypeAdapter(list[PullRequest]).validate_json(output)
+        return found[0] if found else None
+
+    def open_pull_request(self) -> None:
+        run(
+            [
+                *("gh", "pr", "create", "--draft", "--repo", self.repository),
+                *("--base", BASE_BRANCH, "--head", HEAD_BRANCH),
+                *("--title", TITLE, "--body", BODY),
+            ]
+        )
+
+    def check_runs(self, sha: str) -> list[CheckRun]:
+        path = f"repos/{self.repository}/commits/{sha}/check-runs?per_page=100"
+        return CheckRuns.model_validate_json(run(["gh", "api", path])).check_runs
+
+    def comments(self, number: int) -> list[Comment]:
+        path = f"repos/{self.repository}/issues/{number}/comments?per_page=100"
+        pages = run(["gh", "api", "--paginate", "--slurp", path])
+        adapter = pydantic.TypeAdapter(list[list[Comment]])
+        return [comment for page in adapter.validate_json(pages) for comment in page]
+
+
+class Branches:
+    """The demo branches, built in a repository of their own."""
+
+    def __init__(self, directory: pathlib.Path, remote: str) -> None:
+        self.directory = directory
+        self.remote = remote
+
+    def git(self, *args: str) -> str:
+        # gh's token, and no hooks or signing of the maintainer's.
+        config = [
+            "credential.helper=",
+            "credential.helper=!gh auth git-credential",
+            f"core.hooksPath={os.devnull}",
+            "commit.gpgSign=false",
+        ]
+        options = [option for value in config for option in ("-c", value)]
+        return run(["git", *options, *args], cwd=self.directory)
+
+    def commit(self, message: str) -> str:
+        self.git("add", "--all", "--force")
+        self.git("commit", "--quiet", "--message", message)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def push(self, project: pathlib.Path, files: Iterable[pathlib.Path]) -> str:
+        """Push both branches and give the new head, which has no checks yet.
+
+        The base is made from the project's files, on the one already there, so
+        that the pull request's branches keep their history in common.
+        """
+        self.git("init", "--quiet")
+        exists = bool(self.git("ls-remote", self.remote, f"refs/heads/{BASE_BRANCH}"))
+        if exists:
+            self.git("fetch", "--quiet", self.remote, BASE_BRANCH)
+            self.git("reset", "--quiet", "--soft", "FETCH_HEAD")
+        for file in files:
+            target = self.directory / file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(project / file, target)
+        self.git("add", "--all", "--force")
+        if not exists or self.git("status", "--porcelain"):
+            self.commit("chore: the demo project")
+        base = self.git("rev-parse", "HEAD").strip()
+        changed = self.directory / CHANGED_FILE
+        text = changed.read_text()
+        docstring = '"""Greetings."""\n'
+        unused = text.replace(docstring, f"{docstring}\nimport os\n", 1)
+        if unused == text:
+            raise DemoError(f"{CHANGED_FILE} doesn't start with {docstring!r}")
+        changed.write_text(unused)
+        head = self.commit(TITLE)
+        self.git(
+            "push", "--quiet", "--atomic", "--force", self.remote,
+            f"{base}:refs/heads/{BASE_BRANCH}", f"{head}:refs/heads/{HEAD_BRANCH}",
+        )  # fmt: skip
+        return head
+
+
+def demo_files() -> list[pathlib.Path]:
+    """The files of demo/ that git doesn't ignore, relative to it."""
+    args = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    listed = run(args, cwd=ROOT / "demo").split("\0")
+    return [pathlib.Path(name) for name in listed if name]
+
+
+def with_link(readme: str, url: str) -> str:
+    """The README with the video's URL alone between the marker comments."""
+    begin = readme.find(MARKER_BEGIN)
+    end = readme.find(MARKER_END)
+    if begin < 0 or end < begin:
+        raise DemoError(f"README.md lacks {MARKER_BEGIN} followed by {MARKER_END}")
+    return f"{readme[: begin + len(MARKER_BEGIN)]}\n\n{url}\n\n{readme[end:]}"
+
+
+class Film:
+    """The frames of a recording, and the spans of it to keep."""
+
+    def __init__(self, directory: pathlib.Path) -> None:
+        self.directory = directory
+        # When each was drawn, in seconds since the epoch.
+        self.frames: list[tuple[float, pathlib.Path]] = []
+        self.spans: list[tuple[float, float]] = []
+
+    def add(self, frame: sync_api.ScreencastFrame) -> None:
+        path = self.directory / f"{len(self.frames):06d}.jpg"
+        path.write_bytes(frame["data"])
+        self.frames.append((frame["timestamp"] / 1000, path))
+
+    def keep(self, start: float, end: float) -> None:
+        self.spans.append((start, end))
+
+    def shown(self) -> Iterator[tuple[pathlib.Path, float]]:
+        """Each frame the kept spans show, and for how many seconds."""
+        for start, end in self.spans:
+            before = [frame for frame in self.frames if frame[0] <= start]
+            during = [frame for frame in self.frames if start < frame[0] < end]
+            chosen = before[-1:] + during
+            if not chosen:
+                raise DemoError("the recording has no frame for part of the video")
+            times = [start, *(at for at, _ in chosen[1:]), end]
+            for index, (_, path) in enumerate(chosen):
+                yield path, times[index + 1] - times[index]
+
+    def encode(self, video: pathlib.Path) -> None:
+        shown = list(self.shown())
+        lines = [f"file '{path.name}'\nduration {length:.3f}" for path, length in shown]
+        # The last duration only counts with a file after it.
+        lines.append(f"file '{shown[-1][0].name}'")
+        listing = self.directory / "frames.txt"
+        listing.write_text("\n".join(lines) + "\n")
+        total = sum(length for _, length in shown)
+        video.parent.mkdir(parents=True, exist_ok=True)
+        # H.264 with yuv420p, as other codecs can upload and then not play.
+        run(
+            [
+                *("ffmpeg", "-y", "-loglevel", "error"),
+                *("-f", "concat", "-i", str(listing)),
+                # The JPEG frames use the full range, which players expect not to.
+                *("-vf", "fps=25,scale=in_range=full:out_range=tv,format=yuv420p"),
+                *("-c:v", "libx264", "-t", f"{total:.3f}"),
+                *("-preset", "slow", "-crf", "24", "-movflags", "+faststart"),
+                str(video.resolve()),
+            ]
+        )
+        size = video.stat().st_size
+        if size > UPLOAD_LIMIT:
+            raise DemoError(f"{video} is {size} bytes, over GitHub's {UPLOAD_LIMIT}")
+
+
+class Browser:
+    """Chromium with a profile of its own, signed in as the test account."""
+
+    def __init__(self, playwright: sync_api.Playwright, profile: pathlib.Path) -> None:
+        self.playwright = playwright
+        self.profile = profile
+
+    def open(self, *, headless: bool) -> sync_api.BrowserContext:
+        # The profile holds the session, a credential.
+        self.profile.mkdir(parents=True, exist_ok=True)
+        self.profile.chmod(0o700)
+        return self.playwright.chromium.launch_persistent_context(
+            self.profile,
+            channel="chromium",
+            headless=headless,
+            viewport=VIEWPORT,
+            args=[f"--force-device-scale-factor={SCALE}"] if headless else [],
+            color_scheme="light",
+        )
+
+
+def signed_in_as(page: sync_api.Page) -> str:
+    meta = page.locator('meta[name="user-login"]')
+    return (meta.get_attribute("content") or "") if meta.count() else ""
+
+
+def sign_in(browser: Browser, account: str, timeout: float = 900) -> None:
+    """Open a window to sign in with, only when the saved session has expired."""
+    with browser.open(headless=True) as context:
+        page = context.new_page()
+        page.goto("https://github.com/")
+        login = signed_in_as(page)
+    if login.lower() == account.lower():
+        return
+    if login:
+        raise DemoError(f"{browser.profile} is signed in as {login}, not {account}")
+    print(f"Sign in as {account} in the window that opens.", flush=True)
+    with browser.open(headless=False) as context:
+        page = context.new_page()
+        page.goto("https://github.com/login")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                page.wait_for_timeout(1000)
+                login = signed_in_as(page)
+            except sync_api.Error:
+                if page.is_closed():
+                    raise DemoError("the sign-in window was closed") from None
+                continue  # Between two pages.
+            if login.lower() == account.lower():
+                return
+    raise DemoError(f"nobody signed in as {account} within {timeout:g}s")
+
+
+class Recording:
+    """The visit to the demo pull request's pages that the video is made from."""
+
+    def __init__(
+        self,
+        page: sync_api.Page,
+        film: Film,
+        github: GitHub,
+        number: int,
+        sha: str,
+        screenshot: pathlib.Path,
+    ) -> None:
+        self.page = page
+        self.film = film
+        self.github = github
+        self.sha = sha
+        self.screenshot = screenshot
+        self.url = f"https://github.com/{github.repository}/pull/{number}"
+
+    def dismiss_banners(self) -> None:
+        # The two-factor banner, the diff's line height tip, and Copilot's.
+        for name in ("Dismiss this message", "Dismiss", "Dismiss suggestion"):
+            button = self.page.get_by_role("button", name=name, exact=True)
+            if button.count() and button.first.is_visible():
+                button.first.click()
+                button.first.wait_for(state="hidden")
+
+    def show_title(self) -> None:
+        """Scroll past the repository's header, to the pull request's title."""
+        title = self.page.get_by_role("heading", level=1).last
+        # In the empty left margin, so nothing opens under it.
+        self.page.mouse.move(4, VIEWPORT["height"] / 2)
+        box = title.bounding_box()
+        if box:
+            # Below the bar that sticks to the top once scrolled.
+            self.page.mouse.wheel(0, box["y"] - 56)
+        self.page.wait_for_timeout(1000)
+
+    def hold(self, seconds: float) -> None:
+        start = time.time()
+        self.page.wait_for_timeout(seconds * 1000)
+        self.film.keep(start, time.time())
+
+    def wait_for_check(self, name: str, timeout: float) -> list[CheckRun]:
+        """Wait until the commit has the check run, and give all it has."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            runs = self.github.check_runs(self.sha)
+            if any(run.name == name for run in runs):
+                return runs
+            self.page.wait_for_timeout(2000)
+        raise DemoError(f"no {name} check run on {self.sha} within {timeout:g}s")
+
+    def wait_for_checks(self, timeout: float = 600) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            runs = self.github.check_runs(self.sha)
+            names = {run.name for run in runs if run.status == "completed"}
+            if names >= {JOB_CHECK, *CHECKS}:
+                results = {run.name: run.conclusion for run in runs}
+                expected = dict.fromkeys(CHECKS, "success")
+                expected |= {"lint": "failure", JOB_CHECK: "failure"}
+                if results != expected:
+                    raise DemoError(
+                        f"the checks ended as {results}, not {expected}: see {self.url}"
+                    )
+                return
+            # Waiting through the page lets its frames arrive.
+            self.page.wait_for_timeout(3000)
+        raise DemoError(f"the checks didn't finish within {timeout:g}s: see {self.url}")
+
+    def expand_checks(self, timeout: float = 60) -> None:
+        """Open the overview's list of checks."""
+        button = self.page.get_by_role(
+            "button", name=re.compile("^Checks.*Expand checks$")
+        )
+        listed = self.page.get_by_role("region", name="Checks", exact=True)
+        button.wait_for()
+        deadline = time.monotonic() + timeout
+        while not listed.is_visible():
+            if time.monotonic() >= deadline:
+                raise DemoError("the list of checks didn't open")
+            # A click before the page's scripts run does nothing.
+            if button.is_visible():
+                button.click()
+            self.page.wait_for_timeout(2000)
+
+    def overview(self) -> None:
+        """The checks appearing and finishing, from before the first one."""
+        page = self.page
+        self.wait_for_check(JOB_CHECK, 300)
+        page.goto(f"{self.url}?overview=true")
+        self.dismiss_banners()
+        self.expand_checks()
+        self.show_title()
+        page.screencast.start(
+            on_frame=self.film.add,
+            size={
+                "width": VIEWPORT["width"] * SCALE,
+                "height": VIEWPORT["height"] * SCALE,
+            },
+            quality=95,
+        )
+        page.wait_for_timeout(500)
+        first = page.get_by_role("listitem", name=check_label(CHECKS[0]))
+        if first.count():
+            raise DemoError(
+                f"{CHECKS[0]} started before the page was ready: run this again"
+            )
+        # The page lags the run's start by seconds, so the cut goes by the page.
+        first.wait_for(timeout=300_000)
+        start = time.time() - 1.5
+        self.wait_for_checks()
+        # The page follows the API by a moment.
+        for name in (CHECKS[-1], JOB_CHECK):
+            page.get_by_role("listitem", name=check_label(name, "failing")).wait_for()
+        page.wait_for_timeout(2500)
+        self.film.keep(start, time.time())
+
+    def checks(self) -> None:
+        """The checks page, then the failed check on it."""
+        page = self.page
+        page.goto(f"{self.url}/checks")
+        self.dismiss_banners()
+        page.get_by_role("button", name=self.sha[:7]).wait_for()
+        link = page.get_by_role("link", name=CHECKS[-1], exact=True)
+        link.wait_for()
+        self.show_title()
+        self.hold(2.5)
+        link.click()
+        heading = f"{CHECKS[-1]}: failure"
+        page.get_by_role("heading", name=heading).wait_for()
+        page.wait_for_timeout(1000)
+        self.show_title()
+        self.hold(4)
+
+    def files(self) -> None:
+        """The finding below the line it is about."""
+        page = self.page
+        page.goto(f"{self.url}/files")
+        page.get_by_text("Check failure on line").wait_for()
+        page.wait_for_timeout(1000)
+        self.dismiss_banners()
+        self.show_title()
+        self.hold(4)
+
+    def record(self) -> None:
+        try:
+            self.overview()
+            self.checks()
+            self.files()
+            self.page.screencast.stop()
+        except (sync_api.Error, DemoError) as error:
+            self.page.screenshot(path=self.screenshot)
+            raise DemoError(
+                f"{self.page.url} isn't as expected, see {self.screenshot}; GitHub's"
+                f" pages may have changed: {error}"
+            ) from error
+
+
+def check_label(name: str, state: str = "") -> re.Pattern[str]:
+    """How the overview's list names a check run of the demo's job."""
+    # Playwright reads it as a JavaScript pattern, where a bare slash ends it.
+    return re.compile(rf"^Checks \/ {name} \(pull_request\) {state}")
+
+
+def upload(
+    page: sync_api.Page, github: GitHub, number: int, video: pathlib.Path
+) -> str:
+    """Post the video in a comment on the pull request and give its URL."""
+    before = {comment.id for comment in github.comments(number)}
+    page.goto(f"https://github.com/{github.repository}/pull/{number}?overview=true")
+    form = page.get_by_role("form", name="Add comment form")
+    with page.expect_file_chooser() as chooser:
+        form.get_by_role("button", name="Paste, drop, or click to add files").click()
+    chooser.value.set_files(video)
+    box = form.get_by_role("textbox", name="Markdown value")
+    deadline = time.monotonic() + 300
+    while not re.search(ATTACHMENT_PATTERN, box.input_value()):
+        if time.monotonic() >= deadline:
+            raise DemoError(f"the upload of {video} didn't finish: see {page.url}")
+        page.wait_for_timeout(1000)
+    form.get_by_role("button", name="Comment", exact=True).click()
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        page.wait_for_timeout(2000)
+        for comment in github.comments(number):
+            if comment.id not in before and (
+                found := re.search(ATTACHMENT_PATTERN, comment.body)
+            ):
+                return found.group()
+    raise DemoError(f"the comment with the video wasn't posted: see {page.url}")
+
+
+@dataclasses.dataclass(frozen=True)
+class Demo:
+    repository: str
+    account: str
+    profile: pathlib.Path
+    video: pathlib.Path
+    readme: pathlib.Path
+
+    @property
+    def links_readme(self) -> bool:
+        return self.repository.lower() == REPOSITORY
+
+    def plan(self, pull: PullRequest | None) -> Iterator[str]:
+        """What --apply would do."""
+        yield f"Sign in as {self.account}, if {self.profile} has no live session."
+        yield (
+            f"Make {BASE_BRANCH} from demo/ and {HEAD_BRANCH} as one commit on it,"
+            f" and force-push both to {self.repository}."
+        )
+        if pull is None:
+            yield f"Open a draft pull request from {HEAD_BRANCH}."
+        else:
+            yield f"Update pull request #{pull.number}."
+        yield f"Record its pages while the checks run, into {self.video}."
+        yield f"Upload the video in a comment on it, as {self.account}."
+        if self.links_readme:
+            yield f"Put the video's link in {self.readme}, to be committed."
+        else:
+            yield f"Leave README.md alone, as this isn't {REPOSITORY}."
+
+    def make(self) -> str:
+        """Make the video, and give its URL."""
+        github = GitHub(self.repository)
+        if self.links_readme:
+            # Before anything is pushed or recorded.
+            with_link(self.readme.read_text(), "")
+        for tool in ("ffmpeg", "gh", "git"):
+            if not shutil.which(tool):
+                raise DemoError(f"{tool} isn't installed")
+        # The profile and the frames are for this user alone.
+        os.umask(0o077)
+        run([sys.executable, "-P", "-m", "playwright", "install", "chromium"])
+        with sync_api.sync_playwright() as playwright:
+            browser = Browser(playwright, self.profile)
+            sign_in(browser, self.account)
+            with tempfile.TemporaryDirectory() as directory:
+                remote = f"https://github.com/{self.repository}.git"
+                branches = Branches(pathlib.Path(directory), remote)
+                sha = branches.push(ROOT / "demo", demo_files())
+            if github.pull_request() is None:
+                github.open_pull_request()
+            number = self.wait_for_head(github, sha)
+            logging.info("recording pull request #%d at %s", number, sha)
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                browser.open(headless=True) as context,
+            ):
+                film = Film(pathlib.Path(directory))
+                page = context.new_page()
+                failed = self.video.with_suffix(".failed.png")
+                Recording(page, film, github, number, sha, failed).record()
+                film.encode(self.video)
+            logging.info("recorded %s", self.video)
+            with browser.open(headless=True) as context:
+                url = upload(context.new_page(), github, number, self.video)
+        if self.links_readme:
+            self.readme.write_text(with_link(self.readme.read_text(), url))
+        return url
+
+    def wait_for_head(self, github: GitHub, sha: str, timeout: float = 120) -> int:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            pull = github.pull_request()
+            if pull and pull.head.sha == sha:
+                return pull.number
+            time.sleep(2)
+        raise DemoError(f"no pull request has {sha} as its head after {timeout:g}s")
+
+
+def state_home() -> pathlib.Path:
+    configured = os.environ.get("XDG_STATE_HOME", "")
+    path = pathlib.Path(configured)
+    return path if path.is_absolute() else pathlib.Path.home() / ".local/state"
+
+
+# Typer drops the app's epilog when there is only one command.
+@cli.command(epilog=DEV_EPILOG)
+def cli_run(
+    repository: Annotated[
+        str, typer.Option(help="OWNER/NAME of where the demo pull request is.")
+    ] = REPOSITORY,
+    account: Annotated[
+        str, typer.Option(help="The account the browser views and uploads as.")
+    ] = ACCOUNT,
+    profile: Annotated[
+        pathlib.Path | None,
+        typer.Option(help="The browser's profile, which holds its session."),
+    ] = None,
+    video: Annotated[
+        pathlib.Path, typer.Option(help="Where to write the video.")
+    ] = ROOT / ".cache/demo-video/demo.mp4",
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Do it, rather than only say.")
+    ] = False,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
+) -> None:
+    """Make the demo video of checkmuxer's checks on a pull request."""
+    if verbose:
+        logging.root.setLevel(logging.DEBUG)
+    demo = Demo(
+        repository=repository,
+        account=account,
+        profile=profile or state_home() / "checkmuxer/demo-video/profile",
+        video=video.resolve(),
+        readme=ROOT / "README.md",
+    )
+    try:
+        if not apply:
+            for line in demo.plan(GitHub(repository).pull_request()):
+                print(f"Would: {line}")
+            print("Run with --apply to do it.")
+            return
+        print(f"Video: {demo.make()}")
+    except DemoError as error:
+        logging.error("%s", error)
+        raise typer.Exit(1) from None
+
+
+def main() -> None:
+    setup_logging()
+    if sys.argv[1:2] == [DEV_MODE_FLAG]:
+        del sys.argv[1]
+        try:
+            # The flag is stripped above, so tell Click to keep advertising it in
+            # usage and error messages instead of a command that cannot be run.
+            dev_cli(prog_name=f"{pathlib.Path(sys.argv[0]).name} {DEV_MODE_FLAG}")
+        except subprocess.CalledProcessError as error:
+            logging.error("dev task failed with return code %d", error.returncode)
+            sys.exit(error.returncode)
+        return
+    cli()
+
+
+def setup_logging() -> None:
+    logging.basicConfig(
+        level=(os.environ.get("PYTHON_LOGGING_LEVEL") or "INFO").upper(),
+        stream=sys.stderr,
+        datefmt="%Y-%m-%dT%H:%M:%S",
+        format=(
+            "%(asctime)s.%(msecs)03d %(process)d %(thread)d %(levelno)03d:%(levelname)-8s "
+            "%(name)-12s %(module)s:%(lineno)s:%(funcName)s %(message)s"
+        ),
+    )
+
+
+########################################################################
+# embedded tests
+########################################################################
+
+
+def test_readme_has_the_markers() -> None:
+    linked = with_link((ROOT / "README.md").read_text(), "https://video")
+    assert f"{MARKER_BEGIN}\n\nhttps://video\n\n{MARKER_END}" in linked
+
+
+def test_link_replaces_the_one_before() -> None:
+    readme = f"a\n{MARKER_BEGIN}\n\nold\n\n{MARKER_END}\nb\n"
+    linked = f"a\n{MARKER_BEGIN}\n\nnew\n\n{MARKER_END}\nb\n"
+    assert with_link(readme, "new") == linked
+
+
+@pytest.mark.parametrize("readme", ["", MARKER_BEGIN, MARKER_END + MARKER_BEGIN])
+def test_link_needs_both_markers(readme: str) -> None:
+    with pytest.raises(DemoError, match="lacks"):
+        with_link(readme, "new")
+
+
+def a_film(directory: pathlib.Path, *times: float) -> Film:
+    film = Film(directory)
+    for at in times:
+        film.add(
+            {
+                "data": b"jpeg",
+                "timestamp": at * 1000,
+                "viewportWidth": 1,
+                "viewportHeight": 1,
+            }
+        )
+    return film
+
+
+def test_film_shows_only_the_kept_spans(tmp_path: pathlib.Path) -> None:
+    film = a_film(tmp_path, 1, 2, 4, 9, 12)
+    film.keep(3, 6)
+    film.keep(10, 11)
+    shown = [(path.name, length) for path, length in film.shown()]
+    # The frame already on screen opens each span.
+    assert shown == [("000001.jpg", 1), ("000002.jpg", 2), ("000003.jpg", 1)]
+
+
+def test_film_without_a_frame(tmp_path: pathlib.Path) -> None:
+    film = a_film(tmp_path, 5)
+    film.keep(1, 2)
+    with pytest.raises(DemoError, match="no frame"):
+        list(film.shown())
+
+
+@pytest.mark.parametrize("size", [UPLOAD_LIMIT, UPLOAD_LIMIT + 1])
+def test_video_has_to_fit_the_upload_limit(
+    size: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = tmp_path / "demo.mp4"
+
+    def encode(_: list[str]) -> str:
+        video.write_bytes(bytes(size))
+        return ""
+
+    monkeypatch.setattr(sys.modules[__name__], "run", encode)
+    film = a_film(tmp_path, 1)
+    film.keep(1, 2)
+    if size > UPLOAD_LIMIT:
+        with pytest.raises(DemoError, match="over GitHub's"):
+            film.encode(video)
+    else:
+        film.encode(video)
+    listing = (tmp_path / "frames.txt").read_text()
+    assert listing == "file '000000.jpg'\nduration 1.000\nfile '000000.jpg'\n"
+
+
+def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+    remote = tmp_path / "remote.git"
+    run(["git", "init", "--quiet", "--bare", str(remote)])
+
+    def push(name: str) -> str:
+        work = tmp_path / name
+        work.mkdir()
+        return Branches(work, str(remote)).push(ROOT / "demo", demo_files())
+
+    def git(*args: str) -> str:
+        return run(["git", *args], cwd=remote).strip()
+
+    head = push("first")
+    base = git("rev-parse", BASE_BRANCH)
+    assert git("rev-parse", HEAD_BRANCH) == head
+    assert git("rev-parse", f"{head}^") == base
+    added = git("diff", base, head)
+    assert "+import os" in added
+    assert git("diff", "--name-only", base, head) == CHANGED_FILE
+    assert git("ls-tree", head, "bin/ruff").startswith("100755")
+    # Another run keeps the unchanged base, and the head is new again.
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2030-01-01T00:00:00Z")
+    again = push("second")
+    assert again != head
+    assert git("rev-parse", BASE_BRANCH) == base
+
+
+def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(GitHub, "pull_request", lambda _: None)
+
+    def make(_: Demo) -> str:
+        raise AssertionError("made a video without --apply")
+
+    monkeypatch.setattr(Demo, "make", make)
+    result = typer.testing.CliRunner().invoke(cli, [])
+    assert result.exit_code == 0, result.output
+    assert "Would: Open a draft pull request" in result.output
+    assert "in a comment on it" in result.output
+    assert "README.md, to be committed" in result.output
+
+
+def test_readme_of_this_repository_only() -> None:
+    here = pathlib.Path()
+    demo = Demo("o/r", ACCOUNT, here, here, here)
+    assert not demo.links_readme
+    assert "Leave README.md alone" in list(demo.plan(None))[-1]
+
+
+########################################################################
+# devmode handling
+########################################################################
+
+DEV_MODE_FLAG = "--devmode"
+
+# Functions named with this prefix are discovered as dev tasks. Helpers must not
+# use it, or they show up as tasks in --help.
+DEV_TASK_PREFIX = "dev_task_"
+
+RUFF_TARGET = "--target-version=py315"
+RUFF_CHECK_ARGS = [
+    "--isolated",
+    "--no-cache",
+    RUFF_TARGET,
+    # Stops directories under the working directory counting as first party.
+    "--config=src=[]",
+    "--select=E,W,F,I,N,RUF,UP,FA,ANN,PLE,ASYNC,B,S,C4,PT,SLF,FLY,RSE,Q,ISC,PGH,G,DTZ,PLW,BLE,RET,SIM,PIE,PERF,FURB,PTH,ARG,TRY002,TRY201,TRY203,TRY401,COM818,FBT003,TID255",
+    "--ignore=E501,E203,E231,E251,UP007,UP045,ANN401,S101,S404,S607,S403,RUF067,S603",
+    # Removing an unused import would drop one made for its side effects.
+    "--unfixable=F401",
+]
+RUFF_FORMAT_ARGS = ["--isolated", "--no-cache", RUFF_TARGET]
+MYPY_ARGS = [
+    # An empty --config-file keeps the settings of a project the script sits
+    # in out of the type check, as --isolated does for ruff.
+    "--config-file=",
+    "--strict",
+    "--warn-unreachable",
+    "--enable-error-code=deprecated",
+    "--enable-error-code=exhaustive-match",
+    "--enable-error-code=explicit-override",
+    "--enable-error-code=ignore-without-code",
+    "--enable-error-code=possibly-undefined",
+    "--enable-error-code=redundant-expr",
+    "--enable-error-code=truthy-bool",
+    "--enable-error-code=unused-awaitable",
+]
+
+PYTEST_LOG_FORMAT = r"%(asctime)s %(process)d %(thread)d %(levelno)03d:%(levelname)-8s %(name)-12s %(module)s:%(lineno)s:%(funcName)s %(message)s"
+PYTEST_LOG_DATE_FORMAT = r"%Y-%m-%dT%H:%M:%S"
+
+
+def _devtask_run(args: list[str], cwd: pathlib.Path | None = None) -> None:
+    sys.stderr.write(f"+ {shlex.join(args)}\n")
+    subprocess.run(args, cwd=cwd, check=True)
+
+
+def dev_task_check() -> None:
+    """Check formatting and linting, then type check with mypy --strict."""
+    ruff = [sys.executable, "-P", "-m", "ruff"]
+    _devtask_run([*ruff, "format", *RUFF_FORMAT_ARGS, "--check", str(SCRIPT_PATH)])
+    _devtask_run([*ruff, "check", *RUFF_CHECK_ARGS, str(SCRIPT_PATH)])
+    # mypy searches its working directory for imports.
+    _devtask_run(
+        [sys.executable, "-P", "-m", "mypy", *MYPY_ARGS, str(SCRIPT_PATH)],
+        cwd=SCRIPT_PATH.parent,
+    )
+
+
+def dev_task_fix() -> None:
+    """Format the code and fix auto-fixable linting issues."""
+    ruff = [sys.executable, "-P", "-m", "ruff"]
+    _devtask_run([*ruff, "check", "--fix-only", *RUFF_CHECK_ARGS, str(SCRIPT_PATH)])
+    _devtask_run([*ruff, "format", *RUFF_FORMAT_ARGS, str(SCRIPT_PATH)])
+
+
+def dev_task_test() -> None:
+    """Run the tests defined in this file with pytest."""
+    _devtask_run(
+        [
+            sys.executable,
+            "-P",
+            "-m",
+            "pytest",
+            # An enclosing project's conftest.py stays out too.
+            "--noconftest",
+            # An empty config file keeps the settings of a project the script
+            # sits in, such as --cov options in its addopts, out of its tests.
+            "-c",
+            os.devnull,
+            f"--rootdir={SCRIPT_PATH.parent}",
+            f"--log-format={PYTEST_LOG_FORMAT}",
+            f"--log-date-format={PYTEST_LOG_DATE_FORMAT}",
+            "--log-level=DEBUG",
+            f"--log-cli-format={PYTEST_LOG_FORMAT}",
+            f"--log-cli-date-format={PYTEST_LOG_DATE_FORMAT}",
+            "--log-cli-level=DEBUG",
+            "-vv",
+            str(SCRIPT_PATH),
+        ]
+    )
+
+
+def dev_task_validate() -> None:
+    """Run check, then test."""
+    dev_task_check()
+    dev_task_test()
+
+
+def _devtasks() -> dict[str, Callable[[], None]]:
+    return {
+        name.removeprefix(DEV_TASK_PREFIX): obj
+        for name, obj in globals().items()
+        if name.startswith(DEV_TASK_PREFIX) and callable(obj)
+    }
+
+
+def _devtask_resolve(name: str) -> Callable[[], None]:
+    tasks = _devtasks()
+    if (task := tasks.get(name)) is None:
+        raise typer.BadParameter(
+            f"{name!r} is not a dev task. Valid tasks: {', '.join(tasks)}"
+        )
+    return task
+
+
+dev_cli = typer.Typer(
+    add_completion=False,
+    pretty_exceptions_enable=False,
+    context_settings={"help_option_names": ["--help", "-h"]},
+    no_args_is_help=True,
+)
+
+
+@dev_cli.command()
+def dev_run(
+    tasks: Annotated[
+        list[str],
+        typer.Argument(
+            metavar="[" + "|".join(_devtasks()) + "]...",
+            help="Dev tasks to run, in order: " + ", ".join(_devtasks()) + ".",
+        ),
+    ],
+) -> None:
+    """Run this script's dev tasks, in the order given."""
+    # Resolve every name before running anything, so a typo in a later task does
+    # not leave earlier ones half-applied.
+    resolved = [(name, _devtask_resolve(name)) for name in tasks]
+    for name, task in resolved:
+        logging.info("running dev task %s", name)
+        task()
+        logging.info("dev task %s completed successfully", name)
+
+
+########################################################################
+# main entry point
+########################################################################
+
+if __name__ == "__main__":
+    main()
