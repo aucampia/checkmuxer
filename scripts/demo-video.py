@@ -225,7 +225,8 @@ class DemoChecks:
 class Comment(pydantic.BaseModel):
     id: int
     body: str
-    user: User
+    # None for some deleted accounts.
+    user: User | None
 
 
 def run(
@@ -286,11 +287,19 @@ class GitHub:
     def __init__(self, repository: str) -> None:
         self.repository = repository
 
+    def get[T](self, kind: type[T], path: str, *options: str) -> T:
+        output = run(["gh", "api", *options, f"repos/{self.repository}/{path}"])
+        try:
+            return pydantic.TypeAdapter(kind).validate_json(output)
+        except pydantic.ValidationError as error:
+            raise DemoError(f"GitHub's {path} isn't as expected: {error}") from error
+
     def pull_request(self) -> PullRequest | None:
         owner = self.repository.split("/")[0]
-        query = f"state=open&base={BASE_BRANCH}&head={owner}:{HEAD_BRANCH}"
-        output = run(["gh", "api", f"repos/{self.repository}/pulls?{query}"])
-        found = pydantic.TypeAdapter(list[PullRequest]).validate_json(output)
+        path = f"pulls?state=open&base={BASE_BRANCH}&head={owner}:{HEAD_BRANCH}"
+        found = poll(
+            lambda: self.get(list[PullRequest], path), "GitHub didn't answer", 30
+        )
         return found[0] if found else None
 
     def open_pull_request(self) -> None:
@@ -303,14 +312,13 @@ class GitHub:
         )
 
     def check_runs(self, sha: str) -> list[CheckRun]:
-        path = f"repos/{self.repository}/commits/{sha}/check-runs?per_page=100"
-        return CheckRuns.model_validate_json(run(["gh", "api", path])).check_runs
+        path = f"commits/{sha}/check-runs?per_page=100"
+        return self.get(CheckRuns, path).check_runs
 
     def comments(self, number: int) -> list[Comment]:
-        path = f"repos/{self.repository}/issues/{number}/comments?per_page=100"
-        pages = run(["gh", "api", "--paginate", "--slurp", path])
-        adapter = pydantic.TypeAdapter(list[list[Comment]])
-        return [comment for page in adapter.validate_json(pages) for comment in page]
+        path = f"issues/{number}/comments?per_page=100"
+        pages = self.get(list[list[Comment]], path, "--paginate", "--slurp")
+        return [comment for page in pages for comment in page]
 
 
 def identity_variables() -> dict[str, str]:
@@ -839,6 +847,7 @@ def posted(comments: Iterable[Comment], account: str, url: str) -> bool:
     return any(
         comment.user.login.lower() == account.lower() and url in comment.body
         for comment in comments
+        if comment.user
     )
 
 
@@ -1127,6 +1136,12 @@ def test_only_the_accounts_own_comment_counts() -> None:
     ours = Comment(id=2, body="https://video", user=User(login="Test-A"))
     assert not posted([other], "test-a", "https://video")
     assert posted([other, ours], "test-a", "https://video")
+
+
+def test_api_response_of_another_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(globals(), "run", lambda _: '[[{"id": 1}]]')
+    with pytest.raises(DemoError, match=r"comments.* isn't as expected"):
+        GitHub("o/r").comments(1)
 
 
 def test_film_shows_only_the_kept_spans(tmp_path: pathlib.Path) -> None:
