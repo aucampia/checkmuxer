@@ -6,7 +6,8 @@ version: '3'
 # in the repository's root.
 
 vars:
-  SCRIPTS: scripts/merge-release-pr.py
+  SCRIPTS:
+    sh: ls scripts/*.py
 
 tasks:
   check:

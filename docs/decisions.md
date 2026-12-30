@@ -332,9 +332,11 @@ workflow and `task release:merge` run. It is one file with its packages, lint
 rules and tests, run with uv, so that other repositories can take it as it is,
 which a Go tool in this module couldn't be; a shell script would have needed a
 test framework of its own. Its packages are installed before the App's token is
-made, with no lock file: the file bounds what the script itself imports, but not
-its dev tools or their dependencies. GitHub's auto-merge was set aside, as it
-waits only for the PR's own checks.
+made, with no lock file: the file bounds the packages the script runs on, but
+not `pytest`, which it also imports, the other dev tools or any of their
+dependencies, so a bad new release of one would run with the token. That risk is
+accepted for now. GitHub's auto-merge was set aside, as it waits only for the
+PR's own checks.
 
 **Publish last**: a release is a draft until its assets are uploaded and
 attested, since a published one can't be changed. A failed build leaves the
