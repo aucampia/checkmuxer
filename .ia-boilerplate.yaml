@@ -27,13 +27,13 @@ ignore:
     reason: golangci-lint's govet runs every analyzer go vet does, so a separate go vet only repeats it.
   - path: Taskfile.yml
     item: task:golangci-lint
-    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
+    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions. With VALIDATE_PARALLEL=true it also runs under nice, so the tests get the CPUs first.
   - path: Taskfile.yml
     item: task:golangci-lint:fmt:check
-    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
+    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions. With VALIDATE_PARALLEL=true it also runs under nice, so the tests get the CPUs first.
   - path: Taskfile.yml
     item: task:govulncheck
-    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
+    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions. With VALIDATE_PARALLEL=true it also runs under nice, so the tests get the CPUs first.
   - path: Taskfile.yml
     item: task:codespell
     reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
