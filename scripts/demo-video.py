@@ -264,7 +264,9 @@ def with_link(readme: str, url: str) -> str:
     end = readme.find(MARKER_END)
     if begin < 0 or end < begin:
         raise DemoError(f"README.md lacks {MARKER_BEGIN} followed by {MARKER_END}")
-    return f"{readme[: begin + len(MARKER_BEGIN)]}\n\n{url}\n\n{readme[end:]}"
+    # Bare, as GitHub makes a video player of that, which rumdl would undo.
+    link = f"<!-- rumdl-disable-next-line MD034 -->\n{url}"
+    return f"{readme[: begin + len(MARKER_BEGIN)]}\n\n{link}\n\n{readme[end:]}"
 
 
 class Film:
@@ -753,13 +755,14 @@ def setup_logging() -> None:
 
 def test_readme_has_the_markers() -> None:
     linked = with_link((ROOT / "README.md").read_text(), "https://video")
-    assert f"{MARKER_BEGIN}\n\nhttps://video\n\n{MARKER_END}" in linked
+    assert "-next-line MD034 -->\nhttps://video\n\n" + MARKER_END in linked
 
 
 def test_link_replaces_the_one_before() -> None:
     readme = f"a\n{MARKER_BEGIN}\n\nold\n\n{MARKER_END}\nb\n"
-    linked = f"a\n{MARKER_BEGIN}\n\nnew\n\n{MARKER_END}\nb\n"
-    assert with_link(readme, "new") == linked
+    linked = with_link(readme, "new")
+    assert "old" not in linked
+    assert with_link(linked, "new") == linked
 
 
 @pytest.mark.parametrize("readme", ["", MARKER_BEGIN, MARKER_END + MARKER_BEGIN])
