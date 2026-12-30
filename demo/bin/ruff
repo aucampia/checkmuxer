@@ -13,6 +13,7 @@ case "$*" in
     results=""
     if line="$(grep -n -m1 '^import os$' src/greet.py)"; then
         status=1
+        # shellcheck disable=SC2016 # The backticks are literal, as ruff writes them.
         results='{"ruleId":"F401","level":"error","message":{"text":"`os` imported but unused"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/greet.py"},"region":{"startLine":'"${line%%:*}"',"startColumn":8,"endColumn":10}}}]}'
     fi
     printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ruff"}},"results":[%s]}]}\n' "${results}"
