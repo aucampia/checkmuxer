@@ -21,6 +21,8 @@ tasks:
       APP_SLUG: '{{.APP_SLUG | default "aucampia-release-please"}}'
     cmds:
       - |
+        # What it runs on is installed before the token is read.
+        {{.MISE_EXEC}} uv sync --quiet --script scripts/merge-release-pr.py
         token="$(gh auth token)"
         repository="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
         # Assignments rather than env, whose arguments other users can read.
