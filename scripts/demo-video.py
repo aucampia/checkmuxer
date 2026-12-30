@@ -1030,6 +1030,9 @@ class Demo:
 
     def check(self) -> None:
         """Raise when something that making the video needs isn't there."""
+        for tool in ("ffmpeg", "gh", "git"):
+            if not shutil.which(tool):
+                raise DemoError(f"{tool} isn't installed")
         DemoChecks.read(ROOT / "demo")
         if self.video.suffix != ".mp4":
             raise DemoError(f"{self.video} has to end in .mp4")
@@ -1052,9 +1055,6 @@ class Demo:
             differ = ["git", "diff", "--name-only", "HEAD", "FETCH_HEAD", "--", "demo"]
             if run(newer, cwd=ROOT) and run(differ, cwd=ROOT):
                 raise DemoError("main has newer changes to demo/: bring them in first")
-        for tool in ("ffmpeg", "gh", "git"):
-            if not shutil.which(tool):
-                raise DemoError(f"{tool} isn't installed")
         if "libx264" not in run(["ffmpeg", "-hide_banner", "-encoders"]):
             raise DemoError("ffmpeg has no libx264, which encodes the video")
         check_scopes(run(["gh", "api", "--include", "user"]))
