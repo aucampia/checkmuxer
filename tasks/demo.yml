@@ -22,4 +22,4 @@ tasks:
       - >-
         for v in $(env | sed -n 's/^\(CHECKMUXER_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done;
         PATH="$({{.MISE_EXEC}} sh -c 'printf %s "${PATH}"')" &&
-        {{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name demo -e {{print "PATH=" .COPY "/bin:" .ROOT_DIR "/.cache/bin:" | q}}"${PATH}" -- {{.COMMAND}}
+        {{print .ROOT_DIR "/.cache/bin/checkmuxer" | q}} github fake run -C {{.COPY | q}} --report-dir-name demo -e {{print "PATH=" .COPY "/bin:" .ROOT_DIR "/.cache/bin:" | q}}"${PATH}" -e MISE_TRUSTED_CONFIG_PATHS={{.COPY | q}} -- {{.COMMAND}}
