@@ -29,7 +29,7 @@ maven = "3.10.3"
 # pipx tools are installed against this Python.
 python = "3.15.3"
 "pipx:codespell" = "2.4.3"
-rumdl = "0.4.4"
+rumdl = "0.4.5"
 lychee = "0.24.2"
 yamlfmt = "0.21.0"
 shellcheck = "0.12.0"
