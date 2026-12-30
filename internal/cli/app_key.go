@@ -399,7 +399,7 @@ func (s *appSession) rotate(rec *appRecord, app *ghapp.App, c *GitHubAppKeyRotat
 
 				how := "Finish rotating the key with"
 				if c.ImportKeyFile == "" {
-					how += " the command below, also where the error below says to run this again, which would ask for another key"
+					how += " the command below, also where another message here says to run this again, which would ask for another key"
 				}
 
 				fmt.Fprintf(s.env.Stderr, "%s:\n\n  %s\n\n", how, s.cmd(args+" --apply"))
