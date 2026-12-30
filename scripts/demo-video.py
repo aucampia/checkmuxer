@@ -531,7 +531,8 @@ class Film:
                 *("-c:v", "libx264", "-t", f"{total:.3f}"),
                 *("-preset", "slow", "-crf", "24", "-movflags", "+faststart"),
                 str(video.resolve()),
-            ]
+            ],
+            timeout=1800,
         )
         size = video.stat().st_size
         if size > UPLOAD_LIMIT:
@@ -1268,7 +1269,7 @@ def test_video_has_to_fit_the_upload_limit(
 ) -> None:
     video = tmp_path / "demo.mp4"
 
-    def encode(_: list[str]) -> str:
+    def encode(_: list[str], **__: float) -> str:
         video.write_bytes(bytes(size))
         return ""
 
