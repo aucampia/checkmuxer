@@ -485,7 +485,8 @@ their own.
 
 It does this for one [namespace](#the-namespace), or for the checks without
 one. Without a namespace, it warns of each namespace that has a check run open
-and no `finalize`, and leaves it as it is.
+and no `finalize` since it started, and leaves it
+as it is.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
