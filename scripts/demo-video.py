@@ -120,10 +120,22 @@ class Comment(pydantic.BaseModel):
     body: str
 
 
-def run(args: list[str], *, cwd: pathlib.Path | None = None) -> str:
-    """Run a command and give its stdout."""
+def run(
+    args: list[str],
+    *,
+    cwd: pathlib.Path | None = None,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Run a command, with env added to its environment, and give its stdout."""
     logging.debug("running %s", shlex.join(args))
-    done = subprocess.run(args, cwd=cwd, check=False, capture_output=True, text=True)
+    done = subprocess.run(
+        args,
+        cwd=cwd,
+        env=os.environ | (env or {}),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     if done.returncode:
         raise DemoError(f"{shlex.join(args)} failed: {done.stderr.strip()}")
     return done.stdout
@@ -170,15 +182,21 @@ class Branches:
         self.remote = remote
 
     def git(self, *args: str) -> str:
-        # gh's token, and no hooks or signing of the maintainer's.
+        # Without the maintainer's config, whose URL rewrites would push with
+        # other credentials than gh's token, and whose hooks and signing
+        # aren't for these commits. Only their identity is taken from it.
+        identity = [
+            f"{key}={run(['git', 'config', '--default=', key], cwd=ROOT).strip()}"
+            for key in ("user.name", "user.email")
+        ]
         config = [
+            *identity,
             "credential.helper=",
             "credential.helper=!gh auth git-credential",
-            f"core.hooksPath={os.devnull}",
-            "commit.gpgSign=false",
         ]
         options = [option for value in config for option in ("-c", value)]
-        return run(["git", *options, *args], cwd=self.directory)
+        isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        return run(["git", *options, *args], cwd=self.directory, env=isolated)
 
     def commit(self, message: str) -> str:
         self.git("add", "--all", "--force")
@@ -790,6 +808,9 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
     remote = tmp_path / "remote.git"
     run(["git", "init", "--quiet", "--bare", str(remote)])
+    config = tmp_path / "gitconfig"
+    config.write_text(f'[url "{tmp_path}/elsewhere"]\n  insteadOf = {remote}\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
 
     def push(name: str) -> str:
         work = tmp_path / name
