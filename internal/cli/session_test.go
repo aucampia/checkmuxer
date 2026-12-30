@@ -213,8 +213,34 @@ func TestFifoSaysWhyAnOpenCheckTakesNoOutput(t *testing.T) {
 	wantExit(t, res, 0)
 	wantContains(t, "stdout", res.Stdout, "/dev/stderr\n/dev/stdout\n")
 	wantContains(t, "stderr", res.Stderr,
-		"plain: the check is open, but it was begun without --fifo, so this stderr only goes to the job log",
+		"plain: the check is open, but its first begin had no --fifo, so this stderr only goes to the job log",
 		"absent: no open check run from begin --fifo, so this stdout only goes to the job log")
+}
+
+func TestFifoDoesNotCallACheckOpenThatHasNoOpenCheckRun(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		refused bool
+		script  string
+	}{
+		"never created": {refused: true, script: `checkmuxer begin d; checkmuxer fifo d stdout`},
+		"finalized":     {script: `checkmuxer begin d; checkmuxer finalize; checkmuxer fifo d stdout`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			if tt.refused {
+				fake.Fail(githubfake.Failure{Method: http.MethodPost, PathPrefix: "/repos/octo/repo/check-runs", Status: http.StatusForbidden})
+			}
+
+			res := spec.Shell(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, tt.script)
+
+			wantExit(t, res, 0)
+			wantContains(t, "stderr", res.Stderr, "d: no open check run from begin --fifo, so this stdout only goes to the job log")
+		})
+	}
 }
 
 func TestFifoAfterTheCollectorDiedSendsOutputToTheJobLog(t *testing.T) {

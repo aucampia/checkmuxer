@@ -80,10 +80,14 @@ func (c *FifoCmd) Run(env *Env) error {
 	}
 
 	s := state.FindOpen(records, name, state.CurrentScope(cfg.Scope).String())
-	why := "no open check run from begin --fifo"
+	const noCheck = "no open check run from begin --fifo"
+
+	why := noCheck
 	if s != nil {
-		why = ""
-		if down := collectorDown(s); down != "" {
+		switch down := collectorDown(s); {
+		case down == "":
+			why = ""
+		case !s.CreateFailed && !s.Completed:
 			why = "the check is open, but " + down
 		}
 	}
@@ -291,7 +295,7 @@ func collectorRunning(s *state.Session) bool {
 func collectorDown(s *state.Session) string {
 	switch {
 	case !s.FIFO:
-		return "it was begun without --fifo"
+		return "its first begin had no --fifo"
 	case s.CollectorPID == 0 && s.CollectorStopped:
 		return "its collector couldn't start"
 	case s.CollectorPID == 0:
