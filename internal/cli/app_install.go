@@ -934,13 +934,17 @@ func (s *appSession) pollInstallation(app *ghapp.App, key *ghapp.Key, owner, rep
 		_, name = splitRepo(repo)
 	}
 
+	// setup may have set the organization's secret already, so only of the
+	// target is it true that nothing was set.
+	unset := "nothing was set on " + cmp.Or(repo, owner)
+
 	for {
 		inst, resp, err := s.installationAsApp(ctx, issuer(app), key, owner, name)
 		if err != nil {
 			// An interrupt or the hour's end fails the call in flight. A rate
 			// limit cancels ctx too.
 			if ctx.Err() != nil && s.limits.Err() == nil {
-				return nil, fmt.Errorf("waiting for the installation: %w; nothing was set", err)
+				return nil, fmt.Errorf("waiting for the installation: %w; %s", err, unset)
 			}
 
 			return nil, fmt.Errorf("waiting for the installation: %w", err)
@@ -961,7 +965,7 @@ func (s *appSession) pollInstallation(app *ghapp.App, key *ghapp.Key, owner, rep
 
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("waiting for the installation: %w; nothing was set", ctx.Err())
+			return nil, fmt.Errorf("waiting for the installation: %w; %s", ctx.Err(), unset)
 		case <-time.After(wait):
 		}
 	}

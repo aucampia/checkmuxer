@@ -156,7 +156,7 @@ func TestAppInstallPollSaysNothingWasSetWhenItsCallIsCutShort(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tt.want)
 			}
 
-			if said := strings.HasSuffix(err.Error(), "; nothing was set"); said != (tt.want != nil) {
+			if said := strings.HasSuffix(err.Error(), "; nothing was set on octo/tools"); said != (tt.want != nil) {
 				t.Errorf("err = %v", err)
 			}
 		})
