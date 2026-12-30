@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"errors"
+	"io/fs"
 	"math"
 	"net/http"
 	"os"
@@ -822,6 +824,13 @@ func TestAppKeyRotateNamesTheDownloadedKeyToFinishWith(t *testing.T) {
 		}
 
 		wantExit(t, w.App(t, strings.Fields(named[1])...), 0)
+
+		args := strings.Fields(named[1])
+		keyFile := args[slices.Index(args, "--import-key-file")+1]
+
+		if _, err := os.Stat(keyFile); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the new key's file is left: %v", err)
+		}
 
 		if sec, _ := w.Fake.RepoSecret(spec.UserRepo, spec.SecretKey); sec != w.Keys[2].KeyPEM {
 			t.Error("the secret doesn't hold the new key")
