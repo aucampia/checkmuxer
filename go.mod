@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/alecthomas/kong v1.17.0
-	github.com/cenkalti/backoff/v7 v7.1.3
+	github.com/cenkalti/backoff/v7 v7.1.4
 	github.com/cli/browser v1.3.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v94 v94.0.0
