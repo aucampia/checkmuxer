@@ -77,9 +77,10 @@ the code runs, and by default your commands alone decide how the job ends.
   checkmuxer doesn't mention it. Your code runs as if checkmuxer weren't there:
   the same output, exit code and terminal, nothing left behind and no noticeable
   delay. It needs no condition around it. The exceptions are reading findings,
-  as above, piping into `tee`, which takes the terminal away, and redirecting
-  to what `fifo` prints, which fails where stdout is a socket. Errors, and
-  warnings about a bad setting, are still printed.
+  as above, piping into `tee`, which does what any pipe does, such as taking
+  the terminal away, and redirecting to what `fifo` prints, which fails where
+  stdout is a socket. Errors, and warnings about a bad setting, are still
+  printed.
   - Not yet: `run` prints a result line there.
   - Not yet: `findings` and `run --findings-format` say there when they find
     nothing.
@@ -89,8 +90,9 @@ the code runs, and by default your commands alone decide how the job ends.
   check isn't reported, and why. Only a job that turns reporting off itself is
   left in peace. It still doesn't change the outcome: your commands run, and
   their exit code counts. Only findings that checkmuxer was asked to read, or a
-  document of them that it can't read, can fail a command that passed, and a
-  second `begin --eval` in a shell with a check open is refused.
+  document of them that it can't read, can fail a command that passed. A usage
+  error, such as a bad value of an option, still stops a command, as does a
+  second `begin --eval` in a shell with a check open.
   - Not yet: a job that lacks a setting reporting needs, such as a token, gets
     no warning.
   - Not yet: a job can't say that it turns reporting off.
