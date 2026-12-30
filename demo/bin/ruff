@@ -11,6 +11,10 @@ case "$*" in
     sleep 5
     status=0
     results=""
+    if [[ ! -r src/greet.py ]]; then
+        echo "ruff: this stand-in needs src/greet.py" >&2
+        exit 2
+    fi
     if line="$(grep -n -m1 '^import os$' src/greet.py)"; then
         status=1
         # shellcheck disable=SC2016 # The backticks are literal, as ruff writes them.
