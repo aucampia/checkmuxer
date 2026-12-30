@@ -109,8 +109,8 @@ maintain it. Read it before touching one.
   breakage for it to `demo/fail`.
 - Never run `task demo:video -- --apply` on `aucampia/checkmuxer`, nor push
   `demo/video` or `demo/video-base` there: prepare a change to the video on
-  another repository, and leave the recording to the maintainer. There, the
-  script's force-push of those branches needs no sign-off.
+  another repository, and leave the recording to the maintainer. On another
+  repository, the script's force-push of those branches needs no sign-off.
 - Never merge the demo PRs, mark them ready for review, or request reviews on
   them, from Copilot or anyone, and don't use the `ia-pr` skill or command on
   them.
