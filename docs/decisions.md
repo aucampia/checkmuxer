@@ -311,8 +311,8 @@ alone isn't clear:
   which `run --findings-format` and `--findings-file` share. By the same rule
   the variable of an option of `run` could have `RUN_` in its name.
 - **Being for one command isn't enough by itself**, as with
-  `CHECKMUXER_JOB_LOG` for `begin`, since another command may take the option
-  later.
+  `CHECKMUXER_JOB_LOG` for `begin`: the variable stays named after the option,
+  whichever commands take it.
 
 A `RUN_` prefix for the variables of one check, "run" being short for check run,
 was set aside: only someone who knows the rule sees it, and it looks like the
