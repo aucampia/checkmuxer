@@ -177,6 +177,13 @@ class Merger:
         url = f"{self.base}/commits/{self.config.branch}"
         return Commit.model_validate_json(self.get(self.app, url).content).sha
 
+    def moved(self, event: str, sha: str) -> bool:
+        """Whether the branch, or the pull request, is no longer at the commit."""
+        if event == "push":
+            return self.head_sha() != sha
+        pr = self.release_pr()
+        return pr is None or pr.head.sha != sha
+
     def pending(self, checks: list[tuple[str, str, str, str]]) -> list[str]:
         """The names of the checks that haven't finished; raises when one failed.
 
@@ -201,6 +208,9 @@ class Merger:
                 None,
             )
             if run is None or run.status != "completed":
+                pending.append(name)
+            elif run.conclusion == "cancelled" and self.moved(event, sha):
+                # A newer commit's run took its place; look at that one next.
                 pending.append(name)
             elif run.conclusion != "success":
                 raise BlockedError(
@@ -461,6 +471,7 @@ class FakeGitHub:
         runs: dict[str, list[str]] | None = None,
         drafts: list[str] | None = None,
         shas: list[str] | None = None,
+        heads: list[str] | None = None,
         broken: str = "",
         status: int = 422,
     ) -> None:
@@ -469,6 +480,7 @@ class FakeGitHub:
         self.runs = runs or {}
         self.drafts = drafts or []
         self.shas = shas or ["main"]
+        self.heads = heads or ["head"]
         self.broken = broken
         self.status = status
         self.merged: list[tuple[str, bytes]] = []
@@ -517,7 +529,9 @@ class FakeGitHub:
             drafts = [{"tag_name": tag, "draft": True} for tag in self.drafts]
             return httpx.Response(200, json=drafts)
         if path == "pulls":
-            return httpx.Response(200, json=self.pulls)
+            sha = self.next(path, self.heads)
+            pulls = [{**pr, "head": {**pr["head"], "sha": sha}} for pr in self.pulls]
+            return httpx.Response(200, json=pulls)
         return httpx.Response(404)
 
 
@@ -616,6 +630,26 @@ MERGE = [("pulls/7/merge", b'{"sha":"head","merge_method":"squash"}')]
             FakeGitHub(pulls=[a_pr()], shas=["one", "two"]),
             0,
             "the newest commit of main, as it moved",
+            MERGE,
+        ),
+        (
+            FakeGitHub(
+                pulls=[a_pr()],
+                runs={"validate.yml push": ["cancelled", "success"]},
+                shas=["one", "two"],
+            ),
+            0,
+            "Waiting for validate.yml on main",
+            MERGE,
+        ),
+        (
+            FakeGitHub(
+                pulls=[a_pr()],
+                runs={"pr-title.yml pull_request": ["cancelled", "success"]},
+                heads=["old", "head"],
+            ),
+            0,
+            "Waiting for pr-title.yml on #7",
             MERGE,
         ),
         (FakeGitHub(pulls=[a_pr()], broken="PUT "), 1, "violations%0Ano", []),
