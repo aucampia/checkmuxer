@@ -38,6 +38,9 @@ ignore:
     item: task:codespell
     reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
   - path: Taskfile.yml
+    item: task:deadcode
+    reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions. It also uses the speccover tag, which the tests build checkmuxer with, so it checks the code they build.
+  - path: Taskfile.yml
     item: task:shellcheck
     reason: checkmuxer reports its own CI, so this check runs under the CM vars, which do nothing outside GitHub Actions.
   - path: Taskfile.yml
