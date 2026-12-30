@@ -102,6 +102,7 @@ class Head(pydantic.BaseModel):
 class PullRequest(pydantic.BaseModel):
     number: int
     head: Head
+    base: Head
 
 
 class CheckRun(pydantic.BaseModel):
@@ -203,11 +204,19 @@ class Branches:
         self.git("commit", "--quiet", "--message", message)
         return self.git("rev-parse", "HEAD").strip()
 
-    def push(self, project: pathlib.Path, files: Iterable[pathlib.Path]) -> str:
+    def push(
+        self,
+        project: pathlib.Path,
+        files: Iterable[pathlib.Path],
+        base_moved: Callable[[str], None],
+    ) -> str:
         """Push both branches and give the new head, which has no checks yet.
 
         The base is made from the project's files, on the one already there, so
-        that the pull request's branches keep their history in common.
+        that the pull request's branches keep their history in common. A base
+        that changed is pushed first, and base_moved waits for GitHub to take it
+        in: with both pushed at once it starts two runs for the head, and the
+        checks checkmuxer reports can land on the cancelled one, out of sight.
         """
         self.git("init", "--quiet")
         exists = bool(self.git("ls-remote", self.remote, f"refs/heads/{BASE_BRANCH}"))
@@ -219,7 +228,8 @@ class Branches:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(project / file, target)
         self.git("add", "--all", "--force")
-        if not exists or self.git("status", "--porcelain"):
+        changes = not exists or bool(self.git("status", "--porcelain"))
+        if changes:
             self.commit("chore: the demo project")
         base = self.git("rev-parse", "HEAD").strip()
         changed = self.directory / CHANGED_FILE
@@ -230,10 +240,11 @@ class Branches:
             raise DemoError(f"{CHANGED_FILE} doesn't start with {docstring!r}")
         changed.write_text(unused)
         head = self.commit(TITLE)
-        self.git(
-            "push", "--quiet", "--atomic", "--force", self.remote,
-            f"{base}:refs/heads/{BASE_BRANCH}", f"{head}:refs/heads/{HEAD_BRANCH}",
-        )  # fmt: skip
+        if changes:
+            self.git("push", "--quiet", self.remote, f"{base}:refs/heads/{BASE_BRANCH}")
+            base_moved(base)
+        refspec = f"{head}:refs/heads/{HEAD_BRANCH}"
+        self.git("push", "--quiet", "--force", self.remote, refspec)
         return head
 
 
@@ -621,7 +632,11 @@ class Demo:
             with tempfile.TemporaryDirectory() as directory:
                 remote = f"https://github.com/{self.repository}.git"
                 branches = Branches(pathlib.Path(directory), remote)
-                sha = branches.push(ROOT / "demo", demo_files())
+                sha = branches.push(
+                    ROOT / "demo",
+                    demo_files(),
+                    lambda base: self.wait_for_base(github, base),
+                )
             if github.pull_request() is None:
                 github.open_pull_request()
             number = self.wait_for_head(github, sha)
@@ -644,6 +659,15 @@ class Demo:
         if self.links_readme:
             self.readme.write_text(with_link(self.readme.read_text(), url))
         return url
+
+    def wait_for_base(self, github: GitHub, sha: str, timeout: float = 120) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            pull = github.pull_request()
+            if pull is None or pull.base.sha == sha:
+                return
+            time.sleep(2)
+        raise DemoError(f"the pull request's base isn't {sha} after {timeout:g}s")
 
     def wait_for_head(self, github: GitHub, sha: str, timeout: float = 120) -> int:
         deadline = time.monotonic() + timeout
@@ -815,10 +839,13 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     config.write_text(f'[url "{tmp_path}/elsewhere"]\n  insteadOf = {remote}\n')
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
 
+    moved: list[str] = []
+
     def push(name: str) -> str:
         work = tmp_path / name
         work.mkdir()
-        return Branches(work, str(remote)).push(ROOT / "demo", demo_files())
+        branches = Branches(work, str(remote))
+        return branches.push(ROOT / "demo", demo_files(), moved.append)
 
     def git(*args: str) -> str:
         return run(["git", *args], cwd=remote).strip()
@@ -836,6 +863,7 @@ def test_branches(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
     again = push("second")
     assert again != head
     assert git("rev-parse", BASE_BRANCH) == base
+    assert moved == [base]
 
 
 @pytest.mark.parametrize("from_page", [False, True])
