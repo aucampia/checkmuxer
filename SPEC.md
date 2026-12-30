@@ -32,19 +32,19 @@ it says so.
 - **As transparent as possible, everywhere**: checkmuxer doesn't hinder the
   normal flow of your code, in GitHub Actions or outside it. A command or script
   with checkmuxer in place gets the same signals, input and terminal, gives the
-  same output and exit code, and ends when it would without it. In a job,
-  checkmuxer adds what it has to say about its checks on stderr. Where a method
-  can't do that, the docs say so. Reading findings is such a case, on purpose:
-  `run --findings-format` and `findings` take a document to report its findings
-  rather than pass it on, and fail on a finding.
+  same output and exit code, and ends when it would without it, but for the time
+  reporting takes. In a job, checkmuxer adds what it has to say about its checks
+  on stderr. Where a method can't do that, the docs say so. Reading findings is
+  such a case, on purpose: `run --findings-format` and `findings` take a
+  document to report its findings rather than pass it on, and fail on a finding.
   - Not yet: `run`, `tee`, and in a job the code of `begin --eval`, handle
     signals differently from the command or script alone.
   - Not yet: `run` fails a script without a `#!` line, which a shell runs.
   - Not yet: in a job, `run`, `tee` and the FIFOs read on when their stdout is
     closed, so the command isn't stopped.
-  - Not yet: in a job, `run` waits for background processes that hold its output
-    open, and the FIFOs are closed on them when the check ends. `run` and the
-    FIFOs can reorder stdout and stderr.
+  - Not yet: in a job, and with `--findings-format` anywhere, `run` waits for
+    background processes that hold its output open. The FIFOs are closed on them
+    when the check ends. `run` and the FIFOs can reorder stdout and stderr.
   - Not yet: in a job, the code of `begin --eval` puts the script's stdout and
     stderr on one stream, and replaces its traps and file descriptors 3 and 4.
     `--job-log at-end` puts what goes into the FIFOs on stdout too.
