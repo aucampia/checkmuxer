@@ -30,9 +30,10 @@ the video in a comment on it and puts the link in the [README](../README.md).
 ### Changing the demo project
 
 The script reads the names of the workflow, its job and the checks, and their
-order, from `demo/`, so renaming, adding or reordering them needs no change to
-it. The video shows the checks up to `lint`, which fails on the unused import
-and so ends the job. What the script does fix is in constants at its top: the
+order, from `demo/`, so it needs no change when these are renamed, added or
+reordered, except for `lint`. That check fails on the unused import and so ends
+the job, and the video shows the checks up to it, so at least one has to come
+before it. What the script does fix is in constants at its top: the
 task the job runs, the check that fails and the file that gets the import. Its
 tests, which `task test` runs, fail when `demo/` no longer has these, or has
 more than one workflow or job.
