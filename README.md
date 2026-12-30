@@ -176,10 +176,10 @@ checkmuxer github fake run -- checkmuxer run -- echo hello
   command's
   [SARIF or GitLab Code Quality](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#findings)
   output and turns it into annotations; any finding fails the check.
-- **Code scanning**:
+- **Code scanning**: adding
   [`--code-scanning`](https://github.com/aucampia/checkmuxer/blob/main/docs/cli.md#run)
-  also uploads SARIF, with `security-events: write`. A private repository needs
-  GitHub Code Security.
+  to `--findings-format sarif` also uploads the SARIF, with
+  `security-events: write`. A private repository needs GitHub Code Security.
 - **Several commands as one check**: with
   [`checkmuxer begin` and `checkmuxer end`](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#bracketing-commands),
   or one line that
