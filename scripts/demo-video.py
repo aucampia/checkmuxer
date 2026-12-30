@@ -54,6 +54,7 @@ lazy import shutil
 lazy import subprocess
 lazy import sys
 lazy import tempfile
+lazy import termios
 lazy from collections.abc import Callable, Iterable, Iterator
 lazy from typing import Annotated, Self
 
@@ -913,7 +914,8 @@ class Recording:
         page.get_by_role("button", name=self.sha[:7]).wait_for()
         page.get_by_role("heading", name=f"{FAILING_CHECK}: failure").wait_for()
         for name in (self.demo_checks.job, *self.demo_checks.reported):
-            page.get_by_role("link", name=name, exact=True).wait_for()
+            # The first, as another app's check can have the same name.
+            page.get_by_role("link", name=name, exact=True).first.wait_for()
         self.dismiss_banners()
         self.show_title()
         self.hold(self.timing.failure)
@@ -1071,12 +1073,13 @@ class Demo:
             raise DemoError(f"gh's account may not push to {self.repository}")
         identity_variables()
 
-    def approved(self) -> bool:
+    def approved(self, umask: int = -1) -> bool:
         """Whether to upload the video, asking when there is a terminal to."""
         if self.yes:
             return True
-        print(f"Recorded {self.video}")
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print(f"Recorded {self.video}", flush=True)
+        # Not stdout, which can be piped to a log with someone still there.
+        if not (sys.stdin.isatty() and sys.stderr.isatty()):
             print("No terminal to ask on: --yes uploads without asking.")
             return False
         if opener := shutil.which("xdg-open"):
@@ -1087,12 +1090,16 @@ class Demo:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
+                # The player's own files aren't for this user alone.
+                umask=umask,
             )
-        return typer.confirm("Upload it?")
+        # A key pressed while recording would answer before the video is seen.
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+        return typer.confirm("Upload it?", err=True)
 
-    def publish(self, upload_video: Callable[[], str]) -> str | None:
+    def publish(self, upload_video: Callable[[], str], umask: int = -1) -> str | None:
         """Upload the video and link it, when approved, and give its URL."""
-        if not self.approved():
+        if not self.approved(umask):
             return None
         url = upload_video()
         if self.links_readme:
@@ -1105,7 +1112,7 @@ class Demo:
         checks = DemoChecks.read(ROOT / "demo")
         failed = self.video.with_suffix(".failed.png")
         # The profile and the frames are for this user alone.
-        os.umask(0o077)
+        umask = os.umask(0o077)
         run(
             [sys.executable, "-P", "-m", "playwright", "install", "chromium"],
             timeout=1800,
@@ -1147,7 +1154,7 @@ class Demo:
                     except (sync_api.Error, AssertionError, DemoError) as error:
                         raise page_failure(page, failed, error) from error
 
-            return self.publish(upload_video)
+            return self.publish(upload_video, umask)
 
     def wait_for_run(self, github: GitHub, sha: str, job: str) -> None:
         if github.pull_request() is None:
@@ -1591,10 +1598,12 @@ def test_upload_needs_a_yes(
 ) -> None:
     opened: list[list[str]] = []
     monkeypatch.setattr(sys.stdin, "isatty", lambda: terminal)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: terminal)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: terminal)
+    flushed: list[object] = []
+    monkeypatch.setattr(termios, "tcflush", lambda stream, _: flushed.append(stream))
     monkeypatch.setattr(shutil, "which", lambda tool: tool)
     monkeypatch.setattr(subprocess, "Popen", lambda args, **_: opened.append(args))
-    monkeypatch.setattr(typer, "confirm", lambda _: answer)
+    monkeypatch.setattr(typer, "confirm", lambda *_, **__: answer)
     readme = tmp_path / "README.md"
     before = f"{MARKER_BEGIN}\n{MARKER_END}\n"
     readme.write_text(before)
@@ -1605,7 +1614,9 @@ def test_upload_needs_a_yes(
     assert url == ("https://video" if uploaded else None)
     assert ("https://video" in readme.read_text()) is uploaded
     assert video.exists()
-    assert opened == ([["xdg-open", str(video)]] if terminal and not yes else [])
+    asked = terminal and not yes
+    assert opened == ([["xdg-open", str(video)]] if asked else [])
+    assert bool(flushed) is asked
 
 
 ########################################################################
