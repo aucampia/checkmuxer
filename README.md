@@ -104,9 +104,8 @@ jobs:
 - `CHECKMUXER_HEAD_SHA` puts the checks on the PR's head. To run on pushes too,
   add `push: {branches: [main]}` under `on:` and make it
   `${{ github.event.pull_request.head.sha || github.sha }}`. Without the branch
-  filter, a PR branch gets two runs whose checks share names on one commit. To
-  have every commit on `main` checked, rather than a run cancelled by the next,
-  set `cancel-in-progress` to `${{ github.event_name == 'pull_request' }}`.
+  filter, a PR branch gets two runs whose checks share names on one commit. On
+  `main`, the `concurrency` block then lets a newer push cancel the run before.
 - `GITHUB_TOKEN` is what checkmuxer reports with.
 - `mise-action` installs what `.mise.toml` names.
 - `task validate` runs the checks, and `checkmuxer finalize` then cancels any
