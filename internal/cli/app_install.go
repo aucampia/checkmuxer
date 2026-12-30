@@ -356,8 +356,16 @@ func (s *appSession) planRepoInstall(r repoInfo, rec *appRecord, in installOpts)
 	case absent:
 	}
 
-	freePrivate := isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) &&
-		s.orgFree(owner)
+	var (
+		freePrivate bool
+		err         error
+	)
+
+	if isOrg && r.Visibility != visibilityPublic && (p.source == sourceAuto || p.source == sourceOrg || p.source == sourceRecord) {
+		if freePrivate, err = s.orgFree(owner); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := s.pickRepoKey(p, in, fileKey, freePrivate); err != nil {
 		return nil, err
@@ -690,7 +698,7 @@ func (s *appSession) newKeyIfAsked(p *repoPlan, _ installOpts) error {
 
 	key, err := s.generateKey(p.app)
 	if err != nil {
-		return err
+		return s.nothingSet(err, p.repo.FullName)
 	}
 
 	if !s.apply {
@@ -810,6 +818,16 @@ func typedHint(terminal bool) string {
 	return ""
 }
 
+// nothingSet is err, from a wait that install makes before it sets anything on
+// target, saying so when an interrupt or the wait's timeout ended it.
+func (s *appSession) nothingSet(err error, target string) error {
+	if s.limits.Err() != nil || s.ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+
+	return fmt.Errorf("%w; nothing was set on %s", err, target)
+}
+
 // installSpot is where an app is to be installed: one repository, or with
 // repo empty the owner as a whole. The ids, when known, pick it on the
 // install page.
@@ -902,7 +920,11 @@ func (s *appSession) waitForInstall(app *ghapp.App, key *ghapp.Key, at installSp
 	s.openPage("the app's install page", "install the app "+s.bold(app.Slug)+" there, on "+what, page)
 
 	if key == nil {
-		return s.waitEnter("Waiting for the installation.")
+		if err := s.waitEnter("Waiting for the installation."); err != nil {
+			return s.nothingSet(fmt.Errorf("waiting for the installation: %w", err), cmp.Or(repo, owner))
+		}
+
+		return nil
 	}
 
 	inst, err := s.pollInstallation(app, key, owner, repo)
@@ -1221,7 +1243,10 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 			org, sec.Visibility)
 	}
 
-	free := s.orgFree(org)
+	free, err := s.orgFree(org)
+	if err != nil {
+		return err
+	}
 
 	if free {
 		s.warnFreeOrg(org)
@@ -1304,8 +1329,12 @@ func (s *appSession) installOrg(org string, in installOpts) error {
 
 	if in.source == sourceNew {
 		plan.key = &step{"get a new key", func() error {
-			if key, err = s.generateKey(app); err != nil || !s.apply {
-				return err
+			if key, err = s.generateKey(app); err != nil {
+				return s.nothingSet(err, org)
+			}
+
+			if !s.apply {
+				return nil
 			}
 
 			pollKey = key

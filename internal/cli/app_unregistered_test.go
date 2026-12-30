@@ -17,10 +17,16 @@ func TestAppSaysNothingWasRegisteredWhenInterruptedBeforehand(t *testing.T) {
 
 	for name, tt := range map[string]struct {
 		path string
-		args []string
+		// after lets that many requests for path through first.
+		after int
+		args  []string
 	}{
-		"setup, checking the repository": {"/repos/" + spec.UserRepo, []string{"setup", "--repo", spec.UserRepo}},
-		"create, checking the owner":     {"/users/" + spec.AppOrg, []string{"create", "--owner", spec.AppOrg}},
+		"setup, checking the repository": {"/repos/" + spec.UserRepo, 0, []string{"setup", "--repo", spec.UserRepo}},
+		"create, checking the owner":     {"/users/" + spec.AppOrg, 0, []string{"create", "--owner", spec.AppOrg}},
+		"create, reading the plan":       {"/orgs/" + spec.AppOrg, 0, []string{"create", "--owner", spec.AppOrg}},
+		"setup, reading the plan again": {"/orgs/" + spec.AppOrg, 1, []string{
+			"setup", "--owner", spec.AppOrg, "--repo", spec.OrgRepo, "--key-store", "org",
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -30,7 +36,7 @@ func TestAppSaysNothingWasRegisteredWhenInterruptedBeforehand(t *testing.T) {
 			// Before the fake closes, which waits for its requests.
 			t.Cleanup(func() { close(answer) })
 			w.Fake.Fail(githubfake.Failure{
-				Method: http.MethodGet, Path: tt.path, Times: 1, Status: http.StatusNotFound,
+				Method: http.MethodGet, Path: tt.path, After: tt.after, Times: 1, Status: http.StatusNotFound,
 				OnFail: func() {
 					close(reached)
 					<-answer
@@ -52,6 +58,7 @@ func TestAppSaysNothingWasRegisteredWhenInterruptedBeforehand(t *testing.T) {
 			res := proc.Wait()
 			wantExit(t, res, 1)
 			wantContains(t, "stderr", res.Stderr, "nothing was registered: ", "context canceled")
+			wantLacks(t, "stderr", res.Stderr, "GitHub Free")
 		})
 	}
 }
