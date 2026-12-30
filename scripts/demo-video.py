@@ -1326,7 +1326,8 @@ def test_command_gets_no_input() -> None:
 
 def test_command_writes_no_colours(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLICOLOR_FORCE", "1")
-    assert "CLICOLOR_FORCE" not in run(["env"])
+    # Not all of env, as a failure would print it, tokens included.
+    assert run(["sh", "-c", 'printf %s "${CLICOLOR_FORCE-}"']) == ""
 
 
 def test_command_that_hangs() -> None:
