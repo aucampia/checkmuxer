@@ -1018,7 +1018,8 @@ class Demo:
             raise DemoError(f"{self.video} has to end in .mp4")
         if self.links_readme:
             with_link(self.readme.read_text(), "")
-        status = run(["git", "status", "--porcelain", "--", "demo"], cwd=ROOT)
+        listing = ["git", "status", "--porcelain", "--untracked-files=all"]
+        status = run([*listing, "--", "demo"], cwd=ROOT)
         if "?? " in status:
             raise DemoError(
                 "demo/ has untracked files, which would be left out:"
