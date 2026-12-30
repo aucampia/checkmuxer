@@ -852,10 +852,21 @@ def upload(
     """Post the video in a comment on the pull request and give its URL."""
     page.goto(f"https://github.com/{github.repository}/pull/{number}?overview=true")
     form = page.get_by_role("form", name="Add comment form")
-    with page.expect_file_chooser() as chooser:
-        form.get_by_role("button", name="Paste, drop, or click to add files").click()
-    chooser.value.set_files(video)
+    attach = form.get_by_role("button", name="Paste, drop, or click to add files")
+
+    def choose() -> sync_api.FileChooser | None:
+        # A click before the page's scripts run does nothing.
+        with contextlib.suppress(sync_api.TimeoutError):
+            with page.expect_file_chooser(timeout=3000) as chooser:
+                attach.click()
+            return chooser.value
+        return None
+
+    chooser = poll(choose, "the file chooser didn't open", 60, lambda _: None)
     box = form.get_by_role("textbox", name="Markdown value")
+    # A draft kept from a run that failed would hold that run's video.
+    box.fill("")
+    chooser.set_files(video)
     attached = re.compile(ATTACHMENT_PATTERN)
     sync_api.expect(box).to_have_value(attached, timeout=300_000)
     found = attached.search(box.input_value())
