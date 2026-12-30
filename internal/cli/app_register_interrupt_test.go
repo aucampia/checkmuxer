@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
 )
 
@@ -109,5 +112,84 @@ func TestAppRegisterOpensNoBrowserOnceInterrupted(t *testing.T) {
 				t.Errorf("stderr = %s, want nothing", got)
 			}
 		})
+	}
+}
+
+func TestAppInstallPollSaysNothingWasSetWhenItsCallIsCutShort(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		interrupt, timeout bool
+		want               error
+	}{
+		"interrupted":     {interrupt: true, want: context.Canceled},
+		"timed out":       {timeout: true, want: context.DeadlineExceeded},
+		"another failure": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !tt.interrupt {
+					w.WriteHeader(http.StatusInternalServerError)
+
+					return
+				}
+
+				cancel()
+				<-r.Context().Done()
+			}))
+			t.Cleanup(srv.Close)
+
+			s, key := signingSession(parent, t, srv.URL)
+			if tt.timeout {
+				// Over at once, while the session's context lives on.
+				s.installWait = time.Nanosecond
+			}
+
+			_, err := s.pollInstallation(&ghapp.App{ClientID: "Iv23test"}, key, "octo", "octo/tools")
+			if err == nil || tt.want != nil && !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+
+			if said := strings.HasSuffix(err.Error(), "; nothing was set on octo/tools"); said != (tt.want != nil) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+// The app an earlier create left unfinished is registered already.
+func TestAppSaysNothingOfRegistrationOnceAnAppIsUnfinished(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	ctx, limits := github.NewRateLimits(ctx)
+	s := &appSession{ctx: ctx, limits: limits}
+
+	if err := s.nothingRegistered(&registration{unfinished: &ghapp.App{}}, context.Canceled); err.Error() != context.Canceled.Error() {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAppSaysNothingWasRegisteredAfterASecondInterrupt(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	ctx, limits := github.NewRateLimits(ctx)
+	s := &appSession{ctx: ctx, limits: limits}
+	gaveUp := s.giveUp("stopped waiting for", "gh auth token")
+
+	// What runApp makes of it, with go-github's error in place of the wait's.
+	err := s.withGivenUp(s.nothingRegistered(nil, context.Canceled))
+	if !errors.Is(err, gaveUp) || !strings.HasPrefix(err.Error(), "nothing was registered: ") {
+		t.Errorf("err = %v", err)
 	}
 }

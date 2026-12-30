@@ -40,7 +40,17 @@ func keyStoreXorFile(store, file string) error {
 
 // Run implements the command.
 func (c *GitHubAppCreateCmd) Run(env *Env) error {
-	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) error {
+	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) (err error) {
+		var reg *registration
+
+		registering := false
+
+		defer func() {
+			if !registering {
+				err = s.nothingRegistered(reg, err)
+			}
+		}()
+
 		if err := s.resolveHost(""); err != nil {
 			return err
 		}
@@ -53,7 +63,7 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 		}
 		defer rec.Close()
 
-		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile})
+		reg, err = s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile})
 		if err != nil {
 			return err
 		}
@@ -84,6 +94,8 @@ func (c *GitHubAppCreateCmd) Run(env *Env) error {
 		}
 
 		s.plan(registrationSteps...)
+
+		registering = true
 
 		app, key, err := s.register(reg)
 		if err != nil {
@@ -470,6 +482,20 @@ func (s *appSession) describeRegistration(reg *registration) error {
 	s.sayf("\nNothing was registered and no key was made; run it again with --apply.")
 
 	return nil
+}
+
+// nothingRegistered is err, from create or setup before registering, saying
+// that nothing was registered when an interrupt may have caused it. It doesn't
+// say so once reg has an unfinished app, which is registered already; before
+// that, it speaks of this run only.
+func (s *appSession) nothingRegistered(reg *registration, err error) error {
+	if err == nil || s.ctx.Err() == nil || s.limits.Err() != nil || reg != nil && reg.unfinished != nil {
+		return err
+	}
+
+	// Here rather than in runApp, which would put the error of a wait a second
+	// interrupt ended in place of this one.
+	return fmt.Errorf("nothing was registered: %w", s.withGivenUp(err))
 }
 
 // register runs the manifest flow and returns the app, with its key in

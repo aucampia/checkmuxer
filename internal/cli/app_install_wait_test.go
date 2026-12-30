@@ -579,7 +579,7 @@ func TestAppInstallPollIntervalAndInterrupt(t *testing.T) {
 
 	res := proc.Wait()
 	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "waiting for the installation", "nothing was set")
+	wantContains(t, "stderr", res.Stderr, "waiting for the installation", "nothing was set on "+spec.OrgRepo)
 	wantNoAppChanges(t, w)
 
 	if n := polls(); n != 2 {
