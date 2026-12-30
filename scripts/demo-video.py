@@ -236,22 +236,29 @@ def run(
     *,
     cwd: pathlib.Path | None = None,
     env: dict[str, str] | None = None,
+    timeout: float = 120,
 ) -> str:
     """Run a command, with env added to its environment, and give its stdout."""
     logging.debug("running %s", shlex.join(args))
-    done = subprocess.run(
-        args,
-        cwd=cwd,
-        env={
-            name: value
-            for name, value in os.environ.items()
-            if name not in GIT_REPOSITORY_VARIABLES
-        }
-        | (env or {}),
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        done = subprocess.run(
+            args,
+            cwd=cwd,
+            env={
+                name: value
+                for name, value in os.environ.items()
+                if name not in GIT_REPOSITORY_VARIABLES
+            }
+            | (env or {}),
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise CommandError(
+            f"{shlex.join(args)} didn't finish within {timeout:g}s"
+        ) from None
     if done.returncode:
         raise CommandError(f"{shlex.join(args)} failed: {done.stderr.strip()}")
     return done.stdout
@@ -290,7 +297,8 @@ class GitHub:
         self.repository = repository
 
     def get[T](self, kind: type[T], path: str, *options: str) -> T:
-        output = run(["gh", "api", *options, f"repos/{self.repository}/{path}"])
+        command = ["gh", "api", *options, f"repos/{self.repository}/{path}"]
+        output = run(command, timeout=30)
         try:
             return pydantic.TypeAdapter(kind).validate_json(output)
         except pydantic.ValidationError as error:
@@ -1024,7 +1032,10 @@ class Demo:
         failed = self.video.with_suffix(".failed.png")
         # The profile and the frames are for this user alone.
         os.umask(0o077)
-        run([sys.executable, "-P", "-m", "playwright", "install", "chromium"])
+        run(
+            [sys.executable, "-P", "-m", "playwright", "install", "chromium"],
+            timeout=1800,
+        )
         with sync_api.sync_playwright() as playwright:
             browser = Browser(playwright, self.profile)
             sign_in(browser, self.account)
@@ -1216,7 +1227,7 @@ def test_only_the_accounts_own_comment_counts() -> None:
 
 
 def test_api_response_of_another_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(globals(), "run", lambda _: '[[{"id": 1}]]')
+    monkeypatch.setitem(globals(), "run", lambda *_, **__: '[[{"id": 1}]]')
     with pytest.raises(DemoError, match=r"comments.* isn't as expected"):
         GitHub("o/r").comments(1)
 
@@ -1269,6 +1280,11 @@ def test_poll_outlasts_a_failed_command() -> None:
         return answer
 
     assert poll(ask, "no answer", 60, lambda _: None) == 7
+
+
+def test_command_that_hangs() -> None:
+    with pytest.raises(CommandError, match="didn't finish within"):
+        run(["sleep", "60"], timeout=0.1)
 
 
 def test_poll_gives_up_with_the_last_error() -> None:
