@@ -423,10 +423,13 @@ class Recording:
             runs = self.github.check_runs(self.sha)
             names = {run.name for run in runs if run.status == "completed"}
             if names >= {JOB_CHECK, *CHECKS}:
-                results = {run.name: run.conclusion for run in runs}
+                results = {
+                    run.name: run.conclusion for run in runs if run.name in names
+                }
                 expected = dict.fromkeys(CHECKS, "success")
                 expected |= {"lint": "failure", JOB_CHECK: "failure"}
-                if results != expected:
+                # Another app's check runs don't matter.
+                if {name: results[name] for name in expected} != expected:
                     raise DemoError(
                         f"the checks ended as {results}, not {expected}: see {self.url}"
                     )
