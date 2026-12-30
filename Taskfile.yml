@@ -204,9 +204,12 @@ tasks:
       # A package after -- would be tested along with TEST_PACKAGES, or, after
       # a flag, be handed to the test binaries, so it is refused.
       - sh: |
+          value=
           for a in {{.CLI_ARGS}}; do
+            [ -z "$value" ] || { value=; continue; }
             case $a in
               -args | --args) break ;;
+              -run | -skip | -bench | -fuzz | -list) value=1 ;;
               -*) ;;
               ./* | ../* | */... | *.go | github.com/aucampia/checkmuxer*) exit 1 ;;
               *) [ ! -d "$a" ] || exit 1 ;;
