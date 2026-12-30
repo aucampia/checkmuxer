@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aucampia/checkmuxer/internal/ghapp"
 	"github.com/aucampia/checkmuxer/internal/github"
 )
 
@@ -109,5 +112,68 @@ func TestAppRegisterOpensNoBrowserOnceInterrupted(t *testing.T) {
 				t.Errorf("stderr = %s, want nothing", got)
 			}
 		})
+	}
+}
+
+func TestAppInstallPollSaysNothingWasSetWhenItsCallIsCutShort(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		interrupt, timeout bool
+		want               error
+	}{
+		"interrupted":     {interrupt: true, want: context.Canceled},
+		"timed out":       {timeout: true, want: context.DeadlineExceeded},
+		"another failure": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if tt.timeout {
+				parent, cancel = context.WithDeadline(parent, time.Now())
+				defer cancel()
+			}
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !tt.interrupt {
+					w.WriteHeader(http.StatusInternalServerError)
+
+					return
+				}
+
+				cancel()
+				<-r.Context().Done()
+			}))
+			t.Cleanup(srv.Close)
+
+			s, key := signingSession(parent, t, srv.URL)
+
+			_, err := s.pollInstallation(&ghapp.App{ClientID: "Iv23test"}, key, "octo", "octo/tools")
+			if err == nil || tt.want != nil && !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+
+			if said := strings.HasSuffix(err.Error(), "; nothing was set"); said != (tt.want != nil) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+// The app an earlier create left unfinished is registered already.
+func TestAppSaysNothingOfRegistrationOnceAnAppIsUnfinished(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	ctx, limits := github.NewRateLimits(ctx)
+	s := &appSession{ctx: ctx, limits: limits}
+
+	if err := s.nothingRegistered(&registration{unfinished: &ghapp.App{}}, context.Canceled); err.Error() != context.Canceled.Error() {
+		t.Errorf("err = %v", err)
 	}
 }

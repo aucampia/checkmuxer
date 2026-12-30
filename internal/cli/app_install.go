@@ -937,6 +937,12 @@ func (s *appSession) pollInstallation(app *ghapp.App, key *ghapp.Key, owner, rep
 	for {
 		inst, resp, err := s.installationAsApp(ctx, issuer(app), key, owner, name)
 		if err != nil {
+			// An interrupt or the hour's end fails the call in flight. A rate
+			// limit cancels ctx too.
+			if ctx.Err() != nil && s.limits.Err() == nil {
+				return nil, fmt.Errorf("waiting for the installation: %w; nothing was set", err)
+			}
+
 			return nil, fmt.Errorf("waiting for the installation: %w", err)
 		}
 

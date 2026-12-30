@@ -45,7 +45,17 @@ func (c *GitHubAppSetupCmd) Validate() error {
 
 // Run implements the command.
 func (c *GitHubAppSetupCmd) Run(env *Env) error {
-	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) error {
+	return runApp(env, c.appFlags, c.Apply, c.NoBrowser, func(s *appSession) (err error) {
+		var reg *registration
+
+		registering := false
+
+		defer func() {
+			if !registering {
+				err = s.nothingRegistered(reg, err)
+			}
+		}()
+
 		repo := string(c.Repo)
 
 		if c.CurrentRepo {
@@ -71,7 +81,7 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 		}
 		defer rec.Close()
 
-		reg, err := s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile, repo: repo})
+		reg, err = s.prepareRegistration(rec, regOpts{owner: c.Owner, name: c.Name, store: c.KeyStore, keyFile: c.KeyFile, repo: repo})
 		if err != nil {
 			return err
 		}
@@ -103,6 +113,8 @@ func (c *GitHubAppSetupCmd) Run(env *Env) error {
 		}
 
 		s.plan(registrationSteps...)
+
+		registering = true
 
 		app, key, err := s.register(reg)
 		if err != nil {
