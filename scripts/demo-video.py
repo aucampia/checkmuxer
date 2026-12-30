@@ -111,6 +111,8 @@ GIT_REPOSITORY_VARIABLES = (
     "GIT_PREFIX",
     "GIT_WORK_TREE",
 )
+# What makes gh write for a terminal, with colours, whatever it writes to.
+TERMINAL_VARIABLES = ("CLICOLOR_FORCE", "GH_FORCE_TTY")
 
 
 class DemoError(Exception):
@@ -260,7 +262,7 @@ def run(
             env={
                 name: value
                 for name, value in os.environ.items()
-                if name not in GIT_REPOSITORY_VARIABLES
+                if name not in GIT_REPOSITORY_VARIABLES + TERMINAL_VARIABLES
             }
             | (env or {}),
             check=False,
@@ -1320,6 +1322,11 @@ def test_poll_outlasts_a_failed_command() -> None:
 
 def test_command_gets_no_input() -> None:
     assert run(["cat"], timeout=5) == ""
+
+
+def test_command_writes_no_colours(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLICOLOR_FORCE", "1")
+    assert "CLICOLOR_FORCE" not in run(["env"])
 
 
 def test_command_that_hangs() -> None:
