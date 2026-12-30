@@ -93,7 +93,7 @@ vars:
   YAML_FILES:
     sh: git ls-files --cached --others --exclude-standard -- '*.yml' '*.yaml' | {{.NOT_GENERATED}} | {{.ON_DISK}}
   SH_FILES:
-    sh: git ls-files --cached --others --exclude-standard -- '*.sh' 'demo/bin/*' | {{.NOT_GENERATED}} | {{.ON_DISK}}
+    sh: git ls-files --cached --others --exclude-standard -- '*.sh' 'demo/bin/*' tests/support/spec/action/gh tests/support/spec/bin/fake-tool | {{.NOT_GENERATED}} | {{.ON_DISK}}
   # Every file git doesn't ignore, so codespell skips ignored directories.
   ALL_FILES:
     sh: git ls-files --cached --others --exclude-standard | {{.NOT_GENERATED}} | {{.ON_DISK}}
