@@ -73,6 +73,7 @@ func TestStopKeepsARateLimitAndRefusesEveryCallAfterIt(t *testing.T) {
 		untimed bool
 	}{
 		{name: "spent", status: http.StatusForbidden, header: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "1800000000"}},
+		{name: "spent, with a reset of 0", status: http.StatusForbidden, header: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "0"}, untimed: true},
 		{name: "secondary, by Retry-After", status: http.StatusForbidden, header: map[string]string{"Retry-After": "60"}},
 		{name: "secondary, by a Retry-After date", status: http.StatusForbidden, header: map[string]string{"Retry-After": date.Format(http.TimeFormat)}, until: date},
 		{name: "secondary, by an unreadable Retry-After", status: http.StatusForbidden, header: map[string]string{"Retry-After": "soon"}, untimed: true},

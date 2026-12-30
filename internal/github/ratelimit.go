@@ -123,7 +123,7 @@ func RateLimit(resp *http.Response, message string, now time.Time) (time.Time, b
 	}
 
 	if resp.Header.Get("X-Ratelimit-Remaining") == "0" {
-		if reset, err := strconv.ParseInt(resp.Header.Get("X-Ratelimit-Reset"), 10, 64); err == nil {
+		if reset, err := strconv.ParseInt(resp.Header.Get("X-Ratelimit-Reset"), 10, 64); err == nil && reset > 0 {
 			return time.Unix(reset, 0), true
 		}
 
