@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# A stand-in for gh that runs action.yml's install script without GitHub. It
+# logs each call to FAKE_GH_LOG, and "downloads" an archive whose checkmuxer
+# reports the version FAKE_VERSION and logs its arguments to
+# FAKE_CHECKMUXER_LOG.
+set -euo pipefail
+
+printf '%s\n' "$*" >>"${FAKE_GH_LOG}"
+
+case "$1 $2" in
+"release download")
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+        --pattern) pattern="$2" ;;
+        --dir) dir="$2" ;;
+        esac
+        shift
+    done
+    if [[ $(grep -c '^release download ' "${FAKE_GH_LOG}") -le ${FAKE_DOWNLOAD_FAILURES} ]]; then
+        echo "HTTP 502" >&2
+        exit 1
+    fi
+    content="$(mktemp -d "${dir}/content.XXXXXX")"
+    cat >"${content}/checkmuxer" <<SCRIPT
+#!/bin/sh
+echo "\$*" >>'${FAKE_CHECKMUXER_LOG}'
+echo '${FAKE_VERSION}'
+SCRIPT
+    chmod +x "${content}/checkmuxer"
+    tar -czf "${dir}/${pattern}" -C "${content}" checkmuxer
+    ;;
+"attestation verify")
+    if [[ $(grep -c '^attestation verify ' "${FAKE_GH_LOG}") -le ${FAKE_VERIFY_FAILURES} ]]; then
+        echo "HTTP 502" >&2
+        exit 1
+    fi
+    exit "${FAKE_ATTESTATION_STATUS}"
+    ;;
+*)
+    echo "unexpected gh $*" >&2
+    exit 2
+    ;;
+esac

@@ -77,6 +77,14 @@ as `docker compose run` does, the `CHECKMUXER_*` and
 `GITHUB_*` variables have to be passed into the container, and checkmuxer has to
 be installed in the container rather than on the runner.
 
+A repository that doesn't use mise can install checkmuxer with
+[the action](installing.md#github-actions), alongside however it installs the
+job's other tools, such as `task`:
+
+```yaml
+- uses: aucampia/checkmuxer@<sha> # vX.Y.Z
+```
+
 With a GitHub App rather than `GITHUB_TOKEN`, register one once per owner and
 install it on a repository with
 `checkmuxer github app setup --repo OWNER/NAME --apply`, adding

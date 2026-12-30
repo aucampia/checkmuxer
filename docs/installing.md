@@ -34,6 +34,40 @@ less than 24 hours old, and fails when every release is that new, as its
 [`minimum_release_age`](https://mise.jdx.dev/configuration/settings.html#minimum_release_age)
 setting says. Name the version to get it sooner.
 
+## GitHub Actions
+
+In a workflow that uses neither mise nor Go, the repository's action installs a
+release on Linux and macOS runners, on amd64 and arm64, and puts `checkmuxer`
+on `PATH` for the job's later steps:
+
+```yaml
+- uses: aucampia/checkmuxer@<sha> # vX.Y.Z
+```
+
+Each release's notes show this step with its commit SHA, ready to paste. The
+action installs the release it belongs to, so its ref is the only thing to pin,
+and [Renovate](https://docs.renovatebot.com/) and
+[Dependabot](https://docs.github.com/en/code-security/dependabot) update it.
+
+Both inputs are optional:
+
+- **`version`**: another release, exactly, such as `0.2.0` or `v0.2.0`. There
+  is no `latest` and there are no ranges. Leave the input out, rather than
+  passing it empty, to get the action's own release.
+- **`token`**: a github.com token, which reads the release and its attestation,
+  and needs no permissions. On github.com it defaults to `github.token`.
+  Elsewhere, such as on GitHub Enterprise Server, whose own token isn't sent to
+  github.com, pass one, or the step fails.
+
+The outputs are `version`, as `vX.Y.Z`, and `path`, the binary's absolute path,
+such as for mounting the static Linux binary into a container.
+
+The action needs the [GitHub CLI](https://cli.github.com/) 2.68.0 or newer,
+which GitHub's runners have. It checks the archive's [attestation](#download),
+which has to be from this repository's release workflow on `main`, and the
+binary's version, and fails without adding anything to `PATH` when either is
+wrong.
+
 ## Go
 
 With Go, build a release from source:

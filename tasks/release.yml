@@ -57,19 +57,22 @@ tasks:
       - env GORELEASER_CURRENT_TAG={{.TAG | q}} {{.MISE_EXEC}} goreleaser release --clean
 
   notes:
-    desc: Print the notes of the release of TAG, how to install it above the body in RELEASE, the JSON of gh release view --json body; needs jq
+    desc: Print the notes of the release of TAG, how to install it, at the commit SHA, above the body in RELEASE, the JSON of gh release view --json body; needs jq
     summary: |
       Print a release's notes as the Release workflow publishes them
 
         gh release view v1.2.3 --json body > release.json
-        task release:notes TAG=v1.2.3 RELEASE="$PWD/release.json"
+        task release:notes TAG=v1.2.3 SHA="$(git rev-parse 'v1.2.3^{commit}')" RELEASE="$PWD/release.json"
 
       The body of a release that is published already has the section.
     requires:
-      vars: [TAG, RELEASE]
+      vars: [TAG, SHA, RELEASE]
     silent: true
     cmds:
-      - sed {{shellQuote (print "s/X\\.Y\\.Z/" (trimPrefix "v" .TAG) "/g")}} .github/release-notes-install.md
+      - >-
+        sed -e {{shellQuote (print "s/X\\.Y\\.Z/" (trimPrefix "v" .TAG) "/g")}}
+        -e {{shellQuote (print "s/COMMIT_SHA/" .SHA "/g")}}
+        .github/release-notes-install.md
       - echo
       # -j adds no newline, so the body stays as it was. -e fails when there is
       # none, rather than printing nothing or null.

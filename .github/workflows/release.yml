@@ -101,7 +101,7 @@ jobs:
       - name: Publish the release, with how to install it above its notes
         run: |
           gh release view "${TAG}" --json body > "${RUNNER_TEMP}/release.json"
-          task release:notes TAG="${TAG}" RELEASE="${RUNNER_TEMP}/release.json" > "${RUNNER_TEMP}/notes.md"
+          task release:notes TAG="${TAG}" SHA="$(git rev-parse HEAD)" RELEASE="${RUNNER_TEMP}/release.json" > "${RUNNER_TEMP}/notes.md"
           gh release edit "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md" --draft=false
         env:
           GH_TOKEN: ${{ github.token }}

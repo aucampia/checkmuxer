@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in for sleep, so the retries of action.yml's script don't wait.
+exit 0

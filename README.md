@@ -24,6 +24,12 @@ Or with Go:
 go install github.com/aucampia/checkmuxer@latest
 ```
 
+In a GitHub Actions job, on Linux or macOS:
+
+```yaml
+- uses: aucampia/checkmuxer@<sha> # vX.Y.Z
+```
+
 [`docs/installing.md`](https://github.com/aucampia/checkmuxer/blob/main/docs/installing.md)
 covers pinning a version, as for CI, downloading and verifying a release, and
 what each way needs.

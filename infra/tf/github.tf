@@ -117,7 +117,8 @@ resource "github_repository_ruleset" "main" {
     }
 
     # The validate job's own check, which covers every check of the code a PR
-    # runs, and pr-title's, which checks the title releases are made from.
+    # runs but the action jobs', left out as they depend on GitHub's releases,
+    # and pr-title's, which checks the title releases are made from.
     # Both pinned to GitHub Actions, so checkmuxer's App can't satisfy them.
     required_status_checks {
       strict_required_status_checks_policy = false

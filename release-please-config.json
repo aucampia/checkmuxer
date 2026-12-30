@@ -15,6 +15,7 @@
     { "type": "docs", "section": "Documentation" },
     { "type": "refactor", "section": "Code Refactoring" }
   ],
+  "extra-files": [{ "type": "generic", "path": "action.yml" }],
   "packages": {
     ".": {}
   }
