@@ -9,7 +9,9 @@ on:
       - main
 permissions: {}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A run by hand apart from a push's, which it would otherwise cancel, and
+  # merge-release-pr.yml goes by the push's.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   validate:
