@@ -126,6 +126,7 @@ class Head(pydantic.BaseModel):
 
 class PullRequest(pydantic.BaseModel):
     number: int
+    title: str
     head: Head
 
 
@@ -591,8 +592,7 @@ class Recording:
         page: sync_api.Page,
         film: Film,
         github: GitHub,
-        number: int,
-        sha: str,
+        pull: PullRequest,
         demo_checks: DemoChecks,
         screenshot: pathlib.Path,
         timing: Timing,
@@ -602,9 +602,10 @@ class Recording:
         self.page = page
         self.film = film
         self.github = github
-        self.sha = sha
+        self.sha = pull.head.sha
+        self.title = pull.title
         self.screenshot = screenshot
-        self.url = f"https://github.com/{github.repository}/pull/{number}"
+        self.url = f"https://github.com/{github.repository}/pull/{pull.number}"
 
     def dismiss_banners(self) -> None:
         # The two-factor banner, the diff's line height tip, and Copilot's.
@@ -617,7 +618,9 @@ class Recording:
 
     def show_title(self) -> None:
         """Scroll past the repository's header, to the pull request's title."""
-        title = self.page.get_by_role("heading", level=1).last
+        # A comment can have headings too.
+        titles = self.page.get_by_role("heading", level=1, name=self.title)
+        title = titles.last
         # In the empty left margin, so nothing opens under it.
         self.page.mouse.move(4, VIEWPORT["height"] / 2)
         # Below the bar that sticks to the top once scrolled.
@@ -964,8 +967,8 @@ class Demo:
                 )
             if github.pull_request() is None:
                 github.open_pull_request()
-            number = self.wait_for_head(github, sha)
-            logging.info("recording pull request #%d at %s", number, sha)
+            pull = self.wait_for_head(github, sha)
+            logging.info("recording pull request #%d at %s", pull.number, sha)
             with (
                 tempfile.TemporaryDirectory() as directory,
                 browser.open(headless=True) as context,
@@ -973,14 +976,14 @@ class Demo:
                 film = Film(pathlib.Path(directory))
                 page = context.new_page()
                 Recording(
-                    page, film, github, number, sha, checks, failed, self.timing
+                    page, film, github, pull, checks, failed, self.timing
                 ).record()
                 film.encode(self.video)
             logging.info("recorded %s", self.video)
             with browser.open(headless=True) as context:
                 page = context.new_page()
                 try:
-                    url = upload(page, github, number, self.video, self.account)
+                    url = upload(page, github, pull.number, self.video, self.account)
                 except (sync_api.Error, AssertionError, DemoError) as error:
                     raise page_failure(page, failed, error) from error
         if self.links_readme:
@@ -996,12 +999,12 @@ class Demo:
             120,
         )
 
-    def wait_for_head(self, github: GitHub, sha: str) -> int:
-        def number() -> int | None:
+    def wait_for_head(self, github: GitHub, sha: str) -> PullRequest:
+        def updated() -> PullRequest | None:
             pull = github.pull_request()
-            return pull.number if pull and pull.head.sha == sha else None
+            return pull if pull and pull.head.sha == sha else None
 
-        return poll(number, f"no pull request had {sha} as its head", 120)
+        return poll(updated, f"no pull request had {sha} as its head", 120)
 
 
 def state_home() -> pathlib.Path:
