@@ -1029,6 +1029,8 @@ class Demo:
         if "libx264" not in run(["ffmpeg", "-hide_banner", "-encoders"]):
             raise DemoError("ffmpeg has no libx264, which encodes the video")
         check_scopes(run(["gh", "api", "--include", "user"]))
+        # Without asking again, as a mistyped name stays wrong.
+        run(["gh", "api", f"repos/{self.repository}"])
         identity_variables()
 
     def make(self) -> str:
