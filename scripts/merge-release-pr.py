@@ -70,6 +70,10 @@ class BlockedError(Exception):
     """Why nothing can be released."""
 
 
+class MergeUnknownError(Exception):
+    """A merge that got no answer, so it may or may not have happened."""
+
+
 class Repository(pydantic.BaseModel):
     full_name: str
 
@@ -302,10 +306,16 @@ class Merger:
             )
             return
         # Not retried: a merge that got through would then look refused.
-        response = self.app.put(
-            f"{self.base}/pulls/{pr.number}/merge",
-            json={"sha": pr.head.sha, "merge_method": "squash"},
-        )
+        try:
+            response = self.app.put(
+                f"{self.base}/pulls/{pr.number}/merge",
+                json={"sha": pr.head.sha, "merge_method": "squash"},
+            )
+        except httpx.TransportError as error:
+            raise MergeUnknownError(
+                f"No answer to merging release pull request #{pr.number}: {error}."
+                " Check whether it was merged."
+            ) from error
         if response.is_error:
             raise BlockedError(
                 f"GitHub refused to merge release pull request #{pr.number}:"
@@ -345,6 +355,9 @@ def release(config: Config, app: httpx.Client, actions: httpx.Client) -> int:
     """Merge the release pull request and give the exit code."""
     try:
         Merger(config, app, actions).run()
+    except MergeUnknownError as error:
+        annotate("error", str(error))
+        return 1
     except (BlockedError, httpx.HTTPError, pydantic.ValidationError) as error:
         annotate("error", f"Nothing was released: {error}")
         return 1
@@ -682,6 +695,21 @@ def test_long_retry_after_is_waited_out(monkeypatch: pytest.MonkeyPatch) -> None
     with client("https://api.example", "t", httpx.MockTransport(handler)) as github:
         assert release(a_config(), github, github) == 0
     assert waits == [60.0]
+
+
+def test_merge_without_an_answer(capsys: pytest.CaptureFixture[str]) -> None:
+    fake = FakeGitHub(pulls=[a_pr()])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            raise httpx.ReadTimeout("timed out")
+        return fake(request)
+
+    with client("https://api.example", "t", httpx.MockTransport(handler)) as github:
+        assert release(a_config(), github, github) == 1
+    says = capsys.readouterr().out
+    assert "Check whether it was merged" in says
+    assert "Nothing was released" not in says
 
 
 def test_without_apply(
