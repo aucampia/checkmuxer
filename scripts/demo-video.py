@@ -135,7 +135,7 @@ class CheckRun(pydantic.BaseModel):
     name: str
     status: str
     conclusion: str | None = None
-    html_url: str
+    html_url: str | None
 
 
 class CheckRuns(pydantic.BaseModel):
