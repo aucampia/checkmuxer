@@ -72,8 +72,8 @@ func (c *FinalizeCmd) Run(env *Env) error {
 	return nil
 }
 
-// finalize cancels the check runs the journal has open and writes their step
-// summary.
+// finalize cancels the check runs the journal has open and writes the step
+// summary of those no earlier finalize has summarised.
 func (sc *sessionContext) finalize(env *Env) {
 	finalize := func(records []state.Record) error {
 		for _, s := range state.Sessions(records) {
@@ -91,7 +91,8 @@ func (sc *sessionContext) finalize(env *Env) {
 			}
 		}
 
-		if state.Finalized(records) {
+		runs = slices.DeleteFunc(runs, func(cr *state.CheckRun) bool { return cr.Summarised })
+		if len(runs) == 0 {
 			return nil
 		}
 
@@ -114,7 +115,7 @@ func (sc *sessionContext) finalize(env *Env) {
 }
 
 // warnUnfinalized warns of each namespace with a check run open that no
-// finalize has reached.
+// finalize has reached since it started.
 func (sc *sessionContext) warnUnfinalized() {
 	names, err := namespaces(sc.cfg)
 	if err != nil {
@@ -124,9 +125,8 @@ func (sc *sessionContext) warnUnfinalized() {
 	var open []string
 
 	for _, namespace := range names {
-		records := sc.readOf(namespace)
-		if !state.Finalized(records) && slices.ContainsFunc(state.CheckRuns(records), func(cr *state.CheckRun) bool {
-			return cr.CheckRunID != 0 && !cr.Completed
+		if slices.ContainsFunc(state.CheckRuns(sc.readOf(namespace)), func(cr *state.CheckRun) bool {
+			return cr.CheckRunID != 0 && !cr.Completed && !cr.Summarised
 		}) {
 			open = append(open, strconv.Quote(namespace))
 		}

@@ -478,11 +478,14 @@ checkmuxer finalize [--state-dir DIR] [--namespace NS] [--namespace-separator SE
 Runs at the end of the job, under `if: always()`. Marks each check run this job
 started and didn't complete as `cancelled`, printing
 [the result line](output.md#the-result-line) for each, and writes a summary of
-all of them to `GITHUB_STEP_SUMMARY`.
+all of them to `GITHUB_STEP_SUMMARY`. A later `finalize` summarises only the
+checks started since, so matrix legs that share
+[a state directory](state.md#where-state-lives) one after another each get
+their own.
 
 It does this for one [namespace](#the-namespace), or for the checks without
 one. Without a namespace, it warns of each namespace that has a check run open
-and no `finalize`, and leaves it as it is.
+which no `finalize` of that namespace has run since, and leaves it as it is.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the

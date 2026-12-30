@@ -343,3 +343,68 @@ func TestFinalizeAllNamespaces(t *testing.T) {
 	res := spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--all-namespaces", "--namespace", "linux")
 	wantExit(t, res, 2)
 }
+
+// The legs of a matrix share GITHUB_JOB, so those that set no namespace and
+// run one after another in one state directory share a journal.
+func TestFinalizeSummarisesOnlyTheChecksSinceTheLastFinalize(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	for _, leg := range []string{"first", "second"} {
+		summary := filepath.Join(t.TempDir(), "summary.md")
+		legEnv := env.With("GITHUB_STEP_SUMMARY", summary)
+
+		spec.Checkmuxer(t, spec.Options{Env: legEnv}, "run", "--name", leg, "--", "true")
+		spec.Checkmuxer(t, spec.Options{Env: legEnv}, "finalize")
+		spec.Checkmuxer(t, spec.Options{Env: legEnv}, "finalize")
+
+		data, err := os.ReadFile(summary)
+		if err != nil {
+			t.Fatalf("%s leg: %v", leg, err)
+		}
+
+		if got := string(data); strings.Count(got, "## Checks") != 1 || strings.Count(got, "\n- ") != 1 ||
+			!strings.Contains(got, "["+leg+"]") {
+			t.Errorf("%s leg's step summary = %q, want its check alone, once", leg, got)
+		}
+	}
+}
+
+func TestFinalizeWarnsOfChecksLeftOpenAfterANamespaceWasFinalized(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env := spec.ActionsEnv(t, fake)
+
+	spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--name", "done", "--", "true")
+	spec.Checkmuxer(t, spec.Options{Env: env}, "finalize", "--namespace", "linux")
+
+	killed := spec.StartCheckmuxer(t, spec.Options{Env: env}, "run", "--namespace", "linux", "--name", "killed", "--", "sleep", "60")
+	t.Cleanup(func() { killed.KillSession(); killed.Wait() })
+
+	journal := state.Journal{Dir: filepath.Join(env["CHECKMUXER_STATE_DIR"], "42-1-validate", "ns", "linux")}
+	created := func() int {
+		records, _ := journal.Read()
+
+		return len(slices.DeleteFunc(records, func(r state.Record) bool { return r.Event != state.EventCreated }))
+	}
+
+	deadline := time.Now().Add(15 * time.Second)
+	for created() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("check runs = %+v, want two recorded", fake.CheckRuns())
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	killed.KillSession()
+	killed.Wait()
+
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "finalize")
+	if !strings.Contains(res.Stderr, `left open in the namespaces "linux"`) {
+		t.Errorf("finalize's stderr = %q, want a warning of linux", res.Stderr)
+	}
+}

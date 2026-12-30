@@ -16,6 +16,10 @@ type CheckRun struct {
 	Completed  bool
 	Conclusion string
 	DurationS  float64
+	// Summarised says `finalize` has written a step summary since the check
+	// run started, so it isn't in another: a job before this one in the same
+	// state directory may have left it.
+	Summarised bool
 }
 
 // CheckRuns replays records into the job's check runs, in the order they
@@ -39,19 +43,12 @@ func CheckRuns(records []Record) []*CheckRun {
 			if cr, ok := byKey[r.Key]; ok {
 				cr.Completed, cr.Conclusion, cr.DurationS = true, r.Conclusion, r.DurationS
 			}
+		case EventFinalized:
+			for _, cr := range order {
+				cr.Summarised = true
+			}
 		}
 	}
 
 	return order
-}
-
-// Finalized says whether `finalize` has already written the step summary.
-func Finalized(records []Record) bool {
-	for _, r := range records {
-		if r.Event == EventFinalized {
-			return true
-		}
-	}
-
-	return false
 }

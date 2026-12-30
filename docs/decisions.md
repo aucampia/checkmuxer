@@ -375,6 +375,15 @@ there is **no default**: the job sets the namespace. A namespace is given as an
 option or a variable on each reporting command, rather than as a flag before the
 command, which the `github app` commands would show too.
 
+**`finalize` summarises what started since the last one**, so that legs
+without a namespace which run one after another in one state directory each
+get their summary. No default variable tells them apart, and
+`job.check_run_id` and `strategy.job-index` are contexts a workflow would have
+to pass in, on both sides of a container, where setting a namespace is as much
+work. `RUNNER_NAME` in the directory's name was set aside: it is the same for
+legs one after another, and isn't passed into a container. `RUNNER_TRACKING_ID`
+was set aside as undocumented, and it isn't passed into a container either.
+
 **`/` by default, settable**: GitHub shows a name as given and sorts an App's
 check runs by it, so a prefix groups them. `/` is short, as in
 `codecov/patch`, and nests. ` / ` reads as a workflow and job, and is awkward

@@ -55,6 +55,15 @@ When the runner runs inside a container, as signalsmith's
 under the workspace, so `finalize` outside the container reads what `run`
 inside it wrote.
 
+The legs of a matrix have the same `GITHUB_JOB`, and no default variable tells
+apart those that run one after another on a runner, so such a directory, when
+it outlasts a job, is shared by the legs that set no
+[namespace](cli.md#the-namespace). Legs one after another then share a journal,
+and each `finalize` summarises only the check runs started since the one
+before, so one belongs at the end of every leg. Legs at the same time, as on
+two runners that share a file system, need a namespace or a state directory
+each: the `finalize` of one would cancel the other's open check runs.
+
 - `journal.jsonl`: the records.
 - `lock`: the file `flock` is taken on.
 - `sessions/KEY/`: one directory per `begin` session, named by the
@@ -196,18 +205,20 @@ output written before the job ended, and logs the `error` of a session left
 open. It then replays the journal. Every
 check run with `created` and no `completed`, from `run` or a
 session, is set to `cancelled`, with a session's output, and gets a
-`completed` record. Unless the journal already has `finalized`, it appends
-to `GITHUB_STEP_SUMMARY` a `## Checks` heading and one line per check run in
-the order they started, as in `- ✅ [lint](URL): success in 1.2s`, then
-appends `finalized`. Running `finalize` twice does nothing the second time.
+`completed` record. For the check runs started since the last `finalized`, or
+all of them without one, it appends to `GITHUB_STEP_SUMMARY` a `## Checks`
+heading and one line per check run in the order they started, as in
+`- ✅ [lint](URL): success in 1.2s`, then appends `finalized`. With none it
+does neither, so running `finalize` twice writes no second summary, though it
+tries again to cancel a check run the first couldn't.
 A check run it couldn't cancel shows as ⏳, and one never created as ➖. It
 logs every failure and exits 0, so it never changes the job's outcome.
 
 All of this is one namespace's, with the heading `## Checks: NS`, and check
 runs named by their `check_name`. With `--all-namespaces` it does it for the
 directory without a namespace, then for each in `ns/`. Without that or a
-namespace, it warns of each in `ns/` that has a check run open and no
-`finalized`, reading their journals without their locks.
+namespace, it warns of each in `ns/` that has a check run open with no
+`finalized` after its start, reading their journals without their locks.
 
 ## Scope
 
