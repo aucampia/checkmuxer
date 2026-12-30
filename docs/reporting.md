@@ -69,14 +69,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
-A repository that doesn't use mise installs it with
-[the action](installing.md#github-actions) instead, in place of the
-`jdx/mise-action` step:
-
-```yaml
-- uses: aucampia/checkmuxer@<sha> # vX.Y.Z
-```
-
 `.mise.toml` pins checkmuxer as
 `"github:aucampia/checkmuxer" = "X.Y.Z"`, and
 [`installing.md`](installing.md) has other ways to install it. Each check
@@ -84,6 +76,14 @@ appears on the PR when it starts. When the tool runs inside a container,
 as `docker compose run` does, the `CHECKMUXER_*` and
 `GITHUB_*` variables have to be passed into the container, and checkmuxer has to
 be installed in the container rather than on the runner.
+
+A repository that doesn't use mise can install checkmuxer with
+[the action](installing.md#github-actions), alongside however it installs the
+job's other tools, such as `task`:
+
+```yaml
+- uses: aucampia/checkmuxer@<sha> # vX.Y.Z
+```
 
 With a GitHub App rather than `GITHUB_TOKEN`, register one once per owner and
 install it on a repository with
