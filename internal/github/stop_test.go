@@ -69,12 +69,13 @@ func TestStopKeepsARateLimitAndRefusesEveryCallAfterIt(t *testing.T) {
 		header map[string]string
 		body   string
 		// until, when set, is when the limit is to lift.
-		until time.Time
+		until   time.Time
+		untimed bool
 	}{
 		{name: "spent", status: http.StatusForbidden, header: map[string]string{"X-Ratelimit-Remaining": "0", "X-Ratelimit-Reset": "1800000000"}},
 		{name: "secondary, by Retry-After", status: http.StatusForbidden, header: map[string]string{"Retry-After": "60"}},
 		{name: "secondary, by a Retry-After date", status: http.StatusForbidden, header: map[string]string{"Retry-After": date.Format(http.TimeFormat)}, until: date},
-		{name: "secondary, by an unreadable Retry-After", status: http.StatusForbidden, header: map[string]string{"Retry-After": "soon"}},
+		{name: "secondary, by an unreadable Retry-After", status: http.StatusForbidden, header: map[string]string{"Retry-After": "soon"}, untimed: true},
 		{name: "secondary, by its message", status: http.StatusForbidden, body: `{"message":"You have exceeded a secondary rate limit"}`},
 		{name: "secondary, as abuse detection", status: http.StatusForbidden, body: `{"message":"You have triggered an abuse detection mechanism and have been temporarily blocked from content creation."}`},
 		{name: "429", status: http.StatusTooManyRequests},
@@ -108,7 +109,7 @@ func TestStopKeepsARateLimitAndRefusesEveryCallAfterIt(t *testing.T) {
 				t.Fatalf("Get = %v, want a rate limit on GET /users/octo", github.CallError(ctx, err))
 			}
 
-			if !tt.until.IsZero() && !first.Until.Equal(tt.until) {
+			if (tt.untimed || !tt.until.IsZero()) && !first.Until.Equal(tt.until) {
 				t.Errorf("until = %v, want %v", first.Until, tt.until)
 			}
 

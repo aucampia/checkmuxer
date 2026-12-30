@@ -161,6 +161,11 @@ func TestConversionFails(t *testing.T) {
 			`{"message":"You have exceeded a secondary rate limit","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits"}`,
 			true, true,
 		},
+		{
+			"a secondary rate limit with the primary limit's reset", http.StatusForbidden, map[string]string{"X-RateLimit-Remaining": "4999", "X-RateLimit-Reset": later},
+			`{"documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits"}`,
+			true, false,
+		},
 		{"too many requests", http.StatusTooManyRequests, map[string]string{"Retry-After": "3600"}, `{}`, true, true},
 		{"a 403 with Retry-After alone", http.StatusForbidden, map[string]string{"Retry-After": "3600"}, `{}`, true, true},
 	}
@@ -194,17 +199,12 @@ func TestConversionFails(t *testing.T) {
 
 // Not through the server: the conversion waits a minute on a rate limit that
 // doesn't say when it lifts.
-func TestARateLimitWithoutATime(t *testing.T) {
+func TestATooManyRequestsWithoutRetryAfter(t *testing.T) {
 	t.Parallel()
 
-	for name, err := range map[string]error{
-		"a 429 without Retry-After": &gh.ErrorResponse{Response: &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}},
-		// go-github gives an unreadable Retry-After as 0.
-		"a secondary limit with an unreadable Retry-After": &gh.AbuseRateLimitError{RetryAfter: new(time.Duration)},
-	} {
-		if until, ok := setup.RateLimited(err); !ok || !until.IsZero() {
-			t.Errorf("%s: RateLimited = %v, %v, want a rate limit without a time", name, until, ok)
-		}
+	err := &gh.ErrorResponse{Response: &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}}
+	if until, ok := setup.RateLimited(err); !ok || !until.IsZero() {
+		t.Errorf("RateLimited = %v, %v, want a rate limit without a time", until, ok)
 	}
 }
 
