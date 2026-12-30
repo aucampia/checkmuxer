@@ -15,10 +15,10 @@ the PRs is ever merged, marked ready for review or reviewed.
 ## The video
 
 [`scripts/demo-video.py`](../scripts/demo-video.py) makes `demo/video-base` and
-`demo/video` from `demo/` and force-pushes them, so never edit them by hand:
-change `demo/` instead. It opens the draft PR when there is none, records it
-while its checks run, uploads the video in a comment on it and puts the link in
-the [README](../README.md).
+`demo/video` from `demo/`: it commits what changed onto the first and
+force-pushes the second. Never edit them by hand: change `demo/` instead. It
+opens the draft PR when there is none, records it while its checks run, uploads
+the video in a comment on it and puts the link in the [README](../README.md).
 
 ### When to record again
 

@@ -671,8 +671,8 @@ class Demo:
         """What --apply would do."""
         yield f"Sign in as {self.account}, if {self.profile} has no live session."
         yield (
-            f"Make {BASE_BRANCH} from demo/ and {HEAD_BRANCH} as one commit on it,"
-            f" and force-push both to {self.repository}."
+            f"Push {BASE_BRANCH} to {self.repository} if demo/ changed, and"
+            f" force-push {HEAD_BRANCH} as one new commit on it."
         )
         if pull is None:
             yield f"Open a draft pull request from {HEAD_BRANCH}."
