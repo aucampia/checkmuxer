@@ -3,7 +3,7 @@
 Maintaining the branches behind the demo PRs, which stay open for good. None of
 the demo PRs is ever merged, marked ready for review or reviewed. The video
 script's [README PR](#the-video), from `demo/video-link`, isn't one of them: it
-opens ready for review, to be merged, without the `demo` label.
+opens ready for review and set to auto-merge, without the `demo` label.
 
 - **`demo/pass`**: one commit on `main` that adds an empty `.demo`, so every
   check passes and its report shows.
@@ -28,8 +28,8 @@ gh pr edit NUMBER --repo aucampia/checkmuxer --add-label demo
 `demo/video` from `demo/`: it commits what changed onto the first and
 force-pushes the second. Never edit them by hand: change `demo/` instead. It
 opens the draft PR when there is none, records it while its checks run and, once
-you say so, uploads the video in a comment on it and opens a PR that puts the
-link in the [README](../README.md).
+you say so, uploads the video in a comment on it and opens a PR, set to
+auto-merge, that puts the link in the [README](../README.md).
 
 ### When to record again
 
@@ -73,9 +73,10 @@ terminal on stdin and stderr, as with `2>&1 | tee`, it doesn't ask or upload.
 `--yes` uploads without asking.
 There is no way to upload a kept file: run it again.
 
-After an upload, merge the PR the script printed. It commits the link onto the
-repository's `main`, on `demo/video-link`, and leaves your checkout as it was.
-While that PR is open, a new video updates it.
+After an upload, the PR the script printed merges by itself once it meets
+`main`'s rules. It commits the link onto the repository's `main`, on
+`demo/video-link`, and leaves your checkout as it was. While that PR is open, a
+new video updates it.
 
 To try a change to the script, run it on a repository of your own, with
 `--repository OWNER/NAME`, which leaves the README alone. It has to be public,
@@ -86,6 +87,9 @@ PR there too; that repository's `README.md` on `main` needs the two markers:
 <!-- demo-video:begin -->
 <!-- demo-video:end -->
 ```
+
+A repository that doesn't allow auto-merge gets the PR without it; one that
+does, but whose `main` has no rules, gets it merged at once.
 
 ### Signing in
 

@@ -32,7 +32,7 @@ It makes demo/video-base from demo/, and demo/video as one commit on it, opens
 a draft pull request between them when there is none, records its pages while
 the checks run and, once you have watched the video and said so, uploads it in
 a comment on it and, for this project's repository, opens a pull request that
-puts the video's link in README.md. It never changes the checkout it runs in.
+puts the video's link in README.md, set to auto-merge. It never changes the checkout it runs in.
 Without a terminal to ask on, it only uploads with --yes. Without --apply it
 only says what it would do.
 
@@ -250,6 +250,7 @@ class Permissions(pydantic.BaseModel):
 
 class Repository(pydantic.BaseModel):
     permissions: Permissions
+    allow_auto_merge: bool = False
 
 
 class Comment(pydantic.BaseModel):
@@ -336,6 +337,13 @@ class GitHub:
 
     def may_push(self) -> bool:
         return self.get(Repository, "").permissions.push
+
+    def allows_auto_merge(self) -> bool:
+        return self.get(Repository, "").allow_auto_merge
+
+    def auto_merge(self, url: str) -> None:
+        """Have the pull request squash merged once it meets main's rules."""
+        run(["gh", "pr", "merge", url, "--auto", "--squash"])
 
     def readme(self) -> str:
         """README.md as it is on main."""
@@ -1120,7 +1128,7 @@ class Demo:
         if self.links_readme:
             yield (
                 "Open a pull request into main, or update the open one, that puts the"
-                f" video's link in README.md, from {README_BRANCH}."
+                f" video's link in README.md, from {README_BRANCH}, with auto-merge on."
             )
         else:
             yield f"Leave README.md alone, as this isn't {REPOSITORY}."
@@ -1158,6 +1166,10 @@ class Demo:
             raise DemoError(f"gh's account may not push to {self.repository}")
         if self.links_readme:
             # That main's README has the markers.
+            # Only a must for the project: a free private repository, to try
+            # this on, can't have it.
+            if self.is_project and not GitHub(self.repository).allows_auto_merge():
+                raise DemoError(f"{self.repository} doesn't allow auto-merge")
             try:
                 with_link(GitHub(self.repository).readme(), "")
             except DemoError as error:
@@ -1191,7 +1203,9 @@ class Demo:
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
         question = "Upload it?"
         if self.links_readme:
-            question = "Upload it, and open a pull request that links it in README.md?"
+            question = (
+                "Upload it, and open an auto-merging PR that links it in README.md?"
+            )
         return typer.confirm(question, err=True)
 
     def publish(
@@ -1230,12 +1244,20 @@ class Demo:
             if not Branches(pathlib.Path(directory), remote).push_link(url):
                 return None
         try:
-            return github.open_readme_pull_request(demo_number)
+            pull = github.open_readme_pull_request(demo_number)
         except DemoError as error:
             raise DemoError(
                 f"{README_BRANCH} is pushed, so its pull request can be opened by"
                 f" hand: {error}"
             ) from error
+        try:
+            if github.allows_auto_merge():
+                github.auto_merge(pull)
+            else:
+                print(f"{self.repository} doesn't allow auto-merge: merge {pull}.")
+        except DemoError as error:
+            raise DemoError(f"{pull} isn't set to auto-merge: {error}") from error
+        return pull
 
     def make(self) -> str | None:
         """Make the video, and give its URL if it was uploaded."""
@@ -1664,6 +1686,7 @@ def test_command_line_is_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Would: Open a draft pull request" in result.output
     assert "in a comment on it" in result.output
     assert "Open a pull request into main" in result.output
+    assert "with auto-merge on" in result.output
 
 
 def test_token_needs_the_workflow_scope() -> None:
@@ -1797,6 +1820,22 @@ def test_readme_pull_request_is_reused(
     assert not any("--draft" in args for args in created)
 
 
+@pytest.mark.parametrize("allowed", [True, False])
+def test_readme_pull_request_auto_merges(
+    allowed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    merged: list[str] = []
+    monkeypatch.setattr(Branches, "push_link", lambda *_: True)
+    monkeypatch.setattr(Branches, "__init__", lambda *_: None)
+    monkeypatch.setattr(GitHub, "open_readme_pull_request", lambda *_: "pull")
+    monkeypatch.setattr(GitHub, "allows_auto_merge", lambda _: allowed)
+    monkeypatch.setattr(GitHub, "auto_merge", lambda _, url: merged.append(url))
+    here = pathlib.Path()
+    demo = Demo(REPOSITORY, ACCOUNT, here, here)
+    assert demo.open_readme_pull_request(GitHub(REPOSITORY), "url", 1) == "pull"
+    assert merged == (["pull"] if allowed else [])
+
+
 def test_failed_pull_request_keeps_the_video_url(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1852,7 +1891,7 @@ def test_upload_needs_a_yes(
     asked = terminal and not yes
     assert opened == ([["xdg-open", str(video)]] if asked else [])
     assert bool(flushed) is asked
-    assert ["pull request" in question for question in questions] == [True] * asked
+    assert ["auto-merging PR" in question for question in questions] == [True] * asked
 
 
 ########################################################################
