@@ -127,6 +127,11 @@ func RunAction(t *testing.T, run ActionRun) ActionResult {
 
 	file := func(name string) string { return filepath.Join(dir, name) }
 
+	// Read, though only subprocesses use them, so that go test's cache notices
+	// a change to them.
+	RepoFile(t, "scripts/setup-action.sh")
+	RepoFile(t, "tests/support/spec/action/gh")
+
 	action := Action(t)
 	if len(action.Runs.Steps) != 1 {
 		t.Fatalf("action.yml has %d steps, not one", len(action.Runs.Steps))
@@ -199,6 +204,11 @@ func RunAction(t *testing.T, run ActionRun) ActionResult {
 // release's notes, and returns what it prints.
 func ReleaseNotes(t *testing.T, tag, sha, body string) string {
 	t.Helper()
+
+	// For go test's cache, as in RunAction.
+	RepoFile(t, "Taskfile.yml")
+	RepoFile(t, "tasks/release.yml")
+	RepoFile(t, ".github/release-notes-install.md")
 
 	release := filepath.Join(t.TempDir(), "release.json")
 	if err := os.WriteFile(release, []byte(`{"body":`+strconv.Quote(body)+`}`), 0o600); err != nil {
