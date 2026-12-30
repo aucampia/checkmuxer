@@ -15,7 +15,7 @@ includes:
   # task doc-example:go-task:gha:exec -- task docs-tee.
   doc-example:
     taskfile: tasks/doc-examples.yml
-  # Runs demo/, the demo PR's project, as task demo:gha:exec.
+  # Runs demo/, the demo video's project, as task demo:gha:exec.
   demo:
     taskfile: tasks/demo.yml
   # The steps of the Release workflow, as task release:notes.

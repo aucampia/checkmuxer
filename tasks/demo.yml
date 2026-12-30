@@ -2,7 +2,7 @@
 version: '3'
 
 # Included from Taskfile.yml as demo, so this runs as task demo:gha:exec. It
-# runs demo/, the project the demo PR runs, which works as a repository of its
+# runs demo/, the project for the demo video's PR, which works as a repository of its
 # own.
 
 tasks:

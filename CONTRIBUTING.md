@@ -35,8 +35,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   their helpers in `tests/support/integration/`.
 - `examples/` — runnable examples for each supported runner, with their
   committed reports; see [`examples/README.md`](examples/README.md).
-- `demo/` — the project the demo PR runs, laid out as a repository of its own,
-  with stand-ins for its tools in `demo/bin/`.
+- `demo/` — the project for the demo video's PR, laid out as a repository of its
+  own, with stand-ins for its tools in `demo/bin/`.
 - `docs/tools/TOOL/code/` — the doc examples, whose regions the code blocks
   of the pages in `docs/tools/` and `docs/integration.md` are copied from,
   between `<!-- snippet: ... -->` and `<!-- endSnippet -->`. Change the code
