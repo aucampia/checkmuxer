@@ -5,21 +5,31 @@
 Run your CI pipeline as one command in a GitHub Actions workflow, and see each
 step as its own check on GitHub.
 
-When your checks live in a Taskfile, a makefile or a script, the same ones run
-on your machine and in CI. That makes it easier to iterate, for people and for
-coding agents: if they pass locally, you can expect the pull request's required
-checks to pass too.
+## Why checkmuxer
 
-The catch is that GitHub shows the whole run as a single check. When it fails,
-you have to dig through the job's log to find out which command broke, and why.
-Writing the pipeline in GitHub Actions instead gives you that detail, but then
-you can't easily run it locally.
+Nobody likes to push and open a PR, wait for CI, and find out that it failed on
+something they could have caught before pushing. One way to avoid that is to
+have one validation pipeline, such as `task validate` or `make check`, and to
+run that same pipeline on your machine and in CI. You, or your coding agent, can
+then find and fix problems without waiting for CI, and when the pipeline passes
+locally, you can be confident that it will pass on GitHub too.
 
-With checkmuxer you get both. Each command, such as `ruff`, `mypy` or
-`golangci-lint`, can show up in GitHub as a check of its own, so you see not
-just that linting failed, but which linter. Each check shows the end of its
-command's output, and can mark the findings on the lines of the diff. It is
-still one job on one runner, so it is set up only once.
+The problem is that GitHub shows a pipeline that runs as one command as one
+check. When it fails, the pull request only tells you that `validate` failed,
+and you have to search the log to find out whether it was a linter, the type
+checker or a test. You can more detail regarding the exact thing that failed in
+GitHub by duplicating your local validation pipeline in GitHub Actions workflow,
+but then both has to be maintained and it's not very likely that they will end
+up doing the same thing and behaving in the same way.
+
+checkmuxer gives you the detail that a GitHub actions workflow would give you
+directly from your local validation workflow. Put `checkmuxer run --` in front
+of a command, and the command gets a check of its own that shows up in GitHub.
+The pull request then shows which command or task failed and which passed. The
+failed check also has the output of the command, and checkmuxer also supports
+annotations (SARIF and Gitlab) so that findings and errors can be shown in the
+PR diff view . On your machine, `checkmuxer run --` just runs the command as it
+normally would.
 
 ## Example
 
