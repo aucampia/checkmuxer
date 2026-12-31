@@ -128,9 +128,6 @@ the changes it made. Then:
 
 ### Applying by hand
 
-Merge whatever you apply by hand, with these tasks or `task tf -- apply`, since
-the next apply from `main` reverts what `main` doesn't have.
-
 The same two steps by hand start with a plan of the code that is checked out:
 
 ```console
@@ -143,6 +140,9 @@ saved, even if the checked-out code has changed since:
 ```console
 GITHUB_TOKEN="$(gh auth token)" task tf:apply:saved
 ```
+
+Merge whatever you apply by hand, with these tasks or `task tf -- apply`, since
+the next apply from `main` reverts what `main` doesn't have.
 
 ## Bootstrapping a new repository
 
