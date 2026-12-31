@@ -39,8 +39,8 @@ jobs:
           install_args: github:plumber-cd/terraform-backend-git github:suzuki-shunsuke/tfcmt task terraform
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      # From the recorded state alone: this token can't read every setting, so
-      # a refresh would show changes that aren't there.
+      # Without a refresh of the recorded state: this token can't read every
+      # setting, so one would show changes that aren't there.
       - name: Plan, and post the comment or write the job summary
         run: task tf:plan:post-comment PR="${PR}" COMMENT_FILE="${GITHUB_STEP_SUMMARY}"
         env:
