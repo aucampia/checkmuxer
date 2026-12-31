@@ -595,15 +595,21 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		return
 	}
 
-	if missing {
-		sc.listDocuments(env, session.Shown(), docs)
-	}
-
 	if err := sc.journal.Append(state.Record{
 		Event: state.EventCompleted, Key: key, CheckRunID: session.CheckRunID, Conclusion: conclusion,
 		DurationS: duration.Round(time.Millisecond).Seconds(),
 	}); err != nil {
 		sc.warnf("could not write to the journal: %v", err)
+	}
+
+	// Listed once the completion is recorded, so an interrupt while listing
+	// doesn't leave the check to finalize.
+	if missing {
+		for _, d := range docs {
+			if len(d.findings) > 0 {
+				d.print(env, session.Shown())
+			}
+		}
 	}
 }
 
