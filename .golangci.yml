@@ -25,8 +25,8 @@ linters:
   # optimisation (perfsprint, prealloc), thresholds (goconst, lll, mnd,
   # interfacebloat, varnamelen), layout and ordering (decorder, funcorder,
   # grouper, tagalign, embeddedstructfieldcheck, nlreturn, wsl_v5), and
-  # house rules of their own (ireturn, nilnil, iface, inamedparam,
-  # noinlineerr, nonamedreturns, exhaustruct_v5).
+  # house rules of their own (ireturn, iface, inamedparam, noinlineerr,
+  # nonamedreturns, exhaustruct_v5).
   enable:
     # Bugs and error handling.
     - asasalint # []any passed as one any to a variadic.
@@ -45,6 +45,7 @@ linters:
     - musttag
     - nilerr
     - nilnesserr
+    - nilnil # nil, nil leaves the caller to guess that there may be no value.
     - noctx
     - nosprintfhostport # Breaks IPv6 hosts.
     - reassign
@@ -95,6 +96,9 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+    govet:
+      enable:
+        - nilness # Nil dereferences and tautological nil checks.
     exhaustive:
       # A default case doesn't count: adding a value to one of checkmuxer's
       # enums must flag every switch that doesn't handle it.
@@ -232,6 +236,11 @@ linters:
         path: (^tests/|^internal/cli/[^/]+_test\.go$|^tools/branchcover/errors_test\.go$)
         source: 'WriteFile\(.*, 0o7[0-7]{2}\)'
         text: "^G306: "
+      # kong's Resolver takes nil, nil for a flag it has no value for, and
+      # fails on any error, so a sentinel would fail the parse.
+      - linters:
+          - nilnil
+        path: ^internal/cli/resolve\.go$
       # Deferred Close of files that are read, or of an append-only log:
       # nothing to do if it fails.
       - linters:

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -38,8 +39,9 @@ func (c *GitHubAppUninstallCmd) Run(env *Env) error {
 	})
 }
 
-// findAppOrNone is findApp for commands that go on without an app.
-func (s *appSession) findAppOrNone(rec *appRecord, o findOpts) (*ghapp.App, error) {
+// findAppOrNone is findApp for commands that go on without an app: false,
+// with a warning, when there is none.
+func (s *appSession) findAppOrNone(rec *appRecord, o findOpts) (*ghapp.App, bool, error) {
 	o.partial = true
 
 	found, err := s.findApp(rec, o)
@@ -47,13 +49,13 @@ func (s *appSession) findAppOrNone(rec *appRecord, o findOpts) (*ghapp.App, erro
 		if _, ok := errors.AsType[*noAppError](err); ok {
 			s.warnf("%v", err)
 
-			return nil, nil
+			return nil, false, nil
 		}
 
-		return nil, err
+		return nil, false, err
 	}
 
-	return found.app, nil
+	return found.app, true, nil
 }
 
 func (s *appSession) uninstallRepo(full string, forget bool) error {
@@ -70,7 +72,7 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 	}
 	defer rec.Close()
 
-	app, err := s.findAppOrNone(rec, findOpts{owner: owner, isOrg: isOrg, repo: full})
+	app, found, err := s.findAppOrNone(rec, findOpts{owner: owner, isOrg: isOrg, repo: full})
 	if err != nil {
 		return err
 	}
@@ -89,7 +91,7 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 		scan *holderScan
 	)
 
-	if app != nil {
+	if found {
 		if uninstall, err = s.planUninstallFromRepo(app, owner, full, isOrg); err != nil {
 			return err
 		}
@@ -126,7 +128,7 @@ func (s *appSession) uninstallRepo(full string, forget bool) error {
 			return nil
 		}},
 		record: &step{holdsNone, func() error {
-			if app != nil {
+			if found {
 				app.RemoveHolder(full)
 			}
 
@@ -486,7 +488,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 	}
 	defer rec.Close()
 
-	app, err := s.findAppOrNone(rec, findOpts{owner: org, isOrg: true})
+	app, found, err := s.findAppOrNone(rec, findOpts{owner: org, isOrg: true})
 	if err != nil {
 		return err
 	}
@@ -513,7 +515,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 		scan *holderScan
 	)
 
-	if app != nil {
+	if found {
 		if uninstall, err = s.planUninstallFromOrg(app, org); err != nil {
 			return err
 		}
@@ -553,7 +555,7 @@ func (s *appSession) uninstallOrg(org string, forget bool) error {
 			return nil
 		}},
 		record: &step{"record that " + org + " holds no key", func() error {
-			if app != nil {
+			if found {
 				app.RemoveHolder(org)
 
 				if app.KeyStore == ghapp.StoreOrg {
@@ -612,7 +614,8 @@ func (s *appSession) planUninstallFromOrg(app *ghapp.App, org string) (func() er
 		return say("The app %s is already gone on GitHub.", app.Slug), nil
 	}
 
-	switch inst := s.orgAppInstallation(org, app); inst.state {
+	inst := s.orgAppInstallation(org, app)
+	switch inst.state {
 	case unknown:
 		return nil, inst.why
 	case absent:
@@ -625,7 +628,7 @@ func (s *appSession) planUninstallFromOrg(app *ghapp.App, org string) (func() er
 		}, nil
 	}
 
-	return nil, nil
+	return nil, fmt.Errorf("can't tell whether the app %s is installed in %s", app.Slug, org)
 }
 
 // listOwnCreds lists the repositories that keep credentials of their own,
