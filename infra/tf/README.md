@@ -24,9 +24,12 @@ run's job summary instead.
 
 The plan compares the pull request with the recorded state, not with GitHub, so
 it doesn't show settings changed outside Terraform, but does show changes merged
-to `main` and not yet applied. Only data sources are read from GitHub. The job
-uses only the workflow's own token, takes no lock and writes no state, and
-`init` fails on a provider that `.terraform.lock.hcl` doesn't have.
+to `main` and not yet applied. Only data sources and the resources that `import`
+blocks name are read from GitHub, and CI's token can't read every setting of the
+latter.
+
+The job uses only the workflow's own token, takes no lock and writes no state,
+and `init` fails on a provider that `.terraform.lock.hcl` doesn't have.
 
 Some pull requests get no new plan, and any comment they have stays as it was:
 
@@ -45,9 +48,10 @@ GITHUB_TOKEN="$(gh auth token)" task tf:plan
 ```
 
 CI runs `task tf:plan:post-comment`, which also posts the comment. It runs by
-hand too, with `PR=123`, or with `COMMENT_FILE=plan.md` to append the comment to
-a file instead. It plans the code that is checked out, so check out the pull
-request first.
+hand too, with `PR=123`, or with `COMMENT_FILE=/tmp/plan.md` to append the
+comment to a file instead. Both tasks plan the code that is checked out, so
+check out the pull request first, and read its changes before that: they run
+with your token.
 
 A failed plan doesn't block merging: a check that is skipped on other pull
 requests can't be a required one.
