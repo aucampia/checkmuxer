@@ -343,6 +343,31 @@ func TestFindingsAreListedWhenTheCheckRunCantBeCompleted(t *testing.T) {
 	wantContains(t, "stderr", res.Stderr, "could not complete the check run", "src/a.go:3")
 }
 
+func TestRunPrintsTheDocumentWhenTheCheckRunCantBeCompleted(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct{ doc, stdout, stderr string }{
+		"findings":   {doc: oneFinding(), stderr: "src/a.go:3"},
+		"unreadable": {doc: "not a document", stdout: "not a document", stderr: "isn't sarif"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			fake.Fail(githubfake.Failure{Method: http.MethodPatch, PathPrefix: "/repos/octo/repo/check-runs", Status: http.StatusForbidden})
+
+			res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: tt.doc},
+				"run", "--findings-format", "sarif", "--name", "lint", "--", "cat")
+			wantExit(t, res, 1)
+			if res.Stdout != tt.stdout {
+				t.Errorf("stdout = %q, want %q", res.Stdout, tt.stdout)
+			}
+
+			wantContains(t, "stderr", res.Stderr, "could not complete the check run", tt.stderr)
+		})
+	}
+}
+
 func TestAnUnreadableDocumentAloneIsNotCountedAsNoFindings(t *testing.T) {
 	t.Parallel()
 
