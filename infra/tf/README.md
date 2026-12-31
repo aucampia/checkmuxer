@@ -13,6 +13,9 @@ GITHUB_TOKEN="$(gh auth token)" task tf -- apply
 `task check` runs `terraform fmt -check` and `terraform validate` without a
 backend, in a data directory of their own, so they never touch the state.
 
+CI plans a pull request and applies `main` once it is merged, so there is
+usually nothing to run by hand.
+
 ## Plans on pull requests
 
 The [`Terraform` workflow](../../.github/workflows/terraform.yml) plans each
@@ -60,8 +63,10 @@ requests can't be a required one.
 ## Applying from CI
 
 The [`Terraform` workflow](../../.github/workflows/terraform.yml) applies the
-current `main` when run by hand. A merge applies nothing. A dry run, the
-default, only plans:
+current `main` on each push to `main`, so on each merge, that changes this
+directory, the `tf` task's file or the workflow, Renovate's updates of the
+workflow's actions included. It also applies when run by hand, where a dry run,
+the default, only plans:
 
 ```console
 gh workflow run terraform.yml
@@ -75,10 +80,47 @@ holding the state lock, and applies that saved plan, which Terraform refuses if
 the state changed in between. It takes the lock anew for each of the two. The
 plan and the result are in the run's log and job summary, which are public.
 
+The apply plans anew, so it can differ from the plan on the pull request: it
+refreshes from GitHub, so it also reverts settings changed outside Terraform,
+and it includes whatever else reached `main` since. Nothing waits for anyone to
+read it.
+
+Some merges apply nothing:
+
+- **Other files**: a merge that changes none of those three, such as one of only
+  `.mise.toml` and `mise.lock` with a new Terraform version, or of the root
+  `Taskfile.yml`. The next apply uses it.
+- **Skipped CI**: GitHub starts no run for a push whose commit message has
+  [`[skip ci]` or the like](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs).
+
 A dry run plans as the apply does, so it also shows settings changed outside
 Terraform. It changes no setting, but writes to the lock branch.
 
 Applies run one at a time and in turn, and none is cancelled by a later one.
+
+### When an apply fails
+
+A failed plan or apply fails the run, and `main` stays ahead of GitHub until an
+apply succeeds. GitHub notifies only whoever triggered the run, so after a merge
+made by an App, such as Renovate's, nobody hears of it. To find failed runs:
+
+```console
+gh run list --workflow terraform.yml --branch main --status failure
+```
+
+The run's job summary and log have the error. An apply that fails partway keeps
+the changes it made. Then:
+
+- **A fault in the Terraform or the workflow**: fix it in a pull request, whose
+  merge applies again.
+- **Anything else**, such as an outage or a missing permission of the App: put
+  it right, then run the workflow with `dry-run=false`, or re-run the failed
+  run, which applies `main` as it is by then.
+- **A lock left behind**: delete its branch first, as
+  [Things to know](#things-to-know) says. An apply by hand takes the same lock,
+  so one running during a merge can fail the merge's apply.
+
+### Applying by hand
 
 The same two steps by hand start with a plan of the code that is checked out:
 
@@ -113,7 +155,9 @@ with local state, and the state moves into git once the repository and its
    first branch pushed to a new repository as its default, and the ruleset that
    the next step creates blocks direct pushes to `main`. A push in the first
    seconds after the repository is created can fail with "Repository ... is
-   disabled" and a 403. It passes when retried a moment later.
+   disabled" and a 403. It passes when retried a moment later. In
+   `aucampia/checkmuxer`, pushing `main` also starts an apply, which fails for
+   lack of the App's credentials.
    `PREK_ALLOW_NO_CONFIG=1` lets prek's pre-commit hook pass on the empty
    branch, which has no hook config.
 

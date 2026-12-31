@@ -1,8 +1,15 @@
-# Plans the Terraform in infra/tf on pull requests, and applies it when run by
-# hand; see infra/tf/README.md.
+# Plans the Terraform in infra/tf on pull requests, and applies main on a merge,
+# or when run by hand; see infra/tf/README.md.
 name: Terraform
 on:
   pull_request:
+    branches:
+      - main
+    paths:
+      - infra/tf/**
+      - tasks/terraform.yml
+      - .github/workflows/terraform.yml
+  push:
     branches:
       - main
     paths:
@@ -57,7 +64,7 @@ jobs:
           PR_ARG: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && format('PR={0}', github.event.pull_request.number) || '' }}
   apply:
     name: terraform-apply
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'aucampia/checkmuxer'
+    if: github.event_name != 'pull_request' && github.repository == 'aucampia/checkmuxer'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Holds the repo admin App's credentials, and only runs on main can use it.
@@ -111,7 +118,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
       - name: Apply the plan
-        if: ${{ !inputs.dry-run }}
+        # A push has no inputs, and applies.
+        if: github.event_name == 'push' || !inputs.dry-run
         run: task tf:apply:saved "SUMMARY_FILE=${GITHUB_STEP_SUMMARY}"
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
