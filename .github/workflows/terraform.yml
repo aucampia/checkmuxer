@@ -40,24 +40,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
       # From the recorded state alone: this token can't read every setting, so
-      # a refresh would show changes that aren't there. tfcmt reports init only
-      # when it fails, since it would take a warning of init's to run to the end
-      # of the plan. It calls a run failed on exit code 1, and task exits 201.
-      - name: Plan, and report it on the pull request
-        shell: bash # For pipefail, so a failed init counts.
+      # a refresh would show changes that aren't there.
+      - name: Plan, and post the comment or write the job summary
+        run: task tf:plan:post-comment PR="${PR}" COMMENT_FILE="${GITHUB_STEP_SUMMARY}"
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          # The token of a pull request from a fork or Dependabot is read-only.
-          CAN_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
-        run: |
-          init_log="${RUNNER_TEMP}/terraform-init.log"
-          if task tf -- init -input=false -lockfile=readonly 2>&1 | tee "${init_log}"; then
-            plan=(sh -c 'task tf -- plan -input=false -refresh=false -lock=false || exit 1')
-          else
-            plan=(sh -c "cat ${init_log@Q}; exit 1")
-          fi
-          if [ "${CAN_COMMENT}" = true ]; then
-            tfcmt plan -patch -disable-label -- "${plan[@]}"
-          else
-            tfcmt -output "${GITHUB_STEP_SUMMARY}" plan -disable-label -- "${plan[@]}"
-          fi
+          # Empty on a pull request from a fork or Dependabot, whose token can't
+          # comment, so the plan goes to the job summary.
+          PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.number || '' }}

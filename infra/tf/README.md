@@ -32,8 +32,7 @@ uses only the workflow's own token, takes no lock and writes no state, and
 plan by hand:
 
 ```console
-GITHUB_TOKEN="$(gh auth token)" task tf -- init -lockfile=readonly
-GITHUB_TOKEN="$(gh auth token)" task tf -- plan -refresh=false -lock=false
+GITHUB_TOKEN="$(gh auth token)" task tf:plan
 ```
 
 A failed plan doesn't block merging: a check that is skipped on other pull

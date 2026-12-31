@@ -56,6 +56,41 @@ tasks:
       # viper 1.20 dropped HCL, so its settings go in as flags.
       - '{{.MISE_EXEC}} {{.TF_IDENTITY_WRAPPER}} terraform-backend-git git --repository {{.TF_STATE_REPOSITORY | q}} --ref {{.TF_STATE_REF | q}} --state {{print .TF_DIR "/terraform.tfstate" | q}} terraform {{.CLI_ARGS}}'
 
+  tf:plan:
+    desc: Plan infra/tf from its recorded state alone, without a lock, as CI does
+    cmds:
+      - task: tf
+        vars: {CLI_ARGS: init -input=false -lockfile=readonly}
+      - task: tf
+        vars: {CLI_ARGS: plan -input=false -refresh=false -lock=false}
+
+  tf:plan:post-comment:
+    desc: Run tf:plan and put the plan, or its error, in the one plan comment of pull request PR, or without PR append that comment to COMMENT_FILE
+    preconditions:
+      - sh: test -n "${GITHUB_TOKEN:-}"
+        msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
+      - sh: test -n {{print .PR .COMMENT_FILE | q}}
+        msg: needs PR, as in PR=123, or COMMENT_FILE
+    vars:
+      PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default "aucampia/checkmuxer"}}'
+      INIT_LOG: '{{.TF_DIR}}/.terraform/plan-init.log'
+      TFCMT: >-
+        {{.MISE_EXEC}} tfcmt
+        {{if .PR}}-owner {{dir .PLAN_REPOSITORY | q}} -repo {{base .PLAN_REPOSITORY | q}} -pr {{.PR | toString | q}} plan -patch
+        {{else}}-output {{.COMMENT_FILE | q}} plan
+        {{end}}-disable-label --
+    cmds:
+      - mkdir -p {{dir .INIT_LOG | q}}
+      # init apart from tf:plan, for tfcmt to report only when it fails: tfcmt
+      # would take a warning of init's to run to the end of the plan. It calls a
+      # run failed on exit code 1, and task exits 201.
+      - |
+        if task tf -- init -input=false -lockfile=readonly 2>&1 | tee {{.INIT_LOG | q}}; then
+          {{.TFCMT}} sh -c 'task tf -- plan -input=false -refresh=false -lock=false || exit 1'
+        else
+          {{.TFCMT}} sh -c {{print "cat " (q .INIT_LOG) "; exit 1" | q}}
+        fi
+
   tf:bootstrap:
     desc: Create the GitHub repository with local state, before it has a tfstate branch; see infra/tf/README.md
     interactive: true
