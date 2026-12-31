@@ -67,3 +67,6 @@ ignore:
   - path: Taskfile.yml
     item: task:go:update:ranges
     reason: checkmuxer also runs deadcode, which mise builds with the Go it had then, so it is reinstalled with govulncheck.
+  - path: renovate-global.json5
+    item: repositories[[]0].prConcurrentLimit
+    reason: Terraform PRs wait to be merged by hand and count towards the limit, so it leaves room for them.
