@@ -52,7 +52,7 @@ The project takes a Taskfile, a workflow and a `.mise.toml`. Its `ruff` and
 version: '3'
 
 env:
-  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+  CHECKMUXER_NAME: '{{.TASK}}'
 
 vars:
   CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --{{end}}'
@@ -67,7 +67,7 @@ tasks:
   test: '{{.CM}} pytest'
   lint:
     env:
-      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
+      CHECKMUXER_FINDINGS_FORMAT: sarif
     cmds:
       - '{{.CM}} ruff check {{if .GITHUB_ACTIONS}}--output-format sarif {{end}}.'
 ```
@@ -75,7 +75,7 @@ tasks:
 
 - `CM` puts `checkmuxer run --` in front of each command in GitHub Actions, and
   nothing elsewhere, so `task validate` also works without checkmuxer.
-- `CHECKMUXER_RUN_NAME` names each check after its task.
+- `CHECKMUXER_NAME` names each check after its task.
 - `validate` runs one task after the other and stops at the first failure.
 - `format` and `test` pass or fail with their command's exit code.
 - `lint` also has `ruff` write SARIF in Actions, which checkmuxer turns into

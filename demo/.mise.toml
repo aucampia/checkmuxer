@@ -1,6 +1,6 @@
 [tools]
 task = "3.55.0"
-"github:aucampia/checkmuxer" = "0.2.0"
+"github:aucampia/checkmuxer" = "latest"
 
 [env]
 _.path = ["bin"]
