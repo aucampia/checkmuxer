@@ -345,6 +345,12 @@ func bareErrnoInIf(fd int) error {
 	return err
 }
 
+func bareErrnoAssignedAndReturned(fd int) (err error) {
+	err = unix.Close(fd) // want `a bare errno doesn't say what failed`
+
+	return err
+}
+
 func bareErrnoAssigned(path string) (fd int, err error) {
 	fd, err = unix.Open(path, unix.O_RDONLY, 0) // want `a bare errno doesn't say what failed`
 	if err != nil {
