@@ -225,9 +225,9 @@ when the command exited 0. A document over 64 MiB counts as not one.
   within GitHub's limit on the text.
 - **Outside Actions**: the findings go to stderr.
 - **A check run that can't show them**: the findings go to stderr when the
-  check run can't be created or completed, or is missing some annotations. If
-  it can't be created or completed, a document on stdout that can't be read is
-  printed to stdout as it is.
+  check run can't be created or completed, or a request adding its annotations
+  fails. If it can't be created or completed, a document on stdout that can't be
+  read is printed to stdout as it is.
 
 Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 
