@@ -66,9 +66,9 @@ func TestReportKeepsAFindingInItsListItem(t *testing.T) {
 		"a trailing newline":  {"m\r\n", ": m\n"},
 		"no message":          {"", ": *not set*\n"},
 		"a blank message":     {" \n", ": *not set*\n"},
-		"several lines":       {"m\n\n# h\n- i\n", ":\n\n  ```\n  m\n\n  # h\n  - i\n  ```\n"},
-		"other line endings":  {"m\r\n# h\r- i", ":\n\n  ```\n  m\n  # h\n  - i\n  ```\n"},
-		"a code block within": {"m\n````\nc\n````\n```", ":\n\n  `````\n  m\n  ````\n  c\n  ````\n  ```\n  `````\n"},
+		"several lines":       {"m\n\n# h\n- i\n", ":\n  ```\n  m\n\n  # h\n  - i\n  ```\n"},
+		"other line endings":  {"m\r\n# h\r- i", ":\n  ```\n  m\n  # h\n  - i\n  ```\n"},
+		"a code block within": {"m\n````\nc\n````\n```", ":\n  `````\n  m\n  ````\n  c\n  ````\n  ```\n  `````\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

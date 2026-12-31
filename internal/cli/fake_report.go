@@ -373,7 +373,7 @@ func finding(what, message string) string {
 		return what + ": " + message
 	}
 
-	return what + ":\n\n" + filledLine.ReplaceAllString(checks.CodeBlock(message), "  $0")
+	return what + ":\n" + filledLine.ReplaceAllString(checks.CodeBlock(message), "  $0")
 }
 
 func (r *fakeReport) markdown() string {
