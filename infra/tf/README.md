@@ -59,11 +59,7 @@ with local state, and the state moves into git once the repository and its
    GITHUB_TOKEN="$(gh auth token)" task tf:migrate-state
    ```
 
-   If its `apply` fails, don't run the task again, since that would replace the
-   newer state in git with the local one. Fix the cause, run `task tf -- apply`
-   until `task tf -- plan` shows no changes, then delete
-   `infra/tf/terraform.tfstate`, its `.backup` and
-   `infra/tf/.terraform/bootstrap`.
+   If its `apply` fails, fix the cause and run the task again.
 
 4. Make [the settings Terraform can't](../../docs/github.md) and install
    `aucampia-repo-admin` on the repository, then restore each App's
