@@ -192,8 +192,9 @@ resource "github_repository_ruleset" "terraform_state" {
   conditions {
     ref_name {
       # A lock's branch is locks/infra/tf/terraform.tfstate, which locks/** would
-      # miss: ** only matches across slashes when a slash follows it.
-      include = ["refs/heads/tfstate", "refs/heads/locks/**/*"]
+      # miss: ** only matches across slashes when a slash follows it. A branch
+      # named locks would keep git from creating any lock.
+      include = ["refs/heads/tfstate", "refs/heads/locks", "refs/heads/locks/**/*"]
       exclude = []
     }
   }
