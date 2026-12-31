@@ -1,4 +1,5 @@
-# Plans the Terraform in infra/tf on pull requests; see infra/tf/README.md.
+# Plans the Terraform in infra/tf on pull requests, and applies it when run by
+# hand; see infra/tf/README.md.
 name: Terraform
 on:
   pull_request:
@@ -8,16 +9,22 @@ on:
       - infra/tf/**
       - tasks/terraform.yml
       - .github/workflows/terraform.yml
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only plan, without applying
+        type: boolean
+        default: true
 permissions: {}
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   plan:
     name: terraform-plan
-    if: github.repository == 'aucampia/checkmuxer'
+    if: github.event_name == 'pull_request' && github.repository == 'aucampia/checkmuxer'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: ${{ github.workflow }}-plan-${{ github.ref }}
+      cancel-in-progress: true
     # The plan runs the pull request's code, which can use the job's token, so
     # the token gets no more than this, and the job no secret or environment.
     permissions:
@@ -48,3 +55,63 @@ jobs:
           # Empty on a pull request from a fork or Dependabot, whose token can't
           # comment, so the plan goes to the job summary.
           PR_ARG: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && format('PR={0}', github.event.pull_request.number) || '' }}
+  apply:
+    name: terraform-apply
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'aucampia/checkmuxer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Holds the repo admin App's credentials, and only runs on main can use it.
+    environment: shared
+    # Shared by everything that writes the state, so none runs at the same time
+    # as another. None is cancelled midway, and queue: max keeps a later one
+    # from cancelling one that waits.
+    concurrency:
+      group: terraform-state
+      queue: max
+    permissions:
+      contents: read # Checks out the code.
+    env:
+      MISE_LOCKED: "1"
+      # As in the plan job; here it also keeps any install from running while
+      # the App's token is around.
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      # The current main, not the commit that started the run, so re-running an
+      # old run can't revert settings.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      # Before the App's token exists, so no install code runs with it. No
+      # cache, so only tools checked against mise.lock run with it.
+      - name: Install mise and the tools the apply needs
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          cache: false
+          install_args: github:plumber-cd/terraform-backend-git github:suzuki-shunsuke/tfcmt task terraform
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # The tf task can't give the state's commits a host name of their own on
+      # a runner, so they'd carry the runner's.
+      - name: Set the host name of the state's commits
+        run: sudo hostname terraform-backend-git
+      - name: Make a token for the repo admin App
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.REPO_ADMIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_ADMIN_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-administration: write
+          permission-contents: write
+          permission-issues: write
+      - name: Plan
+        run: task tf:plan:save "SUMMARY_FILE=${GITHUB_STEP_SUMMARY}"
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+      - name: Apply the plan
+        if: ${{ !inputs.dry-run }}
+        run: task tf:apply:saved "SUMMARY_FILE=${GITHUB_STEP_SUMMARY}"
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}

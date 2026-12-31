@@ -10,10 +10,12 @@ vars:
   # branch of this repository.
   TF_STATE_REPOSITORY: '{{.TF_STATE_REPOSITORY | default "https://github.com/aucampia/checkmuxer.git"}}'
   TF_STATE_REF: tfstate
-  # What tf:plan and tf:plan:post-comment run. With -reconfigure, init also
-  # works after another TF_STATE_REPOSITORY, and never moves state.
+  # What the planning tasks run. With -reconfigure, init also works after
+  # another TF_STATE_REPOSITORY, and never moves state.
   TF_PLAN_INIT: init -input=false -reconfigure -lockfile=readonly
   TF_PLAN: plan -input=false -refresh=false -lock=false
+  # The plan tf:plan:save saves and tf:apply:saved applies, in TF_DIR.
+  TF_PLAN_FILE: .terraform/apply.tfplan
 
 tasks:
   terraform:check:
@@ -107,6 +109,40 @@ tasks:
           echo 'tfcmt could not report the plan; see its error above' >&2
           exit 1
         fi
+
+  tf:plan:save:
+    desc: Plan the checked-out code against GitHub, holding the state lock, save the plan for tf:apply:saved, and append it to SUMMARY_FILE if given
+    cmds:
+      # So a failed plan leaves no earlier one to apply.
+      - rm -f {{print .TF_DIR "/" .TF_PLAN_FILE | q}}
+      - task: tf:plan:post-comment
+        vars:
+          TF_PLAN: plan -input=false -out={{.TF_PLAN_FILE}}
+          PR: ''
+          COMMENT_FILE: '{{.SUMMARY_FILE | default "/dev/null"}}'
+
+  tf:apply:saved:
+    desc: Apply the plan tf:plan:save saved, and append the result, or the error, to SUMMARY_FILE if given
+    preconditions:
+      - sh: test -n "${GITHUB_TOKEN:-}"
+        msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
+      - sh: test -f {{print .TF_DIR "/" .TF_PLAN_FILE | q}}
+        msg: no saved plan; run tf:plan:save first
+    vars:
+      TASK_TF: '{{.TASK_EXE | q}} tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --'
+      TFCMT_LOG: '{{.TF_DIR}}/.terraform/apply-tfcmt.log'
+    cmds:
+      - >-
+        {{.MISE_EXEC}} tfcmt -output {{.SUMMARY_FILE | default "/dev/null" | q}} apply --
+        sh -c {{print .TASK_TF " apply -input=false " .TF_PLAN_FILE " || exit 1" | q}}
+        2>&1 | tee {{.TFCMT_LOG | q}}
+      # As in tf:plan:post-comment.
+      - |
+        if grep -qF 'tfcmt failed' {{.TFCMT_LOG | q}}; then
+          echo 'tfcmt could not report the apply; see its error above' >&2
+          exit 1
+        fi
+      - rm -f {{print .TF_DIR "/" .TF_PLAN_FILE | q}}
 
   tf:bootstrap:
     desc: Create the GitHub repository with local state, before it has a tfstate branch; see infra/tf/README.md

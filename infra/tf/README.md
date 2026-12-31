@@ -57,6 +57,36 @@ two merged. Read the pull request's changes first: they run with your token.
 A failed plan doesn't block merging: a check that is skipped on other pull
 requests can't be a required one.
 
+## Applying from CI
+
+The [`Terraform` workflow](../../.github/workflows/terraform.yml) applies the
+current `main` when run by hand. A merge applies nothing. A dry run, the
+default, only plans:
+
+```console
+gh workflow run terraform.yml
+gh workflow run terraform.yml --field dry-run=false
+```
+
+The apply job runs in the `shared` environment, so only a run on `main` gets the
+credentials of [the App it runs as](../../docs/github.md#repo-admin-app). It
+checks out `main` as it is when the job starts, plans against GitHub while
+holding the state lock, and applies that saved plan, which Terraform refuses if
+the state changed in between. It takes the lock anew for each of the two. The
+plan and the result are in the run's log and job summary, which are public.
+
+A dry run plans as the apply does, so it also shows settings changed outside
+Terraform. It changes no setting, but writes to the lock branch.
+
+Applies run one at a time and in turn, and none is cancelled by a later one.
+
+The same two steps by hand, on the code that is checked out:
+
+```console
+GITHUB_TOKEN="$(gh auth token)" task tf:plan:save
+GITHUB_TOKEN="$(gh auth token)" task tf:apply:saved
+```
+
 ## Bootstrapping a new repository
 
 The state lives in the repository Terraform creates, so the first apply runs
@@ -114,14 +144,14 @@ This was tried with Terraform 1.17.3 and terraform-backend-git 0.1.12,
 against a local bare repository standing in for GitHub and `terraform_data`
 resources standing in for the repository.
 
-For a repository that already exists, an `import` block for it takes the
-place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
-Register and install [the release App](../../docs/github.md#release-app), and
-install `aucampia-repo-admin`, before that apply, which makes them bypass
-actors. For a newly registered App, first set the `actor_id` of its
-`bypass_actors` block to its App ID. Set the release App's secret and variables
-after the apply, which creates their environment, and make the rest of
-[those settings](../../docs/github.md) then too.
+For a repository that already exists, an `import` block for it takes the place
+of `task tf:bootstrap`, and the first `task tf -- apply` imports it. Register
+and install [the release App](../../docs/github.md#release-app) and
+[the repo admin App](../../docs/github.md#repo-admin-app) before that apply,
+which makes them bypass actors. For a newly registered App, first set the
+`actor_id` of its `bypass_actors` block to its App ID. Set the release App's
+secret and variables after the apply, which creates their environment, and make
+the rest of [those settings](../../docs/github.md) then too.
 
 ## Secrets
 
@@ -148,7 +178,9 @@ the values by hand.
   `Super User <root@terraform-backend-git>`. On other systems it runs as
   it is, and its commits carry the local user and host name. So it does on
   GitHub's Ubuntu runners, where AppArmor blocks `unshare --user` and the user
-  is only `runner`.
+  is only `runner`, so the apply job first sets the runner's host name to
+  `terraform-backend-git`, and its commits are authored
+  `runner <runner@terraform-backend-git>`.
 - A run that is killed can leave its lock behind as a branch. Its
   `force-unlock` fails in 0.1.12, so delete the lock branch by hand once
   nothing else is running.

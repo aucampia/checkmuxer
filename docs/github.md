@@ -118,6 +118,71 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   <https://github.com/settings/installations>: it has no access to checks, so
   the `check-suites` command [above](#github-apps) doesn't list it.
 
+### Repo admin App
+
+- **What**: the App `aucampia-repo-admin`, registered under `aucampia` and
+  installed on this repository, with these repository permissions:
+  - **Administration**, write: the repository's settings, rulesets,
+    environments, Actions permissions, vulnerability alerts and Dependabot
+    security updates.
+  - **Contents**, write: the Terraform state and its lock branches, and the
+    merge settings, which GitHub shows only with this permission.
+  - **Issues**, write: the `demo` label.
+  - **Actions**, read: environments and their deployment branch policies.
+  - **Metadata**, read: required of every App.
+
+  The `shared` environment holds its secret `REPO_ADMIN_APP_PRIVATE_KEY` and
+  variables `REPO_ADMIN_APP_CLIENT_ID`, `REPO_ADMIN_APP_ID`,
+  `REPO_ADMIN_APP_SLUG` and `REPO_ADMIN_APP_KEY_FINGERPRINT`.
+
+- **Why**: to apply [`infra/tf/`](../infra/tf/README.md#applying-from-ci) from
+  CI, since a workflow's `GITHUB_TOKEN` can't have the Administration
+  permission. It is named for what it can do, as Terraform is only its first
+  user. The `terraform state` ruleset lets the App bypass it, by its App ID in
+  [`github.tf`](../infra/tf/github.tf). Its key gives admin access to every
+  repository the App is installed on.
+
+- **Set**:
+  1. [Register an App](https://github.com/settings/apps/new), with its webhook
+     inactive, the repository permissions above, and installable only on this
+     account.
+
+  2. On the App's settings page, generate a private key, which downloads it.
+
+  3. Under **Install App**, install it on **Only select repositories**, with
+     only `checkmuxer`.
+
+  4. For a newly registered App, set the `actor_id` of the `"Integration"`
+     bypass of the `terraform state` ruleset in
+     [`github.tf`](../infra/tf/github.tf) to its App ID. Restore that block
+     first if the bootstrap commented it out. Then run `task tf -- apply`, as
+     [`infra/tf/README.md`](../infra/tf/README.md) shows.
+
+  5. Once the `shared` environment exists, which Terraform creates, set the
+     secret and variables, and delete the key file. The values are found as for
+     the [release App](#release-app):
+
+     ```console
+     gh secret set REPO_ADMIN_APP_PRIVATE_KEY --env shared < PRIVATE_KEY.pem
+     gh variable set REPO_ADMIN_APP_CLIENT_ID --env shared --body CLIENT_ID
+     gh variable set REPO_ADMIN_APP_ID --env shared --body APP_ID
+     gh variable set REPO_ADMIN_APP_SLUG --env shared --body SLUG
+     gh variable set REPO_ADMIN_APP_KEY_FINGERPRINT --env shared --body SHA256:...
+     rm PRIVATE_KEY.pem
+     ```
+
+  The [`Terraform` workflow](../.github/workflows/terraform.yml) makes a token
+  of the App with the client ID and the private key, for this repository only.
+
+- **Check**:
+
+  ```console
+  gh variable list --env shared
+  gh secret list --env shared
+  ```
+
+  That the App is installed is at <https://github.com/settings/installations>.
+
 ### Renovate App
 
 - **What**: the App `aucampia-renovate`, installed on the repository, with the

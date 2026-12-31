@@ -12,7 +12,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   checks [PR titles](#pull-request-titles), and `release.yml` makes
   [releases](#releases), as `release-please-config.json` configures. The
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
-  `terraform.yml` plans the Terraform on pull requests; see
+  `terraform.yml` plans the Terraform on pull requests, and applies `main`
+  when run by hand; see
   [infra/tf/README.md](./infra/tf/README.md#plans-on-pull-requests).
 - `action.yml` — the GitHub Action that installs a release, which only passes
   inputs and outputs to `scripts/setup-action.sh`. That script holds the logic,
