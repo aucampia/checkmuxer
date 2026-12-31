@@ -207,10 +207,11 @@ resource "github_repository_environment_deployment_policy" "release_main" {
   branch_pattern = "main"
 }
 
-# For the credentials of the GitHub App that applies the infrastructure shared
-# between environments, which is this repository's GitHub settings, set by hand
-# so the key stays out of the state. Only jobs running on main can use them. The
-# name says what its jobs change, so other environments can come beside it.
+# For the credentials of a GitHub App to apply the infrastructure shared between
+# environments, which is this repository's GitHub settings. The credentials are
+# set by hand so the key stays out of the state, and only jobs running on main
+# can use them. The name says what its jobs change, so other environments can
+# come beside it.
 resource "github_repository_environment" "shared" {
   repository        = github_repository.checkmuxer.name
   environment       = "shared"
