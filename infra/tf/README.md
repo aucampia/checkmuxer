@@ -35,6 +35,10 @@ plan by hand:
 GITHUB_TOKEN="$(gh auth token)" task tf:plan
 ```
 
+CI runs `task tf:plan:post-comment`, which also posts the comment. It runs by
+hand too, with `PR=123`, or with `COMMENT_FILE=plan.md` to write the comment to
+a file instead.
+
 A failed plan doesn't block merging: a check that is skipped on other pull
 requests can't be a required one.
 

@@ -69,7 +69,7 @@ tasks:
     preconditions:
       - sh: test -n "${GITHUB_TOKEN:-}"
         msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
-      - sh: test -n {{print .PR .COMMENT_FILE | q}}
+      - sh: test -n {{or .PR .COMMENT_FILE "" | toString | q}}
         msg: needs PR, as in PR=123, or COMMENT_FILE
     vars:
       PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default "aucampia/checkmuxer"}}'
@@ -77,7 +77,7 @@ tasks:
       TFCMT: >-
         {{.MISE_EXEC}} tfcmt
         {{if .PR}}-owner {{dir .PLAN_REPOSITORY | q}} -repo {{base .PLAN_REPOSITORY | q}} -pr {{.PR | toString | q}} plan -patch
-        {{else}}-output {{.COMMENT_FILE | q}} plan
+        {{else}}-output {{.COMMENT_FILE | default "" | q}} plan
         {{end}}-disable-label --
     cmds:
       - mkdir -p {{dir .INIT_LOG | q}}
