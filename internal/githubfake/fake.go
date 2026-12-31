@@ -74,6 +74,29 @@ type Annotation struct {
 	AnnotationLevel string `json:"annotation_level"`
 	Message         string `json:"message"`
 	Title           string `json:"title,omitempty"`
+
+	// noMessage says a request left the message out, which GitHub refuses,
+	// rather than giving a blank one, which it drops.
+	noMessage bool
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (a *Annotation) UnmarshalJSON(data []byte) error {
+	type plain Annotation
+
+	if err := json.Unmarshal(data, (*plain)(a)); err != nil {
+		return err
+	}
+
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		return err
+	}
+
+	_, given := keys["message"]
+	a.noMessage = !given
+
+	return nil
 }
 
 // SARIFUpload is one upload to code scanning, with the SARIF decoded.
@@ -658,6 +681,8 @@ func cut(s string, limit int) string {
 
 func validAnnotation(a Annotation) string {
 	switch {
+	case a.noMessage:
+		return `"message" wasn't supplied.`
 	case a.Path == "" || a.StartLine < 1 || a.EndLine < a.StartLine:
 		return "annotation needs path and valid start_line and end_line"
 	case a.AnnotationLevel != "notice" && a.AnnotationLevel != "warning" && a.AnnotationLevel != "failure":

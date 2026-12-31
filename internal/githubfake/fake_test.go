@@ -208,6 +208,12 @@ func TestAnnotationsAreKeptAsGitHubKeepsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	without := `{"name": "c", "head_sha": "` + strings.Repeat("a", 40) + `", "output": {"title": "t", "summary": "s", "annotations": [
+		{"path": "a", "start_line": 1, "end_line": 1, "annotation_level": "warning"}]}}`
+	if got := send(t, fake, http.MethodPost, "/repos/u/r/check-runs", without); got != http.StatusUnprocessableEntity {
+		t.Errorf("status without a message = %d, want 422", got)
+	}
+
 	if got := send(t, fake, http.MethodPost, "/repos/u/r/check-runs", string(body)); got != http.StatusCreated {
 		t.Fatalf("status = %d, want 201", got)
 	}
