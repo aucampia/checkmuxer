@@ -189,51 +189,6 @@ runs as GitHub would show them. With no project at hand:
 checkmuxer github fake run -- checkmuxer run -- echo hello
 ```
 
-## What else it does
-
-### Findings on the diff
-
-checkmuxer can read the findings of a tool that writes SARIF or GitLab Code
-Quality, and mark them on the lines of the pull request. Any finding fails the
-check.
-
-```sh
-checkmuxer run --findings-format sarif -- ruff check --output-format sarif .
-```
-
-[More on findings](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#findings).
-
-### Code scanning
-
-Add `--code-scanning` to also send SARIF findings to GitHub code scanning:
-
-```sh
-checkmuxer run --findings-format sarif --code-scanning -- ruff check --output-format sarif .
-```
-
-The job needs `security-events: write`, and a private repository needs GitHub
-Code Security.
-
-### One check for several commands
-
-In a Bash script, one line makes everything after it a single check:
-
-```bash
-set -e
-eval "$(checkmuxer begin --fifo --eval docs)"
-```
-
-There are
-[other ways to group commands](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#methods),
-for Taskfiles and other tools.
-
-### Cancelled jobs
-
-If a job is cancelled, `checkmuxer finalize` marks the unfinished checks as
-`cancelled`, so they don't stay in progress. Scripts that group commands may
-also need to
-[handle signals](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#cancelled-runs).
-
 ## Tools
 
 There is a page on using checkmuxer with each of
