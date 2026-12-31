@@ -168,6 +168,22 @@
                     "matchManagers": ["pep723"],
                     "semanticCommitType": "chore",
                 },
+                {
+                    // Providers, lock file maintenance included, run with the
+                    // admin credential that applies infra/tf/, so their PRs
+                    // are merged by hand.
+                    "matchManagers": ["terraform"],
+                    "automerge": false,
+                },
+                {
+                    // So do these.
+                    "matchManagers": ["mise"],
+                    "matchDepNames": [
+                        "terraform",
+                        "github:plumber-cd/terraform-backend-git",
+                    ],
+                    "automerge": false,
+                },
             ],
         },
     ],
