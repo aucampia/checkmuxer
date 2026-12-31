@@ -20,6 +20,11 @@ and how it is built is in [SPEC.md](./SPEC.md).
   updates, and how. `.github/workflows/renovate.yml` runs it every day.
   It can't lock `codespell`, so its update PR fails `validate` until
   `mise lock pipx:codespell` is run on its branch and committed.
+  Updates automerge, except those of Terraform providers, `terraform` and
+  `terraform-backend-git`, which run with the admin credential that applies
+  `infra/tf/`. Merge those by hand, replacing the commit body, which is
+  otherwise the PR's description with its release notes:
+  `gh pr merge PR_NUMBER --squash --body "terraform: 1.17.2 -> 1.17.3"`.
 - `infra/tf/` — the Terraform that manages the GitHub repository, with its
   state in git; see [infra/tf/README.md](./infra/tf/README.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
