@@ -22,9 +22,11 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `mise lock pipx:codespell` is run on its branch and committed.
   Updates automerge, except those of Terraform providers, `terraform` and
   `terraform-backend-git`, which run with the admin credential that applies
-  `infra/tf/`. Merge those by hand, replacing the commit body, which is
+  `infra/tf/`. Merge those by hand, naming the commit reviewed, since Renovate
+  can update the PR after the review, and replacing the commit body, which is
   otherwise the PR's description with its release notes:
-  `gh pr merge PR_NUMBER --squash --body "terraform: 1.17.2 -> 1.17.3"`.
+  `gh pr merge PR_NUMBER --squash --match-head-commit SHA --body BODY`, with a
+  body such as `terraform: 1.17.2 -> 1.17.3`.
 - `infra/tf/` — the Terraform that manages the GitHub repository, with its
   state in git; see [infra/tf/README.md](./infra/tf/README.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
