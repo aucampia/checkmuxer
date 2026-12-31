@@ -16,16 +16,19 @@ backend, in a data directory of their own, so they never touch the state.
 ## Plans on pull requests
 
 The [`Terraform` workflow](../../.github/workflows/terraform.yml) plans each
-pull request that changes this directory, and
-[tfcmt](https://suzuki-shunsuke.github.io/tfcmt/) keeps the plan, or the error
-that stopped it, in one comment on the pull request. On pull requests from forks
-and Dependabot, whose token can't comment, it is in the run's job summary
-instead.
+pull request to `main` that changes this directory, the `tf` task's file or the
+workflow, and [tfcmt](https://suzuki-shunsuke.github.io/tfcmt/) keeps the plan,
+or the error that stopped it, in one comment on the pull request. On pull
+requests from forks and Dependabot, whose token can't comment, it is in the
+run's job summary instead.
 
 The plan compares the pull request with the recorded state, not with GitHub, so
-it doesn't show settings changed outside Terraform. It uses only the workflow's
-own token, takes no lock and writes no state, and `init` fails on a provider
-that `.terraform.lock.hcl` doesn't have. The same plan by hand:
+it doesn't show settings changed outside Terraform, but does show changes merged
+to `main` and not yet applied. A push that drops the pull request's last change
+to those files starts no plan, so the comment then keeps the last one. The job
+uses only the workflow's own token, takes no lock and writes no state, and
+`init` fails on a provider that `.terraform.lock.hcl` doesn't have. The same
+plan by hand:
 
 ```console
 GITHUB_TOKEN="$(gh auth token)" task tf -- init -lockfile=readonly
