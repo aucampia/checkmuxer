@@ -80,10 +80,16 @@ Terraform. It changes no setting, but writes to the lock branch.
 
 Applies run one at a time and in turn, and none is cancelled by a later one.
 
-The same two steps by hand, on the code that is checked out:
+The same two steps by hand start with a plan of the code that is checked out:
 
 ```console
 GITHUB_TOKEN="$(gh auth token)" task tf:plan:save
+```
+
+Read it, then apply it, which asks for no confirmation. It applies the plan as
+saved, even if the checked-out code has changed since:
+
+```console
 GITHUB_TOKEN="$(gh auth token)" task tf:apply:saved
 ```
 
