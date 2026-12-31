@@ -349,8 +349,8 @@ func returnsError(ctx *dsl.VarFilterContext) bool {
 // errno, unlike an error of package os, doesn't say what failed or on what. It
 // sees only the plain shapes: a call returned directly, or whose error is
 // assigned and then returned by name, at once or as all an if starting with
-// err != nil does. An if that starts with !errors.Is is let be, as
-// lockfile.Flock's is, whose callers add the path.
+// err != nil, with no else, does. An if that starts with !errors.Is is let
+// be, as lockfile.Flock's is, whose callers add the path.
 func bareErrno(m dsl.Matcher) {
 	const msg = `a bare errno doesn't say what failed: wrap it, such as with fmt.Errorf`
 
