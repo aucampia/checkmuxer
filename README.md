@@ -17,19 +17,17 @@ locally, you can be confident that it will pass on GitHub too.
 The problem is that GitHub shows a pipeline that runs as one command as one
 check. When it fails, the pull request only tells you that `validate` failed,
 and you have to search the log to find out whether it was a linter, the type
-checker or a test. You can more detail regarding the exact thing that failed in
-GitHub by duplicating your local validation pipeline in GitHub Actions workflow,
-but then both has to be maintained and it's not very likely that they will end
-up doing the same thing and behaving in the same way.
+checker or a test. You can get more detail by duplicating your
+local pipeline in a GitHub Actions workflow, but then you have to maintain both,
+and they are unlikely to keep doing the same thing.
 
-checkmuxer gives you the detail that a GitHub actions workflow would give you
-directly from your local validation workflow. Put `checkmuxer run --` in front
-of a command, and the command gets a check of its own that shows up in GitHub.
-The pull request then shows which command or task failed and which passed. The
-failed check also has the output of the command, and checkmuxer also supports
-annotations (SARIF and Gitlab) so that findings and errors can be shown in the
-PR diff view . On your machine, `checkmuxer run --` just runs the command as it
-normally would.
+checkmuxer gives you the detail of a GitHub Actions workflow directly from your
+local validation pipeline. Put `checkmuxer run --` in front of a command, and
+the command gets a check of its own on GitHub. The pull request then shows which
+commands failed and which passed. A failed check also has the output of its
+command, and checkmuxer can show findings from SARIF and GitLab Code Quality
+reports as annotations in the PR's diff. On your machine, `checkmuxer run --`
+just runs the command as it normally would.
 
 ## Example
 
