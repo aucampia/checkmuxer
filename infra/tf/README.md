@@ -24,8 +24,9 @@ run's job summary instead.
 
 The plan compares the pull request with the recorded state, not with GitHub, so
 it doesn't show settings changed outside Terraform, but does show changes merged
-to `main` and not yet applied. A push that drops the pull request's last change
-to those files starts no plan, so the comment then keeps the last one. The job
+to `main` and not yet applied. The comment stays as it was when a push drops the
+pull request's last change to those files, which starts no run, or when the run
+fails before it gets to Terraform. The job
 uses only the workflow's own token, takes no lock and writes no state, and
 `init` fails on a provider that `.terraform.lock.hcl` doesn't have. The same
 plan by hand:
