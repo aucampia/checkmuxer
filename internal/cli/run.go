@@ -269,14 +269,27 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 	printResult(env, name, conclusion, exitDetail(conclusion, res.ExitCode), duration)
 
 	warnf := func(format string, args ...any) { log.warning(name + ": " + fmt.Sprintf(format, args...)) }
-	if _, err := complete(ctx, reporter, id, completion, warnf); err != nil {
+	missing, err := complete(ctx, reporter, id, completion, warnf)
+	if err != nil {
 		log.warning(fmt.Sprintf("%s: could not complete the check run: %v", name, err))
-	} else {
-		exitCode := res.ExitCode
-		appendRecord(state.Record{
-			Event: state.EventCompleted, CheckRunID: id, Conclusion: conclusion,
-			ExitCode: &exitCode, DurationS: duration.Round(time.Millisecond).Seconds(),
-		})
+
+		// The document was kept out of the job log.
+		if doc != nil {
+			doc.printUnreported(env, name)
+		}
+
+		return exitCode(res.ExitCode)
+	}
+
+	code := res.ExitCode
+	appendRecord(state.Record{
+		Event: state.EventCompleted, CheckRunID: id, Conclusion: conclusion,
+		ExitCode: &code, DurationS: duration.Round(time.Millisecond).Seconds(),
+	})
+
+	// Only a document with findings has annotations to miss.
+	if missing && doc != nil {
+		doc.print(env, name)
 	}
 
 	return exitCode(res.ExitCode)
