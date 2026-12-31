@@ -63,9 +63,9 @@ requests can't be a required one.
 ## Applying from CI
 
 The [`Terraform` workflow](../../.github/workflows/terraform.yml) applies the
-current `main` on each push to `main`, so on each merge, that changes this
-directory, the `tf` task's file or the workflow, Renovate's updates of the
-workflow's actions included. It also applies when run by hand, where a dry run,
+current `main` on each push to `main` that changes this directory, the `tf`
+task's file or the workflow. That includes merges, such as Renovate's updates of
+the workflow's actions. It also applies when run by hand, where a dry run,
 the default, only plans:
 
 ```console
@@ -102,11 +102,14 @@ Applies run one at a time and in turn, and none is cancelled by a later one.
 
 A failed plan or apply fails the run, and `main` stays ahead of GitHub until an
 apply succeeds. GitHub notifies only whoever triggered the run, so after a merge
-made by an App, such as Renovate's, nobody hears of it. To find failed runs:
+made by an App, such as Renovate's, nobody hears of it. To see how recent runs
+ended:
 
 ```console
-gh run list --workflow terraform.yml --branch main --status failure
+gh run list --workflow terraform.yml --branch main
 ```
+
+A run that hit the job's time limit shows as `cancelled`, not `failure`.
 
 The run's job summary and log have the error. An apply that fails partway keeps
 the changes it made. Then:
@@ -114,8 +117,9 @@ the changes it made. Then:
 - **A fault in the Terraform or the workflow**: fix it in a pull request, whose
   merge applies again.
 - **Anything else**, such as an outage or a missing permission of the App: put
-  it right, then run the workflow with `dry-run=false`, or re-run the failed
-  run, which applies `main` as it is by then.
+  it right, then run the workflow with `dry-run=false`. Re-running the failed
+  run also applies `main` as it is by then, unless it was a dry run, but with
+  the workflow file of its own commit.
 - **A lock left behind**: delete its branch first, as
   [Things to know](#things-to-know) says. An apply by hand takes the same lock,
   so one running during a merge can fail the merge's apply.
