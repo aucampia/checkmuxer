@@ -84,7 +84,7 @@ jobs:
           ref: main
           persist-credentials: false
       # Before the App's token exists, so no install code runs with it. No
-      # cache, so only tools checked against mise.lock run with it.
+      # cache, whose tools wouldn't be checked against mise.lock again.
       - name: Install mise and the tools the apply needs
         uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
