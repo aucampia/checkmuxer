@@ -279,10 +279,20 @@ func annotate(completion *checks.Completion, cfg config.Config, docs []*document
 
 			completion.Annotations = append(completion.Annotations, checks.Annotation{
 				Path: path, StartLine: f.StartLine, EndLine: f.EndLine, StartColumn: f.StartCol, EndColumn: f.EndCol,
-				Level: f.Level, Title: f.Rule, Message: f.Message,
+				Level: f.Level, Title: f.Rule, Message: annotationMessage(f.Message),
 			})
 		}
 	}
+}
+
+// annotationMessage is message, or if it is blank one that says so, since
+// GitHub silently drops an annotation with a blank message.
+func annotationMessage(message string) string {
+	if strings.TrimSpace(message) == "" {
+		return "No message text."
+	}
+
+	return message
 }
 
 // upload sends the SARIF document of the check run name to code scanning,

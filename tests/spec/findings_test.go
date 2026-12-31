@@ -132,6 +132,32 @@ func TestRunFormatSARIFAnnotatesEachFinding(t *testing.T) {
 	}
 }
 
+func TestRunAnnotatesAFindingWithABlankMessage(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake))
+	doc := sarif(
+		sarifResult{"E1", "error", "a.go", "", 1, 1},
+		sarifResult{"E2", "error", "a.go", " \n\t", 2, 2},
+		sarifResult{"E3", "error", "a.go", "broken", 3, 3},
+	)
+
+	args := append([]string{"run", "--findings-format", "sarif", "--name", "lint", "--"}, printing(t, doc, 0)...)
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...), 1)
+
+	run := onlyCheckRun(t, fake)
+	if run.Conclusion != "failure" || len(run.Annotations) != 3 {
+		t.Fatalf("got conclusion %q and annotations %+v, want failure and 3", run.Conclusion, run.Annotations)
+	}
+
+	for i, want := range []string{"No message text.", "No message text.", "broken"} {
+		if got := run.Annotations[i].Message; got != want {
+			t.Errorf("message %d = %q, want %q", i, got, want)
+		}
+	}
+}
+
 func TestRunFormatSARIFAnnotatesPast50InBatches(t *testing.T) {
 	t.Parallel()
 

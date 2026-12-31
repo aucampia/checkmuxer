@@ -2,7 +2,9 @@ package githubfake_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,7 +19,13 @@ import (
 func status(t *testing.T, fake *githubfake.Server, method, path string) int {
 	t.Helper()
 
-	req, err := http.NewRequestWithContext(t.Context(), method, fake.URL()+path, strings.NewReader("{}"))
+	return send(t, fake, method, path, "{}")
+}
+
+func send(t *testing.T, fake *githubfake.Server, method, path, body string) int {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), method, fake.URL()+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,5 +165,65 @@ func TestOrgSecretsAreSealedAndSetWhole(t *testing.T) {
 		gh.SecretOrgRequest{KeyID: pk.GetKeyID(), EncryptedValue: base64.StdEncoding.EncodeToString([]byte("plain")), Visibility: "all"})
 	if github.Status(err) != http.StatusUnprocessableEntity {
 		t.Errorf("an unsealed value = %v, want 422", err)
+	}
+}
+
+// What GitHub did with these on 2026-12-31, tried with a workflow's token.
+func TestAnnotationsAreKeptAsGitHubKeepsThem(t *testing.T) {
+	t.Parallel()
+
+	fake := githubfaketest.New(t, githubfake.Config{User: "u", Accounts: []githubfake.Account{
+		{Login: "u", ID: 1, Type: "User", Repos: []githubfake.Repo{{Name: "r", ID: 2, Visibility: "private"}}},
+	}})
+
+	type text struct{ title, message string }
+
+	sent := []text{
+		{"empty", ""},
+		{"blank", " \n\t\u00a0\u3000"},
+		{"short", "  x \n"},
+		{strings.Repeat("a", 1024), strings.Repeat("a", 65_535)},
+		{strings.Repeat("a", 1025), strings.Repeat("a", 65_536)},
+		{strings.Repeat("😀", 257), strings.Repeat("😀", 16_384)},
+	}
+	want := []text{
+		sent[2],
+		sent[3],
+		sent[3],
+		{strings.Repeat("😀", 256), strings.Repeat("😀", 16_383)},
+	}
+
+	annotations := make([]githubfake.Annotation, len(sent))
+	for i, s := range sent {
+		annotations[i] = githubfake.Annotation{
+			Path: "a", StartLine: 1, EndLine: 1, AnnotationLevel: "warning", Title: s.title, Message: s.message,
+		}
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"name": "c", "head_sha": strings.Repeat("a", 40),
+		"output": githubfake.Output{Title: "t", Summary: "s", Annotations: annotations},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	without := `{"name": "c", "head_sha": "` + strings.Repeat("a", 40) + `", "output": {"title": "t", "summary": "s", "annotations": [
+		{"path": "a", "start_line": 1, "end_line": 1, "annotation_level": "warning"}]}}`
+	if got := send(t, fake, http.MethodPost, "/repos/u/r/check-runs", without); got != http.StatusUnprocessableEntity {
+		t.Errorf("status without a message = %d, want 422", got)
+	}
+
+	if got := send(t, fake, http.MethodPost, "/repos/u/r/check-runs", string(body)); got != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", got)
+	}
+
+	var got []text
+	for _, a := range fake.CheckRuns()[0].Annotations {
+		got = append(got, text{a.Title, a.Message})
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("kept %d annotations, %.200q, want %d, %.200q", len(got), got, len(want), want)
 	}
 }
