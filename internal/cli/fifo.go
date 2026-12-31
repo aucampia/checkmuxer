@@ -355,7 +355,7 @@ func (sc *sessionContext) stopCollector(s *state.Session) {
 // session once it has, or nil when it doesn't in time.
 func (sc *sessionContext) signalCollector(s *state.Session) *state.Session {
 	if state.OnThisHost(s.CollectorHost) {
-		if err := unix.Kill(s.CollectorPID, unix.SIGTERM); err != nil && err != unix.ESRCH {
+		if err := unix.Kill(s.CollectorPID, unix.SIGTERM); err != nil && !errors.Is(err, unix.ESRCH) {
 			sc.warnf("could not stop the collector: %v", err)
 		}
 	}

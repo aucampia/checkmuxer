@@ -20,7 +20,7 @@ func zombie(pid int) bool {
 func processStart(pid int) (string, error) {
 	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("reading process %d: %w", pid, err)
 	}
 
 	if info.Proc.P_pid != int32(pid) {
