@@ -58,7 +58,12 @@ func TestFailedAnnotationBatchLeavesTheCheckRunCompleted(t *testing.T) {
 				stderr.WriteString(spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...).Stderr)
 			}
 
-			wantContains(t, "stderr", stderr.String(), "k: the check run is completed, but some annotations are missing")
+			wantContains(t, "stderr", stderr.String(), "[checkmuxer] k: the check run is completed, but some annotations are missing")
+
+			// run keeps its findings out of the job log.
+			if name != "run" {
+				wantContains(t, "stderr", stderr.String(), "a.go:1")
+			}
 
 			if run := onlyCheckRun(t, fake); run.Conclusion != "failure" || len(run.Annotations) != 50 {
 				t.Errorf("conclusion = %q with %d annotations, want failure with 50", run.Conclusion, len(run.Annotations))

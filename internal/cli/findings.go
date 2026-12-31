@@ -349,7 +349,8 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 
 	printResult(env, sc.label, conclusion, detail, duration)
 
-	if err := complete(ctx, sc.reporter, id, completion, sc.warnf); err != nil {
+	missing, err := complete(ctx, sc.reporter, id, completion, sc.warnf)
+	if err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 		// Its problem is already printed, and its stream is yet to be.
 		if d.err == nil {
@@ -365,6 +366,10 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 		Event: state.EventCompleted, CheckRunID: id, Conclusion: conclusion,
 		DurationS: duration.Round(time.Millisecond).Seconds(),
 	})
+
+	if missing {
+		d.print(env, sc.label)
+	}
 }
 
 // unreadableDetail takes the count's place when there are no findings to

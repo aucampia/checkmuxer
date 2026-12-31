@@ -586,12 +586,17 @@ func (sc *sessionContext) finish(env *Env, key string) {
 
 	printResult(env, session.Shown(), conclusion, detail, duration)
 
-	if err := complete(context.Background(), sc.reporter, session.CheckRunID, completion, sc.warnf); err != nil {
+	missing, err := complete(context.Background(), sc.reporter, session.CheckRunID, completion, sc.warnf)
+	if err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 
 		sc.listDocuments(env, session.Shown(), docs)
 
 		return
+	}
+
+	if missing {
+		sc.listDocuments(env, session.Shown(), docs)
 	}
 
 	if err := sc.journal.Append(state.Record{
