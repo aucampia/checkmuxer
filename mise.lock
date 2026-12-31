@@ -72,6 +72,41 @@ checksum_source = "mise-versions"
 url = "https://github.com/plumber-cd/terraform-backend-git/releases/download/v0.1.12/terraform-backend-git-windows-amd64.exe"
 url_api = "https://api.github.com/repos/plumber-cd/terraform-backend-git/releases/assets/573931857"
 
+[[tools."github:suzuki-shunsuke/tfcmt"]]
+version = "4.14.21"
+backend = "github:suzuki-shunsuke/tfcmt"
+specifiers = ["4.14.21"]
+
+[tools."github:suzuki-shunsuke/tfcmt"."platforms.linux-arm64"]
+checksum = "sha256:4fd9d2b58dafe2d071d21f432a773b813366a67a1dc302c184ce77ce54908215"
+url = "https://github.com/suzuki-shunsuke/tfcmt/releases/download/v4.14.21/tfcmt_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/suzuki-shunsuke/tfcmt/releases/assets/756921863"
+provenance = "github-attestations"
+
+[tools."github:suzuki-shunsuke/tfcmt"."platforms.linux-x64"]
+checksum = "sha256:9e1b5cabdc0c2a203b39c7451dca8a132e6a4ac6bfe1514c12a54a9aa89bb965"
+url = "https://github.com/suzuki-shunsuke/tfcmt/releases/download/v4.14.21/tfcmt_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/suzuki-shunsuke/tfcmt/releases/assets/756921855"
+provenance = "github-attestations"
+
+[tools."github:suzuki-shunsuke/tfcmt"."platforms.macos-arm64"]
+checksum = "sha256:5c29cba00361b4ee70c999e780e8cb5cad603e99ecbc7234e96af276b97a2940"
+url = "https://github.com/suzuki-shunsuke/tfcmt/releases/download/v4.14.21/tfcmt_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/suzuki-shunsuke/tfcmt/releases/assets/756921845"
+provenance = "github-attestations"
+
+[tools."github:suzuki-shunsuke/tfcmt"."platforms.macos-x64"]
+checksum = "sha256:4289317f724a594b4898a84c40e41970ba9dfe2f943fc670fab2f49f65e70f6e"
+url = "https://github.com/suzuki-shunsuke/tfcmt/releases/download/v4.14.21/tfcmt_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/suzuki-shunsuke/tfcmt/releases/assets/756921815"
+provenance = "github-attestations"
+
+[tools."github:suzuki-shunsuke/tfcmt"."platforms.windows-x64"]
+checksum = "sha256:fa691daadce272e0bd16e1231dddce6b9e54b94da24ead9064ca905db9e7b8c5"
+url = "https://github.com/suzuki-shunsuke/tfcmt/releases/download/v4.14.21/tfcmt_windows_amd64.tar.gz"
+url_api = "https://api.github.com/repos/suzuki-shunsuke/tfcmt/releases/assets/756921879"
+provenance = "github-attestations"
+
 [[tools.go]]
 version = "1.27.5"
 backend = "core:go"

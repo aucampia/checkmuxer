@@ -13,6 +13,28 @@ GITHUB_TOKEN="$(gh auth token)" task tf -- apply
 `task check` runs `terraform fmt -check` and `terraform validate` without a
 backend, in a data directory of their own, so they never touch the state.
 
+## Plans on pull requests
+
+The [`Terraform` workflow](../../.github/workflows/terraform.yml) plans each
+pull request that changes this directory, and
+[tfcmt](https://suzuki-shunsuke.github.io/tfcmt/) keeps the plan, or the error
+that stopped it, in one comment on the pull request. On pull requests from forks
+and Dependabot, whose token can't comment, it is in the run's job summary
+instead.
+
+The plan compares the pull request with the recorded state, not with GitHub, so
+it doesn't show settings changed outside Terraform. It uses only the workflow's
+own token, takes no lock and writes no state, and `init` fails on a provider
+that `.terraform.lock.hcl` doesn't have. The same plan by hand:
+
+```console
+GITHUB_TOKEN="$(gh auth token)" task tf -- init -lockfile=readonly
+GITHUB_TOKEN="$(gh auth token)" task tf -- plan -refresh=false -lock=false
+```
+
+A failed plan doesn't block merging: a check that is skipped on other pull
+requests can't be a required one.
+
 ## Bootstrapping a new repository
 
 The state lives in the repository Terraform creates, so the first apply runs
@@ -102,7 +124,9 @@ the values by hand.
   `unshare --user --map-root-user --uts` with the host name
   `terraform-backend-git`, and its commits are authored
   `Super User <root@terraform-backend-git>`. On other systems it runs as
-  it is, and its commits carry the local user and host name.
+  it is, and its commits carry the local user and host name. So it does on
+  GitHub's Ubuntu runners, where AppArmor blocks `unshare --user` and the user
+  is only `runner`.
 - A run that is killed can leave its lock behind as a branch. Its
   `force-unlock` fails in 0.1.12, so delete the lock branch by hand once
   nothing else is running.

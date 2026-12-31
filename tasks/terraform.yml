@@ -46,9 +46,10 @@ tasks:
     vars:
       # terraform-backend-git 0.1.12 authors its commits as the local user at
       # the local host name, so on Linux it runs as root in a user namespace
-      # with a host name of its own. See infra/tf/README.md.
+      # with a host name of its own, except on GitHub's runners, which don't
+      # allow one and have no personal name to hide. See infra/tf/README.md.
       TF_IDENTITY_WRAPPER: >-
-        {{if eq OS "linux"}}unshare --user --map-root-user --uts
+        {{if and (eq OS "linux") (ne .GITHUB_ACTIONS "true")}}unshare --user --map-root-user --uts
         sh -c 'hostname terraform-backend-git && exec "$@"' sh{{end}}
     cmds:
       # terraform-backend-git 0.1.12 ignores terraform-backend-git.hcl, since
