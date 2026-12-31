@@ -14,7 +14,7 @@ and how it is built is in [SPEC.md](./SPEC.md).
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
   `terraform.yml` plans the Terraform on pull requests, and applies `main`
   when run by hand; see
-  [infra/tf/README.md](./infra/tf/README.md#plans-on-pull-requests).
+  [infra/tf/README.md](./infra/tf/README.md).
 - `action.yml` — the GitHub Action that installs a release, which only passes
   inputs and outputs to `scripts/setup-action.sh`. That script holds the logic,
   so the spec tests cover it, and has to run with bash 3.2, as macOS runners'
