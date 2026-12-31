@@ -354,6 +354,46 @@ func at(path string, line int) string {
 	}
 }
 
+var (
+	lineEndings  = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+	backtickRuns = regexp.MustCompile("`{3,}")
+)
+
+// finding is a list item's text for a finding: what and where it is, then its
+// message. A message of several lines goes into a code block within the item,
+// since GitHub shows it as plain text and its lines could read as Markdown.
+func finding(what, message string) string {
+	message = strings.Trim(lineEndings.Replace(message), "\n")
+
+	switch {
+	case strings.TrimSpace(message) == "":
+		return what + ": *not set*"
+	case !strings.Contains(message, "\n"):
+		return what + ": " + message
+	}
+
+	fence := "```"
+	for _, run := range backtickRuns.FindAllString(message, -1) {
+		fence = strings.Repeat("`", max(len(fence), len(run)+1))
+	}
+
+	block := fence + "text\n" + message + "\n" + fence
+
+	var b strings.Builder
+
+	b.WriteString(what + ":\n")
+
+	for line := range strings.SplitSeq(block, "\n") {
+		b.WriteString("\n")
+
+		if line != "" {
+			b.WriteString("  " + line)
+		}
+	}
+
+	return b.String()
+}
+
 func (r *fakeReport) markdown() string {
 	var b strings.Builder
 
@@ -396,7 +436,7 @@ func (r *fakeReport) markdown() string {
 		}
 
 		for _, a := range cr.Output.Annotations {
-			field("output.annotations[]", fmt.Sprintf("%s%s: %s", a.AnnotationLevel, at(a.Path, a.StartLine), a.Message))
+			field("output.annotations[]", finding(a.AnnotationLevel+at(a.Path, a.StartLine), a.Message))
 		}
 
 		for _, part := range []struct{ name, value string }{{"output.summary", cr.Output.Summary}, {"output.text", cr.Output.Text}} {
@@ -424,7 +464,12 @@ func (r *fakeReport) markdown() string {
 		}
 
 		for _, res := range up.Results {
-			field("results[]", fmt.Sprintf("%s `%s`%s: %s", res.Level, res.RuleID, at(res.Path, res.StartLine), res.Message))
+			what := res.Level
+			if res.RuleID != "" {
+				what += " `" + res.RuleID + "`"
+			}
+
+			field("results[]", finding(what+at(res.Path, res.StartLine), res.Message))
 		}
 	}
 

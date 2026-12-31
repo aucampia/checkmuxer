@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +55,50 @@ func TestReportShowsEveryKindOfResult(t *testing.T) {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("report lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestReportKeepsAFindingInItsListItem(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ message, want string }{
+		"one line":            {"# m", ": # m\n"},
+		"a trailing newline":  {"m\r\n", ": m\n"},
+		"no message":          {"", ": *not set*\n"},
+		"a blank message":     {" \n", ": *not set*\n"},
+		"several lines":       {"m\n\n# h\n- i\n", ":\n\n  ```text\n  m\n\n  # h\n  - i\n  ```\n"},
+		"other line endings":  {"m\r\n# h\r- i", ":\n\n  ```text\n  m\n  # h\n  - i\n  ```\n"},
+		"a code block within": {"m\n````\nc\n````\n```", ":\n\n  `````text\n  m\n  ````\n  c\n  ````\n  ```\n  `````\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			message, err := json.Marshal(tc.message)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := renderReport(formatMarkdown, nil, []githubfake.CheckRun{
+				{Annotations: []githubfake.Annotation{{AnnotationLevel: "notice", Path: "a.go", Message: tc.message}}},
+			}, []githubfake.SARIFUpload{
+				{SARIF: fmt.Appendf(nil, `{"runs":[{"results":[
+					{"ruleId":"r","message":{"text":%[1]s}},
+					{"message":{"text":%[1]s}}
+				]}]}`, message)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range []string{
+				"- `output.annotations[]`: notice at `a.go`" + tc.want + "- `output.summary`",
+				"- `results[]`: warning `r`" + tc.want + "- `results[]`: warning" + tc.want,
+			} {
+				if !strings.Contains(string(got), want) {
+					t.Errorf("report lacks %q:\n%s", want, got)
+				}
+			}
+		})
 	}
 }
 
