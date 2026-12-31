@@ -45,14 +45,19 @@ func (c *GitHubAppDeleteCmd) Run(env *Env) error {
 func (s *appSession) deleteApp(rec *appRecord, app *ghapp.App, removeCreds bool) error {
 	isOrg := app.OwnerType == ghapp.OwnerOrganization
 
-	key, keyErr := s.storedKey(app)
-	if keyErr != nil {
-		s.warnUnreadKey(keyErr)
-	}
-
 	// A stored key that is there but can't be read, or that GitHub refuses,
 	// may be the only copy, and can't tell when the app is gone.
-	unusable := keyErr != nil && !ghapp.IsKeyMissing(keyErr)
+	unusable := false
+
+	key, keyErr := s.storedKey(app)
+
+	switch {
+	case errors.Is(keyErr, errNoStoredKey):
+	case keyErr != nil:
+		s.warnUnreadKey(keyErr)
+
+		unusable = !ghapp.IsKeyMissing(keyErr)
+	}
 
 	gone := false
 

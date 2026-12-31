@@ -161,18 +161,19 @@ type registration struct {
 }
 
 // noAppYet stops when the record has an app of owner already, but for one
-// create or setup left unfinished, which it returns, for this one to finish.
-func (s *appSession) noAppYet(rec *appRecord, owner string) (*ghapp.App, error) {
+// create or setup left unfinished, which it returns, with true, for this one
+// to finish.
+func (s *appSession) noAppYet(rec *appRecord, owner string) (*ghapp.App, bool, error) {
 	app := rec.Record.Find(s.server, owner)
 
 	switch {
 	case app == nil:
-		return nil, nil
+		return nil, false, nil
 	case app.Unfinished != "":
-		return app, nil
+		return app, true, nil
 	}
 
-	return nil, fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `%s`",
+	return nil, false, fmt.Errorf("%s already has the app %s on %s; one app an owner. Delete it first with `%s`",
 		owner, app.Slug, s.host, s.cmd("delete --owner "+owner))
 }
 
@@ -227,10 +228,13 @@ func (s *appSession) prepareRegistration(rec *appRecord, o regOpts) (*registrati
 		reg.isOrg = true
 	}
 
-	var err error
-
-	if reg.unfinished, err = s.noAppYet(rec, reg.owner); err != nil {
+	unfinished, found, err := s.noAppYet(rec, reg.owner)
+	if err != nil {
 		return nil, err
+	}
+
+	if found {
+		reg.unfinished = unfinished
 	}
 
 	var free bool

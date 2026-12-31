@@ -22,8 +22,11 @@ func (s *appSession) keysDir() string {
 	return filepath.Join(s.dataDir, "keys", s.host)
 }
 
-// storedKey reads the key in the app's store, file or keyring; nil for
-// stores that keep none on this computer.
+// errNoStoredKey is storedKey's for a key store that keeps no key on this
+// computer.
+var errNoStoredKey = errors.New("the App record keeps no key on this computer")
+
+// storedKey reads the key in the app's store, file or keyring.
 func (s *appSession) storedKey(app *ghapp.App) (*ghapp.Key, error) {
 	switch app.KeyStore {
 	case ghapp.StoreFile:
@@ -46,14 +49,14 @@ func (s *appSession) storedKey(app *ghapp.App) (*ghapp.Key, error) {
 		return key, nil
 	}
 
-	return nil, nil
+	return nil, errNoStoredKey
 }
 
 // acceptedStoredKey is storedKey, checked with GET /app to be the app's and
 // its owner's, as B10 says.
 func (s *appSession) acceptedStoredKey(app *ghapp.App) (*ghapp.Key, error) {
 	key, err := s.storedKey(app)
-	if err != nil || key == nil {
+	if err != nil {
 		return nil, err
 	}
 
@@ -86,14 +89,14 @@ func (s *appSession) warnUnreadKey(err error) {
 // goesOn says the caller carries on after an interrupt, so it warns then too.
 func (s *appSession) keyAtHand(app *ghapp.App, goesOn bool) reading[*ghapp.Key] {
 	key, err := s.storedKey(app)
-	if err != nil {
+
+	switch {
+	case errors.Is(err, errNoStoredKey):
+		return missing[*ghapp.Key]()
+	case err != nil:
 		s.warnUnreadKey(err)
 
 		return unread[*ghapp.Key](err)
-	}
-
-	if key == nil {
-		return missing[*ghapp.Key]()
 	}
 
 	if err := s.verifyKey(app, key); err != nil {
