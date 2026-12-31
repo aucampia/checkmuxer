@@ -65,5 +65,5 @@ func reexec(dir string) error {
 	})
 	env = append(env, "GOCOVERDIR="+own, markerVar+"="+strconv.Itoa(os.Getpid()))
 
-	return syscall.Exec(exe, os.Args, env)
+	return &os.PathError{Op: "exec", Path: exe, Err: syscall.Exec(exe, os.Args, env)}
 }

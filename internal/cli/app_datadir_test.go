@@ -169,3 +169,21 @@ func TestPhysicalPathRelative(t *testing.T) {
 		}
 	}
 }
+
+func TestPhysicalPathNamesAMissingWorkingDirectory(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(gone)
+
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := physicalPath("rel")
+	if !errors.Is(err, syscall.ENOENT) || !strings.Contains(err.Error(), "the working directory") {
+		t.Errorf("physicalPath(rel) = %q, %v, want an error saying the working directory is missing", got, err)
+	}
+}

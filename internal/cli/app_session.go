@@ -822,7 +822,7 @@ func physicalPath(dir string) (string, error) {
 		// parent is another.
 		wd, err := syscall.Getwd()
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("finding the working directory: %w", err)
 		}
 
 		dir = wd + string(filepath.Separator) + dir
