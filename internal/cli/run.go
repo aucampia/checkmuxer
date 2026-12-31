@@ -268,7 +268,8 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 
 	printResult(env, name, conclusion, exitDetail(conclusion, res.ExitCode), duration)
 
-	if err := reporter.Complete(ctx, id, completion); err != nil {
+	warnf := func(format string, args ...any) { log.warning(name + ": " + fmt.Sprintf(format, args...)) }
+	if _, err := complete(ctx, reporter, id, completion, warnf); err != nil {
 		log.warning(fmt.Sprintf("%s: could not complete the check run: %v", name, err))
 	} else {
 		exitCode := res.ExitCode
@@ -279,6 +280,21 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 	}
 
 	return exitCode(res.ExitCode)
+}
+
+// complete completes a check run. Missing annotations get a warning and set
+// missing rather than err, as the check run is completed all the same.
+func complete(ctx context.Context, reporter checks.Reporter, id int64, c checks.Completion,
+	warnf func(format string, args ...any),
+) (missing bool, err error) {
+	err = reporter.Complete(ctx, id, c)
+
+	if partial := (*checks.AnnotationsError)(nil); errors.As(err, &partial) {
+		warnf("the check run is completed, but some annotations are missing: %v", partial.Err)
+		return true, nil
+	}
+
+	return false, err
 }
 
 // capped keeps what is written to it up to a limit, and notes going over.

@@ -586,7 +586,8 @@ func (sc *sessionContext) finish(env *Env, key string) {
 
 	printResult(env, session.Shown(), conclusion, detail, duration)
 
-	if err := sc.reporter.Complete(context.Background(), session.CheckRunID, completion); err != nil {
+	missing, err := complete(context.Background(), sc.reporter, session.CheckRunID, completion, sc.warnf)
+	if err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 
 		sc.listDocuments(env, session.Shown(), docs)
@@ -599,6 +600,16 @@ func (sc *sessionContext) finish(env *Env, key string) {
 		DurationS: duration.Round(time.Millisecond).Seconds(),
 	}); err != nil {
 		sc.warnf("could not write to the journal: %v", err)
+	}
+
+	// Listed once the completion is recorded, so an interrupt while listing
+	// doesn't leave the check to finalize.
+	if missing {
+		for _, d := range docs {
+			if len(d.findings) > 0 {
+				d.print(env, session.Shown())
+			}
+		}
 	}
 }
 

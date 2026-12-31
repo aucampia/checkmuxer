@@ -177,6 +177,12 @@ func TestRunFormatSARIFAnnotatesPast50InBatches(t *testing.T) {
 	if run := onlyCheckRun(t, fake); len(run.Annotations) != len(results) || run.Conclusion != "failure" {
 		t.Errorf("got %d annotations and conclusion %q, want %d and failure", len(run.Annotations), run.Conclusion, len(results))
 	}
+
+	for _, want := range []string{"finding 0", "stderr from the tool"} {
+		if text := onlyCheckRun(t, fake).Output.Text; !strings.Contains(text, want) {
+			t.Errorf("text = %q, want it to keep %q", text, want)
+		}
+	}
 }
 
 func TestRunFormatSARIFWithNoFindingsSucceeds(t *testing.T) {
