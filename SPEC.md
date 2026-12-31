@@ -24,22 +24,53 @@ detail as GitHub Actions would have given it.
 
 In order, so that a later goal gives way to an earlier one:
 
-- **Each step passes or fails as its own check**: the main goal. A tool's
-  run reports each of its steps as a check of its own, passing or failing as
-  the step did, in parallel runs too.
-- **Each check's details and output**: a secondary goal. Each check also
-  shows its failure's details and its own output. Where a tool makes that
-  possible only roughly, a way of integrating that gets each check's status
-  right is still enough.
-- **The build stays standard**: whatever hooks checkmuxer into a tool is
-  opt-in from the command line, and the build works without checkmuxer.
+- **Each step passes or fails as its own check**: the main goal, as making
+  checks is why checkmuxer is there. A tool's run reports each of its steps as a
+  check of its own, passing or failing as the step did, in parallel runs too.
+- **As transparent as possible, everywhere**: checkmuxer doesn't hinder the
+  normal flow of your code, in GitHub Actions or outside it. A command or script
+  with checkmuxer in place gets the same signals, input and terminal, gives the
+  same output and exit code, and ends when it would without it. Where a method
+  can't do that, the docs say so.
+- **One prefix for most commands**: the same `checkmuxer run --` goes in front
+  of at least 80% of the commands people want as checks, and does the right
+  thing for each, with what it needs set once for the whole job. What is said
+  for a single command is the exception. checkmuxer knows no tool by name for
+  this.
+- **Each check's details and output**: each check also shows its failure's
+  details and its own output. Where a tool makes that possible only roughly, a
+  way of integrating that gets each check's status right is still enough.
+- **The build stays standard**: the tool's files stay ordinary ones that run the
+  same everywhere, and checkmuxer can still be made optional.
 - **Generic over tool-specific**: each way of integrating works for any tool
   that produces its kind of input, and a tool is a page in
   [`docs/tools/`](docs/tools/README.md) that says which options and patterns
   to use, without a config file.
 
 [`docs/integration.md`](docs/integration.md) has how a tool's steps reach
-checkmuxer, and what that gives for the first two goals.
+checkmuxer, and what that gives for each check's status, details and output.
+
+## Design principles
+
+checkmuxer goes in front of your commands and in your scripts once, and stays
+there. Whether it reports, and what it says when it doesn't, depends on where
+the code runs, and by default your commands alone decide how the job ends.
+
+- **Silent outside GitHub Actions**: not reporting is expected there, so
+  checkmuxer doesn't mention it. Your code runs as if checkmuxer weren't there:
+  the same output, exit code and terminal, nothing left behind and no noticeable
+  delay. It needs no condition around it.
+- **Never silent in GitHub Actions**: checkmuxer is expected to report there.
+  When it can't report a check, whatever the reason, it warns on stderr that the
+  check isn't reported, and why. Only a job that turns reporting off itself is
+  left in peace. It still doesn't change the outcome: your commands run, and
+  their exit code counts. Only findings that checkmuxer was asked to read can
+  fail a command that passed.
+- **Strict makes that a failure**: a job that must have its checks turns strict
+  mode on. Where checkmuxer would warn that a check isn't reported, it then
+  prints an error and exits 1.
+- **More on request**: verbose output says anywhere what checkmuxer does and
+  doesn't do, also where it is silent by default.
 
 ## Commands
 

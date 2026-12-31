@@ -1,6 +1,6 @@
 # Integration
 
-How a tool's steps reach checkmuxer, and what that gives for its two main
+How a tool's steps reach checkmuxer, and what that gives for the
 goals in [`SPEC.md`](../SPEC.md#goals): each step passing or failing as its
 own check, and each check showing its failure's details and its own output.
 [`tools/README.md`](tools/README.md) lists a page per tool, with each method

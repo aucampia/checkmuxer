@@ -3,13 +3,19 @@
 Settled design decisions, each with its reason and the options set aside.
 
 **Goals in order**: checkmuxer's goals, in `SPEC.md`, come in order. Each step
-passing or failing as its own check comes first; each check's details and
-output second, so a way of integrating a tool that gets each check's status
+passing or failing as its own check comes first, as making checks is why
+checkmuxer is there; being as transparent as possible second, which limits all
+that follows; one prefix for most commands third; each check's details and
+output fourth, so a way of integrating a tool that gets each check's status
 right but its output only roughly is still worth having; the build staying
-standard, with checkmuxer opt-in from the command line, third; and generic
-methods, each for any tool that produces its kind of input, without a config
-file, with a page in [`tools/`](tools/README.md) saying which options and
-patterns a tool takes, fourth.
+standard, with checkmuxer made to stay in place and still possible to make
+optional, fifth; and generic methods, each for any tool that produces its kind
+of input, without a config file, with a page in [`tools/`](tools/README.md)
+saying which options and patterns a tool takes, sixth.
+
+**Design principles in `SPEC.md`**: they are a section of it rather than a page
+of their own, as a few short points don't need one more file, and a section can
+be linked to as well.
 
 **No config file**: checks are defined only by wrapping commands with `run`
 or `begin`, so the runner's own file stays the one place
