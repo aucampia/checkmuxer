@@ -88,7 +88,7 @@ locals {
 }
 
 data "github_app" "github_actions" {
-  slug = "github-actions"
+  slug = "no-such-app-checkmuxer"
 }
 
 # Needs main pushed, since a push to main has to come first (see README.md).
