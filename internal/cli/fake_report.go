@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 )
 
@@ -355,8 +356,8 @@ func at(path string, line int) string {
 }
 
 var (
-	lineEndings  = strings.NewReplacer("\r\n", "\n", "\r", "\n")
-	backtickRuns = regexp.MustCompile("`{3,}")
+	lineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+	filledLine  = regexp.MustCompile(`(?m)^.+`)
 )
 
 // finding is a list item's text for a finding: what and where it is, then its
@@ -372,26 +373,7 @@ func finding(what, message string) string {
 		return what + ": " + message
 	}
 
-	fence := "```"
-	for _, run := range backtickRuns.FindAllString(message, -1) {
-		fence = strings.Repeat("`", max(len(fence), len(run)+1))
-	}
-
-	block := fence + "text\n" + message + "\n" + fence
-
-	var b strings.Builder
-
-	b.WriteString(what + ":\n")
-
-	for line := range strings.SplitSeq(block, "\n") {
-		b.WriteString("\n")
-
-		if line != "" {
-			b.WriteString("  " + line)
-		}
-	}
-
-	return b.String()
+	return what + ":\n\n" + filledLine.ReplaceAllString(checks.CodeBlock(message), "  $0")
 }
 
 func (r *fakeReport) markdown() string {
