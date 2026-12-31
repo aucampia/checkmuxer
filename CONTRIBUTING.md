@@ -25,8 +25,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `infra/tf/`. Merge those by hand, naming the commit reviewed, since Renovate
   can update the PR after the review, and replacing the commit body, which is
   otherwise the PR's description with its release notes:
-  `gh pr merge PR_NUMBER --squash --match-head-commit SHA --body BODY`, with a
-  body such as `terraform: 1.17.2 -> 1.17.3`.
+  `gh pr merge PR_NUMBER --squash --match-head-commit SHA --body "BODY"`, with
+  a body such as `terraform: 1.17.2 -> 1.17.3`.
 - `infra/tf/` — the Terraform that manages the GitHub repository, with its
   state in git; see [infra/tf/README.md](./infra/tf/README.md).
 - `tasks/` — Taskfiles that `Taskfile.yml` includes.
