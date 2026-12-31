@@ -34,6 +34,10 @@ const (
 	// MaxOutputText is GitHub's limit on a check run's output.text and
 	// output.summary.
 	MaxOutputText = 65535
+
+	// GitHub cuts an annotation's message and title to these many bytes.
+	maxAnnotationMessage = 65535
+	maxAnnotationTitle   = 1024
 )
 
 // CheckRun is a check run as the fake holds it.
@@ -617,7 +621,7 @@ func apply(cr *CheckRun, req checkRunRequest) string {
 	}
 
 	if req.Output != nil {
-		cr.Annotations = append(cr.Annotations, req.Output.Annotations...)
+		cr.Annotations = append(cr.Annotations, kept(req.Output.Annotations)...)
 		cr.Output = *req.Output
 		cr.Output.Annotations = nil
 	}
@@ -625,10 +629,37 @@ func apply(cr *CheckRun, req checkRunRequest) string {
 	return ""
 }
 
+// kept is what GitHub keeps of annotations: it drops those with a blank
+// message, and cuts long messages and titles, without saying so.
+func kept(annotations []Annotation) []Annotation {
+	var out []Annotation
+
+	for _, a := range annotations {
+		if strings.TrimSpace(a.Message) == "" {
+			continue
+		}
+
+		a.Message = cut(a.Message, maxAnnotationMessage)
+		a.Title = cut(a.Title, maxAnnotationTitle)
+		out = append(out, a)
+	}
+
+	return out
+}
+
+// cut is s cut to limit bytes, less any character that would be split.
+func cut(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+
+	return strings.ToValidUTF8(s[:limit], "")
+}
+
 func validAnnotation(a Annotation) string {
 	switch {
-	case a.Path == "" || a.Message == "" || a.StartLine < 1 || a.EndLine < a.StartLine:
-		return "annotation needs path, message and valid start_line and end_line"
+	case a.Path == "" || a.StartLine < 1 || a.EndLine < a.StartLine:
+		return "annotation needs path and valid start_line and end_line"
 	case a.AnnotationLevel != "notice" && a.AnnotationLevel != "warning" && a.AnnotationLevel != "failure":
 		return "invalid annotation_level " + a.AnnotationLevel
 	case (a.StartColumn != nil || a.EndColumn != nil) && a.StartLine != a.EndLine:

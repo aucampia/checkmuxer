@@ -132,6 +132,63 @@ func TestRunFormatSARIFAnnotatesEachFinding(t *testing.T) {
 	}
 }
 
+func TestRunAnnotatesAFindingWithABlankMessage(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake))
+	doc := sarif(
+		sarifResult{"E1", "error", "a.go", "", 1, 1},
+		sarifResult{"E2", "error", "a.go", " \n\t", 2, 2},
+		sarifResult{"E3", "error", "a.go", "broken", 3, 3},
+	)
+
+	args := append([]string{"run", "--findings-format", "sarif", "--name", "lint", "--"}, printing(t, doc, 0)...)
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...), 1)
+
+	run := onlyCheckRun(t, fake)
+	if run.Conclusion != "failure" || len(run.Annotations) != 3 {
+		t.Fatalf("got conclusion %q and annotations %+v, want failure and 3", run.Conclusion, run.Annotations)
+	}
+
+	for i, want := range []string{"The tool gave no message.", "The tool gave no message.", "broken"} {
+		if got := run.Annotations[i].Message; got != want {
+			t.Errorf("message %d = %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestRunCutsLongAnnotationsVisiblyToFitGitHub(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	env, dir := workspace(t, spec.ActionsEnv(t, fake))
+	fits := sarifResult{strings.Repeat("é", 255), "error", "a.go", strings.Repeat("x", 65_535), 1, 1}
+	// The x puts the limit in the middle of a character.
+	long := sarifResult{strings.Repeat("é", 256), "error", "a.go", "x" + strings.Repeat("é", 40_000), 2, 2}
+
+	args := append([]string{"run", "--findings-format", "sarif", "--name", "lint", "--"}, printing(t, sarif(fits, long), 0)...)
+	wantExit(t, spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...), 1)
+
+	run := onlyCheckRun(t, fake)
+	if run.Conclusion != "failure" || len(run.Annotations) != 2 {
+		t.Fatalf("got conclusion %q and %d annotations, want failure and 2", run.Conclusion, len(run.Annotations))
+	}
+
+	if a := run.Annotations[0]; a.Title != fits.rule || a.Message != fits.message {
+		t.Errorf("an annotation at the limits was changed: a title of %d bytes, a message of %d", len(a.Title), len(a.Message))
+	}
+
+	a := run.Annotations[1]
+	if want := strings.Repeat("é", 254) + "…"; a.Title != want {
+		t.Errorf("title = %q, want %q", a.Title, want)
+	}
+
+	if want := "x" + strings.Repeat("é", 32_765) + "…"; a.Message != want {
+		t.Errorf("message is %d bytes ending in %q, want %d ending in …", len(a.Message), a.Message[max(0, len(a.Message)-8):], len(want))
+	}
+}
+
 func TestRunFormatSARIFAnnotatesPast50InBatches(t *testing.T) {
 	t.Parallel()
 

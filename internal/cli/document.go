@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/config"
@@ -19,6 +20,15 @@ import (
 
 // listedProblems is how many unreadable documents a summary names.
 const listedProblems = 20
+
+const (
+	// maxAnnotationMessage is in bytes. GitHub documents 64 KB, and keeps one
+	// byte less.
+	maxAnnotationMessage = 65_535
+	// maxAnnotationTitle is in characters, as GitHub documents it.
+	maxAnnotationTitle = 255
+	cutMark            = "…"
+)
 
 // document is one document of findings, and what was made of it.
 type document struct {
@@ -279,10 +289,33 @@ func annotate(completion *checks.Completion, cfg config.Config, docs []*document
 
 			completion.Annotations = append(completion.Annotations, checks.Annotation{
 				Path: path, StartLine: f.StartLine, EndLine: f.EndLine, StartColumn: f.StartCol, EndColumn: f.EndCol,
-				Level: f.Level, Title: f.Rule, Message: f.Message,
+				Level: f.Level, Title: cutTitle(f.Rule), Message: annotationMessage(f.Message),
 			})
 		}
 	}
+}
+
+// annotationMessage is message as an annotation can show it. GitHub silently
+// drops an annotation with a blank message, and the end of a long one.
+func annotationMessage(message string) string {
+	if strings.TrimSpace(message) == "" {
+		return "The tool gave no message."
+	}
+
+	if len(message) <= maxAnnotationMessage {
+		return message
+	}
+
+	return strings.ToValidUTF8(message[:maxAnnotationMessage-len(cutMark)], "") + cutMark
+}
+
+// cutTitle is title cut to maxAnnotationTitle characters.
+func cutTitle(title string) string {
+	if utf8.RuneCountInString(title) <= maxAnnotationTitle {
+		return title
+	}
+
+	return string([]rune(title)[:maxAnnotationTitle-1]) + cutMark
 }
 
 // upload sends the SARIF document of the check run name to code scanning,
