@@ -337,22 +337,35 @@ func versionFlag(m dsl.Matcher) {
 		Report(`kong.VersionFlag exits even for =false: use a flag type that acts only when true, as versionFlag does`)
 }
 
+// returnsError matches a call that returns an error, alone or after other
+// values.
+func returnsError(ctx *dsl.VarFilterContext) bool {
+	t := ctx.Type.String()
+
+	return t == "error" || strings.HasSuffix(t, " error)")
+}
+
 // bareErrno refuses returning a syscall or unix function's error as it is: an
 // errno, unlike an error of package os, doesn't say what failed or on what. It
-// sees a call returned directly, or whose error the next statement returns.
+// sees a call returned directly, or whose error the next statement returns,
+// if only when it isn't nil.
 func bareErrno(m dsl.Matcher) {
 	const msg = `a bare errno doesn't say what failed: wrap it, such as with fmt.Errorf`
 
 	m.Match(`return $*_, $call`).
-		Where(m["call"].Text.Matches(`^(syscall|unix)\.[A-Z]\w*\(`) && m["call"].Type.Is("error")).
+		Where(m["call"].Text.Matches(`^(syscall|unix)\.[A-Z]\w*\(`) && m["call"].Filter(returnsError)).
 		Report(msg)
 
-	m.Match(`$*_, $err := $call; if $err != nil { $*_; return $*_, $err }`,
-		`$*_, $err = $call; if $err != nil { $*_; return $*_, $err }`,
-		`if $*_, $err := $call; $err != nil { $*_; return $*_, $err }`,
-		`if $*_, $err = $call; $err != nil { $*_; return $*_, $err }`,
-		`$*_, $err := $call; return $*_, $err`,
+	m.Match(`$*_, $err := $call; return $*_, $err`,
 		`$*_, $err = $call; return $*_, $err`).
-		Where(m["call"].Text.Matches(`^(syscall|unix)\.[A-Z]\w*\(`)).
+		Where(m["call"].Text.Matches(`^(syscall|unix)\.[A-Z]\w*\(`) && m["err"].Type.Is("error")).
+		Report(msg)
+
+	m.Match(`$*_, $err := $call; if $cond { return $*_, $err }`,
+		`$*_, $err = $call; if $cond { return $*_, $err }`,
+		`if $*_, $err := $call; $cond { return $*_, $err }`,
+		`if $*_, $err = $call; $cond { return $*_, $err }`).
+		Where(m["call"].Text.Matches(`^(syscall|unix)\.[A-Z]\w*\(`) && m["err"].Type.Is("error") &&
+			m["cond"].Text.Matches(`^\w+ != nil( &&|$)`)).
 		Report(msg)
 }

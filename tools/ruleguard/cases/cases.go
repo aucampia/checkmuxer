@@ -314,6 +314,18 @@ func bareErrnoReturned(path string) error {
 	return syscall.Rmdir(path) // want `a bare errno doesn't say what failed`
 }
 
+func bareErrnoReturnedWithAValue() (string, error) {
+	return syscall.Getwd() // want `a bare errno doesn't say what failed`
+}
+
+func bareErrnoButOne(pid int) error {
+	if err := unix.Kill(pid, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) { // want `a bare errno doesn't say what failed`
+		return err
+	}
+
+	return nil
+}
+
 func bareErrnoAfterAValue() (string, error) {
 	wd, err := syscall.Getwd() // want `a bare errno doesn't say what failed`
 	if err != nil {
@@ -356,6 +368,12 @@ func wrappedErrno(path string) (int, error) {
 		return 0, fmt.Errorf("opening %s: %w", path, err)
 	}
 
+	if err := unix.Fsync(fd); err != nil {
+		err = fmt.Errorf("syncing %s: %w", path, err)
+
+		return 0, err
+	}
+
 	if _, err := os.Stat(path); err != nil {
 		return 0, err
 	}
@@ -365,4 +383,10 @@ func wrappedErrno(path string) (int, error) {
 
 func noErrno() int {
 	return syscall.Getpid()
+}
+
+func noErrnoAssigned() int {
+	group := syscall.Getpgrp()
+
+	return group
 }
