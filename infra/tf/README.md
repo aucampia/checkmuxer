@@ -123,8 +123,8 @@ the changes it made. Then:
   the workflow file of its own commit.
 - **A lock left behind**: delete its branch first, as
   [Things to know](#things-to-know) says. A plan or apply by hand takes the same
-  lock, except `task tf:plan`, so one running during a merge can fail the
-  merge's apply.
+  lock, except `task tf:plan` and `task tf:plan:post-comment`, so one running
+  during a merge can fail the merge's apply.
 
 ### Applying by hand
 
