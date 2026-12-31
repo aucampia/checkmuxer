@@ -70,3 +70,6 @@ ignore:
   - path: renovate-global.json5
     item: repositories[[]0].prConcurrentLimit
     reason: Terraform PRs wait to be merged by hand and count towards the limit, so it leaves room for them.
+  - path: tasks/terraform.yml
+    item: tasks.tf.vars.TF_IDENTITY_WRAPPER
+    reason: CI plans with the tf task, and AppArmor blocks unshare --user on GitHub's runners.

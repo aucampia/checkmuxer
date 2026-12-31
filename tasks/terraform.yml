@@ -10,6 +10,10 @@ vars:
   # branch of this repository.
   TF_STATE_REPOSITORY: '{{.TF_STATE_REPOSITORY | default "https://github.com/aucampia/checkmuxer.git"}}'
   TF_STATE_REF: tfstate
+  # What tf:plan and tf:plan:post-comment run. With -reconfigure, init also
+  # works after another TF_STATE_REPOSITORY, and never moves state.
+  TF_PLAN_INIT: init -input=false -reconfigure -lockfile=readonly
+  TF_PLAN: plan -input=false -refresh=false -lock=false
 
 tasks:
   terraform:check:
@@ -46,14 +50,63 @@ tasks:
     vars:
       # terraform-backend-git 0.1.12 authors its commits as the local user at
       # the local host name, so on Linux it runs as root in a user namespace
-      # with a host name of its own. See infra/tf/README.md.
+      # with a host name of its own, except on GitHub's runners, which don't
+      # allow one and have no personal name to hide. See infra/tf/README.md.
       TF_IDENTITY_WRAPPER: >-
-        {{if eq OS "linux"}}unshare --user --map-root-user --uts
+        {{if and (eq OS "linux") (ne .GITHUB_ACTIONS "true")}}unshare --user --map-root-user --uts
         sh -c 'hostname terraform-backend-git && exec "$@"' sh{{end}}
     cmds:
       # terraform-backend-git 0.1.12 ignores terraform-backend-git.hcl, since
       # viper 1.20 dropped HCL, so its settings go in as flags.
       - '{{.MISE_EXEC}} {{.TF_IDENTITY_WRAPPER}} terraform-backend-git git --repository {{.TF_STATE_REPOSITORY | q}} --ref {{.TF_STATE_REF | q}} --state {{print .TF_DIR "/terraform.tfstate" | q}} terraform {{.CLI_ARGS}}'
+
+  tf:plan:
+    desc: Plan infra/tf as CI does, without refreshing the recorded state or taking a lock
+    cmds:
+      - task: tf
+        vars: {CLI_ARGS: '{{.TF_PLAN_INIT}}'}
+      - task: tf
+        vars: {CLI_ARGS: '{{.TF_PLAN}}'}
+
+  tf:plan:post-comment:
+    desc: Plan the checked-out code as tf:plan does, and put the plan, or its error, in the one plan comment of pull request PR, or append that comment to COMMENT_FILE instead
+    preconditions:
+      - sh: test -n "${GITHUB_TOKEN:-}"
+        msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
+      - sh: test -n {{or .PR .COMMENT_FILE "" | toString | q}}
+        msg: needs PR, as in PR=123, or COMMENT_FILE
+      - sh: test -z {{and .PR .COMMENT_FILE | default "" | toString | q}}
+        msg: takes PR, which can come from the environment, or COMMENT_FILE, not both
+    vars:
+      # A task of its own process, for tfcmt to run, which gets no vars but
+      # those passed here.
+      TASK_TF: '{{.TASK_EXE | q}} tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --'
+      PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default (.TF_STATE_REPOSITORY | trimPrefix "https://github.com/" | trimSuffix ".git")}}'
+      INIT_LOG: '{{.TF_DIR}}/.terraform/plan-init.log'
+      TFCMT_LOG: '{{.TF_DIR}}/.terraform/plan-tfcmt.log'
+      TFCMT: >-
+        {{.MISE_EXEC}} tfcmt
+        {{if .PR}}-owner {{dir .PLAN_REPOSITORY | q}} -repo {{base .PLAN_REPOSITORY | q}} -pr {{.PR | toString | q}} plan -patch
+        {{else}}-output {{.COMMENT_FILE | default "" | q}} plan
+        {{end}}-disable-label --
+    cmds:
+      - mkdir -p {{dir .INIT_LOG | q}}
+      # init apart from the plan, for tfcmt to report only when it fails: tfcmt
+      # would take a warning of init's to run to the end of the plan. It calls a
+      # run failed on exit code 1, and task exits 201.
+      - |
+        if {{.TASK_TF}} {{.TF_PLAN_INIT}} 2>&1 | tee {{.INIT_LOG | q}}; then
+          {{.TFCMT}} sh -c {{print .TASK_TF " " .TF_PLAN " || exit 1" | q}}
+        else
+          {{.TFCMT}} sh -c {{print "cat " (q .INIT_LOG) "; exit 1" | q}}
+        fi 2>&1 | tee {{.TFCMT_LOG | q}}
+      # tfcmt 4.14.21 exits with the plan's exit code even when it can't post the
+      # comment or write the file, which it only logs.
+      - |
+        if grep -qF 'tfcmt failed' {{.TFCMT_LOG | q}}; then
+          echo 'tfcmt could not report the plan; see its error above' >&2
+          exit 1
+        fi
 
   tf:bootstrap:
     desc: Create the GitHub repository with local state, before it has a tfstate branch; see infra/tf/README.md

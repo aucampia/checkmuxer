@@ -1,0 +1,50 @@
+# Plans the Terraform in infra/tf on pull requests; see infra/tf/README.md.
+name: Terraform
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - infra/tf/**
+      - tasks/terraform.yml
+      - .github/workflows/terraform.yml
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    name: terraform-plan
+    if: github.repository == 'aucampia/checkmuxer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The plan runs the pull request's code, which can use the job's token, so
+    # the token gets no more than this, and the job no secret or environment.
+    permissions:
+      contents: read # Checks out the code and reads the state.
+      pull-requests: write # Comments the plan.
+    env:
+      MISE_LOCKED: "1"
+      # The tf task runs tools through mise exec, which would otherwise install
+      # every tool .mise.toml pins.
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise and the tools the plan needs
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          install_args: github:plumber-cd/terraform-backend-git github:suzuki-shunsuke/tfcmt task terraform
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Without a refresh of the recorded state: this token can't read every
+      # setting, so one would show changes that aren't there.
+      - name: Plan, and post the comment or write the job summary
+        run: task tf:plan:post-comment "${PR_ARG:-COMMENT_FILE=${GITHUB_STEP_SUMMARY}}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Empty on a pull request from a fork or Dependabot, whose token can't
+          # comment, so the plan goes to the job summary.
+          PR_ARG: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && format('PR={0}', github.event.pull_request.number) || '' }}

@@ -13,6 +13,50 @@ GITHUB_TOKEN="$(gh auth token)" task tf -- apply
 `task check` runs `terraform fmt -check` and `terraform validate` without a
 backend, in a data directory of their own, so they never touch the state.
 
+## Plans on pull requests
+
+The [`Terraform` workflow](../../.github/workflows/terraform.yml) plans each
+pull request to `main` that changes this directory, the `tf` task's file or the
+workflow, and [tfcmt](https://suzuki-shunsuke.github.io/tfcmt/) keeps the plan,
+or the error that stopped it, in one comment on the pull request. On pull
+requests from forks and Dependabot, whose token can't comment, it is in the
+run's job summary instead.
+
+The plan compares the pull request with the recorded state, not with GitHub, so
+it doesn't show settings changed outside Terraform, but does show changes merged
+to `main` and not yet applied. Only data sources and the resources that `import`
+blocks name are read from GitHub, and CI's token can't read every setting of the
+latter.
+
+The job uses only the workflow's own token, takes no lock and writes no state,
+and `init` fails on a provider that `.terraform.lock.hcl` doesn't have.
+
+Some pull requests get no new plan, and any comment they have stays as it was:
+
+- **No change left**: a push that drops the last change to those files starts no
+  run.
+- **New base**: a pull request retargeted to `main` is planned on its next push.
+- **Tools and `Taskfile.yml`**: a change to only `.mise.toml` and `mise.lock`,
+  such as a new Terraform version, or to the root `Taskfile.yml` isn't planned.
+- **Merge conflict**: GitHub starts no run until a push resolves it.
+- **Early failure**: a run that fails before it gets to Terraform shows only as
+  a failed check.
+
+The same plan by hand:
+
+```console
+GITHUB_TOKEN="$(gh auth token)" task tf:plan
+```
+
+CI runs `task tf:plan:post-comment`, which also posts the comment. It runs by
+hand too, with `PR=123`, or with `COMMENT_FILE=/tmp/plan.md` to append the
+comment to a file instead. Both tasks plan the code that is checked out. For the
+plan CI makes, that is the pull request rebased onto `main`, since CI plans the
+two merged. Read the pull request's changes first: they run with your token.
+
+A failed plan doesn't block merging: a check that is skipped on other pull
+requests can't be a required one.
+
 ## Bootstrapping a new repository
 
 The state lives in the repository Terraform creates, so the first apply runs
@@ -102,7 +146,9 @@ the values by hand.
   `unshare --user --map-root-user --uts` with the host name
   `terraform-backend-git`, and its commits are authored
   `Super User <root@terraform-backend-git>`. On other systems it runs as
-  it is, and its commits carry the local user and host name.
+  it is, and its commits carry the local user and host name. So it does on
+  GitHub's Ubuntu runners, where AppArmor blocks `unshare --user` and the user
+  is only `runner`.
 - A run that is killed can leave its lock behind as a branch. Its
   `force-unlock` fails in 0.1.12, so delete the lock branch by hand once
   nothing else is running.
