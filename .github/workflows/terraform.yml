@@ -1,0 +1,58 @@
+# Plans the Terraform in infra/tf on pull requests; see infra/tf/README.md.
+name: Terraform
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - infra/tf/**
+      - tasks/terraform.yml
+      - .github/workflows/terraform.yml
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    name: terraform-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The plan runs the pull request's code, so the job gets no secret and no
+    # environment.
+    permissions:
+      contents: read # Checks out the code and reads the state.
+      pull-requests: write # Comments the plan.
+    env:
+      MISE_LOCKED: "1"
+      # The tf task runs tools through mise exec, which would otherwise install
+      # every tool .mise.toml pins.
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise and the tools the plan needs
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          install_args: github:plumber-cd/terraform-backend-git github:suzuki-shunsuke/tfcmt task terraform
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # From the recorded state alone: this token can't read every setting, so
+      # a refresh would show changes that aren't there. init runs under tfcmt
+      # too, so that its errors are reported like the plan's.
+      - name: Plan, and report it on the pull request
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # The token of a pull request from a fork or Dependabot is read-only.
+          CAN_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+        run: |
+          plan='
+            task tf -- init -input=false -lockfile=readonly &&
+            task tf -- plan -input=false -refresh=false -lock=false
+          '
+          if [ "${CAN_COMMENT}" = true ]; then
+            tfcmt plan -patch -disable-label -- sh -c "${plan}"
+          else
+            tfcmt -output "${GITHUB_STEP_SUMMARY}" plan -disable-label -- sh -c "${plan}"
+          fi
