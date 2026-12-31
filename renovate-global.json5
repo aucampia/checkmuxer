@@ -184,7 +184,7 @@
                     // terraform and terraform-backend-git run with that
                     // credential too, whichever mise backend they come from.
                     "matchManagers": ["mise"],
-                    "matchDepNames": ["/(^|[:/])terraform(-backend-git)?$/"],
+                    "matchDepNames": ["/(^|[:/])terraform(-backend-git)?(/v\\d+)?$/"],
                     "automerge": false,
                 },
             ],
