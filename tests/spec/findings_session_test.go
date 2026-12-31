@@ -359,7 +359,10 @@ func TestRunPrintsTheDocumentWhenTheCheckRunCantBeCompleted(t *testing.T) {
 			res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: tt.doc},
 				"run", "--findings-format", "sarif", "--name", "lint", "--", "cat")
 			wantExit(t, res, 1)
-			wantContains(t, "stdout", res.Stdout, tt.stdout)
+			if res.Stdout != tt.stdout {
+				t.Errorf("stdout = %q, want %q", res.Stdout, tt.stdout)
+			}
+
 			wantContains(t, "stderr", res.Stderr, "could not complete the check run", tt.stderr)
 		})
 	}
