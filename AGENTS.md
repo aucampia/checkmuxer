@@ -121,5 +121,8 @@ maintain it. Read it before touching one.
 - Never deploy, publish, run `task tf -- apply`, or otherwise change live
   infrastructure or data, such as the GitHub repository's settings. Ask the
   user to run those.
+- Merging or pushing to `main` a change to `infra/tf/`, `tasks/terraform.yml`
+  or `.github/workflows/terraform.yml` applies the Terraform, so it needs the
+  user's go-ahead too.
 - Editing `infra/tf/` and running read-only checks, such as
   `task tf -- plan` and `task validate`, is fine.
