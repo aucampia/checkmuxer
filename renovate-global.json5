@@ -186,12 +186,10 @@
                     "rebaseWhen": "behind-base-branch",
                 },
                 {
-                    // These run with that credential too.
+                    // terraform and terraform-backend-git run with that
+                    // credential too, whichever mise backend they come from.
                     "matchManagers": ["mise"],
-                    "matchDepNames": [
-                        "terraform",
-                        "github:plumber-cd/terraform-backend-git",
-                    ],
+                    "matchDepNames": ["/(^|[:/])terraform(-backend-git)?$/"],
                     "automerge": false,
                 },
             ],
