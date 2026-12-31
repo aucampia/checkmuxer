@@ -71,6 +71,10 @@ tasks:
         msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
       - sh: test -n {{or .PR .COMMENT_FILE "" | toString | q}}
         msg: needs PR, as in PR=123, or COMMENT_FILE
+    # For the task tf that tfcmt runs, which this task's own vars don't reach.
+    env:
+      MISE_EXEC: '{{.MISE_EXEC}}'
+      TF_STATE_REPOSITORY: '{{.TF_STATE_REPOSITORY}}'
     vars:
       PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default "aucampia/checkmuxer"}}'
       INIT_LOG: '{{.TF_DIR}}/.terraform/plan-init.log'
