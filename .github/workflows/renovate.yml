@@ -1,7 +1,8 @@
 name: Renovate
 on:
   schedule:
-    - cron: 0 10 * * *
+    # Daily, off the full hour, when GitHub's scheduler is busiest.
+    - cron: 43 9 * * *
       timezone: Europe/Oslo
   workflow_dispatch:
     inputs:
