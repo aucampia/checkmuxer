@@ -115,6 +115,9 @@ tasks:
     cmds:
       # So a failed plan leaves no earlier one to apply.
       - rm -f {{print .TF_DIR "/" .TF_PLAN_FILE | q}}
+      # A run of the workflow names the commit that started it, not the main it
+      # checks out.
+      - echo "Planned commit $(git rev-parse HEAD)." | tee -a {{.SUMMARY_FILE | default "/dev/null" | q}}
       - task: tf:plan:post-comment
         vars:
           TF_PLAN: plan -input=false -out={{.TF_PLAN_FILE}}
