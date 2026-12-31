@@ -346,9 +346,9 @@ func TestFindingsAreListedWhenTheCheckRunCantBeCompleted(t *testing.T) {
 func TestRunPrintsTheDocumentWhenTheCheckRunCantBeCompleted(t *testing.T) {
 	t.Parallel()
 
-	for name, tt := range map[string]struct{ doc, stream, want string }{
-		"findings":   {doc: oneFinding(), stream: "stderr", want: "src/a.go:3"},
-		"unreadable": {doc: "not a document", stream: "stdout", want: "not a document"},
+	for name, tt := range map[string]struct{ doc, stdout, stderr string }{
+		"findings":   {doc: oneFinding(), stderr: "src/a.go:3"},
+		"unreadable": {doc: "not a document", stdout: "not a document", stderr: "isn't sarif"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -359,8 +359,8 @@ func TestRunPrintsTheDocumentWhenTheCheckRunCantBeCompleted(t *testing.T) {
 			res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: tt.doc},
 				"run", "--findings-format", "sarif", "--name", "lint", "--", "cat")
 			wantExit(t, res, 1)
-			wantContains(t, "stderr", res.Stderr, "could not complete the check run")
-			wantContains(t, tt.stream, map[string]string{"stdout": res.Stdout, "stderr": res.Stderr}[tt.stream], tt.want)
+			wantContains(t, "stdout", res.Stdout, tt.stdout)
+			wantContains(t, "stderr", res.Stderr, "could not complete the check run", tt.stderr)
 		})
 	}
 }
