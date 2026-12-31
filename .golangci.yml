@@ -236,11 +236,6 @@ linters:
         path: (^tests/|^internal/cli/[^/]+_test\.go$|^tools/branchcover/errors_test\.go$)
         source: 'WriteFile\(.*, 0o7[0-7]{2}\)'
         text: "^G306: "
-      # kong's Resolver takes nil, nil for a flag it has no value for, and
-      # fails on any error, so a sentinel would fail the parse.
-      - linters:
-          - nilnil
-        path: ^internal/cli/resolve\.go$
       # Deferred Close of files that are read, or of an append-only log:
       # nothing to do if it fails.
       - linters:

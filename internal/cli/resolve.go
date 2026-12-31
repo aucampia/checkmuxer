@@ -48,6 +48,8 @@ func (r *resolver) Validate(*kong.Application) error { return nil }
 
 // Resolve implements kong.Resolver. A bad value is kept for check, so its
 // message names the variable rather than the option.
+//
+//nolint:nilnil // kong takes nil, nil as no value, and fails the parse on a sentinel.
 func (r *resolver) Resolve(kctx *kong.Context, _ *kong.Path, flag *kong.Flag) (any, error) {
 	name := flag.Tag.Get(envTag)
 	if name == "" || r.lookup == nil {
