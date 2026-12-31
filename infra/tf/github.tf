@@ -6,7 +6,7 @@ resource "github_repository" "checkmuxer" {
   has_issues      = true
   has_discussions = false
   has_projects    = false
-  has_wiki        = true
+  has_wiki        = false
 
   allow_merge_commit = false
   allow_squash_merge = true
