@@ -178,7 +178,15 @@
                     "automerge": false,
                 },
                 {
-                    // So do these.
+                    // Renovate only picks provider versions again when it
+                    // rebuilds the PR, which "conflicted" would rarely do while
+                    // the PR waits.
+                    "matchManagers": ["terraform"],
+                    "matchUpdateTypes": ["lockFileMaintenance"],
+                    "rebaseWhen": "behind-base-branch",
+                },
+                {
+                    // These run with that credential too.
                     "matchManagers": ["mise"],
                     "matchDepNames": [
                         "terraform",
