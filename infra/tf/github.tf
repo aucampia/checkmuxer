@@ -206,3 +206,30 @@ resource "github_repository_environment_deployment_policy" "release_main" {
   environment    = github_repository_environment.release.environment
   branch_pattern = "main"
 }
+
+# For the credentials of a GitHub App to apply the infrastructure shared between
+# environments, which is this repository's GitHub settings. The credentials are
+# set by hand so the key stays out of the state, and only jobs running on main
+# can use them. The name says what its jobs change, so other environments can
+# come beside it.
+resource "github_repository_environment" "shared" {
+  repository        = github_repository.checkmuxer.name
+  environment       = "shared"
+  can_admins_bypass = false
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+
+  # Destroying it would delete the key set by hand.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "shared_main" {
+  repository     = github_repository.checkmuxer.name
+  environment    = github_repository_environment.shared.environment
+  branch_pattern = "main"
+}
