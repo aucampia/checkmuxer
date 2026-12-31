@@ -10,8 +10,9 @@ vars:
   # branch of this repository.
   TF_STATE_REPOSITORY: '{{.TF_STATE_REPOSITORY | default "https://github.com/aucampia/checkmuxer.git"}}'
   TF_STATE_REF: tfstate
-  # What tf:plan and tf:plan:post-comment run.
-  TF_PLAN_INIT: init -input=false -lockfile=readonly
+  # What tf:plan and tf:plan:post-comment run. With -reconfigure, init also
+  # works after another TF_STATE_REPOSITORY, and never moves state.
+  TF_PLAN_INIT: init -input=false -reconfigure -lockfile=readonly
   TF_PLAN: plan -input=false -refresh=false -lock=false
 
 tasks:
@@ -78,7 +79,7 @@ tasks:
       # A task of its own process, for tfcmt to run, which gets no vars but
       # those passed here.
       TASK_TF: task tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --
-      PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default "aucampia/checkmuxer"}}'
+      PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default (.TF_STATE_REPOSITORY | trimPrefix "https://github.com/" | trimSuffix ".git")}}'
       INIT_LOG: '{{.TF_DIR}}/.terraform/plan-init.log'
       TFCMT: >-
         {{.MISE_EXEC}} tfcmt
