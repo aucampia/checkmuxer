@@ -45,7 +45,9 @@
             "dependencyDashboard": {
                 "osvVulnerabilitySummary": "unresolved",
             },
-            "prConcurrentLimit": 5,
+            // Leaves room for the Terraform PRs, which wait to be merged by hand
+            // and count towards this.
+            "prConcurrentLimit": 9,
             // The default of 2 would let a daily run open only 2 PRs.
             "prHourlyLimit": 0,
             "lockFileMaintenance": {
