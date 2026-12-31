@@ -390,3 +390,12 @@ func noErrnoAssigned() int {
 
 	return group
 }
+
+func errnoOnceNotInterrupted(fd int) error {
+	for {
+		err := unix.Flock(fd, unix.LOCK_EX)
+		if !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
+}

@@ -3,9 +3,9 @@
 // Package gorules holds checkmuxer's ruleguard rules, which golangci-lint's
 // gocritic runs; see https://go-ruleguard.github.io/by-example/.
 //
-// A rule sees one expression or statement, so a value passed through a
-// variable of another type, such as a key path turned into a string first,
-// escapes it.
+// A rule sees one expression, statement or fixed run of statements, so a
+// value passed through a variable of another type, such as a key path turned
+// into a string first, escapes it.
 package gorules
 
 import (
@@ -347,8 +347,10 @@ func returnsError(ctx *dsl.VarFilterContext) bool {
 
 // bareErrno refuses returning a syscall or unix function's error as it is: an
 // errno, unlike an error of package os, doesn't say what failed or on what. It
-// sees a call returned directly, or whose error the next statement returns,
-// if only when it isn't nil.
+// sees only the plain shapes: a call returned directly, or whose error is
+// assigned and then returned by name, at once or as all an if starting with
+// err != nil does. An if that starts with !errors.Is is let be, as
+// lockfile.Flock's is, whose callers add the path.
 func bareErrno(m dsl.Matcher) {
 	const msg = `a bare errno doesn't say what failed: wrap it, such as with fmt.Errorf`
 
