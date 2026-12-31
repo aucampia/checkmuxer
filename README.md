@@ -110,6 +110,8 @@ jobs:
           persist-credentials: false
       - name: Install task and checkmuxer
         uses: jdx/mise-action@<sha> # vX
+        with:
+          version: vX.Y.Z
       - name: Run the checks
         run: task validate
       - name: Cancel the checks left open and write the summary
@@ -125,11 +127,13 @@ jobs:
   filter, a PR branch gets two runs whose checks share names on one commit. On
   `main`, the `concurrency` block then lets a newer push cancel the run before.
 - `GITHUB_TOKEN` is what checkmuxer reports with.
-- `mise-action` installs what `.mise.toml` names.
+- `mise-action` installs what `.mise.toml` names. Without `version`, it takes a
+  recent release of mise by itself.
 - `task validate` runs the checks, and `checkmuxer finalize` then cancels any
   left open and writes the job summary.
 
-Replace `<sha> # vX` with the commit and version of a release of each action.
+Replace `<sha> # vX` with the commit and version of a release of each action,
+and `vX.Y.Z` with a [release of mise](https://github.com/jdx/mise/releases).
 In a matrix, or with several jobs that run checks of the same names, give each a
 [namespace](https://github.com/aucampia/checkmuxer/blob/main/docs/reporting.md#matrix-jobs-and-several-jobs).
 
