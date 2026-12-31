@@ -50,20 +50,25 @@ with local state, and the state moves into git once the repository and its
    `init -migrate-state -force-copy` takes the local state as the one to move
    rather than a stale `tfstate` branch, runs a full `apply`, then
    `plan -detailed-exitcode`, and deletes the local state files only when
-   nothing is left to change. The release App and the App
-   `aucampia-repo-admin` aren't installed yet, and GitHub refuses an App as a
-   bypass actor until it is, so first comment out their `bypass_actors` blocks,
-   the two `"Integration"` ones, in [`github.tf`](github.tf). Step 4 restores
-   them:
+   nothing is left to change. The release App and the App `aucampia-repo-admin`
+   aren't installed yet, and GitHub refuses an App as a bypass actor until it
+   is, so first comment out their `bypass_actors` blocks, the two
+   `"Integration"` ones, in [`github.tf`](github.tf). Step 4 restores them:
 
    ```console
    GITHUB_TOKEN="$(gh auth token)" task tf:migrate-state
    ```
 
+   If its `apply` fails, don't run the task again, since that would replace the
+   newer state in git with the local one. Fix the cause, run `task tf -- apply`
+   until `task tf -- plan` shows no changes, then delete
+   `infra/tf/terraform.tfstate`, its `.backup` and
+   `infra/tf/.terraform/bootstrap`.
+
 4. Make [the settings Terraform can't](../../docs/github.md) and install
    `aucampia-repo-admin` on the repository, then restore each App's
    `bypass_actors` block once it is installed, and run `task tf -- apply`
-   again.
+   again. For a newly registered App, set the block's `actor_id` to its App ID.
 
 This was tried with Terraform 1.17.3 and terraform-backend-git 0.1.12,
 against a local bare repository standing in for GitHub and `terraform_data`
@@ -86,8 +91,10 @@ the values by hand.
 ## Things to know
 
 - Only repository admins and the App `aucampia-repo-admin` can write the
-  `tfstate` branch and the lock branches, so `task tf -- apply`, and a `plan`
-  without `-lock=false`, need the token of one.
+  `tfstate` branch and the lock branches, so `task tf -- apply` and
+  `task tf -- plan` need the token of one. With another token, only
+  `task tf -- plan -refresh=false -lock=false` works, which plans from the state
+  alone: GitHub shows a ruleset's bypass actors only to those who can change it.
 - The backend settings are flags in the `tf` task, because
   terraform-backend-git 0.1.12 ignores its own `.hcl` config file, since
   viper dropped HCL in 1.20.
