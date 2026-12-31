@@ -85,7 +85,8 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
      [`github.tf`](../infra/tf/github.tf) to its App ID. GitHub takes
      the App as a bypass actor only once it is installed on the repository.
      Restore that block first if the bootstrap commented it out. Then run
-     `task tf -- apply`, as [`infra/tf/README.md`](../infra/tf/README.md) shows.
+     `task tf -- apply`, as [`infra/tf/README.md`](../infra/tf/README.md) shows,
+     and merge the change, or the next apply from `main` reverts it.
 
   5. Once the `release` environment exists, which Terraform creates, set the
      secret and variables, and delete the key file. The settings page shows the
@@ -156,7 +157,8 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
      bypass of the `terraform state` ruleset in
      [`github.tf`](../infra/tf/github.tf) to its App ID. Restore that block
      first if the bootstrap commented it out. Then run `task tf -- apply`, as
-     [`infra/tf/README.md`](../infra/tf/README.md) shows.
+     [`infra/tf/README.md`](../infra/tf/README.md) shows, and merge the change,
+     or the next apply from `main` reverts it.
 
   5. Once the `shared` environment exists, which Terraform creates, set the
      secret and variables, and delete the key file. The values are found as for
