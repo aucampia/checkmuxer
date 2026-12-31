@@ -1,6 +1,6 @@
 // Command snippets fills the code blocks of Markdown pages from regions of
-// the files beside them, or checks that they are filled, so a page shows
-// only code that a doc example runs.
+// other files, or checks that they are filled, so a page shows code that is
+// there, such as that of a doc example or of the demo project.
 //
 // A page names a region, or a whole file, by a path relative to the page:
 //

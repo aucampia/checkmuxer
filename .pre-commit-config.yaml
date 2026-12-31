@@ -70,12 +70,12 @@ repos:
         language: system
         types: [yaml]
       # Every page, not only those staged: a staged file under
-      # docs/tools/*/code/ changes the pages that show it.
+      # docs/tools/*/code/, or demo/Taskfile.yml, changes the pages that show it.
       - id: snippets
         name: snippets
         entry: task snippets:fix
         language: system
-        files: (\.md$|^docs/tools/[^/]+/code/)
+        files: (\.md$|^docs/tools/[^/]+/code/|^demo/Taskfile\.yml$)
         pass_filenames: false
       - id: rumdl
         name: rumdl

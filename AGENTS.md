@@ -42,8 +42,8 @@ a cancelled job leaves behind.
   after any large change
 - `task doc-examples` — The same for the code that `docs/tools/` shows,
   from `docs/tools/TOOL/code/`
-- `task snippets:fix` — Refresh the code blocks on the `docs/tools/` pages
-  from that code
+- `task snippets:fix` — Refresh the code blocks in Markdown from the files they
+  are copied from
 
 ## Best Practices and Communication
 
