@@ -151,7 +151,7 @@ func TestRunAnnotatesAFindingWithABlankMessage(t *testing.T) {
 		t.Fatalf("got conclusion %q and annotations %+v, want failure and 3", run.Conclusion, run.Annotations)
 	}
 
-	for i, want := range []string{"The tool gave no message.", "The tool gave no message.", "broken"} {
+	for i, want := range []string{"No message text.", "No message text.", "broken"} {
 		if got := run.Annotations[i].Message; got != want {
 			t.Errorf("message %d = %q, want %q", i, got, want)
 		}

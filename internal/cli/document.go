@@ -289,7 +289,7 @@ func annotate(completion *checks.Completion, cfg config.Config, docs []*document
 // GitHub silently drops an annotation with a blank message.
 func annotationMessage(message string) string {
 	if strings.TrimSpace(message) == "" {
-		return "The tool gave no message."
+		return "No message text."
 	}
 
 	return message

@@ -219,8 +219,8 @@ when the command exited 0. A document over 64 MiB counts as not one.
   outside Actions to the working directory, with a relative location read from
   the directory `run` runs in. A finding with no file, or with one outside the
   workspace, gets no annotation and shows only in the check run's text.
-- **Blank messages**: a finding with a blank message is annotated with "The tool
-  gave no message.", since GitHub drops an annotation without one.
+- **Blank messages**: a finding with no message text, or only blanks, is
+  annotated with "No message text.", since GitHub drops a blank annotation.
 - **The list**: the check run's text lists the first 50 findings, or as many of
   them as fit in 30,000 bytes, and says how many it leaves out, so that it stays
   within GitHub's limit on the text.
