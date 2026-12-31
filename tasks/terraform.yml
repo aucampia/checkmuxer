@@ -10,6 +10,9 @@ vars:
   # branch of this repository.
   TF_STATE_REPOSITORY: '{{.TF_STATE_REPOSITORY | default "https://github.com/aucampia/checkmuxer.git"}}'
   TF_STATE_REF: tfstate
+  # What tf:plan and tf:plan:post-comment run.
+  TF_PLAN_INIT: init -input=false -lockfile=readonly
+  TF_PLAN: plan -input=false -refresh=false -lock=false
 
 tasks:
   terraform:check:
@@ -57,25 +60,24 @@ tasks:
       - '{{.MISE_EXEC}} {{.TF_IDENTITY_WRAPPER}} terraform-backend-git git --repository {{.TF_STATE_REPOSITORY | q}} --ref {{.TF_STATE_REF | q}} --state {{print .TF_DIR "/terraform.tfstate" | q}} terraform {{.CLI_ARGS}}'
 
   tf:plan:
-    desc: Plan infra/tf from its recorded state alone, without a lock, as CI does
+    desc: Plan infra/tf as CI does, without refreshing the recorded state or taking a lock
     cmds:
       - task: tf
-        vars: {CLI_ARGS: init -input=false -lockfile=readonly}
+        vars: {CLI_ARGS: '{{.TF_PLAN_INIT}}'}
       - task: tf
-        vars: {CLI_ARGS: plan -input=false -refresh=false -lock=false}
+        vars: {CLI_ARGS: '{{.TF_PLAN}}'}
 
   tf:plan:post-comment:
-    desc: Run tf:plan and put the plan, or its error, in the one plan comment of pull request PR, or without PR append that comment to COMMENT_FILE
+    desc: Plan the checked-out code as tf:plan does, and put the plan, or its error, in the one plan comment of pull request PR, or without PR append that comment to COMMENT_FILE
     preconditions:
       - sh: test -n "${GITHUB_TOKEN:-}"
         msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
       - sh: test -n {{or .PR .COMMENT_FILE "" | toString | q}}
         msg: needs PR, as in PR=123, or COMMENT_FILE
-    # For the task tf that tfcmt runs, which this task's own vars don't reach.
-    env:
-      MISE_EXEC: '{{.MISE_EXEC}}'
-      TF_STATE_REPOSITORY: '{{.TF_STATE_REPOSITORY}}'
     vars:
+      # A task of its own process, for tfcmt to run, which gets no vars but
+      # those passed here.
+      TASK_TF: task tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --
       PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default "aucampia/checkmuxer"}}'
       INIT_LOG: '{{.TF_DIR}}/.terraform/plan-init.log'
       TFCMT: >-
@@ -85,12 +87,12 @@ tasks:
         {{end}}-disable-label --
     cmds:
       - mkdir -p {{dir .INIT_LOG | q}}
-      # init apart from tf:plan, for tfcmt to report only when it fails: tfcmt
+      # init apart from the plan, for tfcmt to report only when it fails: tfcmt
       # would take a warning of init's to run to the end of the plan. It calls a
       # run failed on exit code 1, and task exits 201.
       - |
-        if task tf -- init -input=false -lockfile=readonly 2>&1 | tee {{.INIT_LOG | q}}; then
-          {{.TFCMT}} sh -c 'task tf -- plan -input=false -refresh=false -lock=false || exit 1'
+        if {{.TASK_TF}} {{.TF_PLAN_INIT}} 2>&1 | tee {{.INIT_LOG | q}}; then
+          {{.TFCMT}} sh -c {{print .TASK_TF " " .TF_PLAN " || exit 1" | q}}
         else
           {{.TFCMT}} sh -c {{print "cat " (q .INIT_LOG) "; exit 1" | q}}
         fi
