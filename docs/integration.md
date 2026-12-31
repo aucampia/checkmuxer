@@ -40,7 +40,7 @@ made conditional on `GITHUB_ACTIONS`, as checkmuxer's own Taskfile does.
 `run` passes its stdin to the command, and keeps the command's stdout and
 stderr apart.
 
-Without `--name`, `run` takes the check's name from `CHECKMUXER_RUN_NAME`,
+Without `--name`, `run` takes the check's name from `CHECKMUXER_NAME`,
 else from the command's base name. A tool that says which of its tasks is
 running can pass that on, so each task needn't spell its name out; the
 [tool pages](tools/README.md) show how.

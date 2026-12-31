@@ -28,7 +28,7 @@ includes:
 # Names each task's check run after the task, for checkmuxer run, begin, tee,
 # fifo and end alike.
 env:
-  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+  CHECKMUXER_NAME: '{{.TASK}}'
 
 vars:
   # CI sets it to true, to run validate's checks in parallel, so every
@@ -189,7 +189,7 @@ tasks:
       # Outside Actions no run removes the task's name, which the tests must
       # not take for that of the commands they run.
       TEST: |
-        unset CHECKMUXER_RUN_NAME
+        unset CHECKMUXER_NAME
         busybox=
         {{if eq .VALIDATE_PARALLEL "true"}}{{.MISE_EXEC}} task busybox & busybox=$!{{end}}
         {{.GO}} build -buildvcs=false -o {{shellQuote .BRANCHCOVER}} ./tools/branchcover &&
@@ -396,7 +396,7 @@ tasks:
   golangci-lint:
     desc: Lint Go code
     env:
-      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
+      CHECKMUXER_FINDINGS_FORMAT: sarif
     cmds:
       - '{{.CM}} {{.GOLANGCI_LINT}} run {{if .GITHUB_ACTIONS}}--output.sarif.path=stdout --output.text.path=stderr --show-stats=false {{end}}./...'
 
@@ -557,7 +557,7 @@ tasks:
   zizmor:
     desc: Audit the GitHub Actions workflows and action.yml for security issues
     env:
-      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
+      CHECKMUXER_FINDINGS_FORMAT: sarif
     cmds:
       # zizmor rejects GH_TOKEN and friends when they are set but empty, and
       # --offline never needs them.

@@ -21,10 +21,10 @@ import (
 type FindingsCmd struct {
 	jobFlags
 
-	Format       string  `cmenv:"CHECKMUXER_RUN_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"What the document is, SARIF or GitLab Code Quality. Required." placeholder:"sarif|gitlab"`
-	File         string  `cmenv:"CHECKMUXER_RUN_FINDINGS_FILE" help:"The file the document is in. Without it, stdin." placeholder:"PATH"`
-	CodeScanning bool    `cmenv:"CHECKMUXER_RUN_CODE_SCANNING" help:"With --format sarif, also upload the SARIF to code scanning." name:"code-scanning"`
-	NameArg      *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+	Format       string  `cmenv:"CHECKMUXER_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"What the document is, SARIF or GitLab Code Quality. Required." placeholder:"sarif|gitlab"`
+	File         string  `cmenv:"CHECKMUXER_FINDINGS_FILE" help:"The file the document is in. Without it, stdin." placeholder:"PATH"`
+	CodeScanning bool    `cmenv:"CHECKMUXER_CODE_SCANNING" help:"With --format sarif, also upload the SARIF to code scanning." name:"code-scanning"`
+	NameArg      *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_NAME."`
 }
 
 // Validate implements kong's validation hook, as RunCmd's does.
@@ -51,7 +51,7 @@ func (c *FindingsCmd) Run(env *Env) error {
 
 	switch {
 	case c.Format == "":
-		return usageError("findings: no format: give --format or set CHECKMUXER_RUN_FINDINGS_FORMAT")
+		return usageError("findings: no format: give --format or set CHECKMUXER_FINDINGS_FORMAT")
 	case c.File == "" && isTerminal(env.Stdin):
 		return usageError("findings: stdin is a terminal: pipe the document in, or name it with --file")
 	}

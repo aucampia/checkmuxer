@@ -9,7 +9,7 @@ import (
 	"github.com/alecthomas/kong"
 )
 
-const runNameVariable = "CHECKMUXER_RUN_NAME"
+const nameVariable = "CHECKMUXER_NAME"
 
 // usageError is a mistake in the command line that kong can't see.
 type usageError string
@@ -29,12 +29,12 @@ func (e *Env) checkRunName(command string, given *string) (string, error) {
 	}
 
 	if e.Lookup != nil {
-		if v, _ := e.Lookup(runNameVariable); strings.TrimSpace(v) != "" {
+		if v, _ := e.Lookup(nameVariable); strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v), nil
 		}
 	}
 
-	return "", usageError(fmt.Sprintf("%s: no check run name: give NAME or set %s", command, runNameVariable))
+	return "", usageError(fmt.Sprintf("%s: no check run name: give NAME or set %s", command, nameVariable))
 }
 
 // nameAndLast reads the arguments of a command whose optional NAME comes
@@ -57,7 +57,7 @@ func (e *Env) nameAndLast(command, last string, first, second *string) (string, 
 	return name, *value, err
 }
 
-const nameHelp = "The check run's name. Without it, $" + runNameVariable + "."
+const nameHelp = "The check run's name. Without it, $" + nameVariable + "."
 
 // shownArguments are the arguments of each command as its help is to show
 // them. kong refuses a required argument after an optional one, so these

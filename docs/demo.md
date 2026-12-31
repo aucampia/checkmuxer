@@ -33,7 +33,7 @@ auto-merge, that puts the link in the [README](../README.md).
 
 ### When to record again
 
-- `demo/` changes, including the versions it pins, such as checkmuxer's.
+- `demo/` changes, including the version of task it pins.
 - What checkmuxer shows on a PR changes: check names, titles, summaries or
   annotations.
 - GitHub's pages have changed enough that the video looks dated.

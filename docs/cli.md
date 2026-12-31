@@ -138,7 +138,7 @@ others that have the same names. `run`, `begin`, `tee`, `fifo`, `end`,
 With a namespace, every check is named in full, `NS`, the separator and NAME,
 as in `linux/lint`: its check run and title, the
 [result line](output.md#the-result-line), messages, the step summary and the
-[code-scanning category](#run). `--name`, NAME and `CHECKMUXER_RUN_NAME` give
+[code-scanning category](#run). `--name`, NAME and `CHECKMUXER_NAME` give
 the part after the separator, never the namespace.
 
 `begin`, `tee`, `fifo`, `end` and `findings` find an open check only within
@@ -156,19 +156,18 @@ the script's own calls.
 
 ## Variables of one check
 
-`CHECKMUXER_RUN_NAME`, `CHECKMUXER_RUN_FINDINGS_FORMAT`,
-`CHECKMUXER_RUN_FINDINGS_FILE` and `CHECKMUXER_RUN_CODE_SCANNING` set up one
-check, so a task runner can say what each task's check is called and how its
-findings are read without another command line. `begin`, `tee`, `fifo` and `end`
-read the name too: with `CHECKMUXER_RUN_NAME` set, their NAME may be left out,
-as in `checkmuxer begin --fifo` and `checkmuxer end "$?"`, and without either it
-is a usage error. A NAME given empty is one too, rather than left to the
-variable, so a script whose own variable is unset doesn't act on another check.
-One argument to `end` is the exit code, and one to `fifo` the stream. A single
-argument to `end` that isn't a number is a usage error, so a NAME whose exit
-code was forgotten fails no check. Set them per task: for a whole job, the name
-would give every check one name, and the format would fail every check whose
-output isn't a document.
+`CHECKMUXER_NAME`, `CHECKMUXER_FINDINGS_FORMAT`, `CHECKMUXER_FINDINGS_FILE` and
+`CHECKMUXER_CODE_SCANNING` set up one check, so a task runner can say what each
+task's check is called and how its findings are read without another command
+line. `begin`, `tee`, `fifo` and `end` read the name too: with `CHECKMUXER_NAME`
+set, their NAME may be left out, as in `checkmuxer begin --fifo` and
+`checkmuxer end "$?"`, and without either it is a usage error. A NAME given
+empty is one too, rather than left to the variable, so a script whose own
+variable is unset doesn't act on another check. One argument to `end` is the
+exit code, and one to `fifo` the stream. A single argument to `end` that isn't a
+number is a usage error, so a NAME whose exit code was forgotten fails no check.
+Set them per task: for a whole job, the name would give every check one name,
+and the format would fail every check whose output isn't a document.
 
 [`findings`](#findings) reads all four too: the format for its `--format`, the
 file for its `--file` and code scanning for its `--code-scanning`, and the name
@@ -183,7 +182,7 @@ Without `--eval`, commands between `begin` and `end` inherit them. After
 again; the trap that `--eval` prints names the check itself.
 
 Unlike the other variables of reporting, a bad
-`CHECKMUXER_RUN_FINDINGS_FORMAT` or `CHECKMUXER_RUN_CODE_SCANNING` is a usage
+`CHECKMUXER_FINDINGS_FORMAT` or `CHECKMUXER_CODE_SCANNING` is a usage
 error, as leaving a mistyped format out would let a check with findings pass.
 An empty option, `--findings-format=`, turns a set format off. A variable that
 doesn't apply to the format, a findings file without one or code scanning
@@ -232,25 +231,25 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
 - **`-n`, `--name NAME`**: the check run's name. Without it,
-  `CHECKMUXER_RUN_NAME`, then the command's base name. An empty one,
+  `CHECKMUXER_NAME`, then the command's base name. An empty one,
   `--name=`, wins over the variable too, so it names the check after the
   command.
 - **`--findings-format sarif|gitlab`**: read stdout as a SARIF or GitLab Code
   Quality document, as described above. Without it,
-  `CHECKMUXER_RUN_FINDINGS_FORMAT`, and by default no findings are read.
+  `CHECKMUXER_FINDINGS_FORMAT`, and by default no findings are read.
 - **`--findings-file PATH`**: with `--findings-format`, the document is the
   file PATH the command writes, relative to the directory `run` runs in, read
   once the command exits. The command's stdout then goes to the job log as
   without `--findings-format`. A file that is missing, or older than the
   command, as one left from an earlier run is, counts as no document, and is
-  left in place. Without it, `CHECKMUXER_RUN_FINDINGS_FILE`, and by default the
+  left in place. Without it, `CHECKMUXER_FINDINGS_FILE`, and by default the
   document is stdout.
 - **`--code-scanning`**: needs `--findings-format sarif`, and also uploads the
   SARIF to code scanning, with NAME and `/` as the category of each run that has
   none. In a [namespace](#the-namespace), that is the full name, and a run's own
   category gets the namespace and `/` in front of it, whatever the separator,
   since GitHub takes the category to end at the last `/`. Without it,
-  `CHECKMUXER_RUN_CODE_SCANNING`, a [boolean](#values), false by default.
+  `CHECKMUXER_CODE_SCANNING`, a [boolean](#values), false by default.
 
 ## begin
 
@@ -361,18 +360,18 @@ counts as not one.
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
 - **`--format sarif|gitlab`**: what the document is. Without it,
-  `CHECKMUXER_RUN_FINDINGS_FORMAT`, and it has no default, so without either it
+  `CHECKMUXER_FINDINGS_FORMAT`, and it has no default, so without either it
   is a usage error.
 - **`--file PATH`**: the document is in the file PATH, relative to the working
-  directory. Without it, `CHECKMUXER_RUN_FINDINGS_FILE`, and by default stdin,
+  directory. Without it, `CHECKMUXER_FINDINGS_FILE`, and by default stdin,
   which an empty `--file=` also gives. A file the variable names wins over a
   document piped in. Without a file, a stdin that is a terminal is a usage
   error.
 - **`--code-scanning`**: needs `--format sarif`, and also uploads the SARIF to
-  code scanning. Without it, `CHECKMUXER_RUN_CODE_SCANNING`, a
+  code scanning. Without it, `CHECKMUXER_CODE_SCANNING`, a
   [boolean](#values), false by default.
 
-NAME is that of [`tee`](#tee), or `CHECKMUXER_RUN_NAME`, and a usage error
+NAME is that of [`tee`](#tee), or `CHECKMUXER_NAME`, and a usage error
 without either.
 
 `findings` exits 1 with any finding, or when the document is empty, missing,
@@ -1084,9 +1083,9 @@ command runs in the environment that points checkmuxer at the fake, without the
 without `CHECKMUXER_TOKEN`, `CHECKMUXER_APP_CLIENT_ID`,
 `CHECKMUXER_APP_PRIVATE_KEY`, `CHECKMUXER_HEAD_SHA`, `CHECKMUXER_STATE_DIR`,
 `CHECKMUXER_SCOPE`, `CHECKMUXER_DRY_RUN`, `CHECKMUXER_NAMESPACE`,
-`CHECKMUXER_NAMESPACE_SEPARATOR`, `CHECKMUXER_RUN_*` and
-`CHECKMUXER_FAKE_*`. The other
-`CHECKMUXER_*` variables, such as `CHECKMUXER_COLOR`, reach it.
+`CHECKMUXER_NAMESPACE_SEPARATOR`,
+[the variables of one check](#variables-of-one-check) and `CHECKMUXER_FAKE_*`.
+The other `CHECKMUXER_*` variables, such as `CHECKMUXER_COLOR`, reach it.
 `github fake run` exits with the command's exit code. A `SIGINT` or `SIGHUP`
 that is ignored when it starts stays ignored, as for [`run`](#run). A signal
 that arrives before the command starts is passed on to it. After that, `SIGTERM`
@@ -1225,14 +1224,14 @@ the `github app` commands:
   refused with `--org`.
 - **`CHECKMUXER_JOB_LOG`**: `--job-log` of `begin --fifo`, `live` or `at-end`,
   `live` by default. A bad value is warned of and left out.
-- **`CHECKMUXER_RUN_NAME`**: `run`'s `--name`, and the NAME of `begin`, `tee`,
+- **`CHECKMUXER_NAME`**: `run`'s `--name`, and the NAME of `begin`, `tee`,
   `fifo`, `end` and `findings`, as
   [the variables of one check](#variables-of-one-check) say.
-- **`CHECKMUXER_RUN_FINDINGS_FORMAT`**: `run`'s `--findings-format` and
+- **`CHECKMUXER_FINDINGS_FORMAT`**: `run`'s `--findings-format` and
   `findings`' `--format`, `sarif` or `gitlab`.
-- **`CHECKMUXER_RUN_FINDINGS_FILE`**: `run`'s `--findings-file` and `findings`'
+- **`CHECKMUXER_FINDINGS_FILE`**: `run`'s `--findings-file` and `findings`'
   `--file`, a path.
-- **`CHECKMUXER_RUN_CODE_SCANNING`**: `--code-scanning` of `run` and `findings`,
+- **`CHECKMUXER_CODE_SCANNING`**: `--code-scanning` of `run` and `findings`,
   a boolean.
 - **`CHECKMUXER_FAKE_ADDR`**: `github fake`'s `--addr`, an address,
   `127.0.0.1:0` by default.

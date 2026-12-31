@@ -1,7 +1,7 @@
 version: '3'
 
 env:
-  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+  CHECKMUXER_NAME: '{{.TASK}}'
 
 vars:
   CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --{{end}}'
@@ -16,6 +16,6 @@ tasks:
   test: '{{.CM}} pytest'
   lint:
     env:
-      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
+      CHECKMUXER_FINDINGS_FORMAT: sarif
     cmds:
       - '{{.CM}} ruff check {{if .GITHUB_ACTIONS}}--output-format sarif {{end}}.'

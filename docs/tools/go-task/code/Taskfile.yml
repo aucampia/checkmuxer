@@ -8,7 +8,7 @@ set: [errexit, nounset, pipefail]
 
 # Each task's check run is named after the task.
 env:
-  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+  CHECKMUXER_NAME: '{{.TASK}}'
 
 vars:
   CM: checkmuxer run --

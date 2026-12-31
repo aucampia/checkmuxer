@@ -7,7 +7,7 @@ all:
 
 # begin-snippet: wrap
 # Each target's check run is named after the target.
-export CHECKMUXER_RUN_NAME = $@
+export CHECKMUXER_NAME = $@
 CM = checkmuxer run --
 
 .PHONY: validate lint test-unit test-integration shellcheck

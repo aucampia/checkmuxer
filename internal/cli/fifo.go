@@ -407,7 +407,7 @@ const signalTraps = "trap 'exit 129' HUP\ntrap 'exit 130' INT\ntrap 'exit 143' T
 func printUnset(env *Env) {
 	var set []string
 
-	for _, name := range runVariables {
+	for _, name := range checkVariables {
 		if _, ok := env.Lookup(name); ok {
 			set = append(set, name)
 		}

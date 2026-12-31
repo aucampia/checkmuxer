@@ -8,7 +8,7 @@ set: [errexit, nounset, pipefail]
 
 # Each task's check run is named after the task.
 env:
-  CHECKMUXER_RUN_NAME: '{{.TASK}}'
+  CHECKMUXER_NAME: '{{.TASK}}'
 
 vars:
   CM: checkmuxer run --
@@ -52,8 +52,8 @@ tasks:
   zizmor:
     desc: Audit the workflows, with SARIF findings
     env:
-      CHECKMUXER_RUN_FINDINGS_FORMAT: sarif
-      CHECKMUXER_RUN_CODE_SCANNING: true
+      CHECKMUXER_FINDINGS_FORMAT: sarif
+      CHECKMUXER_CODE_SCANNING: true
     cmds:
       - "{{.CM}} zizmor --format sarif .github/workflows"
 

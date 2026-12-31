@@ -1,10 +1,10 @@
 # Each integration method under GNU make, which names the check with $@
-# through CHECKMUXER_RUN_NAME.
+# through CHECKMUXER_NAME.
 # .ONESHELL runs each recipe as one script, which the EXIT traps need.
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 
-export CHECKMUXER_RUN_NAME = $@
+export CHECKMUXER_NAME = $@
 
 .PHONY: validate style tee fifo eval
 

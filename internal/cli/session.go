@@ -32,7 +32,7 @@ type BeginCmd struct {
 	FIFO    bool    `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
 	Eval    bool    `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
 	JobLog  string  `cmenv:"CHECKMUXER_JOB_LOG" lenient:"" default:"live" enum:"live,at-end" help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end." name:"job-log"`
-	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_NAME."`
 
 	// Name is NameArg, or the variable's.
 	Name string `kong:"-"`
@@ -42,7 +42,7 @@ type BeginCmd struct {
 type TeeCmd struct {
 	jobFlags
 
-	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_RUN_NAME."`
+	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_NAME."`
 
 	// Name is NameArg, or the variable's.
 	Name string `kong:"-"`
@@ -177,7 +177,7 @@ func (c *BeginCmd) Run(env *Env) error {
 	sc, ok := newSessionContext(env, c.Name)
 	if !ok {
 		recordUnreported(env, c.Name)
-		c.unsetRunVariables(env)
+		c.unsetCheckVariables(env)
 		// What the script runs later may report, so it needs them still.
 		if c.Eval {
 			fmt.Fprint(env.Stdout, env.exports())
@@ -248,7 +248,7 @@ func (c *BeginCmd) Run(env *Env) error {
 		return c.refuseSecond(env, sc, already, alreadyIn)
 	}
 
-	c.unsetRunVariables(env)
+	c.unsetCheckVariables(env)
 
 	if err != nil {
 		sc.warnf("not reported: %v", err)
@@ -354,7 +354,7 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 	return exitCodeError(1)
 }
 
-func (c *BeginCmd) unsetRunVariables(env *Env) {
+func (c *BeginCmd) unsetCheckVariables(env *Env) {
 	if c.Eval {
 		printUnset(env)
 	}

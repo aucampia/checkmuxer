@@ -39,10 +39,10 @@ const (
 type RunCmd struct {
 	jobFlags
 
-	Name         string   `cmenv:"CHECKMUXER_RUN_NAME" help:"The check run's name, by default the command's base name. A variable can give it too." short:"n"`
-	Format       string   `cmenv:"CHECKMUXER_RUN_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"Read stdout as a SARIF or GitLab Code Quality document: summarise and annotate its findings, and fail on any." name:"findings-format" placeholder:"sarif|gitlab"`
-	FindingsFile string   `cmenv:"CHECKMUXER_RUN_FINDINGS_FILE" help:"With --findings-format, read the document from this file the command writes, rather than from stdout." name:"findings-file" placeholder:"PATH"`
-	CodeScanning bool     `cmenv:"CHECKMUXER_RUN_CODE_SCANNING" help:"With --findings-format sarif, also upload the SARIF to code scanning." name:"code-scanning"`
+	Name         string   `cmenv:"CHECKMUXER_NAME" help:"The check run's name, by default the command's base name. A variable can give it too." short:"n"`
+	Format       string   `cmenv:"CHECKMUXER_FINDINGS_FORMAT" default:"" enum:",sarif,gitlab" help:"Read stdout as a SARIF or GitLab Code Quality document: summarise and annotate its findings, and fail on any." name:"findings-format" placeholder:"sarif|gitlab"`
+	FindingsFile string   `cmenv:"CHECKMUXER_FINDINGS_FILE" help:"With --findings-format, read the document from this file the command writes, rather than from stdout." name:"findings-file" placeholder:"PATH"`
+	CodeScanning bool     `cmenv:"CHECKMUXER_CODE_SCANNING" help:"With --findings-format sarif, also upload the SARIF to code scanning." name:"code-scanning"`
 	Command      []string `arg:"" help:"The command to run and its arguments, after --." passthrough:""`
 }
 
