@@ -81,7 +81,8 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
      only `checkmuxer`.
 
   4. For a newly registered App, set the `actor_id` of the `"Integration"`
-     bypass in [`github.tf`](../infra/tf/github.tf) to its App ID. GitHub takes
+     bypass of the `release tags` ruleset in
+     [`github.tf`](../infra/tf/github.tf) to its App ID. GitHub takes
      the App as a bypass actor only once it is installed on the repository.
      Restore that block first if the bootstrap commented it out. Then run
      `task tf -- apply`, as [`infra/tf/README.md`](../infra/tf/README.md) shows.

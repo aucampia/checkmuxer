@@ -181,6 +181,46 @@ resource "github_repository_ruleset" "release_tags" {
   }
 }
 
+# Only admins and the repo admin App can write the Terraform state and its
+# locks, since an apply destroys whatever a tampered state adds.
+resource "github_repository_ruleset" "terraform_state" {
+  name        = "terraform state"
+  repository  = github_repository.checkmuxer.name
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      # A lock's branch is locks/infra/tf/terraform.tfstate, which locks/** would
+      # miss: ** only matches across slashes when a slash follows it. A branch
+      # named locks would keep git from creating any lock.
+      include = ["refs/heads/tfstate", "refs/heads/locks", "refs/heads/locks/**/*"]
+      exclude = []
+    }
+  }
+
+  bypass_actors {
+    actor_type  = "RepositoryRole"
+    actor_id    = local.repository_role_ids.admin
+    bypass_mode = "always"
+  }
+
+  # The App aucampia-repo-admin, by its App ID. GitHub only takes it once it is
+  # installed on the repository.
+  bypass_actors {
+    actor_type  = "Integration"
+    actor_id    = 6473687
+    bypass_mode = "always"
+  }
+
+  # Restricting updates covers force pushes too.
+  rules {
+    creation = true
+    update   = true
+    deletion = true
+  }
+}
+
 # Holds the credentials of the GitHub App that makes releases, set by hand so
 # the key stays out of the state (see docs/github.md). Only jobs running on main
 # can use them. No reviewers: merging the release PR, by hand or weekly, is the
