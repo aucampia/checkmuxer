@@ -15,6 +15,7 @@ concurrency:
 jobs:
   plan:
     name: terraform-plan
+    if: github.repository == 'aucampia/checkmuxer'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The plan runs the pull request's code, so the job gets no secret and no
