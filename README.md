@@ -151,7 +151,7 @@ Whatever your tasks run has to be installed too.
 
 ## Install
 
-checkmuxer runs on Linux and macOS. With [mise](https://mise.jdx.dev/):
+With [mise](https://mise.jdx.dev/):
 
 ```sh
 mise use -g github:aucampia/checkmuxer
