@@ -42,9 +42,9 @@ jobs:
       # Without a refresh of the recorded state: this token can't read every
       # setting, so one would show changes that aren't there.
       - name: Plan, and post the comment or write the job summary
-        run: task tf:plan:post-comment PR="${PR}" COMMENT_FILE="${GITHUB_STEP_SUMMARY}"
+        run: task tf:plan:post-comment "${PR_ARG:-COMMENT_FILE=${GITHUB_STEP_SUMMARY}}"
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # Empty on a pull request from a fork or Dependabot, whose token can't
           # comment, so the plan goes to the job summary.
-          PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.number || '' }}
+          PR_ARG: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && format('PR={0}', github.event.pull_request.number) || '' }}

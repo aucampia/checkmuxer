@@ -69,18 +69,21 @@ tasks:
         vars: {CLI_ARGS: '{{.TF_PLAN}}'}
 
   tf:plan:post-comment:
-    desc: Plan the checked-out code as tf:plan does, and put the plan, or its error, in the one plan comment of pull request PR, or without PR append that comment to COMMENT_FILE
+    desc: Plan the checked-out code as tf:plan does, and put the plan, or its error, in the one plan comment of pull request PR, or append that comment to COMMENT_FILE instead
     preconditions:
       - sh: test -n "${GITHUB_TOKEN:-}"
         msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
       - sh: test -n {{or .PR .COMMENT_FILE "" | toString | q}}
         msg: needs PR, as in PR=123, or COMMENT_FILE
+      - sh: test -z {{and .PR .COMMENT_FILE | default "" | toString | q}}
+        msg: takes PR, which can come from the environment, or COMMENT_FILE, not both
     vars:
       # A task of its own process, for tfcmt to run, which gets no vars but
       # those passed here.
       TASK_TF: task tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --
       PLAN_REPOSITORY: '{{.PLAN_REPOSITORY | default (.TF_STATE_REPOSITORY | trimPrefix "https://github.com/" | trimSuffix ".git")}}'
       INIT_LOG: '{{.TF_DIR}}/.terraform/plan-init.log'
+      TFCMT_LOG: '{{.TF_DIR}}/.terraform/plan-tfcmt.log'
       TFCMT: >-
         {{.MISE_EXEC}} tfcmt
         {{if .PR}}-owner {{dir .PLAN_REPOSITORY | q}} -repo {{base .PLAN_REPOSITORY | q}} -pr {{.PR | toString | q}} plan -patch
@@ -96,6 +99,13 @@ tasks:
           {{.TFCMT}} sh -c {{print .TASK_TF " " .TF_PLAN " || exit 1" | q}}
         else
           {{.TFCMT}} sh -c {{print "cat " (q .INIT_LOG) "; exit 1" | q}}
+        fi 2>&1 | tee {{.TFCMT_LOG | q}}
+      # tfcmt 4.14.21 exits with the plan's exit code even when it can't post the
+      # comment or write the file, which it only logs.
+      - |
+        if grep -qF 'tfcmt failed' {{.TFCMT_LOG | q}}; then
+          echo 'tfcmt could not report the plan; see its error above' >&2
+          exit 1
         fi
 
   tf:bootstrap:
