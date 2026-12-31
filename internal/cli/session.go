@@ -586,7 +586,7 @@ func (sc *sessionContext) finish(env *Env, key string) {
 
 	printResult(env, session.Shown(), conclusion, detail, duration)
 
-	if err := sc.reporter.Complete(context.Background(), session.CheckRunID, completion); err != nil {
+	if err := complete(context.Background(), sc.reporter, session.CheckRunID, completion, sc.warnf); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 
 		sc.listDocuments(env, session.Shown(), docs)

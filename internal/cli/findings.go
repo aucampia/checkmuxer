@@ -349,7 +349,7 @@ func (c *FindingsCmd) reportAlone(env *Env, sc *sessionContext, d *document) {
 
 	printResult(env, sc.label, conclusion, detail, duration)
 
-	if err := sc.reporter.Complete(ctx, id, completion); err != nil {
+	if err := complete(ctx, sc.reporter, id, completion, sc.warnf); err != nil {
 		sc.warnf("could not complete the check run: %v", err)
 		// Its problem is already printed, and its stream is yet to be.
 		if d.err == nil {

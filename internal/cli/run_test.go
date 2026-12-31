@@ -2,9 +2,13 @@ package cli_test
 
 import (
 	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/internal/state"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
 )
@@ -22,6 +26,45 @@ func sarif(n, line int) string {
 	results := strings.TrimSuffix(strings.Repeat(result+",", n), ",")
 
 	return `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"t"}},"results":[` + results + `]}]}`
+}
+
+func TestFailedAnnotationBatchLeavesTheCheckRunCompleted(t *testing.T) {
+	t.Parallel()
+
+	add := []string{"findings", "--format", "sarif", "--file", "doc", "k"}
+
+	for name, calls := range map[string][][]string{
+		"run":      {{"run", "--findings-format", "sarif", "--name", "k", "--", "cat", "doc"}},
+		"end":      {{"begin", "k"}, add, {"end", "k", "0"}},
+		"findings": {add},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "doc"), []byte(sarif(60, 1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			fake := spec.Fake(t)
+			fake.Fail(githubfake.Failure{
+				Method: http.MethodPatch, PathPrefix: "/repos/", After: 1, Times: 1, Status: http.StatusUnprocessableEntity,
+			})
+			env := spec.ActionsEnv(t, fake).With("GITHUB_WORKSPACE", dir, "CHECKMUXER_SCOPE", "s")
+
+			var stderr strings.Builder
+
+			for _, args := range append(calls, []string{"finalize"}) {
+				stderr.WriteString(spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...).Stderr)
+			}
+
+			wantContains(t, "stderr", stderr.String(), "k: the check run is completed, but some annotations are missing")
+
+			if run := onlyCheckRun(t, fake); run.Conclusion != "failure" || len(run.Annotations) != 50 {
+				t.Errorf("conclusion = %q with %d annotations, want failure with 50", run.Conclusion, len(run.Annotations))
+			}
+		})
+	}
 }
 
 func TestRunWithNoCommandAfterTheDashesFails(t *testing.T) {

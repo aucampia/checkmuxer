@@ -97,6 +97,14 @@ type Upload struct {
 	StartedAt   time.Time
 }
 
+// AnnotationsError is what Complete returns when the check run is completed,
+// but a later batch of its annotations couldn't be sent.
+type AnnotationsError struct{ Err error }
+
+func (e *AnnotationsError) Error() string { return "sending annotations: " + e.Err.Error() }
+
+func (e *AnnotationsError) Unwrap() error { return e.Err }
+
 // Reporter creates and completes check runs.
 type Reporter interface {
 	Create(ctx context.Context, s Start) (int64, error)
@@ -158,12 +166,12 @@ func (g GitHub) Complete(ctx context.Context, id int64, c Completion) error {
 	}
 
 	for _, b := range batches[min(1, len(batches)):] {
-		more := gh.UpdateCheckRunRequest{
-			Name:   new(c.Name),
-			Output: &gh.CheckRunOutput{Title: new(c.Title), Summary: new(c.Summary), Annotations: b},
-		}
+		// GitHub clears the text of an output that leaves it out.
+		output := *opts.Output
+		output.Annotations = b
+		more := gh.UpdateCheckRunRequest{Name: new(c.Name), Output: &output}
 		if _, _, err := g.Client.Checks.UpdateCheckRun(ctx, g.Owner, g.Repo, id, more); err != nil {
-			return fmt.Errorf("sending annotations: %w", err)
+			return &AnnotationsError{err}
 		}
 	}
 
