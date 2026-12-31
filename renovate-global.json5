@@ -170,6 +170,8 @@
                     "matchManagers": ["github-actions"],
                     "matchPackageNames": ["jdx/mise"],
                     "groupName": "mise",
+                    // Versions are dates, so each new year would get a PR of its own.
+                    "separateMajorMinor": false,
                     // Without it, a pin that has no `sha256` gets no updates.
                     "pinDigests": false,
                     "schedule": ["* * * * 1"],
