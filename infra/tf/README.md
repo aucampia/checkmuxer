@@ -24,19 +24,28 @@ run's job summary instead.
 
 The plan compares the pull request with the recorded state, not with GitHub, so
 it doesn't show settings changed outside Terraform, but does show changes merged
-to `main` and not yet applied. The comment stays as it was when a push drops the
-pull request's last change to those files, which starts no run, or when the run
-fails before it gets to Terraform. The job
-uses only the workflow's own token, takes no lock and writes no state, and
-`init` fails on a provider that `.terraform.lock.hcl` doesn't have. The same
-plan by hand:
+to `main` and not yet applied. The job uses only the workflow's own token, takes
+no lock and writes no state, and `init` fails on a provider that
+`.terraform.lock.hcl` doesn't have.
+
+Some pull requests get no new plan, and any comment they have stays as it was:
+
+- **No change left**: a push that drops the last change to those files starts no
+  run.
+- **New base**: a pull request retargeted to `main` is planned on its next push.
+- **Tool updates**: a change to only `.mise.toml` and `mise.lock`, such as a new
+  Terraform version, isn't planned.
+- **Early failure**: a run that fails before it gets to Terraform shows only as
+  a failed check.
+
+The same plan by hand:
 
 ```console
 GITHUB_TOKEN="$(gh auth token)" task tf:plan
 ```
 
 CI runs `task tf:plan:post-comment`, which also posts the comment. It runs by
-hand too, with `PR=123`, or with `COMMENT_FILE=plan.md` to write the comment to
+hand too, with `PR=123`, or with `COMMENT_FILE=plan.md` to append the comment to
 a file instead.
 
 A failed plan doesn't block merging: a check that is skipped on other pull
