@@ -308,8 +308,9 @@ alone isn't clear:
 - **The command's name comes in where an option's name says too little by
   itself, or means something else in another command**: `findings --format` and
   `--file` are `CHECKMUXER_FINDINGS_FORMAT` and `CHECKMUXER_FINDINGS_FILE`,
-  which `run --findings-format` and `--findings-file` share. By the same rule
-  the variable of an option of `run` could have `RUN_` in its name.
+  which `run --findings-format` and `--findings-file` share. `RUN_` goes in a
+  name only by this rule, for an option of `run` alone whose name needs it,
+  never to mark a variable as being for one check.
 - **Being for one command isn't enough by itself**, as with
   `CHECKMUXER_JOB_LOG` for `begin`: the variable stays named after the option,
   whichever commands take it.
