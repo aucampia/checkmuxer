@@ -93,7 +93,7 @@ vars:
   YAML_FILES:
     sh: git ls-files --cached --others --exclude-standard -- '*.yml' '*.yaml' | {{.NOT_GENERATED}} | {{.ON_DISK}}
   SH_FILES:
-    sh: git ls-files --cached --others --exclude-standard -- '*.sh' 'demo/bin/*' 'tests/support/spec/action/*' tests/support/spec/bin/fake-tool | {{.NOT_GENERATED}} | {{.ON_DISK}}
+    sh: git ls-files --cached --others --exclude-standard -- '*.sh' 'demo/bin/*' 'tests/support/spec/action/*' tests/support/spec/bin/fake-tool examples/bin/fake-tool | {{.NOT_GENERATED}} | {{.ON_DISK}}
   # Every file git doesn't ignore, so codespell skips ignored directories.
   ALL_FILES:
     sh: git ls-files --cached --others --exclude-standard | {{.NOT_GENERATED}} | {{.ON_DISK}}
@@ -133,9 +133,11 @@ tasks:
       - task: scripts:fix
       - task: terraform:fix
       - task: shfmt:fix
+      - task: yamlfmt:fix
+      # After the fixes for the files snippets come from, and before
+      # rumdl:fix, which formats the Markdown they are written into.
       - task: snippets:fix
       - task: rumdl:fix
-      - task: yamlfmt:fix
 
   busybox:
     desc: Copy the busybox the spec tests run out of the image tools/busybox/Dockerfile pins, on Linux with Docker

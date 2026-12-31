@@ -46,12 +46,12 @@ repos:
         name: shfmt
         entry: task shfmt:fix --
         language: system
-        files: \.sh$|^demo/bin/|^tests/support/spec/(action/(gh|sleep)|bin/fake-tool)$
+        files: \.sh$|^demo/bin/|^tests/support/spec/(action/(gh|sleep)|bin/fake-tool)$|^examples/bin/fake-tool$
       - id: shellcheck
         name: shellcheck
         entry: task shellcheck --
         language: system
-        files: \.sh$|^demo/bin/|^tests/support/spec/(action/(gh|sleep)|bin/fake-tool)$
+        files: \.sh$|^demo/bin/|^tests/support/spec/(action/(gh|sleep)|bin/fake-tool)$|^examples/bin/fake-tool$
       - id: scripts
         name: scripts
         entry: task scripts:check
@@ -64,6 +64,11 @@ repos:
         language: system
         types: [text]
         exclude: (^|/)(go\.sum|mise\.lock)$
+      - id: yamlfmt
+        name: yamlfmt
+        entry: task yamlfmt:fix --
+        language: system
+        types: [yaml]
       # Every page, not only those staged: a staged file under
       # docs/tools/*/code/ changes the pages that show it.
       - id: snippets
@@ -82,11 +87,6 @@ repos:
         entry: task lychee:check --
         language: system
         types: [markdown]
-      - id: yamlfmt
-        name: yamlfmt
-        entry: task yamlfmt:fix --
-        language: system
-        types: [yaml]
       - id: zizmor
         name: zizmor
         entry: task zizmor
