@@ -74,9 +74,10 @@ For a repository that already exists, an `import` block for it takes the
 place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
 Register and install [the release App](../../docs/github.md#release-app), and
 install `aucampia-repo-admin`, before that apply, which makes them bypass
-actors; set the release App's secret and variables after it, since the apply
-creates their environment. Make the rest of
-[those settings](../../docs/github.md) after that apply too.
+actors. For a newly registered App, first set the `actor_id` of its
+`bypass_actors` block to its App ID. Set the release App's secret and variables
+after the apply, which creates their environment, and make the rest of
+[those settings](../../docs/github.md) then too.
 
 ## Secrets
 
