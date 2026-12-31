@@ -50,17 +50,20 @@ with local state, and the state moves into git once the repository and its
    `init -migrate-state -force-copy` takes the local state as the one to move
    rather than a stale `tfstate` branch, runs a full `apply`, then
    `plan -detailed-exitcode`, and deletes the local state files only when
-   nothing is left to change. The release App isn't installed yet, and GitHub
-   refuses it as a bypass actor until it is, so first comment out its
-   `bypass_actors` block, the `"Integration"` one, in [`github.tf`](github.tf).
-   Step 4 restores it:
+   nothing is left to change. The release App and the App
+   `aucampia-repo-admin` aren't installed yet, and GitHub refuses an App as a
+   bypass actor until it is, so first comment out their `bypass_actors` blocks,
+   the two `"Integration"` ones, in [`github.tf`](github.tf). Step 4 restores
+   them:
 
    ```console
    GITHUB_TOKEN="$(gh auth token)" task tf:migrate-state
    ```
 
-4. Make [the settings Terraform can't](../../docs/github.md), then restore the
-   `bypass_actors` block and run `task tf -- apply` again.
+4. Make [the settings Terraform can't](../../docs/github.md) and install
+   `aucampia-repo-admin` on the repository, then restore each App's
+   `bypass_actors` block once it is installed, and run `task tf -- apply`
+   again.
 
 This was tried with Terraform 1.17.3 and terraform-backend-git 0.1.12,
 against a local bare repository standing in for GitHub and `terraform_data`
@@ -68,9 +71,10 @@ resources standing in for the repository.
 
 For a repository that already exists, an `import` block for it takes the
 place of `task tf:bootstrap`, and the first `task tf -- apply` imports it.
-Register and install [the release App](../../docs/github.md#release-app) before
-that apply, which makes it a bypass actor; set its secret and variables after
-it, since the apply creates their environment. Make the rest of
+Register and install [the release App](../../docs/github.md#release-app), and
+install `aucampia-repo-admin`, before that apply, which makes them bypass
+actors; set the release App's secret and variables after it, since the apply
+creates their environment. Make the rest of
 [those settings](../../docs/github.md) after that apply too.
 
 ## Secrets
@@ -81,6 +85,9 @@ the values by hand.
 
 ## Things to know
 
+- Only repository admins and the App `aucampia-repo-admin` can write the
+  `tfstate` branch and the lock branches, so `task tf -- apply`, and a `plan`
+  without `-lock=false`, need the token of one.
 - The backend settings are flags in the `tf` task, because
   terraform-backend-git 0.1.12 ignores its own `.hcl` config file, since
   viper dropped HCL in 1.20.
