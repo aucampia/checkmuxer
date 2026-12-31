@@ -1,5 +1,5 @@
-# Plans the Terraform in infra/tf on pull requests, and applies main on a merge,
-# or when run by hand; see infra/tf/README.md.
+# Plans the Terraform in infra/tf on pull requests, and applies main on a merge
+# that changes the paths below, or when run by hand; see infra/tf/README.md.
 name: Terraform
 on:
   pull_request:

@@ -115,16 +115,21 @@ The run's job summary and log have the error. An apply that fails partway keeps
 the changes it made. Then:
 
 - **A fault in the Terraform or the workflow**: fix it in a pull request, whose
-  merge applies again.
+  merge applies again. One that changes only other files, such as `.mise.toml`
+  and `mise.lock`, starts no run, so then run the workflow with `dry-run=false`.
 - **Anything else**, such as an outage or a missing permission of the App: put
   it right, then run the workflow with `dry-run=false`. Re-running the failed
   run also applies `main` as it is by then, unless it was a dry run, but with
   the workflow file of its own commit.
 - **A lock left behind**: delete its branch first, as
-  [Things to know](#things-to-know) says. An apply by hand takes the same lock,
-  so one running during a merge can fail the merge's apply.
+  [Things to know](#things-to-know) says. A plan or apply by hand takes the same
+  lock, except `task tf:plan`, so one running during a merge can fail the
+  merge's apply.
 
 ### Applying by hand
+
+Merge whatever you apply by hand, with these tasks or `task tf -- apply`, since
+the next apply from `main` reverts what `main` doesn't have.
 
 The same two steps by hand start with a plan of the code that is checked out:
 
