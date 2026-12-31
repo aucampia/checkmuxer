@@ -99,6 +99,12 @@ repos:
         language: system
         files: ^(demo/)?\.github/workflows/
         pass_filenames: false
+      - id: mise-pins
+        name: mise pinned in mise-action
+        entry: task mise:pins:check
+        language: system
+        files: ^(action\.yml$|(demo/)?\.github/workflows/)
+        pass_filenames: false
       - id: agent-names-commit-msg
         name: no coding agent in the commit message
         entry: task agent-names:commit-msg --

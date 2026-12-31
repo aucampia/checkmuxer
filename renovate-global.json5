@@ -172,7 +172,8 @@
                     "groupName": "mise",
                     // Versions are dates, so each new year would get a PR of its own.
                     "separateMajorMinor": false,
-                    // Without it, a pin that has no `sha256` gets no updates.
+                    // The pins have no `sha256`, which would replace mise-action's
+                    // signature check. Without this, Renovate then drops their updates.
                     "pinDigests": false,
                     "schedule": ["* * * * 1"],
                 },

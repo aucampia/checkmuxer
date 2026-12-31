@@ -114,7 +114,7 @@ tasks:
     desc: Run every static check without changing files, in parallel with VALIDATE_PARALLEL=true
     vars:
       CHECKS: >-
-        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint terraform:check mise:lock:check go:mod:tidy:check renovate:validate goreleaser:check scripts:check
+        golangci-lint golangci-lint:fmt:check govulncheck deadcode codespell shellcheck shfmt:check rumdl:check snippets:check lychee:check yamlfmt:check zizmor actionlint mise:pins:check terraform:check mise:lock:check go:mod:tidy:check renovate:validate goreleaser:check scripts:check
       # Exactly one is non-empty, and an empty for var runs nothing.
       CHECK_DEPS: '{{if eq .VALIDATE_PARALLEL "true"}}{{.CHECKS}}{{end}}'
       CHECK_CMDS: '{{if eq .VALIDATE_PARALLEL "true"}}{{else}}{{.CHECKS}}{{end}}'
@@ -362,6 +362,20 @@ tasks:
     desc: Check that go.mod and go.sum are tidy, as a module update whose import paths weren't rewritten leaves them untidy
     cmds:
       - '{{.CM}} {{.GO}} mod tidy -diff'
+
+  mise:pins:check:
+    desc: Check that every jdx/mise-action step in the workflows and action.yml pins mise's version
+    vars:
+      UNPINNED: >-
+        .. | select(tag == "!!map")
+        | select((.uses // "") | test("^jdx/mise-action@"))
+        | select((.with.version // "") == "")
+        | filename + ":" + (.uses | line | tostring) + ": jdx/mise-action without a version"
+      SCRIPT: |
+        unpinned=$({{.MISE_EXEC}} yq --no-doc {{shellQuote .UNPINNED}} action.yml .github/workflows/*.y*ml demo/.github/workflows/*.y*ml) || exit
+        [ -z "$unpinned" ] || { echo "$unpinned" >&2; exit 1; }
+    cmds:
+      - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
 
   mise:lock:check:
     desc: Check that mise.lock has every version .mise.toml pins, and no platform it doesn't list
