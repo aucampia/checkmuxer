@@ -2,24 +2,30 @@
 
 [![Validate](https://github.com/aucampia/checkmuxer/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/aucampia/checkmuxer/actions/workflows/validate.yml?query=branch%3Amain) [![Release](https://img.shields.io/github/v/release/aucampia/checkmuxer)](https://github.com/aucampia/checkmuxer/releases/latest) [![Release date](https://img.shields.io/github/release-date/aucampia/checkmuxer?display_date=published_at)](https://github.com/aucampia/checkmuxer/releases/latest) [![License](https://img.shields.io/github/license/aucampia/checkmuxer)](https://github.com/aucampia/checkmuxer/blob/main/LICENSE) [![Go version](https://img.shields.io/github/go-mod/go-version/aucampia/checkmuxer)](https://github.com/aucampia/checkmuxer/blob/main/go.mod) [![Coverage](https://raw.githubusercontent.com/aucampia/checkmuxer/badges/.badges/main/coverage.svg)](https://github.com/aucampia/checkmuxer/blob/main/.testcoverage.yml) [![Branch coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/aucampia/checkmuxer/badges/.badges/main/branch-coverage.json)](https://github.com/aucampia/checkmuxer/tree/main/tools/branchcover) <!-- rumdl-disable-line MD013 -->
 
-Splits one monolithic CI job into fine-grained GitHub checks: it reports each
-step of a Taskfile, a script, a build tool or any other tool that runs steps
-as its own check run, uploads SARIF to code scanning, and closes out the checks
-a cancelled job leaves behind.
+Run your CI pipeline as one command in a GitHub Actions workflow, and see each
+step as its own check on GitHub.
 
-Without checkmuxer, a job that formats, tests and lints is a single check on a
-pull request. When it fails, you have to dig through the job's log to find out
-which step broke, and why.
+When your checks live in a Taskfile, a makefile or a script, the same ones run
+on your machine and in CI. That makes it easier to iterate, for people and for
+coding agents: if they pass locally, you can expect the pull request's required
+checks to pass too.
 
-With it, `format`, `test` and `lint` each get a check of their own, which shows
-whether it passed, the end of its output, and any findings, also marked on the
-lines of the diff. It is still one job on one runner, so it is set up only once.
+The catch is that GitHub shows the whole run as a single check. When it fails,
+you have to dig through the job's log to find out which command broke, and why.
+Writing the pipeline in GitHub Actions instead gives you that detail, but then
+you can't easily run it locally.
+
+With checkmuxer you get both. Each command, such as `ruff`, `mypy` or
+`golangci-lint`, can show up in GitHub as a check of its own, so you see not
+just that linting failed, but which linter. Each check shows the end of its
+command's output, and can mark the findings on the lines of the diff. It is
+still one job on one runner, so it is set up only once.
 
 ## Example
 
 [`demo/`](https://github.com/aucampia/checkmuxer/tree/main/demo) is a small
-project with those three steps. In the video, its pull request gets a check for
-each as the job runs, and `lint` fails on an unused import.
+project whose job formats, tests and lints. In the video, its pull request gets
+a check for each as the job runs, and `lint` fails on an unused import.
 
 <!-- demo-video:begin -->
 
