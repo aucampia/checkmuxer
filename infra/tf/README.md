@@ -38,6 +38,7 @@ Some pull requests get no new plan, and any comment they have stays as it was:
 - **New base**: a pull request retargeted to `main` is planned on its next push.
 - **Tools and `Taskfile.yml`**: a change to only `.mise.toml` and `mise.lock`,
   such as a new Terraform version, or to the root `Taskfile.yml` isn't planned.
+- **Merge conflict**: GitHub starts no run until a push resolves it.
 - **Early failure**: a run that fails before it gets to Terraform shows only as
   a failed check.
 
@@ -49,9 +50,9 @@ GITHUB_TOKEN="$(gh auth token)" task tf:plan
 
 CI runs `task tf:plan:post-comment`, which also posts the comment. It runs by
 hand too, with `PR=123`, or with `COMMENT_FILE=/tmp/plan.md` to append the
-comment to a file instead. Both tasks plan the code that is checked out, so
-check out the pull request first, and read its changes before that: they run
-with your token.
+comment to a file instead. Both tasks plan the code that is checked out. For the
+plan CI makes, that is the pull request rebased onto `main`, since CI plans the
+two merged. Read the pull request's changes first: they run with your token.
 
 A failed plan doesn't block merging: a check that is skipped on other pull
 requests can't be a required one.
