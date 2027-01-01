@@ -137,8 +137,9 @@ def exiting_on_signals() -> Iterator[None]:
         if received:
             sys.stdout.flush()
             sys.stderr.flush()
-            signal.signal(received[0], signal.SIG_DFL)
-            os.kill(os.getpid(), received[0])
+            # To the handler there was before: the default one ends the
+            # script, and that of a check this one is in ends that check too.
+            signal.raise_signal(received[0])
 
 
 def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractContextManager[None]]) -> Check[P]:
