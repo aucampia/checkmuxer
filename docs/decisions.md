@@ -378,7 +378,7 @@ was set aside: only someone who knows the rule sees it, and it looks like the
 as in `CHECKMUXER_CHECK_NAME`, was set aside as it doesn't match `--name`.
 
 The variables of one check are removed from what `run` starts and unset by
-`begin --fifo --eval`, so nothing nested takes another check's name or format. A
+`begin --eval`, so nothing nested takes another check's name or format. A
 bad findings format or code scanning value is a usage error rather than the
 warning other reporting variables give, since leaving a mistyped format out
 would let a check with findings pass.
@@ -451,7 +451,7 @@ commit as `--source-digest` fails. Failing `publish` on a mismatch was set
 aside, as the draft would then need a new version, and building from a run
 started at the tag, as more than so rare a case is worth.
 
-**Bash 4.4 or newer**: bash scripts that use `begin --fifo --eval`, the FIFOs or
+**Bash 4.4 or newer**: bash scripts that use `begin --eval`, the FIFOs or
 traps, as in [`tools/`](tools/README.md), need it; current Linux distributions
 have it or a later one. Supporting the bash 3.2 that comes with macOS was set
 aside, as anyone there can install a newer one. The GitHub Action's
