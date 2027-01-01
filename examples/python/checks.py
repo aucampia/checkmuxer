@@ -45,6 +45,13 @@ def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
             os.close(fd)
 
 
+def caught(*numbers: signal.Signals) -> list[signal.Signals]:
+    """The signals of `numbers` that aren't ignored, as SIGHUP is under `nohup`
+    and SIGINT in a script's background job. One with a handler is back to its
+    default in the commands run, which would undo that."""
+    return [number for number in numbers if signal.getsignal(number) != signal.SIG_IGN]
+
+
 @contextlib.contextmanager
 def holding_signals() -> Iterator[None]:
     """Hold SIGHUP, SIGINT and SIGTERM back until the block has ended, then
@@ -55,7 +62,7 @@ def holding_signals() -> Iterator[None]:
     def handler(signum: int, frame: FrameType | None) -> None:
         held.append(signum)
 
-    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    previous = {number: signal.signal(number, handler) for number in caught(signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
     try:
         yield
     finally:
@@ -76,7 +83,7 @@ def exiting_on_signals() -> Iterator[None]:
         received.append(signum)
         raise SystemExit(128 + signum)
 
-    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGTERM)}
+    previous = {number: signal.signal(number, handler) for number in caught(signal.SIGHUP, signal.SIGTERM)}
     try:
         yield
     finally:
