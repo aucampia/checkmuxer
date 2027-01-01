@@ -206,8 +206,9 @@ GITHUB_TOKEN="$(gh auth token)" task tf:plan:check
 `task tf:plan:check` is the comparison, which exits with an error on a
 difference; with `task --exit-code`, a difference is 2 and a failed plan isn't.
 
-Do that only from an up-to-date `main`: another provider version can write
-state that CI can't read.
+Run them only from an up-to-date `main`: another provider version can write
+state that CI can't read, and `task tf:plan:check` compares the checked-out
+code with GitHub, though its outcome says `main`.
 
 ## Bootstrapping a new repository
 

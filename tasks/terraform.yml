@@ -211,28 +211,29 @@ tasks:
       SUMMARY: '{{.SUMMARY_FILE | default "/dev/null"}}'
     cmds:
       - echo "Comparing commit $(git rev-parse HEAD) with GitHub." | tee -a {{.SUMMARY | q}}
+      # A difference takes exit code 2 from the plan itself and a plan in its
+      # output, as a crash can exit 2 too. The plan is cut out of that output,
+      # without the advice on -out and what the wrappers say about the code.
       - |
         esc=$(printf '\033')
         mkdir -p {{dir .PLAN_LOG | q}}
         status=0
-        { {{.TASK_TF}} {{.TF_PLAN_INIT}} -no-color &&
+        { {{.TASK_TF}} {{.TF_PLAN_INIT}} -no-color || exit 1
           {{.TASK_TF}} plan -input=false -detailed-exitcode -no-color; } 2>&1 |
           tee {{.PLAN_LOG | q}} || status=$?
         output=
+        if [ "$status" -eq 2 ]; then
+          output=$(awk '
+              /^Error: exit status 2$/ || /^─/ { exit }
+              /^(Terraform used|Terraform will perform|Changes to Outputs)/ { plan = 1 }
+              plan' {{.PLAN_LOG | q}})
+          [ -n "$output" ] || status=1
+        fi
         {
           echo
           case "$status" in
             0) echo '`main` and GitHub do not differ.' ;;
-            2)
-              echo '`main` and GitHub differ. To keep what GitHub has, change the Terraform to match it in a pull request; otherwise apply `main`, as `infra/tf/README.md` says.'
-              # Only the plan, without what the wrappers say about exit code
-              # 2, or the whole output when no plan is found.
-              output=$(awk '
-                  /^Error: exit status 2$/ { exit }
-                  /^(Terraform used|Terraform will perform|Changes to Outputs)/ { plan = 1 }
-                  plan' {{.PLAN_LOG | q}})
-              [ -n "$output" ] || output=$(sed "s/$esc\[[0-9;]*m//g" {{.PLAN_LOG | q}})
-              ;;
+            2) echo '`main` and GitHub differ. To keep what GitHub has, change the Terraform to match it in a pull request; otherwise apply `main`, as `infra/tf/README.md` says.' ;;
             *)
               echo 'The plan failed:'
               output=$(sed "s/$esc\[[0-9;]*m//g" {{.PLAN_LOG | q}})
