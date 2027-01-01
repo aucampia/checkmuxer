@@ -393,7 +393,7 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 			return s
 		}
 
-		time.Sleep(50 * time.Millisecond) //nolint:gocritic // A poll of at most createdWait, in a command a signal ends at once.
+		time.Sleep(50 * time.Millisecond) //nolint:gocritic // A poll of at most createdWait.
 	}
 }
 
@@ -401,6 +401,16 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 // it with $? 0 when a signal stops the script, which end would report as
 // success, and busybox sh doesn't run it at all.
 const signalTraps = "trap 'exit 129' HUP\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\n"
+
+// holdSignals starts the EXIT trap: one of signalTraps' signals that arrives
+// while end runs would exit the trap before dieBySignal, so it is only noted.
+const holdSignals = `rc=$?; trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM; `
+
+// dieBySignal ends the EXIT trap, after an end that a signal may have killed: after one of signalTraps, the shell dies of
+// the signal, so that a script that called it stops too. In a subshell $$ is
+// the script around it, and sh, which has no BASHPID, asks a child.
+const dieBySignal = ` || [ "$rc" -ge 129 ]; case $rc in 129|130|143) trap - HUP INT TERM; ` +
+	`kill -$((rc - 128)) "${BASHPID:-$(exec sh -c 'echo $PPID')}" ;; esac`
 
 // printUnset unsets, for the rest of the script begin --eval is in, the
 // variables set for this check, reporting or not.
@@ -452,10 +462,11 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStderr)))
 		b.WriteString(signalTraps)
 		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
-			"rc=$?; exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`))
+			holdSignals+"exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`+dieBySignal))
 	} else {
 		b.WriteString(signalTraps)
-		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(selfCommand()+" end "+endName(c.Name)+` "$?"`))
+		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
+			holdSignals+selfCommand()+" end "+endName(c.Name)+` "$rc"`+dieBySignal))
 	}
 
 	if _, err := io.WriteString(env.Stdout, b.String()); err != nil {

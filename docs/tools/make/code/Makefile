@@ -40,7 +40,10 @@ docs-tee:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?
+	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group docs $(TEE)
 	sphinx-build -W -b html docs build/html $(TEE)
 # end-snippet
@@ -54,7 +57,10 @@ docs-fifo:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?
+	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group docs $(IO)
 	sphinx-build -W -b html docs build/html $(IO)
 # end-snippet
@@ -74,7 +80,10 @@ workflows:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?
+	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group lint $(TEE)
 	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
 
@@ -83,7 +92,10 @@ workflows-fifo:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?
+	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group lint $(IO)
 	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
 

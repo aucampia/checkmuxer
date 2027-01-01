@@ -156,6 +156,8 @@ func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv 
 	started := time.Now()
 
 	res, doc, err := c.execute(ctx, argv, opts)
+	defer release(res)
+
 	if err != nil {
 		return err
 	}
@@ -177,7 +179,7 @@ func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv 
 		doc.printUnreported(env, name)
 	}
 
-	return exitCode(res.ExitCode)
+	return ending(res)
 }
 
 func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter checks.Reporter, name string, argv []string, opts runner.Options) error {
@@ -215,6 +217,7 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 	tail := runner.NewTail(tailLines, tailSize)
 	opts.Tail = tail
 	res, doc, runErr := c.execute(ctx, argv, opts)
+	defer release(res)
 	completed := time.Now().UTC()
 	duration := completed.Sub(started)
 
@@ -278,7 +281,7 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 			doc.printUnreported(env, name)
 		}
 
-		return exitCode(res.ExitCode)
+		return ending(res)
 	}
 
 	code := res.ExitCode
@@ -290,6 +293,30 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 	// Only a document with findings has annotations to miss.
 	if missing && doc != nil {
 		doc.print(env, name)
+	}
+
+	return ending(res)
+}
+
+func release(res runner.Result) os.Signal {
+	if res.Release == nil {
+		return nil
+	}
+
+	return res.Release()
+}
+
+// ending is how run ends after res: by a signal to stop that arrived while it
+// was reported, else by the one that killed the command, else with its exit
+// code. One to stop goes first, as it is what stops a script around run.
+func ending(res runner.Result) error {
+	late, ok := release(res).(syscall.Signal)
+	if ok && res.Signal != syscall.SIGHUP && res.Signal != syscall.SIGINT && res.Signal != syscall.SIGTERM {
+		return signalError(late)
+	}
+
+	if res.Signal != 0 {
+		return signalError(res.Signal)
 	}
 
 	return exitCode(res.ExitCode)

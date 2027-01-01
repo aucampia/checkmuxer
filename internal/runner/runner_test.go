@@ -233,3 +233,19 @@ func TestAFailedOutputIsWrittenNoMore(t *testing.T) {
 		t.Errorf("result %+v, %d writes, tail %q", res, stdout.writes, tail.String())
 	}
 }
+
+// A binary this system can't run isn't handed to a shell as a script.
+func TestRunOfABinaryItCannotRun(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "binary")
+	//nolint:gosec // The test runs it.
+	if err := os.WriteFile(path, []byte("\x7fELF\x00\x00echo ran\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	res, stdout, _ := run(t, nil, path)
+	if res.ExitCode != runner.ExitCannotExecute || res.StartErr == nil || stdout != "" {
+		t.Errorf("result = %+v, stdout = %q, want it not run", res, stdout)
+	}
+}

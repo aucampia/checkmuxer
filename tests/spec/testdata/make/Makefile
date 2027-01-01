@@ -20,7 +20,10 @@ tee:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?
+	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	prepare 2>&1 | checkmuxer tee
 	build 2>&1 | checkmuxer tee
 
@@ -29,7 +32,10 @@ fifo:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?
+	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	prepare >>"$$(checkmuxer fifo stdout)" 2>>"$$(checkmuxer fifo stderr)"
 	build >>"$$(checkmuxer fifo stdout)" 2>>"$$(checkmuxer fifo stderr)"
 

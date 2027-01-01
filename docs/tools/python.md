@@ -53,7 +53,9 @@ with. The function is then plain Python: it runs its commands with
 with the command's exit code, and logs with `logging`, which lands in the
 check's output along with the commands'. A Ctrl-C ends it with 130, and
 `SIGHUP` and `SIGTERM` with 129 and 143, so the check reports as `cancelled`
-rather than `success`, and any other exception is logged and ends it with 1.
+rather than `success`, and the script then dies of the signal, as
+[Cancelled runs](../integration.md#cancelled-runs) says. Any other exception is
+logged and ends it with 1.
 
 The decorators share a few helpers. `redirected_fds` points file descriptors 1
 and 2 at other ones for the length of a function, which is what carries the
@@ -61,6 +63,7 @@ output of the function and of the commands it runs into the check:
 
 <!-- snippet: python/code/checks.py#bracket-helpers -->
 ```python
+import atexit
 import contextlib
 import functools
 import logging
@@ -95,15 +98,58 @@ def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
             os.close(fd)
 
 
+def caught(*numbers: signal.Signals) -> list[signal.Signals]:
+    """The signals of `numbers` that aren't ignored, as SIGHUP is under `nohup`
+    and SIGINT in a script's background job. One with a handler is back to its
+    default in the commands run, which would undo that."""
+    return [number for number in numbers if signal.getsignal(number) != signal.SIG_IGN]
+
+
 @contextlib.contextmanager
-def exiting_on_signals() -> Iterator[None]:
-    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, as the bash
-    examples' traps do, so a cancelled run ends the check."""
+def holding_signals() -> Iterator[None]:
+    """Hold SIGHUP, SIGINT and SIGTERM back until the block has ended, then
+    raise the first again, so that one can't have `subprocess.run` kill the
+    `end` it waits for."""
+    held: list[int] = []
 
     def handler(signum: int, frame: FrameType | None) -> None:
+        held.append(signum)
+
+    previous = {number: signal.signal(number, handler) for number in caught(signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, original in previous.items():
+            signal.signal(number, original)
+        if held:
+            signal.raise_signal(held[0])
+
+
+received: list[int] = []
+
+
+@atexit.register
+def die_of_signal() -> None:
+    """End the script by the signal a check was stopped by. At exit, so that
+    the cleanup of whatever called the check runs first."""
+    if received:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        logging.shutdown()
+        signal.raise_signal(received[0])
+
+
+@contextlib.contextmanager
+def exiting_on_signals() -> Iterator[None]:
+    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, and note the
+    signal for `die_of_signal`, as the bash examples' traps do, so a cancelled
+    run ends the check and a script that called this one stops."""
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        received.append(signum)
         raise SystemExit(128 + signum)
 
-    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGTERM)}
+    previous = {number: signal.signal(number, handler) for number in caught(signal.SIGHUP, signal.SIGTERM)}
     try:
         yield
     finally:
@@ -120,23 +166,25 @@ def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractC
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> int:
             subprocess.run(["checkmuxer", *begin, name], check=True)
             exit_code = 1
-            try:
-                with exiting_on_signals(), streams(name):
-                    try:
-                        func(*args, **kwargs)
-                        exit_code = 0
-                    except subprocess.CalledProcessError as error:
-                        exit_code = error.returncode if error.returncode > 0 else 128 - error.returncode
-                    except Exception:
-                        logging.exception("%s failed", name)
-            except KeyboardInterrupt:
-                exit_code = 130
-                raise
-            except SystemExit as error:
-                exit_code = 0 if error.code is None else error.code % 256 if isinstance(error.code, int) else 1
-                raise
-            finally:
-                subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
+            with exiting_on_signals():
+                try:
+                    with streams(name):
+                        try:
+                            func(*args, **kwargs)
+                            exit_code = 0
+                        except subprocess.CalledProcessError as error:
+                            exit_code = error.returncode if error.returncode > 0 else 128 - error.returncode
+                        except Exception:
+                            logging.exception("%s failed", name)
+                except KeyboardInterrupt:
+                    exit_code = 130
+                    raise
+                except SystemExit as error:
+                    exit_code = 0 if error.code is None else error.code % 256 if isinstance(error.code, int) else 1
+                    raise
+                finally:
+                    with holding_signals():
+                        subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
             return exit_code
 
         return wrapper

@@ -30,7 +30,11 @@ docs() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'checkmuxer end docs "$?"' EXIT
+    # shellcheck disable=SC2154 # rc is set in the trap itself.
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        checkmuxer end docs "$rc" || [ "$rc" -ge 129 ]
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     {
         uv sync --group docs
         sphinx-build -W -b html docs build/html
@@ -44,7 +48,10 @@ docs_fifo() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     # shellcheck disable=SC2154 # rc is set in the trap itself.
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"' EXIT
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        exec >&3 2>&4; checkmuxer end docs-fifo "$rc" || [ "$rc" -ge 129 ]
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo docs-fifo stdout)" \
         2>>"$(checkmuxer fifo docs-fifo stderr)"
@@ -65,7 +72,11 @@ workflows() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'checkmuxer end workflows "$?"' EXIT
+    # shellcheck disable=SC2154 # rc is set in the trap itself.
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        checkmuxer end workflows "$rc" || [ "$rc" -ge 129 ]
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     uv sync --group lint 2>&1 | checkmuxer tee workflows
     zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
 }
@@ -76,7 +87,10 @@ workflows_fifo() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     # shellcheck disable=SC2154 # rc is set in the trap itself.
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        exec >&3 2>&4; checkmuxer end workflows-fifo "$rc" || [ "$rc" -ge 129 ]
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo workflows-fifo stdout)" \
         2>>"$(checkmuxer fifo workflows-fifo stderr)"
