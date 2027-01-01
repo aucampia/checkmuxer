@@ -48,7 +48,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install mise and the tools the plan needs
-        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
         with:
           version: v2026.12.21
           install_args: github:plumber-cd/terraform-backend-git github:suzuki-shunsuke/tfcmt task terraform
@@ -94,7 +94,7 @@ jobs:
       # Before the App's token exists, so no install code runs with it. No
       # cache, whose tools wouldn't be checked against mise.lock again.
       - name: Install mise and the tools the apply needs
-        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
         with:
           version: v2026.12.21
           cache: false
