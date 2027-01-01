@@ -85,10 +85,11 @@ jobs:
           # only a subtest pattern's parent matches. So a passing test has to
           # match the whole of one of the pattern's alternatives, split and
           # read as go test does.
-          if ! perl - "${log}" <<'PERL'; then
+          if ! perl -CSD - "${log}" <<'PERL'; then
+          utf8::decode(my $run = $ENV{RUN});
           my @alternatives = ([]);
           my ($brackets, $parens, $element) = (0, 0, "");
-          for my $c ($ENV{RUN} =~ /\\.|./sg) {
+          for my $c ($run =~ /\\.|./sg) {
               if    ($c eq "[") { $brackets++ }
               elsif ($c eq "]") { $brackets-- if $brackets }
               elsif ($c eq "(") { $parens++ unless $brackets }
