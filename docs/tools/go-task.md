@@ -163,7 +163,8 @@ workflows-fifo:
 
 go-task's own shell rejects file descriptors above 2, which the redirect
 needs, and each command runs in a shell of its own, so bracketing stays with
-`defer:`. `--eval` is for a task that hands all its commands to one `bash`,
+`defer:`. `--eval`, with `--fifo` or without, is for a task that hands all its
+commands to one `bash`,
 through a heredoc as one `cmds:` entry:
 
 <!-- snippet: go-task/code/Taskfile.yml#redirect -->
