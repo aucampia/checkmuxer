@@ -233,7 +233,7 @@ linters:
       # executable.
       - linters:
           - gosec
-        path: (^tests/|^internal/cli/[^/]+_test\.go$|^tools/branchcover/errors_test\.go$)
+        path: (^tests/|^internal/cli/[^/]+_test\.go$|^tools/(branchcover/errors|runtests/main)_test\.go$)
         source: 'WriteFile\(.*, 0o7[0-7]{2}\)'
         text: "^G306: "
       # Deferred Close of files that are read, or of an append-only log:
