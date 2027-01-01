@@ -250,7 +250,11 @@ func (p *Process) HangUp() error {
 // KillSession kills every process in the command's session, as a cancelled
 // job's runner does. A session that has ended already is no error.
 func (p *Process) KillSession() {
-	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+	err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	// macOS gives EPERM for a group whose processes have exited and aren't
+	// reaped yet.
+	ended := errors.Is(err, syscall.ESRCH) || runtime.GOOS == "darwin" && errors.Is(err, syscall.EPERM)
+	if err != nil && !ended {
 		p.t.Errorf("killing the session of %v: %v", p.cmd.Args, err)
 	}
 }
