@@ -681,17 +681,33 @@ func TestASecondSignalEndsRunWhileAProcessHoldsTheOutput(t *testing.T) {
 // A command that handles a signal and exits 0 leaves run to exit 0 too, as
 // often as it is tried: the signal to the group reaches run just as the
 // command ends.
+//
+// macOS signals the processes of a group one after another, so the signal can
+// reach run later than the 50 ms it waits once the command has ended. One that
+// comes while run reports then ends it, as docs/cli.md says, so there only a
+// run that has nothing to report is held to this.
 func TestRunExitsAsACommandThatHandlesASignalToTheGroup(t *testing.T) {
 	t.Parallel()
 
-	for i := range 100 {
-		env := spec.ActionsEnv(t, spec.Fake(t))
-		proc, _ := ready(t, env, underRun(`trap 'exit 0' TERM; : >ready; while :; do sleep 0.05; done`)...)
-		send(t, proc, true, syscall.SIGTERM)
-
-		if res := proc.Wait(); res.Signal != 0 || res.ExitCode != 0 {
-			t.Fatalf("try %d: result = %+v, want exit code 0", i, res)
+	for _, p := range places {
+		// Outside Actions there is no run left to exit.
+		if p.name == "outside Actions" || p.name == "in a job" && runtime.GOOS == "darwin" {
+			continue
 		}
+
+		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
+
+			for i := range 100 {
+				env, _ := p.env(t)
+				proc, _ := ready(t, env, underRun(`trap 'exit 0' TERM; : >ready; while :; do sleep 0.05; done`)...)
+				send(t, proc, true, syscall.SIGTERM)
+
+				if res := proc.Wait(); res.Signal != 0 || res.ExitCode != 0 {
+					t.Fatalf("try %d: result = %+v, want exit code 0", i, res)
+				}
+			}
+		})
 	}
 }
 
