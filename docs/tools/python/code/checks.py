@@ -97,6 +97,7 @@ def die_of_signal() -> None:
     if received:
         sys.stdout.flush()
         sys.stderr.flush()
+        logging.shutdown()
         signal.raise_signal(received[0])
 
 
