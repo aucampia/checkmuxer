@@ -20,7 +20,7 @@ tasks:
       # Before uv, which fails first when it can't resolve a script's packages.
       - for: {var: SCRIPTS}
         cmd: >-
-          { grep -qxF '# exclude-newer = "3 days"' {{.ITEM | q}} ||
+          { grep -A1 -xF '# [tool.uv]' {{.ITEM | q}} | grep -qxF '# exclude-newer = "3 days"' ||
           { echo {{.ITEM | q}}': no exclude-newer = "3 days" under [tool.uv]'; false; }; }
           {{.CM_TEE}}
       - for: {var: SCRIPTS}
