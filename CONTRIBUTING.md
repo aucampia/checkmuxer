@@ -148,7 +148,8 @@ Run `task --list` for every task. The everyday ones:
 
 To work on a failure on macOS, or to repeat a flaky test there, run chosen
 tests of a pushed branch with the
-[`Test on macOS` workflow](.github/workflows/test-macos.yml). It reports no
+[`Test on macOS` workflow](.github/workflows/test-macos.yml). The branch has to
+have that file, so rebase an older one on `main` first. It reports no
 check runs, measures no coverage and doesn't run the scripts' tests, so
 `validate.yml`'s `macos` job remains the full check. Every input is optional:
 `packages`, separated by spaces, and `go test`'s `run`, `count` and
