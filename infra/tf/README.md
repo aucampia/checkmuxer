@@ -286,9 +286,10 @@ Keep secrets out of the state, so the branch can be as public as the rest of
 the repository. Use write-only arguments, such as `secret_data_wo`, or set
 the values by hand.
 
-Collaborators and pending invitations aren't kept secret: an apply or a refresh
-records their usernames in the state, including those of people invited outside
-Terraform, and the branch's history keeps them.
+Collaborators and pending invitations aren't kept secret, not even those of
+people invited outside Terraform. An apply or a refresh records their usernames
+in the state, and the branch's history keeps them. Plans, which are in public
+run logs, job summaries and pull request comments, can show them too.
 
 ## Things to know
 
