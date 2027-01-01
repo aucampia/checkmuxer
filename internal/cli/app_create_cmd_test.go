@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -84,6 +85,10 @@ func TestAppCreateAndDeleteStopWithoutALoginForTheHost(t *testing.T) {
 
 func TestAppCreateForAUserDefaultsToTheKeyringWhichMustWork(t *testing.T) {
 	t.Parallel()
+
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS's keychain isn't reached over D-Bus, which the test breaks")
+	}
 
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
 

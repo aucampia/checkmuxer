@@ -15,12 +15,7 @@ import (
 func TestAppInstallSaysNothingWasSetWhenInterruptedAtEnter(t *testing.T) {
 	t.Parallel()
 
-	// The other end of a terminal is one itself, and a read of it blocks.
-	terminal, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
-	if err != nil {
-		t.Skipf("no pseudo-terminal: %v", err)
-	}
-	defer terminal.Close()
+	terminal := openTerminal(t)
 
 	for want, at := range map[string]installSpot{
 		"; nothing was set on octo/tools": {owner: "octo", repo: "octo/tools"},

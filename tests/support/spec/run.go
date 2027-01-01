@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -249,7 +250,11 @@ func (p *Process) HangUp() error {
 // KillSession kills every process in the command's session, as a cancelled
 // job's runner does. A session that has ended already is no error.
 func (p *Process) KillSession() {
-	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+	err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	// macOS gives EPERM for a group whose processes have exited and aren't
+	// reaped yet.
+	ended := errors.Is(err, syscall.ESRCH) || runtime.GOOS == "darwin" && errors.Is(err, syscall.EPERM)
+	if err != nil && !ended {
 		p.t.Errorf("killing the session of %v: %v", p.cmd.Args, err)
 	}
 }
@@ -321,11 +326,17 @@ func StartGitHubFake(t *testing.T, opts Options, args ...string) *Process {
 	return Start(t, opts, append([]string{binary, githubCmd, "fake"}, args...)...)
 }
 
-// Shell runs script with sh.
+// Shell runs script with sh, or with bash outside Linux, where sh can be a
+// bash older than checkmuxer supports, as on macOS.
 func Shell(t *testing.T, opts Options, script string) Result {
 	t.Helper()
 
-	return Run(t, opts, "sh", "-c", script)
+	shell := "sh"
+	if runtime.GOOS != "linux" {
+		shell = "bash"
+	}
+
+	return Run(t, opts, shell, "-c", script)
 }
 
 func environ(t *testing.T, opts Options) []string {

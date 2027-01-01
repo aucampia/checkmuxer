@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -300,6 +301,10 @@ func TestRunWithoutARefUploadsNoSARIF(t *testing.T) {
 
 func TestRunWhoseWorkingDirectoryIsGoneNeitherAnnotatesNorUploads(t *testing.T) {
 	t.Parallel()
+
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS still names a working directory that was removed")
+	}
 
 	fake := spec.Fake(t)
 	res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake), Stdin: sarif(1, 1), Dir: t.TempDir()},

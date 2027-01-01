@@ -167,7 +167,7 @@ func TestRunNamesTheCheck(t *testing.T) {
 
 			fake := spec.Fake(t)
 			env := spec.ActionsEnv(t, fake).With(tt.env...)
-			args := append(append([]string{"run"}, tt.args...), "--", "/bin/true")
+			args := append(append([]string{"run"}, tt.args...), "--", "true")
 
 			spec.Checkmuxer(t, spec.Options{Env: env}, args...)
 
@@ -415,7 +415,7 @@ func TestRunNamesTheCheckInItsNamespace(t *testing.T) {
 
 			fake := spec.Fake(t)
 			env := spec.ActionsEnv(t, fake).With("CHECKMUXER_COLOR", "never").With(tt.env...)
-			args := append(append([]string{"run", "--name", "lint"}, tt.args...), "--", "/bin/true")
+			args := append(append([]string{"run", "--name", "lint"}, tt.args...), "--", "true")
 
 			res := spec.Checkmuxer(t, spec.Options{Env: env}, args...)
 			wantExit(t, res, 0)

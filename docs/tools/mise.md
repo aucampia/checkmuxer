@@ -12,6 +12,9 @@ A task can also set
 which is for that task alone, not its dependencies. `[env]` can't hold the
 task's name, as `MISE_TASK_NAME` isn't set when it is read.
 
+[Shells](../installing.md#shells) says which bash the shell code here needs,
+as on macOS.
+
 ## Integration methods
 
 ### Wrapping a command

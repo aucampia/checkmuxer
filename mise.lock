@@ -2,6 +2,22 @@
 
 lockfile_version = 5
 
+[conda-packages.macos-arm64."ncurses-6.6-he64c551_1@c1b73878875fcef502c3d18f6926f84c"]
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/ncurses-6.6-he64c551_1.conda"
+checksum = "sha256:7024a48c8c0d0114ed4ab53c76bf9275d50e91ba7cea367a9aead638d3c29c68"
+
+[conda-packages.macos-arm64."readline-8.3-hf868849_2@c1b73878875fcef502c3d18f6926f84c"]
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/readline-8.3-hf868849_2.conda"
+checksum = "sha256:a27eb4b71e187e72b493fb9cae4276566bbaf5a3c243a01bf51019294c010e88"
+
+[conda-packages.macos-x64."ncurses-6.6-hcc0dc9a_1@981feda30d3822e8472ce1f0b2a75abb"]
+url = "https://conda.anaconda.org/conda-forge/osx-64/ncurses-6.6-hcc0dc9a_1.conda"
+checksum = "sha256:12c1d676b9a0e8109b576672519312c5428308f3f3d7706f8717e2f536d5d9e7"
+
+[conda-packages.macos-x64."readline-8.3-h79c474b_2@981feda30d3822e8472ce1f0b2a75abb"]
+url = "https://conda.anaconda.org/conda-forge/osx-64/readline-8.3-h79c474b_2.conda"
+checksum = "sha256:4ddda328e3aa998b1d7909880f9064c679935edf3089ec087d6ca1e1db323342"
+
 [[tools.actionlint]]
 version = "1.7.12"
 backend = "aqua:rhysd/actionlint"
@@ -36,6 +52,48 @@ checksum = "sha256:6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f
 url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip"
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924919"
 provenance = "github-attestations"
+
+[[tools."conda:bash"]]
+version = "5.3"
+backend = "conda:bash"
+specifiers = ["5.3"]
+
+[tools."conda:bash".options]
+channel = "conda-forge"
+
+[tools."conda:bash"."platforms.macos-arm64"]
+checksum = "sha256:569d0e58c60cb9282182dc648a779d245d41dd5e944c55292803450edba3a833"
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/bash-5.3-hea35128_0.conda"
+conda_deps = [
+    "readline-8.3-hf868849_2@c1b73878875fcef502c3d18f6926f84c",
+    "ncurses-6.6-he64c551_1@c1b73878875fcef502c3d18f6926f84c",
+]
+
+[tools."conda:bash"."platforms.macos-x64"]
+checksum = "sha256:4bb2269d0084394f6cd4810f57581a2751422646374d26cdbbaa34cbb66ad1c6"
+url = "https://conda.anaconda.org/conda-forge/osx-64/bash-5.3-h8213351_0.conda"
+conda_deps = [
+    "readline-8.3-h79c474b_2@981feda30d3822e8472ce1f0b2a75abb",
+    "ncurses-6.6-hcc0dc9a_1@981feda30d3822e8472ce1f0b2a75abb",
+]
+
+[[tools."conda:make"]]
+version = "4.4.1"
+backend = "conda:make"
+specifiers = ["4.4.1"]
+
+[tools."conda:make".options]
+channel = "conda-forge"
+
+[tools."conda:make"."platforms.macos-arm64"]
+checksum = "sha256:9a913075a5c373ed7e12daa4f60d15fe5b0638eb806d79975bd6c498c8728ed6"
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/make-4.4.1-h63fc045_4.conda"
+conda_deps = []
+
+[tools."conda:make"."platforms.macos-x64"]
+checksum = "sha256:01eb5a54d986b550da0698a95687228bd4bd241633ae5dfc4310d3153a150867"
+url = "https://conda.anaconda.org/conda-forge/osx-64/make-4.4.1-hd77389f_4.conda"
+conda_deps = []
 
 [[tools."github:plumber-cd/terraform-backend-git"]]
 version = "0.1.13"

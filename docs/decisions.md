@@ -394,6 +394,14 @@ commit as `--source-digest` fails. Failing `publish` on a mismatch was set
 aside, as the draft would then need a new version, and building from a run
 started at the tag, as more than so rare a case is worth.
 
+**Bash 4.4 or newer**: bash scripts that use `begin --fifo --eval`, the FIFOs or
+traps, as in [`tools/`](tools/README.md), need it; current Linux distributions
+have it or a later one. Supporting the bash 3.2 that comes with macOS was set
+aside, as anyone there can install a newer one. The GitHub Action's
+`scripts/setup-action.sh` is the exception, and runs with 3.2, as that is what
+macOS runners give it. `checkmuxer run` works whatever shell calls it. See
+[Shells](installing.md#shells).
+
 ## Namespaces
 
 GitHub lists, rolls up and protects only the check run created last with a name

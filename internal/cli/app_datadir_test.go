@@ -171,6 +171,10 @@ func TestPhysicalPathRelative(t *testing.T) {
 }
 
 func TestPhysicalPathNamesAMissingWorkingDirectory(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS still names a working directory that was removed")
+	}
+
 	gone := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(gone, 0o700); err != nil {
 		t.Fatal(err)

@@ -7,6 +7,11 @@
 targets in parallel. All three [methods](../integration.md) work with it,
 the last two under `.ONESHELL:`.
 
+[Shells](../installing.md#shells) says which bash the shell code here needs.
+macOS also comes with GNU make 3.81, which has no `.ONESHELL:`, so the recipes
+that need it take a newer make there, as `brew install make` gives, which
+installs it as `gmake`.
+
 ## Integration methods
 
 ### Wrapping a command

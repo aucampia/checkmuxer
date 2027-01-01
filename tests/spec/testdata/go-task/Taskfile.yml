@@ -37,7 +37,7 @@ tasks:
   eval:
     cmds:
       - |
-        sh -eu <<'SCRIPT'
+        bash -eu <<'SCRIPT'
         eval "$(checkmuxer begin --fifo --eval)"
         prepare
         build

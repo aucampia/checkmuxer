@@ -162,7 +162,8 @@ func NewAppWorld(t *testing.T, opts WorldOptions) *AppWorld {
 		"XDG_DATA_HOME":            filepath.Join(w.dir, "data"),
 		"XDG_DOWNLOAD_DIR":         filepath.Join(w.dir, "downloads"),
 		"BROWSER":                  browser,
-		// So no test reaches the real system keyring.
+		// Keeps the tests off Linux's real system keyring. macOS's keychain
+		// isn't reached this way, so tests there can use it.
 		"DBUS_SESSION_BUS_ADDRESS": "unix:path=" + filepath.Join(w.dir, "no-dbus"),
 	}
 

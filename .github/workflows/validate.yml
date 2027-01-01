@@ -118,6 +118,84 @@ jobs:
           find . -mindepth 2 -maxdepth 2 -name '*-a' -mmin -90 -exec awk '{print substr($3, 1, 2) "/" $3 "-d"}' {} + |
             xargs -r touch -c
           find . -mindepth 2 -maxdepth 2 -name '*-[ad]' -mmin +90 -exec rm -rf {} +
+  # The unit and spec tests on macOS. validate measures the coverage and runs
+  # the static checks.
+  macos:
+    name: macos
+    runs-on: macos-latest
+    # The pruning of the Go build cache counts on it.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: write # checkmuxer reports each check as a check run of its own.
+    env:
+      # Keeps this job's checks from replacing those of validate.
+      CHECKMUXER_NAMESPACE: macos
+      CHECKMUXER_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      CHECKMUXER_APP_KEY_SET: ${{ secrets.CHECKMUXER_APP_PRIVATE_KEY != '' }}
+      MISE_DISABLE_TOOLS: java,maven
+      MISE_LOCKED: "1"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Go modules and Go builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/go-build
+          key: go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-
+            go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-
+            go-${{ github.job }}-v1-
+      - name: Install mise and the pinned tools
+        uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+        with:
+          version: v2026.12.23
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # From mise, as the runner's own is 3.2, which checkmuxer doesn't support.
+      - name: Check that bash is current
+        run: |
+          # shellcheck disable=SC2016 # For the bash on PATH to expand.
+          if ! mise exec -- bash -c '((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404))'; then
+            echo "::error::$(mise exec -- which bash) is older than bash 4.4"
+            exit 1
+          fi
+      - name: Build checkmuxer
+        run: |
+          mise exec -- go build -o "${RUNNER_TEMP}/checkmuxer-bin/checkmuxer" .
+          echo "${RUNNER_TEMP}/checkmuxer-bin" >> "${GITHUB_PATH}"
+      # The app's key and its token, as in validate.
+      - name: Mint a token for checkmuxer's GitHub App
+        id: app
+        if: env.CHECKMUXER_APP_KEY_SET == 'true' && github.ref != 'refs/heads/main'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CHECKMUXER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CHECKMUXER_APP_PRIVATE_KEY }}
+          permission-checks: write
+      - name: Run the tests
+        run: task --output group --output-group-begin '::group::{{.TASK}}' --output-group-end '::endgroup::' test
+        env:
+          CHECKMUXER_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Cancel the checks left open and write the summary
+        if: always()
+        run: checkmuxer finalize
+        env:
+          CHECKMUXER_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Prune the Go build cache of what this run didn't use
+        shell: bash # For pipefail, so a failed find deletes nothing.
+        run: |
+          cd ~/Library/Caches/go-build
+          find . -mindepth 2 -maxdepth 2 -name '*-a' -mmin -90 -exec awk '{print substr($3, 1, 2) "/" $3 "-d"}' {} + |
+            xargs -r touch -c
+          find . -mindepth 2 -maxdepth 2 -name '*-[ad]' -mmin +90 -exec rm -rf {} +
   # Runs the action of the commit under review on a published release, as the
   # default version of a release pull request isn't published yet.
   action:

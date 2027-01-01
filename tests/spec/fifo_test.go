@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -310,21 +309,14 @@ func TestASecondBeginEvalInAShellIsRefused(t *testing.T) {
 	fake := spec.Fake(t)
 	env := spec.ActionsEnv(t, fake)
 
-	// The redirect makes bash fork once more for $(...), which only Linux
-	// tells from a subshell.
-	redirect := ""
-	if runtime.GOOS == "linux" {
-		redirect = " 2>/dev/null"
-	}
-
 	// A begin and end without --eval don't end the shell's part.
-	res := spec.Shell(t, spec.Options{Env: env}, fmt.Sprintf(`
+	res := spec.Shell(t, spec.Options{Env: env}, `
 		eval "$(checkmuxer begin --fifo --eval first)"
 		export CHECKMUXER_NAME=first
 		(checkmuxer begin; checkmuxer end 0)
-		eval "$(checkmuxer begin --fifo --eval second%s)" || echo "second refused"
+		eval "$(checkmuxer begin --fifo --eval second 2>/dev/null)" || echo "second refused"
 		echo "still first, name=${CHECKMUXER_NAME-unset}"
-	`, redirect))
+	`)
 
 	if res.TimedOut {
 		t.Fatalf("timed out: %+v", res)

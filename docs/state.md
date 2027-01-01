@@ -123,8 +123,8 @@ after the lock creates the check run, sets it to `in_progress` and appends
 for a `begin --eval` refused as below.
 
 **`begin --fifo --eval`**: `opened` and `joined` also record `shell`, the
-shell that evals the code, as `PID:START@HOST`: the parent of `begin`, or on
-Linux its first ancestor whose stdout isn't the pipe `begin` writes to, which
+shell that evals the code, as `PID:START@HOST`: the parent of `begin`, or its
+first ancestor whose stdout isn't the pipe `begin` writes to, which
 skips the forks a shell makes for `$(...)`. `left` records the parent of
 `end`: its stdout is the script's, which the shell may share with whatever
 started it. A `left` pairs with a `joined` or `opened` without `shell` while

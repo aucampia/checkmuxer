@@ -56,7 +56,9 @@ def fifo() -> int:
 def eval_() -> int:
     script = 'eval "$(checkmuxer begin --fifo --eval eval)"\n'
     script += "".join(" ".join(step) + "\n" for step in STEPS)
-    return subprocess.run(["sh", "-eu", "-c", script]).returncode
+    # Outside Linux, sh can be a bash older than checkmuxer supports.
+    shell = "sh" if sys.platform == "linux" else "bash"
+    return subprocess.run([shell, "-eu", "-c", script]).returncode
 
 
 CHECKS = {"style": style, "tee": tee, "fifo": fifo, "eval": eval_}

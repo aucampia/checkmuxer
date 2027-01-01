@@ -2,7 +2,6 @@ package cli
 
 import (
 	"io"
-	"os"
 	"testing"
 	"time"
 )
@@ -10,12 +9,7 @@ import (
 func TestTeeWithoutANameDoesNotWaitForATerminal(t *testing.T) {
 	t.Parallel()
 
-	// The other end of a terminal is one itself, and a read of it blocks.
-	terminal, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
-	if err != nil {
-		t.Skipf("no pseudo-terminal: %v", err)
-	}
-	defer terminal.Close()
+	terminal := openTerminal(t)
 
 	done := make(chan int, 1)
 
