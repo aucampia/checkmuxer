@@ -105,8 +105,9 @@ and none is cancelled by a later one.
 
 A failed plan or apply fails the run, and `main` stays ahead of GitHub until an
 apply succeeds. GitHub notifies only whoever triggered the run, so after a merge
-made by an App, such as Renovate's, nobody hears of it until the weekly
-[refresh](#refreshing-the-state) fails. To see how recent runs ended:
+made by an App, such as Renovate's, nobody hears of it. Only if `main` and
+GitHub are left differing does the weekly [refresh](#refreshing-the-state) fail
+too. To see how recent runs ended:
 
 ```console
 gh run list --workflow terraform.yml --branch main
@@ -189,7 +190,8 @@ of a failed scheduled run. The job summary tells the outcomes apart:
 - **`main` and GitHub differ**: the run fails, and the summary has the plan.
   Change the Terraform to match GitHub, as above, or
   [apply `main`](#applying-from-ci). A run that was queued ahead of the apply
-  of a new merge also ends this way, and needs nothing done.
+  of a new merge also ends this way. It needs nothing done if the plan has only
+  what that merge changed and its apply succeeds.
 - **The refresh or the plan failed**: the run fails, and the summary has the
   error. Neither changes a setting. Run it again once the cause is put right,
   after [deleting a lock left behind](#things-to-know).
