@@ -7,14 +7,15 @@ and how it is built is in [SPEC.md](./SPEC.md).
 
 - `docs/` — reference documentation, one file per topic.
 - `.github/workflows/` — CI, which builds checkmuxer from the commit and runs
-  `task validate`, each check reporting as a check run of its own through
-  the `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. `pr-title.yml`
-  checks [PR titles](#pull-request-titles), and `release.yml` makes
-  [releases](#releases), as `release-please-config.json` configures. The
+  `task validate`, each check reporting as a check run of its own through the
+  `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. Its `macos` job runs
+  `task test` on macOS too, with its checks in the `macos` namespace.
+  `pr-title.yml` checks [PR titles](#pull-request-titles), and `release.yml`
+  makes [releases](#releases), as `release-please-config.json` configures. The
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
-  `terraform.yml` plans the Terraform on pull requests, and applies `main`
-  on a merge that changes the Terraform, its task file or the workflow, or when
-  run by hand, and `terraform-refresh.yml` records weekly in the Terraform state
+  `terraform.yml` plans the Terraform on pull requests, and applies `main` on a
+  merge that changes the Terraform, its task file or the workflow, or when run
+  by hand, and `terraform-refresh.yml` records weekly in the Terraform state
   what changed on GitHub outside Terraform, then fails if `main` and GitHub
   differ; see [infra/tf/README.md](./infra/tf/README.md).
 - `action.yml` — the GitHub Action that installs a release, which only passes

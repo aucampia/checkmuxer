@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -321,11 +322,17 @@ func StartGitHubFake(t *testing.T, opts Options, args ...string) *Process {
 	return Start(t, opts, append([]string{binary, githubCmd, "fake"}, args...)...)
 }
 
-// Shell runs script with sh.
+// Shell runs script with sh, or with bash outside Linux, where sh can be a
+// bash older than checkmuxer supports, as on macOS.
 func Shell(t *testing.T, opts Options, script string) Result {
 	t.Helper()
 
-	return Run(t, opts, "sh", "-c", script)
+	shell := "sh"
+	if runtime.GOOS != "linux" {
+		shell = "bash"
+	}
+
+	return Run(t, opts, shell, "-c", script)
 }
 
 func environ(t *testing.T, opts Options) []string {

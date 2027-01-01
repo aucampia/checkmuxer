@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -405,6 +406,11 @@ func TestIntegrationMethodsFromAShellScript(t *testing.T) {
 	for _, shell := range [][]string{{"bash"}, {"bash", "--posix"}, {"busybox", "sh"}, {"dash"}} {
 		t.Run(strings.Join(shell, " "), func(t *testing.T) {
 			t.Parallel()
+
+			if runtime.GOOS != "linux" && shell[0] != "bash" {
+				t.Skip("plain sh scripts are tested on Linux only")
+			}
+
 			spec.Require(t, shell[0])
 
 			checks := []string{"style", "fifo", "eval"}
