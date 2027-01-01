@@ -14,20 +14,20 @@ run that same pipeline on your machine and in CI. You, or your coding agent, can
 then find and fix problems without waiting for CI, and when the pipeline passes
 locally, you can be confident that it will pass on GitHub too.
 
-The problem is that GitHub shows a pipeline that runs as one command as one
-check. When it fails, the pull request only tells you that `validate` failed,
-and you have to search the log to find out whether it was a linter, the type
-checker or a test. You can get more detail by duplicating your
-local pipeline in a GitHub Actions workflow, but then you have to maintain both,
-and they are unlikely to keep doing the same thing.
+The problem is that when a pipeline runs as a single command in a single job,
+GitHub shows it as a single check. When it fails, the pull request only tells
+you that `validate` failed, and you have to search the log to find out whether
+it was a linter, the type checker or a test. You can get more detail by
+duplicating your local pipeline in a GitHub Actions workflow, but then you have
+to maintain both, and they are unlikely to keep doing the same thing.
 
-checkmuxer gives you the detail of a GitHub Actions workflow directly from your
-local validation pipeline. Put `checkmuxer run --` in front of a command, and
-the command gets a check of its own on GitHub. The pull request then shows which
-commands failed and which passed. A failed check also has the output of its
-command, and checkmuxer can show findings from SARIF and GitLab Code Quality
-reports as annotations in the PR's diff. On your machine, `checkmuxer run --`
-just runs the command as it normally would.
+checkmuxer gives you the detail of a GitHub Actions workflow directly from the
+exact same pipeline you use for local validation. Put `checkmuxer run --` in
+front of a command, and the command gets a check of its own on GitHub. The pull
+request then shows which commands failed and which passed. A failed check also
+has the output of its command, and checkmuxer can show findings from SARIF and
+GitLab Code Quality reports as annotations in the PR's diff. On your machine,
+`checkmuxer run --` just runs the command as it normally would.
 
 ## Example
 
