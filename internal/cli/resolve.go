@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/alecthomas/kong"
-
-	"github.com/aucampia/checkmuxer/internal/config"
 )
 
 // The struct tags checkmuxer reads beside kong's own.
@@ -33,8 +30,6 @@ const (
 	nonEmptyTag = "nonempty"
 	// untrimmedTag marks a variable whose value keeps the space around it.
 	untrimmedTag = "untrimmed"
-	// negatedTag marks a boolean option whose variable says the opposite.
-	negatedTag = "negated"
 )
 
 // resolver gives each option not on the command line its variable's value.
@@ -102,13 +97,6 @@ func (r *resolver) Resolve(kctx *kong.Context, _ *kong.Path, flag *kong.Flag) (a
 	}
 
 	r.used[flag.Name] = name
-
-	if flag.Tag.Has(negatedTag) {
-		// decodes has taken it for a boolean.
-		b, _ := config.ParseBool(value)
-
-		return strconv.FormatBool(!b), nil
-	}
 
 	return value, nil
 }

@@ -57,11 +57,10 @@ func cliCommands(t *testing.T) []cliCommand {
 						continue
 					}
 
-					if f.Tag.Negatable != "" {
-						t.Fatalf("%s --%s: a negatable flag, which this test doesn't read", cmd.path, f.Name)
-					}
-
 					flag := cliFlag{forms: []string{"--" + f.Name}}
+					if f.Tag.Negatable != "" {
+						flag.forms = append(flag.forms, "--no-"+f.Name)
+					}
 					if env := f.Tag.Get("cmenv"); env != "" {
 						flag.envs = []string{env}
 					}

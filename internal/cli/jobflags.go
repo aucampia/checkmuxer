@@ -17,8 +17,8 @@ type jobFlags struct {
 	Namespace          values.Namespace `cmenv:"CHECKMUXER_NAMESPACE" lenient:"" help:"Name every check NS/NAME, and keep its state apart from other namespaces'." placeholder:"NS"`
 	NamespaceSeparator values.Separator `cmenv:"CHECKMUXER_NAMESPACE_SEPARATOR" lenient:"" untrimmed:"" help:"What goes between the namespace and the name, / by default." placeholder:"SEP"`
 	// Pointers, so that an option given as false is told from none.
-	Verbose  *bool `cmenv:"CHECKMUXER_VERBOSE" lenient:"" help:"Say what isn't reported, and why, also where that is expected." short:"v"`
-	NoReport *bool `cmenv:"CHECKMUXER_REPORT" lenient:"" negated:"" help:"Don't report, as outside GitHub Actions. The variable says it as false." name:"no-report"`
+	Verbose *bool `cmenv:"CHECKMUXER_VERBOSE" lenient:"" help:"Say what isn't reported, and why, also where that is expected." negatable:"" short:"v"`
+	Report  *bool `cmenv:"CHECKMUXER_REPORT" lenient:"" help:"Report, in a GitHub Actions job that can, which is the default; with --no-report, don't." negatable:""`
 }
 
 const defaultSeparator = "/"
@@ -60,9 +60,9 @@ func (e *Env) useJobFlags(f jobFlags) {
 		pass("verbose", "CHECKMUXER_VERBOSE", strconv.FormatBool(*f.Verbose))
 	}
 
-	if f.NoReport != nil {
-		e.noReport = f.NoReport
-		pass("no-report", "CHECKMUXER_REPORT", strconv.FormatBool(!*f.NoReport))
+	if f.Report != nil {
+		e.report = f.Report
+		pass("report", "CHECKMUXER_REPORT", strconv.FormatBool(*f.Report))
 	}
 }
 
@@ -72,8 +72,8 @@ func (e *Env) configure(cfg *config.Config) {
 		cfg.StateDirOverride = e.stateDir
 	}
 
-	if e.noReport != nil {
-		cfg.ReportOff = *e.noReport
+	if e.report != nil {
+		cfg.ReportOff = !*e.report
 	}
 
 	cfg.Namespace, cfg.Separator = e.namespace, e.separator

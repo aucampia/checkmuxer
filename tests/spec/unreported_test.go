@@ -194,14 +194,14 @@ func TestCommandsThatDontReportSayWhyOnStderr(t *testing.T) {
 func TestAJobThatReportsGivesNoReason(t *testing.T) {
 	t.Parallel()
 
-	for _, options := range [][]string{nil, {"--verbose"}, {"--no-report=false"}} {
+	for _, options := range [][]string{nil, {"--verbose"}, {"--report"}, {"--no-report", "--report"}} {
 		t.Run(strings.Join(options, " "), func(t *testing.T) {
 			t.Parallel()
 
 			fake := spec.Fake(t)
 			env := spec.ActionsEnv(t, fake)
 			// An option wins over its variable.
-			if slices.Contains(options, "--no-report=false") {
+			if slices.Contains(options, "--report") {
 				env = env.With("CHECKMUXER_REPORT", "false")
 			}
 
@@ -298,5 +298,48 @@ func TestAnEvalCheckEndsWhereALaterBeginTurnsReportingOff(t *testing.T) {
 
 	if run := onlyCheckRun(t, fake); run.Name != "outer" || run.Conclusion != "success" {
 		t.Errorf("check run = %+v, want outer to have succeeded", run)
+	}
+}
+
+func TestTheLastOfAPairOfReportingOptionsWins(t *testing.T) {
+	t.Parallel()
+
+	const off = "not reported: reporting is turned off"
+
+	for _, tt := range []struct {
+		name string
+		env  []string
+		args []string
+		says bool
+	}{
+		{name: "--no-report last", args: []string{"--verbose", "--report", "--no-report"}, says: true},
+		{name: "--no-verbose last", args: []string{"--no-report", "--verbose", "--no-verbose"}},
+		{name: "--verbose last", args: []string{"--no-report", "--no-verbose", "--verbose"}, says: true},
+		{name: "--no-verbose over the variable", env: []string{"CHECKMUXER_VERBOSE", "true"}, args: []string{"--no-report", "--no-verbose"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			args := append(append([]string{"run"}, tt.args...), "--", "true")
+
+			res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake).With(tt.env...)}, args...)
+			if res.ExitCode != 0 || strings.Contains(res.Stderr, off) != tt.says || !tt.says && res.Stderr != "" {
+				t.Errorf("result = %+v, want the reason: %t", res, tt.says)
+			}
+
+			if runs := fake.CheckRuns(); len(runs) != 0 {
+				t.Errorf("check runs = %+v, want none", runs)
+			}
+		})
+	}
+}
+
+func TestReportDoesNotReportOutsideActions(t *testing.T) {
+	t.Parallel()
+
+	res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, "run", "--report", "--", "true")
+	if res.ExitCode != 0 || res.Stdout+res.Stderr != "" {
+		t.Errorf("result = %+v, want nothing said", res)
 	}
 }

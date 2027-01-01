@@ -44,9 +44,9 @@ type Env struct {
 	namespace string
 	separator string
 	passed    [][2]string
-	// verbose and noReport are the job's, as the options give them.
-	verbose  bool
-	noReport *bool
+	// verbose and report are the job's, as the options give them.
+	verbose bool
+	report  *bool
 
 	// Exec replaces the process with the command, for run to become it. When
 	// it is nil, run stays, and starts the command.
