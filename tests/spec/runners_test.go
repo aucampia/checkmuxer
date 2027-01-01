@@ -3,6 +3,7 @@ package spec_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -41,8 +42,19 @@ func TestIntegrationMethodsUnderMake(t *testing.T) {
 	})
 }
 
+// supportedShell is env, which outside Linux also names bash as the shell a
+// runner uses, as sh there can be a bash older than checkmuxer supports.
+func supportedShell(name, value string, env ...string) []string {
+	if runtime.GOOS != "linux" {
+		env = append(env, name, value)
+	}
+
+	return env
+}
+
 func miseEnv(dir string) []string {
-	return []string{"MISE_TRUSTED_CONFIG_PATHS", dir, "MISE_YES", "1"}
+	return supportedShell("MISE_UNIX_DEFAULT_INLINE_SHELL_ARGS", "bash -c -o errexit",
+		"MISE_TRUSTED_CONFIG_PATHS", dir, "MISE_YES", "1")
 }
 
 // mise runs validate's tasks in parallel with their output prefixed, and
@@ -108,7 +120,9 @@ func TestIntegrationMethodsUnderNpm(t *testing.T) {
 	runFixture(t, fixture{
 		requires: []string{"npm", "node"},
 		dir:      "npm",
-		env:      func(string) []string { return []string{"npm_config_update_notifier", "false"} },
+		env: func(string) []string {
+			return supportedShell("npm_config_script_shell", "bash", "npm_config_update_notifier", "false")
+		},
 		all:      []string{"npm", "run", "-s", "validate"},
 		checks:   []string{"style", "several", "eval"},
 		session:  func(name string) []string { return []string{"npm", "run", "-s", name} },

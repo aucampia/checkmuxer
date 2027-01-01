@@ -151,21 +151,20 @@ jobs:
             go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-
             go-${{ github.job }}-v1-${{ hashFiles('.mise.toml') }}-
             go-${{ github.job }}-v1-
-      # The runner's own bash is 3.2, which checkmuxer doesn't support.
-      - name: Install a current bash
-        run: |
-          brew install bash
-          # shellcheck disable=SC2016 # For the bash on PATH to expand.
-          if ! bash -c '((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404))'; then
-            echo "::error::$(command -v bash) is older than bash 4.4"
-            exit 1
-          fi
       - name: Install mise and the pinned tools
         uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
         with:
           version: v2026.12.23
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # From mise, as the runner's own is 3.2, which checkmuxer doesn't support.
+      - name: Check that bash is current
+        run: |
+          # shellcheck disable=SC2016 # For the bash on PATH to expand.
+          if ! mise exec -- bash -c '((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404))'; then
+            echo "::error::$(mise exec -- which bash) is older than bash 4.4"
+            exit 1
+          fi
       - name: Build checkmuxer
         run: |
           mise exec -- go build -o "${RUNNER_TEMP}/checkmuxer-bin/checkmuxer" .

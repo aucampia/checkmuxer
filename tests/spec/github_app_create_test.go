@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -231,11 +232,15 @@ func TestGitHubAppCreateStopsBeforeRegistering(t *testing.T) {
 		{"store org where the organization holds an app's credentials", false, true, []string{"create", "--owner", spec.AppOrg, "--key-store", "org"},
 			nil, "acme holds the app checkmuxer-acme's credentials already"},
 		// B24: keyring, the default on GitHub Free, which the test has none of.
-		{"no working keyring", false, false, []string{"create", "--owner", spec.FreeOrg}, nil, "the system keyring doesn't work"},
+		{noKeyring, false, false, []string{"create", "--owner", spec.FreeOrg}, nil, "the system keyring doesn't work"},
 		{"--owner another personal account", false, false, []string{"create", "--owner", spec.OtherUser}, nil, "is a personal account"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			if tt.name == noKeyring {
+				skipWithoutDBusKeyring(t)
+			}
 
 			w := spec.NewAppWorld(t, spec.WorldOptions{})
 			if tt.record {
@@ -1299,6 +1304,7 @@ var (
 // with its unlock prompt open, can't be interrupted otherwise.
 func TestGitHubAppASecondInterruptEndsAWaitForTheKeyring(t *testing.T) {
 	t.Parallel()
+	skipWithoutDBusKeyring(t)
 
 	w := spec.NewAppWorld(t, spec.WorldOptions{})
 	asked := silentKeyring(t, w)
@@ -1384,4 +1390,16 @@ func silentKeyring(t *testing.T, w *spec.AppWorld) <-chan struct{} {
 	w.Env["DBUS_SESSION_BUS_ADDRESS"] = "tcp:host=" + host + ",port=" + port
 
 	return asked
+}
+
+const noKeyring = "no working keyring"
+
+// skipWithoutDBusKeyring skips a test that breaks the keyring through its
+// D-Bus address, which macOS's keychain doesn't have.
+func skipWithoutDBusKeyring(t *testing.T) {
+	t.Helper()
+
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS's keychain isn't reached over D-Bus")
+	}
 }

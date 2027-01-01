@@ -69,7 +69,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
 
 ## Setup
 
-Install [mise](https://mise.jdx.dev/), which brings the other tools. Then:
+Install [mise](https://mise.jdx.dev/), which brings the other tools, and on
+macOS a bash and a make newer than those it comes with. Then:
 
 ```console
 task configure

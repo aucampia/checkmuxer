@@ -49,6 +49,17 @@ func Build() (func() error, error) {
 		}
 	}
 
+	// The tests compare paths under the temporary directory with those
+	// checkmuxer gives, which have no symlinks, unlike macOS's TMPDIR.
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return nil, err
+	}
+
+	if err := os.Setenv("TMPDIR", tmp); err != nil {
+		return nil, err
+	}
+
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		return nil, errors.New("can't find the spec helpers' source")
