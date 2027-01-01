@@ -1,0 +1,367 @@
+//go:build unix
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/aucampia/checkmuxer/internal/signals"
+)
+
+// marker is set in the environment of what supervise runs, which finds the
+// processes that left the command's process tree.
+const marker = "MACSHELL_RUN"
+
+// remoteDirs are the directories in $HOME/macshell on the Mac.
+type remoteDirs struct{ base, tree, bin, active string }
+
+func newRemoteDirs(tree string) (remoteDirs, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return remoteDirs{}, err
+	}
+
+	if tree == "" || tree != filepath.Base(tree) || strings.HasPrefix(tree, ".") {
+		return remoteDirs{}, fmt.Errorf("invalid tree name %q", tree)
+	}
+
+	base := filepath.Join(home, "macshell")
+
+	return remoteDirs{
+		base:   base,
+		tree:   filepath.Join(base, "trees", tree),
+		bin:    filepath.Join(base, "trees-bin", tree),
+		active: filepath.Join(base, "active"),
+	}, nil
+}
+
+// register marks this process as using the session until the function returned
+// is called, which waitIdle goes by.
+func (d remoteDirs) register() (func(), error) {
+	if err := os.MkdirAll(d.active, 0o700); err != nil {
+		return nil, err
+	}
+
+	file := filepath.Join(d.active, strconv.Itoa(os.Getpid()))
+
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+
+	return func() {
+		_ = os.Remove(file) //nolint:errcheck // waitIdle ignores one whose process is gone.
+	}, nil
+}
+
+// environ is the environment of what runs in the tree: the step's that hosts
+// the session, as the macos job's steps have it.
+func (d remoteDirs) environ() ([]string, error) {
+	// exec looks commands up in this process's PATH.
+	if err := os.Setenv("PATH", d.bin+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+		return nil, err
+	}
+
+	return append(os.Environ(),
+		"GITHUB_WORKSPACE="+d.tree,
+		"MISE_TRUSTED_CONFIG_PATHS="+d.base,
+	), nil
+}
+
+// supervise reads a request from stdin, updates the tree it names, and runs its
+// command, killing every process the command started when stdin ends or goes
+// quiet, on a signal, and when the command ends.
+func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
+	ctx, cancel := notifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+
+	// A command without a terminal starts with these ignored, unlike in a
+	// workflow's step. Catching them resets them in what runs.
+	caught := make(chan os.Signal, 1)
+	signal.Notify(caught, syscall.SIGTTIN, syscall.SIGTTOU)
+	defer signal.Stop(caught)
+
+	in := bufio.NewReader(stdin)
+
+	line, err := in.ReadBytes('\n')
+	if err != nil {
+		return fmt.Errorf("read the request: %w", err)
+	}
+
+	var req request
+	if err := json.Unmarshal(line, &req); err != nil {
+		return fmt.Errorf("read the request: %w", err)
+	}
+
+	dirs, err := newRemoteDirs(req.Tree)
+	if err != nil {
+		return err
+	}
+
+	temp, err := os.MkdirTemp("", "macshell-")
+	if err != nil {
+		return err
+	}
+	defer removeAll(temp)
+
+	bundle := filepath.Join(temp, "bundle")
+	if err := receive(bundle, in, req.BundleSize); err != nil {
+		return err
+	}
+
+	go watchClient(in, req.Silence, cancel)
+
+	unregister, err := dirs.register()
+	if err != nil {
+		return err
+	}
+	defer unregister()
+
+	// One command at a time, as load disturbs the signal and timing tests.
+	unlock, err := lock(ctx, filepath.Join(dirs.base, "lock"), func() {
+		fmt.Fprintln(stderr, "macshell: waiting for another command to end")
+	})
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if err := dirs.update(ctx, bundle); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		fmt.Fprintf(stderr, "%s: %v\n", lostCopy, err)
+
+		return exitError(statusLost)
+	}
+
+	env, err := dirs.environ()
+	if err != nil {
+		return err
+	}
+
+	// As the macos job does, so that tasks can run checkmuxer.
+	build := []string{"mise", "exec", "--", "go", "build", "-buildvcs=false", "-o", filepath.Join(dirs.bin, "checkmuxer"), "."}
+	if err := supervised(ctx, dirs.tree, env, build, stdout, stderr); err != nil {
+		return err
+	}
+
+	if len(req.Args) == 0 {
+		return nil
+	}
+
+	return supervised(ctx, dirs.tree, env, req.Args, stdout, stderr)
+}
+
+func receive(file string, in io.Reader, size int64) error {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+
+	if _, err := io.CopyN(f, in, size); err != nil {
+		return errors.Join(fmt.Errorf("receive the code: %w", err), f.Close())
+	}
+
+	return f.Close()
+}
+
+// watchClient calls gone once the client has sent nothing for silence, or has
+// closed stdin.
+func watchClient(in io.Reader, silence time.Duration, gone func()) {
+	quiet := time.AfterFunc(silence, gone)
+	defer quiet.Stop()
+
+	buf := make([]byte, 64)
+
+	for {
+		if _, err := in.Read(buf); err != nil {
+			gone()
+
+			return
+		}
+
+		quiet.Reset(silence)
+	}
+}
+
+// update makes the tree what the bundle holds, keeping what git ignores.
+func (d remoteDirs) update(ctx context.Context, bundle string) error {
+	if err := os.MkdirAll(d.tree, 0o700); err != nil {
+		return err
+	}
+
+	for _, args := range [][]string{
+		{"init", "--quiet"},
+		{"fetch", "--quiet", bundle, treeRef},
+		{"reset", "--quiet", "--hard", "FETCH_HEAD"},
+		{"clean", "--quiet", "--force", "-d"},
+	} {
+		if _, err := git(ctx, d.tree, nil, args...); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// supervised runs args in a process group of its own, and leaves none of the
+// processes it started running.
+func supervised(ctx context.Context, dir string, env, args []string, stdout, stderr io.Writer) error {
+	id := fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
+	// Not cancelled with ctx, which would kill only the command itself.
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), args[0], args[1:]...)
+	cmd.Dir = dir
+	cmd.Env = slices.Concat(env, []string{marker + "=" + id})
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Output still held open by a process that escaped mustn't block.
+	cmd.WaitDelay = time.Second
+
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(stderr, "macshell: %v\n", err)
+
+		return exitError(127)
+	}
+
+	var err error
+
+	done := make(chan struct{})
+
+	go func() {
+		err = cmd.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+
+	if killErr := killAll(id); killErr != nil {
+		return killErr
+	}
+
+	<-done
+
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	return status(err)
+}
+
+// status turns how a command ended into its exit status, as a shell gives it.
+func status(err error) error {
+	exit := new(exec.ExitError)
+	if !errors.As(err, &exit) {
+		if errors.Is(err, exec.ErrWaitDelay) {
+			return nil
+		}
+
+		return err
+	}
+
+	if wait, ok := exit.Sys().(syscall.WaitStatus); ok && wait.Signaled() {
+		return exitError(128 + int(wait.Signal()))
+	}
+
+	return exitError(exit.ExitCode())
+}
+
+// killAll kills every descendant of this process, and every process that has
+// the marker with id, whichever process group each is in.
+func killAll(id string) error {
+	for range 100 {
+		pids, err := processes(os.Getpid(), marker+"="+id)
+		if err != nil {
+			return err
+		}
+
+		if len(pids) == 0 {
+			return nil
+		}
+
+		for _, pid := range pids {
+			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+				return fmt.Errorf("kill %d: %w", pid, err)
+			}
+		}
+
+		<-time.After(20 * time.Millisecond)
+	}
+
+	return errors.New("processes are still running after being killed")
+}
+
+// descendants returns the descendants of root in a table of each process's
+// parent.
+func descendants(root int, parents map[int]int) []int {
+	found := []int{root}
+
+	for i := 0; i < len(found); i++ {
+		for pid, parent := range parents {
+			if parent == found[i] {
+				found = append(found, pid)
+			}
+		}
+	}
+
+	return found[1:]
+}
+
+// terminal runs an interactive shell in a tree.
+func terminal(ctx context.Context, tree string, stdin io.Reader, stdout, stderr io.Writer) error {
+	dirs, err := newRemoteDirs(tree)
+	if err != nil {
+		return err
+	}
+
+	// The shell handles the terminal's signals; this process waits for it.
+	caught := make(chan os.Signal, 1)
+	signals.Notify(caught, os.Interrupt, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(caught)
+
+	unregister, err := dirs.register()
+	if err != nil {
+		return err
+	}
+	defer unregister()
+
+	env, err := dirs.environ()
+	if err != nil {
+		return err
+	}
+
+	id := fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
+	cmd := exec.CommandContext(ctx, "bash", "-i")
+	cmd.Dir = dirs.tree
+	cmd.Env = slices.Concat(env, []string{marker + "=" + id})
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+
+	err = cmd.Run()
+	if killErr := killAll(id); killErr != nil {
+		return killErr
+	}
+
+	return status(err)
+}

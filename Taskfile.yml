@@ -21,6 +21,9 @@ includes:
   # The steps of the Release workflow, as task release:notes.
   release:
     taskfile: tasks/release.yml
+  # Commands on a macOS runner, as task macos:run -- task test.
+  macos:
+    taskfile: tasks/macos.yml
   # The dev tasks of the Python scripts in scripts/, as task scripts:test.
   scripts:
     taskfile: tasks/scripts.yml

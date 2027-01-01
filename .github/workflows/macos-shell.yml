@@ -1,0 +1,46 @@
+name: macOS shell
+# Hosts the SSH session of the task macos:* tasks, which start this workflow;
+# see CONTRIBUTING.md, Working on macOS. validate.yml's jobs are the full
+# checks.
+on:
+  workflow_dispatch: {}
+permissions: {}
+# A group for each run, so that none cancels another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  shell:
+    # GitHub's check run of the job takes its name, so it mustn't be that of
+    # a checkmuxer check.
+    name: macos-shell
+    runs-on: macos-latest
+    # GitHub's limit for a job.
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    # What the session's commands get, as the macos job's steps do. No
+    # secrets: the repository's logs, and so the session, are public.
+    env:
+      CHECKMUXER_NAMESPACE: macos
+      MISE_DISABLE_TOOLS: java,maven
+      MISE_LOCKED: "1"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up testing
+        uses: ./.github/actions/setup-test # zizmor: ignore[self-repository]
+      - name: Start the session
+        run: |
+          mise exec -- go build -o "${HOME}/macshell/bin/macshell" ./tools/macshell
+          "${HOME}/macshell/bin/macshell" host
+      - name: Upload where to connect to
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: session
+          path: ${{ runner.temp }}/session.json
+          retention-days: 1
+      - name: Wait for the session to end
+        run: '"${HOME}/macshell/bin/macshell" wait'

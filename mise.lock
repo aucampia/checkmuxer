@@ -95,6 +95,23 @@ checksum = "sha256:01eb5a54d986b550da0698a95687228bd4bd241633ae5dfc4310d3153a150
 url = "https://conda.anaconda.org/conda-forge/osx-64/make-4.4.1-hd77389f_4.conda"
 conda_deps = []
 
+[[tools."github:owenthereal/upterm"]]
+version = "0.41.1"
+backend = "github:owenthereal/upterm"
+specifiers = ["0.41.1"]
+
+[tools."github:owenthereal/upterm"."platforms.macos-arm64"]
+checksum = "sha256:47076b7012ec914d403e6c8d91de80732ac8d6dba5e8d62439f1bfcce5f15c86"
+checksum_source = "mise-versions"
+url = "https://github.com/owenthereal/upterm/releases/download/v0.41.1/upterm_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/owenthereal/upterm/releases/assets/714435827"
+
+[tools."github:owenthereal/upterm"."platforms.macos-x64"]
+checksum = "sha256:fc4b80d3f57b42b4addf5c4b182ea16334d6e1196e988b9ea0ff69a123709b17"
+checksum_source = "mise-versions"
+url = "https://github.com/owenthereal/upterm/releases/download/v0.41.1/upterm_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/owenthereal/upterm/releases/assets/714435915"
+
 [[tools."github:plumber-cd/terraform-backend-git"]]
 version = "0.1.13"
 backend = "github:plumber-cd/terraform-backend-git"

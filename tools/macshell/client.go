@@ -1,0 +1,435 @@
+//go:build unix
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/aucampia/checkmuxer/internal/atomicfile"
+)
+
+const (
+	// The public relay's host key, as upterm publishes it in
+	// etc/known_hosts/uptermd.upterm.dev.
+	relayKnownHosts = "@cert-authority uptermd.upterm.dev ssh-ed25519 " +
+		"AAAAC3NzaC1lZDI1NTE5AAAAICiecex8Dq718eSe1CCLgLvDmI7AagvCtax7brPFWkh4\n"
+	// Where the workflow builds this command on the runner; the runner's shell
+	// expands it.
+	remoteCommand = `"$HOME/macshell/bin/macshell"`
+	// lostCopy is what supervise says when the Mac can't apply what was sent.
+	lostCopy    = "macshell: the Mac can't apply the changes"
+	statusLost  = 125
+	statusNoSSH = 255
+	treeRef     = "refs/worktree/macshell/tree"
+)
+
+var (
+	heartbeat    = 5 * time.Second
+	silenceLimit = 30 * time.Second
+	watchEvery   = time.Second
+)
+
+type client struct {
+	stdin          io.Reader
+	stdout, stderr io.Writer
+}
+
+// request is the first line of supervise's stdin, followed by BundleSize bytes
+// of a git bundle, then a line every heartbeat.
+type request struct {
+	Tree       string        `json:"tree"`
+	Args       []string      `json:"args"`
+	BundleSize int64         `json:"bundleSize"`
+	Silence    time.Duration `json:"silence"`
+}
+
+// worktree is the local code that is copied to the Mac.
+type worktree struct {
+	root string
+	// name is the directory it has on the Mac.
+	name string
+}
+
+var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+
+func currentWorktree(ctx context.Context) (worktree, error) {
+	root, err := git(ctx, "", nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return worktree{}, err
+	}
+
+	hostname, err := os.Hostname()
+	if err != nil {
+		return worktree{}, err
+	}
+
+	sum := sha256.Sum256([]byte(hostname + "\x00" + root))
+
+	return worktree{root: root, name: fmt.Sprintf("%s-%x", unsafeName.ReplaceAllString(filepath.Base(root), "_"), sum[:4])}, nil
+}
+
+// snapshot writes a tree of the working tree as it is, without what git
+// ignores, leaving the index as it was.
+func (w worktree) snapshot(ctx context.Context) (string, error) {
+	index, err := git(ctx, w.root, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
+
+	dir, err := os.MkdirTemp("", "macshell-index-")
+	if err != nil {
+		return "", err
+	}
+	defer removeAll(dir)
+
+	copied := filepath.Join(dir, "index")
+	if err := copyIndex(index, copied); err != nil {
+		return "", err
+	}
+
+	env := []string{"GIT_INDEX_FILE=" + copied}
+	if _, err := git(ctx, w.root, env, "add", "--all"); err != nil {
+		return "", err
+	}
+
+	return git(ctx, w.root, env, "write-tree")
+}
+
+// copyIndex copies the index, so that only files that changed are read. The
+// copy keeps its time, by which git knows which files may have changed since
+// without their size or time showing it.
+func copyIndex(index, copied string) error {
+	info, err := os.Stat(index)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	data, err := os.ReadFile(index)
+	if err != nil {
+		return err
+	}
+
+	if err := atomicfile.WriteFile(copied, data); err != nil {
+		return err
+	}
+
+	return os.Chtimes(copied, info.ModTime(), info.ModTime())
+}
+
+// bundle writes a git bundle of the working tree to a file in dir: only what
+// changed since the commit since, or all of it when since is empty. It returns
+// the commit bundled.
+func (w worktree) bundle(ctx context.Context, dir, since string) (commit, file string, err error) {
+	tree, err := w.snapshot(ctx)
+	if err != nil {
+		return "", "", err
+	}
+
+	args := []string{"commit-tree", tree, "-m", "macshell"}
+	exclude := []string{}
+
+	if since != "" {
+		if _, err := git(ctx, w.root, nil, "cat-file", "-e", since+"^{commit}"); err == nil {
+			args = append(args, "-p", since)
+			exclude = []string{"^" + since}
+		}
+	}
+
+	env := []string{
+		"GIT_AUTHOR_NAME=macshell", "GIT_AUTHOR_EMAIL=macshell@localhost",
+		"GIT_COMMITTER_NAME=macshell", "GIT_COMMITTER_EMAIL=macshell@localhost",
+	}
+
+	if commit, err = git(ctx, w.root, env, args...); err != nil {
+		return "", "", err
+	}
+
+	if _, err := git(ctx, w.root, nil, "update-ref", treeRef, commit); err != nil {
+		return "", "", err
+	}
+
+	file = filepath.Join(dir, "bundle")
+	if _, err := git(ctx, w.root, nil, append([]string{"bundle", "create", "--quiet", file, treeRef}, exclude...)...); err != nil {
+		return "", "", err
+	}
+
+	return commit, file, nil
+}
+
+// run copies the working tree to the Mac and runs args there.
+func (c *client) run(ctx context.Context, args []string) error {
+	w, err := currentWorktree(ctx)
+	if err != nil {
+		return err
+	}
+
+	s, err := c.session(ctx)
+	if err != nil {
+		return err
+	}
+
+	return c.send(ctx, w, s, args)
+}
+
+// send copies the working tree to the session, builds checkmuxer there, and
+// runs args, if any.
+func (c *client) send(ctx context.Context, w worktree, s session, args []string) error {
+	dir, err := os.MkdirTemp("", "macshell-bundle-")
+	if err != nil {
+		return err
+	}
+	defer removeAll(dir)
+
+	sentFile := filepath.Join(s.dir, "sent-"+w.name)
+
+	since, err := os.ReadFile(sentFile)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	commit, file, err := w.bundle(ctx, dir, string(since))
+	if err != nil {
+		return err
+	}
+
+	bundle, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+
+	header, err := json.Marshal(request{Tree: w.name, Args: args, BundleSize: int64(len(bundle)), Silence: silenceLimit})
+	if err != nil {
+		return err
+	}
+
+	cmd, err := c.ssh(ctx, s, "-T", remoteCommand+" supervise")
+	if err != nil {
+		return err
+	}
+
+	var said tail
+
+	// For output that something else still holds open once ssh has ended.
+	cmd.WaitDelay = time.Second
+	cmd.Stdout = c.stdout
+	cmd.Stderr = io.MultiWriter(c.stderr, &said)
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("ssh: %w", err)
+	}
+
+	done := make(chan struct{})
+	defer close(done)
+
+	go beat(stdin, append(append(header, '\n'), bundle...), done)
+
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	status := 0
+
+	if exit := new(exec.ExitError); errors.As(err, &exit) {
+		status = exit.ExitCode()
+	} else if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		return fmt.Errorf("ssh: %w", err)
+	}
+
+	switch {
+	case status == statusNoSSH:
+		fmt.Fprintln(c.stderr, "macshell: the connection failed; `task macos:stop` ends a session that is stuck")
+	case status == statusLost && strings.Contains(said.String(), lostCopy):
+		fmt.Fprintln(c.stderr, "macshell: run it again to send everything")
+
+		if err := os.Remove(sentFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	default:
+		if err := atomicfile.WriteFile(sentFile, []byte(commit)); err != nil {
+			return err
+		}
+	}
+
+	if status != 0 {
+		return exitError(status)
+	}
+
+	return nil
+}
+
+// beat sends first, then a line every heartbeat until done, which tells the
+// Mac that the command is still wanted.
+func beat(stdin io.WriteCloser, first []byte, done <-chan struct{}) {
+	// The command's end ends a failed write too.
+	if _, err := stdin.Write(first); err != nil {
+		return
+	}
+
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			if _, err := io.WriteString(stdin, "\n"); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// tail keeps the end of what is written to it.
+type tail struct{ bytes.Buffer }
+
+func (t *tail) Write(p []byte) (int, error) {
+	n, err := t.Buffer.Write(p)
+	if extra := t.Len() - 4096; extra > 0 {
+		t.Next(extra)
+	}
+
+	return n, err
+}
+
+func (c *client) ssh(ctx context.Context, s session, tty, command string) (*exec.Cmd, error) {
+	knownHosts := filepath.Join(s.dir, "known_hosts")
+	if err := atomicfile.WriteFile(knownHosts, []byte(relayKnownHosts)); err != nil {
+		return nil, err
+	}
+
+	// A socket's path has to be short, so not in the state directory.
+	sockets := fmt.Sprintf("/tmp/macshell-%d", os.Getuid())
+	if err := privateDir(sockets); err != nil {
+		return nil, err
+	}
+
+	return exec.CommandContext(ctx, "ssh",
+		"-F", "none",
+		"-o", `UserKnownHostsFile="`+knownHosts+`"`,
+		"-o", "StrictHostKeyChecking=yes",
+		"-o", "BatchMode=yes",
+		"-o", "ControlMaster=auto",
+		"-o", "ControlPath="+sockets+"/%C",
+		"-o", "ControlPersist=60",
+		"-o", "ServerAliveInterval=15",
+		tty, s.destination, command), nil
+}
+
+// watch runs args now and after every change to the working tree.
+func (c *client) watch(ctx context.Context, args []string) error {
+	w, err := currentWorktree(ctx)
+	if err != nil {
+		return err
+	}
+
+	for last := ""; ; {
+		tree, err := w.snapshot(ctx)
+		if err != nil {
+			return err
+		}
+
+		if tree != last {
+			last = tree
+
+			s, err := c.session(ctx)
+			if err != nil {
+				return err
+			}
+
+			err = c.send(ctx, w, s, args)
+			if _, ok := errors.AsType[exitError](err); err != nil && !ok {
+				return err
+			}
+
+			fmt.Fprintf(c.stderr, "macshell: exit status %d; waiting for a change\n", c.status(err))
+		}
+
+		if err := sleep(ctx, watchEvery); err != nil {
+			return err
+		}
+	}
+}
+
+func (c *client) status(err error) int {
+	if status, ok := errors.AsType[exitError](err); ok {
+		return int(status)
+	}
+
+	return 0
+}
+
+// shell copies the working tree to the Mac and opens a terminal in it.
+func (c *client) shell(ctx context.Context) error {
+	w, err := currentWorktree(ctx)
+	if err != nil {
+		return err
+	}
+
+	s, err := c.session(ctx)
+	if err != nil {
+		return err
+	}
+
+	if err := c.send(ctx, w, s, nil); err != nil {
+		return err
+	}
+
+	// The terminal passes Ctrl-C on to the Mac, which mustn't end ssh here.
+	cmd, err := c.ssh(context.WithoutCancel(ctx), s, "-tt", remoteCommand+" terminal "+w.name)
+	if err != nil {
+		return err
+	}
+
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.stdin, c.stdout, c.stderr
+
+	err = cmd.Run()
+	if exit := new(exec.ExitError); errors.As(err, &exit) {
+		return exitError(exit.ExitCode())
+	}
+
+	return err
+}
+
+func git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+
+	var stderr bytes.Buffer
+
+	cmd.Stderr = &stderr
+
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+
+	return strings.TrimSpace(string(out)), nil
+}

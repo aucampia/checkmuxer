@@ -53,7 +53,8 @@ The `Test chosen` workflow is for testing and iterating on an operating system
 other than the one you run on; see
 [Testing on another operating system](./CONTRIBUTING.md#testing-on-another-operating-system).
 Don't use it for tests you can run locally: run those with `task test:chosen`
-or `task test`.
+or `task test`. For repeated tries on macOS, use the `task macos:*` tasks, as
+[Working on macOS](./CONTRIBUTING.md#working-on-macos) says.
 
 ## Best Practices and Communication
 

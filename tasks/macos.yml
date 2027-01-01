@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: '3'
+
+# Included from Taskfile.yml as macos: commands on a GitHub macOS runner, with
+# the local code; see CONTRIBUTING.md, Working on macOS.
+
+vars:
+  MACSHELL: '{{.ROOT_DIR}}/.cache/bin/macshell'
+
+tasks:
+  run:
+    desc: Run the command after -- on the Mac, with the local code; task -x gives its exit status
+    cmds:
+      - task: _build
+      - '{{shellQuote .MACSHELL}} run -- {{.CLI_ARGS}}'
+
+  watch:
+    desc: Run the command after -- on the Mac now and on every saved change
+    cmds:
+      - task: _build
+      - '{{shellQuote .MACSHELL}} watch -- {{.CLI_ARGS}}'
+
+  shell:
+    desc: Open a terminal on the Mac, in a copy of the local code
+    interactive: true
+    cmds:
+      - task: _build
+      - '{{shellQuote .MACSHELL}} shell'
+
+  start:
+    desc: Only start a session on a Mac, to get the wait for a runner over with
+    cmds:
+      - task: _build
+      - '{{shellQuote .MACSHELL}} start'
+
+  stop:
+    desc: End the session on the Mac
+    cmds:
+      - task: _build
+      - '{{shellQuote .MACSHELL}} stop'
+
+  _build:
+    internal: true
+    cmds:
+      - '{{.GO}} build -o {{shellQuote .MACSHELL}} ./tools/macshell'

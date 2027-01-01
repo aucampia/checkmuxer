@@ -1,0 +1,256 @@
+//go:build unix
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	workflow = "macos-shell.yml"
+	// GitHub drops a job that no runner took after 15 minutes, which happens
+	// when macOS runners are scarce.
+	maxDispatches = 8
+)
+
+var pollInterval = 10 * time.Second
+
+// destinationPattern is what the session's artifact may name: it is only a
+// place to connect to, so nothing in it can become an option of ssh.
+var destinationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._=+:-]*@uptermd\.upterm\.dev$`)
+
+type session struct {
+	runID       int64
+	destination string
+	dir         string
+}
+
+type workflowRun struct {
+	ID     int64  `json:"databaseId"`
+	Status string `json:"status"`
+}
+
+// session returns the running session, starting one if there is none. A lock
+// keeps tasks that start at once from starting one each.
+func (c *client) session(ctx context.Context) (session, error) {
+	state, err := stateDir()
+	if err != nil {
+		return session{}, err
+	}
+
+	unlock, err := lock(ctx, filepath.Join(state, "lock"), nil)
+	if err != nil {
+		return session{}, err
+	}
+	defer unlock()
+
+	for dispatches := 0; ; {
+		active, err := c.activeRuns(ctx)
+		if err != nil {
+			return session{}, err
+		}
+
+		if len(active) == 0 {
+			if dispatches == maxDispatches {
+				return session{}, fmt.Errorf("no runner took the job in %d runs of %s", dispatches, workflow)
+			}
+
+			dispatches++
+
+			fmt.Fprintln(c.stderr, "macshell: starting a session; waiting for a macOS runner")
+
+			if active, err = c.dispatch(ctx); err != nil {
+				return session{}, err
+			}
+		}
+
+		s, err := c.connection(ctx, state, active[0].ID)
+		if !errors.Is(err, errNoRunner) {
+			return s, err
+		}
+
+		fmt.Fprintln(c.stderr, "macshell: no runner took the job")
+	}
+}
+
+// activeRuns lists the workflow's runs that haven't ended, running ones first.
+func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
+	out, err := c.gh(ctx, "run", "list", "--workflow", workflow, "--limit", "20", "--json", "databaseId,status")
+	if err != nil {
+		return nil, err
+	}
+
+	var runs, running, waiting []workflowRun
+	if err := json.Unmarshal(out, &runs); err != nil {
+		return nil, fmt.Errorf("gh run list: %w", err)
+	}
+
+	for _, r := range runs {
+		switch r.Status {
+		case "completed":
+		case "in_progress":
+			running = append(running, r)
+		default:
+			waiting = append(waiting, r)
+		}
+	}
+
+	return append(running, waiting...), nil
+}
+
+func (c *client) dispatch(ctx context.Context) ([]workflowRun, error) {
+	if _, err := c.gh(ctx, "workflow", "run", workflow); err != nil {
+		return nil, err
+	}
+
+	// The run takes a moment to be listed.
+	for range 30 {
+		if err := sleep(ctx, pollInterval/5); err != nil {
+			return nil, err
+		}
+
+		active, err := c.activeRuns(ctx)
+		if err != nil || len(active) > 0 {
+			return active, err
+		}
+	}
+
+	return nil, errors.New("the run that was started isn't listed")
+}
+
+var errNoRunner = errors.New("no runner took the job")
+
+// connection waits for the run to upload where to connect to.
+func (c *client) connection(ctx context.Context, state string, runID int64) (session, error) {
+	id := strconv.FormatInt(runID, 10)
+	dir := filepath.Join(state, "run-"+id)
+	s := session{runID: runID, dir: dir}
+	file := filepath.Join(dir, "session.json")
+
+	for {
+		data, err := os.ReadFile(file)
+		if err == nil {
+			s.destination, err = destination(data)
+
+			return s, err
+		}
+
+		if !errors.Is(err, os.ErrNotExist) {
+			return s, err
+		}
+
+		count, err := c.gh(ctx, "api", "repos/{owner}/{repo}/actions/runs/"+id+"/artifacts", "--jq", ".total_count")
+		if err != nil {
+			return s, err
+		}
+
+		if strings.TrimSpace(string(count)) != "0" {
+			if _, err := c.gh(ctx, "run", "download", id, "--name", "session", "--dir", dir); err != nil {
+				return s, err
+			}
+
+			continue
+		}
+
+		if err := c.stillRunning(ctx, id); err != nil {
+			return s, err
+		}
+
+		if err := sleep(ctx, pollInterval); err != nil {
+			return s, err
+		}
+	}
+}
+
+func (c *client) stillRunning(ctx context.Context, id string) error {
+	out, err := c.gh(ctx, "run", "view", id, "--json", "status,url,jobs")
+	if err != nil {
+		return err
+	}
+
+	var run struct {
+		Status string `json:"status"`
+		URL    string `json:"url"`
+		Jobs   []struct {
+			Steps []struct{} `json:"steps"`
+		} `json:"jobs"`
+	}
+	if err := json.Unmarshal(out, &run); err != nil {
+		return fmt.Errorf("gh run view: %w", err)
+	}
+
+	if run.Status != "completed" {
+		return nil
+	}
+
+	for _, job := range run.Jobs {
+		if len(job.Steps) > 0 {
+			return fmt.Errorf("the session's run ended without a session: %s", run.URL)
+		}
+	}
+
+	return errNoRunner
+}
+
+func destination(data []byte) (string, error) {
+	var info struct {
+		SSHCommand string `json:"sshCommand"`
+	}
+	if err := json.Unmarshal(data, &info); err != nil {
+		return "", fmt.Errorf("session.json: %w", err)
+	}
+
+	dest, ok := strings.CutPrefix(info.SSHCommand, "ssh ")
+	if !ok || !destinationPattern.MatchString(dest) {
+		return "", fmt.Errorf("session.json: unexpected ssh command %q", info.SSHCommand)
+	}
+
+	return dest, nil
+}
+
+func (c *client) stop(ctx context.Context) error {
+	active, err := c.activeRuns(ctx)
+	if err != nil {
+		return err
+	}
+
+	if len(active) == 0 {
+		fmt.Fprintln(c.stderr, "macshell: no session is running")
+	}
+
+	for _, r := range active {
+		if _, err := c.gh(ctx, "run", "cancel", strconv.FormatInt(r.ID, 10)); err != nil {
+			return err
+		}
+
+		fmt.Fprintf(c.stderr, "macshell: stopped run %d\n", r.ID)
+	}
+
+	return nil
+}
+
+func (c *client) gh(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd.Stderr = c.stderr
+
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
+		return nil, fmt.Errorf("gh %s: %w", strings.Join(args, " "), err)
+	}
+
+	return out, nil
+}
