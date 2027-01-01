@@ -618,6 +618,8 @@ func signalWhileReporting(t *testing.T, command, conclusion string) {
 		t.Fatal("run never completed the check run")
 	}
 
+	afterTheCommand()
+
 	send(t, proc, true, syscall.SIGINT)
 	close(sent)
 
@@ -652,6 +654,8 @@ func TestASIGQUITEndsRunWhileItReports(t *testing.T) {
 	case <-time.After(spec.DefaultTimeout):
 		t.Fatal("run never completed the check run")
 	}
+
+	afterTheCommand()
 
 	proc.SignalUntilExit(t, proc.Signal, syscall.SIGQUIT)
 }
@@ -760,6 +764,8 @@ func TestASIGTERMSentAgainWhileRunReportsLeavesTheCheckCompleted(t *testing.T) {
 		t.Fatal("run never completed the check run")
 	}
 
+	afterTheCommand()
+
 	for range 3 {
 		send(t, proc, false, syscall.SIGTERM)
 		// Apart, as mise's are, so that each is read on its own.
@@ -772,4 +778,10 @@ func TestASIGTERMSentAgainWhileRunReportsLeavesTheCheckCompleted(t *testing.T) {
 	if run := onlyCheckRun(t, fake); run.Status != "completed" {
 		t.Errorf("check run = %+v, want it completed", run)
 	}
+}
+
+// afterTheCommand waits out the moment after a command ends in which a signal
+// is still taken to be for it.
+func afterTheCommand() {
+	time.Sleep(200 * time.Millisecond)
 }

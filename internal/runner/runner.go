@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -183,6 +184,11 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	return res, nil
 }
 
+// inFlight is how long after the command ends a signal sent to its group can
+// still reach checkmuxer, as macOS signals the processes of a group one after
+// another.
+const inFlight = 100 * time.Millisecond
+
 // hold keeps reading sigs once the command has ended, for Result.Release.
 func hold(sigs chan os.Signal) func() os.Signal {
 	var (
@@ -191,9 +197,15 @@ func hold(sigs chan os.Signal) func() os.Signal {
 	)
 
 	done := make(chan struct{})
+	ended := time.Now()
 	note := func(sig os.Signal) {
 		if first == nil {
-			first = sig
+			// One this soon was sent while the command ran, which has dealt
+			// with it.
+			if time.Since(ended) >= inFlight {
+				first = sig
+			}
+
 			return
 		}
 

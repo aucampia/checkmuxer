@@ -278,10 +278,11 @@ for other signals where there is no `/bin/sh`. A check run interrupted by
 `SIGHUP`, `SIGINT` or `SIGTERM`, or whose command one of them kills, completes
 as `cancelled`. `run` then prints [the result line](output.md#the-result-line).
 
-A `SIGHUP`, `SIGINT` or `SIGTERM` that arrives after the command has ended,
-while `run` reports it, ends `run` once it has reported. A `SIGINT` after that
-one ends `run` at once. A `SIGTERM` or `SIGHUP` that is sent again doesn't, as
-mise sends `SIGTERM` again each time another task fails.
+A `SIGHUP`, `SIGINT` or `SIGTERM` that arrives within a tenth of a second of the
+command ending is taken to have been sent while it ran. One that arrives later,
+while `run` reports the command, ends `run` once it has reported. A `SIGINT`
+after that one ends `run` at once. A `SIGTERM` or `SIGHUP` that is sent again
+doesn't, as mise sends `SIGTERM` again each time another task fails.
 
 ## begin
 
