@@ -17,7 +17,7 @@ on:
         description: "go test's -count: how many times to run each test"
         default: "1"
       failfast:
-        description: Stop at the first failure
+        description: Stop a package's tests at its first failure
         type: boolean
         default: false
 permissions: {}
