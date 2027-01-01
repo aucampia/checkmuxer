@@ -57,15 +57,19 @@ func fakeGo(t *testing.T, script string) {
 }
 
 func TestRunExitStatus(t *testing.T) {
+	const okEvent = `echo '{"Action":"pass","Test":"TestA"}'`
+
 	for _, tt := range []struct {
 		script string
 		want   int
 	}{
-		{"echo '--- PASS: TestA (0s)'", 0},
-		{"printf '    --- PASS: TestA/sub (0s)'", 0},
-		{"echo '--- SKIP: TestA (0s)'", 1},
-		{"echo 'ok  pkg [no tests to run]'", 1},
-		{"echo '--- PASS: TestA (0s)'; exit 3", 3},
+		{okEvent + `; echo '{"Action":"output","Output":"ok\\n"}'`, 0},
+		{`echo plain; printf '{"Action":"pass","Test":"TestA/sub"}'`, 0},
+		{`echo '{"Action":"skip","Test":"TestA"}'; echo plain`, 1},
+		// What a test prints isn't its result.
+		{`echo '{"Action":"output","Test":"TestA","Output":"--- PASS: TestA\\n"}'`, 1},
+		{`echo 'ok  pkg [no tests to run]'; echo '{"Action":"pass","Package":"pkg"}'`, 1},
+		{okEvent + "; echo plain; exit 3", 3},
 	} {
 		fakeGo(t, tt.script)
 
@@ -74,14 +78,14 @@ func TestRunExitStatus(t *testing.T) {
 			t.Errorf("%s: exit %d, not %d: %s", tt.script, got, tt.want, &stderr)
 		}
 
-		if stdout.Len() == 0 {
-			t.Errorf("%s: its output wasn't passed on", tt.script)
+		if strings.Contains(tt.script, "plain") && !strings.Contains(stdout.String(), "plain") {
+			t.Errorf("%s: a line that is no event wasn't passed on: %q", tt.script, &stdout)
 		}
 	}
 }
 
 func TestRunPassesGoTheChosenTests(t *testing.T) {
-	fakeGo(t, `printf '%s\n' "$@" "name=${CHECKMUXER_NAME-unset}" '--- PASS: A (0s)'`)
+	fakeGo(t, `printf '%s\n' "$@" "name=${CHECKMUXER_NAME-unset}" '{"Action":"pass","Test":"A"}'`)
 	t.Setenv("CHECKMUXER_NAME", "test:chosen")
 	t.Setenv("TEST_PACKAGES", "./a\n./b ./c")
 	t.Setenv("TEST_RUN", "A|B $x")
@@ -116,7 +120,7 @@ func TestRunRefuses(t *testing.T) {
 		{"-nosuch"},
 		{"./internal/cli"},
 	} {
-		fakeGo(t, "echo '--- PASS: a (0s)'")
+		fakeGo(t, `echo '{"Action":"pass","Test":"a"}'`)
 
 		var stdout, stderr bytes.Buffer
 		if got := run(t.Context(), args, &stdout, &stderr); got != 2 {
@@ -125,7 +129,7 @@ func TestRunRefuses(t *testing.T) {
 	}
 
 	for _, name := range []string{"TEST_COUNT", "TEST_FAILFAST", "TEST_PARALLEL"} {
-		fakeGo(t, "echo '--- PASS: a (0s)'")
+		fakeGo(t, `echo '{"Action":"pass","Test":"a"}'`)
 		t.Setenv(name, "many")
 
 		var stdout, stderr bytes.Buffer

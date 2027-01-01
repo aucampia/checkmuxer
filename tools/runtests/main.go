@@ -15,6 +15,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,8 +35,6 @@ import (
 const goTimeout = "20m"
 
 const noTestPassed = "no test passed: there was none to run, -run matched none, or all were skipped"
-
-var passLine = regexp.MustCompile(`^ *--- PASS: (\S+)`)
 
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
@@ -133,7 +132,7 @@ func goTestArgs(opts options) []string {
 
 	return append([]string{
 		"test",
-		"-v",
+		"-json",
 		"-race",
 		"-shuffle=on",
 		"-timeout=" + goTimeout,
@@ -238,8 +237,16 @@ func (p pattern) matches(name string) bool {
 	})
 }
 
-// copyOutput passes go test -v's output on, and says whether a test that
-// matches wanted passed.
+// event is a line of go test -json, as go doc test2json describes it.
+type event struct {
+	Action string `json:"Action"`
+	Test   string `json:"Test"`
+	Output string `json:"Output"`
+}
+
+// copyOutput passes the output in go test -json's events on, and says whether
+// a test that matches wanted passed. Its events tell a test's result apart from
+// what the test printed, which the text of go test -v doesn't.
 func copyOutput(w io.Writer, r io.Reader, wanted pattern) (bool, error) {
 	passed := false
 	lines := bufio.NewReader(r)
@@ -247,11 +254,18 @@ func copyOutput(w io.Writer, r io.Reader, wanted pattern) (bool, error) {
 	for {
 		// Not a Scanner, which gives up on a long line.
 		line, err := lines.ReadString('\n')
-		if found := passLine.FindStringSubmatch(line); found != nil && wanted.matches(found[1]) {
+
+		var e event
+		if json.Unmarshal([]byte(line), &e) != nil {
+			// Not an event, so shown as it is.
+			e = event{Output: line}
+		}
+
+		if e.Action == "pass" && e.Test != "" && wanted.matches(e.Test) {
 			passed = true
 		}
 
-		if _, writeErr := io.WriteString(w, line); writeErr != nil {
+		if _, writeErr := io.WriteString(w, e.Output); writeErr != nil {
 			return passed, writeErr
 		}
 
