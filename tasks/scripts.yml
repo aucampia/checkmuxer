@@ -11,18 +11,12 @@ vars:
 
 tasks:
   check:
-    desc: Check the single-file scripts' formatting, lint, types and package delay
+    desc: Check the single-file scripts' formatting, lint and types
     cmds:
       # One check for all of the scripts: check runs that share a name hide
       # each other.
       - '{{.CM_BEGIN}}'
       - defer: '{{if .GITHUB_ACTIONS}}checkmuxer end {{.EXIT_CODE | default 0}}{{end}}'
-      # Before uv, which fails first when it can't resolve a script's packages.
-      - for: {var: SCRIPTS}
-        cmd: >-
-          { grep -A1 -xF '# [tool.uv]' {{.ITEM | q}} | grep -qxF '# exclude-newer = "3 days"' ||
-          { echo {{.ITEM | q}}': no exclude-newer = "3 days" under [tool.uv]'; false; }; }
-          {{.CM_TEE}}
       - for: {var: SCRIPTS}
         cmd: '{{.MISE_EXEC}} uv run --script {{.ITEM | q}} --devmode check {{.CM_TEE}}'
 

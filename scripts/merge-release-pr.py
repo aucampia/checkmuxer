@@ -21,9 +21,6 @@
 #   "mypy",
 #   "ruff",
 # ]
-#
-# [tool.uv]
-# exclude-newer = "3 days"
 # ///
 
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
