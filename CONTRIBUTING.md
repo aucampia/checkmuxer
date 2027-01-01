@@ -115,9 +115,9 @@ Run `task --list` for every task. The everyday ones:
   the CPU count, at least 1, and four times it on GitHub Actions.
 - `task test:chosen`: run chosen tests with `go test`, without coverage, as in
   `task test:chosen -- -run TestName -count 20`; it fails unless a test that
-  matches `-run` passes. `-packages`, `-run`, `-count` and `-failfast`, or
-  `TEST_PACKAGES`, `TEST_RUN`, `TEST_COUNT` and `TEST_FAILFAST`, choose what
-  runs.
+  matches `-run` passes. Its output is verbose, naming every test. `-packages`,
+  `-run`, `-count` and `-failfast`, or `TEST_PACKAGES`, `TEST_RUN`, `TEST_COUNT`
+  and `TEST_FAILFAST`, choose what runs.
 - `task coverage`: run the tests, then report their statement coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
   [`.testcoverage.yml`](.testcoverage.yml) configures, and their branch
