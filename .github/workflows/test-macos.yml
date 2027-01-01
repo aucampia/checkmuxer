@@ -57,6 +57,8 @@ jobs:
         uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
         with:
           version: v2026.12.23
+          # As with the Go cache, only what other jobs saved is restored.
+          cache_save: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # go test as task test runs it, without the coverage, whose build takes
