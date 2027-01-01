@@ -224,7 +224,7 @@ tasks:
         output=
         if [ "$status" -eq 2 ]; then
           output=$(awk '
-              /^Error: exit status 2$/ || /^─/ { exit }
+              /^Error: exit status 2$/ || (plan && /^─/) { exit }
               /^(Terraform used|Terraform will perform|Changes to Outputs)/ { plan = 1 }
               plan' {{.PLAN_LOG | q}})
           [ -n "$output" ] || status=1
