@@ -47,7 +47,7 @@ jobs:
           install_args: uv
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      # Before the token is made, so installing gets none. uv brings the Python
+      # Before the token is made, so installing isn't given it. uv brings the Python
       # and the packages, as the script's metadata says.
       - name: Install what the script needs
         run: mise exec -- uv sync --script scripts/merge-release-pr.py

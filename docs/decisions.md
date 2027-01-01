@@ -365,7 +365,10 @@ test framework of its own. Its packages are installed before the App's token is
 made, with no lock file: the file bounds the packages the script runs on, but
 not `pytest`, which it also imports, the other dev tools or any of their
 dependencies, so a bad new release of one would run with the token, which under
-`task release:merge` is the maintainer's own. That risk is accepted for now.
+`task release:merge` is the maintainer's own. uv takes no release of any of
+them that is under 3 days old, which leaves time for a bad one to be pulled, so
+a PR raising a range to a newer release fails until it is old enough. The rest
+of that risk is accepted for now.
 GitHub's auto-merge was set aside, as it waits only for the PR's own checks.
 
 **Publish last**: a release is a draft until its assets are uploaded and
