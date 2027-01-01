@@ -234,10 +234,10 @@ def workflows_fifo() -> None:
 def main() -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     failed = run_checks()
-    failed |= docs_tee() != 0
-    failed |= docs_fifo() != 0
-    failed |= workflows() != 0
-    failed |= workflows_fifo() != 0
+    for check in [docs_tee, docs_fifo, workflows, workflows_fifo]:
+        if check() != 0:
+            print(f"{check.__name__} failed", file=sys.stderr)
+            failed = True
     return 1 if failed else 0
 
 
