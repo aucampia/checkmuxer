@@ -501,3 +501,36 @@ func TestAnExitTrapThatExitsLeavesBashToDieOfTheSignal(t *testing.T) {
 		}
 	})
 }
+
+// A signal while end runs isn't lost as success, though the script's EXIT trap
+// exits with its $?.
+func TestASignalDuringEndIsInTheStatusAnExitTrapSees(t *testing.T) {
+	t.Parallel()
+
+	forEachEval(t, func(t *testing.T, shell []string, eval string, wrap func(string) string) {
+		t.Helper()
+
+		fake := spec.Fake(t)
+		script := wrap("trap 'exit $?' EXIT\n" + eval + "checkmuxer() { sh -c 'kill -INT $PPID'; }\n")
+		if strings.HasPrefix(script, "(") {
+			script += "exit $?\n"
+		}
+
+		res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, shellArgs(shell, script)...)
+
+		if res.ExitCode != 130 && res.Signal != syscall.SIGINT {
+			t.Errorf("result = %+v, want 130 or SIGINT", res)
+		}
+	})
+}
+
+// A script whose traps can't be read still ends its check.
+func TestEvalTrapsThatCantReadTheListStillEndTheCheck(t *testing.T) {
+	t.Parallel()
+
+	res := spec.Checkmuxer(t, spec.Options{Env: spec.LocalEnv(t)}, "eval-traps", "--", "/nonexistent/traps", "lint")
+
+	if res.ExitCode == 0 || !strings.Contains(res.Stdout, "end lint") || !strings.HasSuffix(res.Stdout, "false\n") {
+		t.Errorf("result = %+v, want the traps that end the check, then false", res)
+	}
+}

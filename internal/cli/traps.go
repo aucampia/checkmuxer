@@ -28,7 +28,8 @@ func (c *EvalTrapsCmd) Run(env *Env) error {
 	}
 
 	if err != nil {
-		fmt.Fprintln(env.Stdout, "false")
+		// The check is open, so its end still has to run.
+		fmt.Fprint(env.Stdout, trapCode(nil, c.Name, c.Restore != "")+"false\n")
 
 		return fmt.Errorf("could not keep the script's traps: %w", err)
 	}
@@ -177,6 +178,11 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 		// Its failing mustn't have set -e leave out the script's traps.
 		end + ` "${_checkmuxer_sig:-$_checkmuxer_rc}" || _checkmuxer_end=$?; ` +
 		strings.Join(after, "")
+
+	if exits && len(die) > 0 {
+		// Their trap may exit before the kill below.
+		exit += `case $_checkmuxer_held in ` + strings.Join(die, "|") + `) _checkmuxer_rc=$_checkmuxer_held ;; esac; `
+	}
 
 	if exits {
 		fmt.Fprintf(&vars, "_checkmuxer_exit=%s\n", exitWord)
