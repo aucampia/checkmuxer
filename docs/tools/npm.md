@@ -8,8 +8,8 @@ a shell command line, with `npm run`, and names the running script in
 with it. Bracketing commands isn't covered: it needs `EXIT` traps, which don't
 fit in a one-line script, and a script of its own is redirected instead.
 
-npm runs scripts with `/bin/sh`, which on macOS is too old a bash for
-`--eval`, so set npm's
+npm runs scripts with `/bin/sh`, which on macOS is a bash that checkmuxer
+doesn't support for `--eval`, so set npm's
 [`script-shell`](https://docs.npmjs.com/cli/using-npm/config#script-shell)
 to a newer one there; see [Shells](../installing.md#shells).
 

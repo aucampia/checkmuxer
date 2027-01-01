@@ -126,8 +126,10 @@ Each release also has a `checksums.txt`.
 ## Shells
 
 [`checkmuxer run`](integration.md#wrapping-a-command) in front of a command
-works whatever shell calls it. Scripts that use `begin --fifo --eval`, the
-FIFOs or the traps on the [tool pages](tools/README.md) need bash 4.4 or newer.
+works whatever shell calls it. The bash code on the
+[tool pages](tools/README.md) that uses `begin --fifo --eval`, the FIFOs or
+traps needs bash 4.4 or newer; on Linux it can also be written for
+[plain `sh`](#plain-sh-on-linux).
 
 ### macOS
 
