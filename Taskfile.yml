@@ -254,6 +254,7 @@ tasks:
       TEST_RUN: '{{.TEST_RUN}}'
       TEST_COUNT: '{{.TEST_COUNT}}'
       TEST_FAILFAST: '{{.TEST_FAILFAST}}'
+      TEST_PARALLEL: '{{.TEST_PARALLEL}}'
     cmds:
       # The spec tests' busybox, as test copies it, without a check run.
       - task: busybox

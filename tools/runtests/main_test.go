@@ -51,7 +51,7 @@ func fakeGo(t *testing.T, script string) {
 
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	for _, name := range []string{"TEST_PACKAGES", "TEST_RUN", "TEST_COUNT", "TEST_FAILFAST", "GITHUB_ACTIONS"} {
+	for _, name := range []string{"TEST_PACKAGES", "TEST_RUN", "TEST_COUNT", "TEST_FAILFAST", "TEST_PARALLEL", "GITHUB_ACTIONS"} {
 		t.Setenv(name, "")
 	}
 }
@@ -87,13 +87,14 @@ func TestRunPassesGoTheChosenTests(t *testing.T) {
 	t.Setenv("TEST_RUN", "A|B $x")
 	t.Setenv("TEST_COUNT", "2")
 	t.Setenv("TEST_FAILFAST", "true")
+	t.Setenv("TEST_PARALLEL", "3")
 
 	var stdout, stderr bytes.Buffer
 	if got := run(t.Context(), nil, &stdout, &stderr); got != 0 {
 		t.Fatalf("exit %d: %s", got, &stderr)
 	}
 
-	for _, want := range []string{"\n-count=2\n", "\n-failfast=true\n-run=A|B $x\n./a\n./b\n./c\nname=unset\n"} {
+	for _, want := range []string{"\n-parallel=3\n-count=2\n", "\n-failfast=true\n-run=A|B $x\n./a\n./b\n./c\nname=unset\n"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("go got %q, without %q", &stdout, want)
 		}
@@ -101,7 +102,7 @@ func TestRunPassesGoTheChosenTests(t *testing.T) {
 }
 
 func TestRunTestsEveryPackageByDefault(t *testing.T) {
-	args := goTestArgs(options{packages: " \n ", count: 1}, 8)
+	args := goTestArgs(options{packages: " \n ", count: 1})
 	if got := args[len(args)-1]; got != "./..." {
 		t.Errorf("the package is %q, not ./...", got)
 	}
@@ -123,7 +124,7 @@ func TestRunRefuses(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"TEST_COUNT", "TEST_FAILFAST"} {
+	for _, name := range []string{"TEST_COUNT", "TEST_FAILFAST", "TEST_PARALLEL"} {
 		fakeGo(t, "echo '--- PASS: a (0s)'")
 		t.Setenv(name, "many")
 

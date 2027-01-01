@@ -5,10 +5,10 @@
 //
 // Usage:
 //
-//	go run ./tools/runtests [-packages PACKAGES] [-run REGEXP] [-count N] [-failfast]
+//	go run ./tools/runtests [-packages PACKAGES] [-run REGEXP] [-count N] [-failfast] [-parallel N]
 //
-// The environment variables TEST_PACKAGES, TEST_RUN, TEST_COUNT and
-// TEST_FAILFAST give the defaults of the flags.
+// The environment variables TEST_PACKAGES, TEST_RUN, TEST_COUNT,
+// TEST_FAILFAST and TEST_PARALLEL give the defaults of the flags.
 package main
 
 import (
@@ -46,6 +46,7 @@ type options struct {
 	run      string
 	count    int
 	failfast bool
+	parallel int
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -67,7 +68,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	return goTest(ctx, goTestArgs(opts, parallel()), wanted, stdout, stderr)
+	return goTest(ctx, goTestArgs(opts), wanted, stdout, stderr)
 }
 
 func parseOptions(args []string, stderr io.Writer) (options, error) {
@@ -81,6 +82,11 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 		return options{}, fmt.Errorf("TEST_FAILFAST: %w", err)
 	}
 
+	parallel, err := strconv.Atoi(cmp.Or(os.Getenv("TEST_PARALLEL"), strconv.Itoa(defaultParallel())))
+	if err != nil {
+		return options{}, fmt.Errorf("TEST_PARALLEL: %w", err)
+	}
+
 	var opts options
 
 	flags := flag.NewFlagSet("runtests", flag.ContinueOnError)
@@ -91,6 +97,9 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 		"go test's -run: the tests and subtests to run; all when empty")
 	flags.IntVar(&opts.count, "count", count, "go test's -count: how many times to run each test")
 	flags.BoolVar(&opts.failfast, "failfast", failfast, "stop a package's tests at its first failure")
+
+	flags.IntVar(&opts.parallel, "parallel", parallel,
+		"go test's -parallel: how many tests of a package run at once")
 
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
@@ -107,8 +116,8 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	return opts, nil
 }
 
-// parallel is go test's -parallel, as TEST_PARALLEL in Taskfile.yml.
-func parallel() int {
+// defaultParallel is as TEST_PARALLEL in Taskfile.yml.
+func defaultParallel() int {
 	if os.Getenv("GITHUB_ACTIONS") == "true" {
 		return runtime.NumCPU() * 4
 	}
@@ -116,7 +125,7 @@ func parallel() int {
 	return max(1, runtime.NumCPU()/2)
 }
 
-func goTestArgs(opts options, parallel int) []string {
+func goTestArgs(opts options) []string {
 	packages := strings.Fields(opts.packages)
 	if len(packages) == 0 {
 		packages = []string{"./..."}
@@ -128,7 +137,7 @@ func goTestArgs(opts options, parallel int) []string {
 		"-race",
 		"-shuffle=on",
 		"-timeout=" + goTimeout,
-		"-parallel=" + strconv.Itoa(parallel),
+		"-parallel=" + strconv.Itoa(opts.parallel),
 		"-count=" + strconv.Itoa(opts.count),
 		"-failfast=" + strconv.FormatBool(opts.failfast),
 		"-run=" + opts.run,
