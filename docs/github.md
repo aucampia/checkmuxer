@@ -238,6 +238,14 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   gh run list --workflow renovate.yml --limit 1
   ```
 
+  Any branch can use a secret kept at the repository level, and the workflow
+  falls back to one, so these must list no `RENOVATE_` names:
+
+  ```console
+  gh variable list
+  gh secret list
+  ```
+
 ### Claude App
 
 - **What**: [Claude's GitHub App](https://github.com/apps/claude), installed on
