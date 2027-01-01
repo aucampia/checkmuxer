@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"io"
 	"os"
 	"testing"
 )
@@ -15,8 +16,14 @@ func StartOnTerminal(t *testing.T, opts Options, argv ...string) (*Process, Term
 
 	master, terminal := openPTY(t)
 
+	// Read what the terminal shows, such as the echo of a Ctrl-C: macOS holds
+	// up the exit of a process while that waits to be read.
+	go func() {
+		_, _ = io.Copy(io.Discard, master) //nolint:errcheck // Ends when the terminal is closed.
+	}()
+
 	t.Cleanup(func() {
-		for _, f := range []*os.File{master, terminal} {
+		for _, f := range []*os.File{terminal, master} {
 			if err := f.Close(); err != nil {
 				t.Error(err)
 			}
