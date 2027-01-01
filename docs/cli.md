@@ -292,7 +292,7 @@ waits for a signal sent to its process group.
 ## begin
 
 ```console
-checkmuxer begin [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--fifo] [--eval] [--job-log live|at-end] [NAME]
+checkmuxer begin [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--fifo [--job-log live|at-end]] [--eval] [NAME]
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
@@ -439,9 +439,9 @@ the document to that check, which the last [`end`](#end) sends. It is the same
 after `begin`, `begin --fifo` and `begin --fifo --eval`, as the document comes
 from `findings`' own stdin or file, never through the check's FIFOs. So a
 document goes neither to the job log nor into the check's output, while what
-`findings` prints goes where the script's stderr goes, which with `--eval` is
-part of the check's output. It prints a line with its count of findings, or why
-the document can't be read.
+`findings` prints goes where the script's stderr goes, which with
+`--fifo --eval` is part of the check's output. It prints a line with its count
+of findings, or why the document can't be read.
 
 A check can be given several documents, of either format, one with each
 `findings`, also at the same time. A document's relative paths are taken from
