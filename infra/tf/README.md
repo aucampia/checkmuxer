@@ -272,7 +272,10 @@ against a local bare repository standing in for GitHub and `terraform_data`
 resources standing in for the repository.
 
 For a repository that already exists, an `import` block for it takes the place
-of `task tf:bootstrap`, and the first `task tf -- apply` imports it. Register
+of `task tf:bootstrap`, and the first `task tf -- apply` imports it. That apply
+also removes every collaborator and invitation that has no `user` block in
+[`github.tf`](github.tf), and its plan doesn't list them, so first add a block
+for each to keep. Register
 and install [the release App](../../docs/github.md#release-app) and
 [the repo admin App](../../docs/github.md#repo-admin-app) before that apply,
 which makes them bypass actors. For a newly registered App, first set the
@@ -285,6 +288,11 @@ the rest of [those settings](../../docs/github.md) then too.
 Keep secrets out of the state, so the branch can be as public as the rest of
 the repository. Use write-only arguments, such as `secret_data_wo`, or set
 the values by hand.
+
+Collaborators and pending invitations aren't kept secret, not even those of
+people invited outside Terraform. An apply or a refresh records their usernames
+in the state, and the branch's history keeps them. Plans, which are in public
+run logs, job summaries and pull request comments, can show them too.
 
 ## Things to know
 
