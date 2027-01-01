@@ -335,8 +335,14 @@ as mise sends `SIGTERM` again each time another task fails.
 
 One that arrives as the command ends counts as sent while it ran: the check
 completes as cancelled, and `run` exits as the command did, with 0 where it
-exited 0. On macOS that takes in the 50 ms after the command ends, which `run`
-waits for a signal sent to its process group.
+exited 0.
+
+**On macOS**, a signal sent to a process group reaches its processes one after
+another, so `run` waits 50 ms after the command ends for one still on its way,
+and counts it as sent while the command ran. One that takes longer, as on a
+loaded Mac, counts as arriving after the command has ended. It then ends `run`
+once it has reported, even where the command handled it and exited 0, so the
+caller sees a failure although the check is a success.
 
 ## begin
 
