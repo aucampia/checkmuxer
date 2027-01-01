@@ -477,7 +477,7 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 // keepTraps is code that has the shell list its traps into a file, which
 // dash only does in full into one, and sets the ones eval-traps then prints.
 // A bash subshell lists its parent's until it sets or resets one, so one that
-// nothing uses is reset. Without a file, the script's traps are replaced.
+// little uses is reset, and set again. Without a file, the script's traps are replaced.
 func (c *BeginCmd) keepTraps(sc *sessionContext, redirect bool) string {
 	path, err := trapsFile(sc.journal.Dir)
 	if err != nil {
@@ -491,7 +491,7 @@ func (c *BeginCmd) keepTraps(sc *sessionContext, redirect bool) string {
 		restore = " restore"
 	}
 
-	return fmt.Sprintf(`[ "${BASH_SUBSHELL:-0}" = 0 ] || trap - URG
+	return fmt.Sprintf(`[ "${BASH_SUBSHELL:-0}" = 0 ] || { _checkmuxer_urg=$(trap -p URG); trap - URG; eval "$_checkmuxer_urg"; }
 trap >|%[1]s
 eval "$(%[2]s eval-traps -- %[1]s %[4]s%[3]s || echo false)"
 `, shellQuote(path), selfCommand(), restore, shellWord(c.Name))

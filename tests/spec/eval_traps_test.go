@@ -353,3 +353,102 @@ func TestAnotherEvalKeepsOnlyTheScriptsTraps(t *testing.T) {
 		}
 	})
 }
+
+// A script that passes with its trap does so with checkmuxer, though the trap
+// ends on a test that fails.
+func TestEvalsTrapsMayEndOnAFailedTestUnderSetE(t *testing.T) {
+	t.Parallel()
+
+	forEachEval(t, func(t *testing.T, shell []string, eval string, wrap func(string) string) {
+		t.Helper()
+
+		fake := spec.Fake(t)
+		script := wrap("set -e\ntrap '[ -n \"\" ] && echo no' EXIT\n" + eval + "true\n")
+		res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, shellArgs(shell, script)...)
+
+		if res.ExitCode != 0 {
+			t.Errorf("result = %+v, want exit code 0", res)
+		}
+
+		wantCheck(t, fake, "success")
+	})
+}
+
+// The script's EXIT trap runs even when end fails, or a signal stops it, as a
+// function in place of checkmuxer stands in for.
+func TestEvalsExitTrapRunsWhenEndFails(t *testing.T) {
+	t.Parallel()
+
+	forEachEval(t, func(t *testing.T, shell []string, eval string, wrap func(string) string) {
+		t.Helper()
+
+		for _, c := range []struct{ name, end string }{
+			{"fails", "return 9"},
+			{"is interrupted", `sh -c 'kill -INT $PPID'; return 130`},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+
+				fake := spec.Fake(t)
+				dir := t.TempDir()
+				script := wrap("set -e\ntrap 'echo theirs >>out' EXIT\n" + eval +
+					"checkmuxer() { " + c.end + "; }\n")
+				res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: dir}, shellArgs(shell, script)...)
+
+				if res.ExitCode == 0 || readOut(t, dir) != "theirs\n" {
+					t.Errorf("result = %+v, out %q, want the trap run and a failure", res, readOut(t, dir))
+				}
+			})
+		}
+	})
+}
+
+// The command a refused eval names restores the shell's own EXIT trap, not
+// its parent's.
+func TestEndingASubshellsCheckByHandLeavesTheParentsExitTrap(t *testing.T) {
+	t.Parallel()
+
+	forEachShell(t, func(t *testing.T, shell []string) {
+		t.Helper()
+
+		fake := spec.Fake(t)
+		dir := t.TempDir()
+		script := `trap 'echo parent >>out' EXIT
+eval "$(checkmuxer begin --eval parent)"
+(
+eval "$(checkmuxer begin --eval first)"
+eval "$(checkmuxer begin --eval second)" || :
+rc=$?; trap "${_checkmuxer_exit:--}" EXIT; checkmuxer end first "$rc"
+)
+echo after >>out
+`
+		res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: dir}, shellArgs(shell, script)...)
+
+		if res.ExitCode != 0 || readOut(t, dir) != "after\nparent\n" {
+			t.Errorf("result = %+v, out %q, want the parent's trap run once, by it", res, readOut(t, dir))
+		}
+	})
+}
+
+// A subshell's own URG trap, the signal eval resets to list its traps, is kept.
+func TestEvalKeepsASubshellsURGTrap(t *testing.T) {
+	t.Parallel()
+
+	forEachShell(t, func(t *testing.T, shell []string) {
+		t.Helper()
+
+		fake := spec.Fake(t)
+		dir := t.TempDir()
+		script := `(
+trap 'echo urg >>out' URG
+eval "$(checkmuxer begin --eval lint)"
+sh -c 'kill -URG $PPID'
+)
+`
+		res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: dir}, shellArgs(shell, script)...)
+
+		if res.ExitCode != 0 || readOut(t, dir) != "urg\n" {
+			t.Errorf("result = %+v, out %q", res, readOut(t, dir))
+		}
+	})
+}

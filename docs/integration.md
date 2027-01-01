@@ -227,17 +227,18 @@ It prints, with paths of its own:
 
 ```sh
 exec 3>&1 4>&2 >'/path/to/stdout' 2>'/path/to/stderr'
-[ "${BASH_SUBSHELL:-0}" = 0 ] || trap - URG
+[ "${BASH_SUBSHELL:-0}" = 0 ] || { _checkmuxer_urg=$(trap -p URG); trap - URG; eval "$_checkmuxer_urg"; }
 trap >|'/path/to/traps'
 eval "$(checkmuxer eval-traps -- '/path/to/traps' docs-eval restore || echo false)"
 ```
 
 `begin` can't see the shell's traps, so the shell lists them into a file, for
-which a bash subshell first resets its `URG` trap, and `eval-traps` prints the
-traps: with none of the script's own, those of the form by hand. In a namespace
-given as `--namespace`, it exports it for the `end` it runs on exit. Since
-`$(...)` captures `begin`'s stdout, the collector writes both streams to the
-job log through `begin`'s stderr, or `$(...)` would wait for it to exit.
+which a bash subshell first resets and sets again its `URG` trap, and
+`eval-traps` prints the traps: with none of the script's own, those of the form
+by hand. In a namespace given as `--namespace`, it exports it for the `end` it
+runs on exit. Since `$(...)` captures `begin`'s stdout, the collector writes
+both streams to the job log through `begin`'s stderr, or `$(...)` would wait for
+it to exit.
 
 **By hand**: after `begin --fifo`, the script saves its streams on fds 3 and 4,
 redirects them with `exec`, and puts them back in the `EXIT` trap before `end`,

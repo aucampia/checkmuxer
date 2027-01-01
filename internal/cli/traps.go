@@ -65,7 +65,7 @@ func scriptTraps(listed map[string]string) map[string]string {
 		}
 
 		v := "_checkmuxer_" + strings.ToLower(signal)
-		if strings.Contains(word, `eval "$`+v+`"`) {
+		if strings.Contains(word, `eval "$`+v+"\n") {
 			listed[signal] = `"$` + v + `"`
 		} else {
 			delete(listed, signal)
@@ -122,14 +122,15 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 		return ok
 	})
 	if !own {
-		return signalTraps + "trap " + shellQuote(holdSignals+end+` "$rc"`+dieBySignal+ownMark) + " EXIT\n"
+		// A parent shell's isn't this one's to restore.
+		return "unset _checkmuxer_exit\n" + signalTraps + "trap " + shellQuote(holdSignals+end+` "$rc"`+dieBySignal+ownMark) + " EXIT\n"
 	}
 
 	var vars, traps strings.Builder
 
 	var hold, after, die []string
 
-	vars.WriteString("_checkmuxer_sig= _checkmuxer_held=\n")
+	vars.WriteString("_checkmuxer_sig= _checkmuxer_held= _checkmuxer_end=\n")
 
 	for _, s := range trappedSignals {
 		word, ok := theirs[s.name]
@@ -155,12 +156,15 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 	}
 
 	exit := `_checkmuxer_rc=$?; ` + strings.Join(hold, "") +
-		end + ` "${_checkmuxer_sig:-$_checkmuxer_rc}" || [ "$_checkmuxer_rc" -ge 129 ]; ` +
+		// Its failing mustn't have set -e leave out the script's traps.
+		end + ` "${_checkmuxer_sig:-$_checkmuxer_rc}" || _checkmuxer_end=$?; ` +
 		strings.Join(after, "")
 
 	if word, ok := theirs["EXIT"]; ok && word != "''" {
 		fmt.Fprintf(&vars, "_checkmuxer_exit=%s\n", word)
 		exit += withStatus("_checkmuxer_exit") + "; "
+	} else {
+		vars.WriteString("unset _checkmuxer_exit\n")
 	}
 
 	if len(die) > 0 {
@@ -169,13 +173,15 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 	}
 
 	// No exit here: a shell that dies of a signal runs this trap first.
-	exit += `[ -z "$_checkmuxer_held" ] || { kill -$((_checkmuxer_held - 128)) ` + selfPID + `; }`
+	exit += `[ -z "$_checkmuxer_held" ] || { kill -$((_checkmuxer_held - 128)) ` + selfPID + `; }; ` +
+		`[ -z "$_checkmuxer_end" ] || [ "$_checkmuxer_rc" -ge 129 ] || exit "$_checkmuxer_end"`
 
 	return vars.String() + traps.String() + "trap " + shellQuote(exit+ownMark) + " EXIT\n"
 }
 
 // withStatus is code that runs the trap body in the variable v with $? as
-// _checkmuxer_rc, which set -e mustn't stop the shell at first.
+// _checkmuxer_rc, which set -e mustn't stop the shell at first. Nor may it at
+// the status of eval, that of a body ending in a failed test, which the : hides.
 func withStatus(v string) string {
-	return fmt.Sprintf(`if [ "$_checkmuxer_rc" = 0 ]; then eval "$%[1]s"; else (exit "$_checkmuxer_rc") || eval "$%[1]s"; fi`, v)
+	return fmt.Sprintf("if [ \"$_checkmuxer_rc\" = 0 ]; then eval \"$%[1]s\n:\"; else (exit \"$_checkmuxer_rc\") || eval \"$%[1]s\n:\"; fi", v)
 }
