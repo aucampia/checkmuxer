@@ -3,8 +3,9 @@
 ## The result line
 
 When `run`, `end` or `findings` completes a check, or `run` runs a command it
-doesn't report in a job or with `--verbose`, checkmuxer prints one line on its
-result to stderr, such as `checkmuxer: ✅ lint: success in 1.2s` or
+doesn't report in a job that hasn't turned reporting off, or with `--verbose`,
+checkmuxer prints one line on its result to stderr, such as
+`checkmuxer: ✅ lint: success in 1.2s` or
 `checkmuxer: ❌ test: failure (exit code 2) in 3.4s`, so the job log and a
 terminal show where each check ended and how. NAME there is the full name, with
 its [namespace](cli.md#the-namespace), as in

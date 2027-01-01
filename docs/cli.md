@@ -573,8 +573,8 @@ says so, lists them on stderr, and exits by them all the same.
 
 Without reporting, as outside Actions, it keeps no state and reports nothing: it
 lists the findings on stderr, and prints a document that can't be read to stdout
-when it came from stdin. That there are no findings, it says only in a job or
-with `--verbose`.
+when it came from stdin. That there are no findings, it says only in a job that
+hasn't turned reporting off, or with `--verbose`.
 
 ## finalize
 

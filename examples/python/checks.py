@@ -219,8 +219,15 @@ def main() -> int:
         if subprocess.run(checked(name, command), check=False).returncode != 0:
             print(f"{name} failed", file=sys.stderr)
             failed = True
-    for run_check in [docs_check, docs_check_fifo, workflows_check, workflows_check_fifo]:
-        failed |= run_check() != 0
+    for name, run_check in [
+        ("docs", docs_check),
+        ("docs-fifo", docs_check_fifo),
+        ("workflows", workflows_check),
+        ("workflows-fifo", workflows_check_fifo),
+    ]:
+        if run_check() != 0:
+            print(f"{name} failed", file=sys.stderr)
+            failed = True
     return 1 if failed else 0
 
 
