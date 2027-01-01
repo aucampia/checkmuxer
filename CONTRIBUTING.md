@@ -15,8 +15,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `terraform.yml` plans the Terraform on pull requests, and applies `main`
   on a merge that changes the Terraform, its task file or the workflow, or when
   run by hand, and `terraform-refresh.yml` records weekly in the Terraform state
-  what changed on GitHub outside Terraform; see
-  [infra/tf/README.md](./infra/tf/README.md).
+  what changed on GitHub outside Terraform, then fails if `main` and GitHub
+  differ; see [infra/tf/README.md](./infra/tf/README.md).
 - `action.yml` — the GitHub Action that installs a release, which only passes
   inputs and outputs to `scripts/setup-action.sh`. That script holds the logic,
   so the spec tests cover it, and has to run with bash 3.2, as macOS runners'

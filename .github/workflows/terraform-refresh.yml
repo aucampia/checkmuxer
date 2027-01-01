@@ -1,5 +1,6 @@
-# Records in the state of infra/tf what changed on GitHub outside Terraform,
-# weekly or when run by hand; see infra/tf/README.md.
+# Records in the state of infra/tf what changed on GitHub outside Terraform, and
+# fails if main and GitHub differ, weekly or when run by hand; see
+# infra/tf/README.md.
 name: Terraform refresh
 on:
   schedule:
@@ -61,5 +62,11 @@ jobs:
           permission-issues: read
       - name: Refresh the state
         run: task tf:refresh "SUMMARY_FILE=${GITHUB_STEP_SUMMARY}"
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+      # Applies nothing. Failing the scheduled run is what gets GitHub to tell
+      # someone.
+      - name: Compare main with GitHub
+        run: task tf:plan:check "SUMMARY_FILE=${GITHUB_STEP_SUMMARY}"
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}

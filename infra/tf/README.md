@@ -13,9 +13,9 @@ GITHUB_TOKEN="$(gh auth token)" task tf -- apply
 `task check` runs `terraform fmt -check` and `terraform validate` without a
 backend, in a data directory of their own, so they never touch the state.
 
-CI plans a pull request, applies `main` once it is merged, and
-[records weekly what changed outside Terraform](#refreshing-the-state), so
-there is usually nothing to run by hand.
+CI plans a pull request, applies `main` once it is merged, and weekly
+[records what changed outside Terraform and fails if `main` and GitHub
+differ](#refreshing-the-state), so there is usually nothing to run by hand.
 
 ## Plans on pull requests
 
@@ -105,8 +105,9 @@ and none is cancelled by a later one.
 
 A failed plan or apply fails the run, and `main` stays ahead of GitHub until an
 apply succeeds. GitHub notifies only whoever triggered the run, so after a merge
-made by an App, such as Renovate's, nobody hears of it. To see how recent runs
-ended:
+made by an App, such as Renovate's, nobody hears of it. Only if `main` and
+GitHub are left differing does the weekly [refresh](#refreshing-the-state) fail
+too. To see how recent runs ended:
 
 ```console
 gh run list --workflow terraform.yml --branch main
@@ -125,8 +126,8 @@ the changes it made. Then:
   run also applies `main` as it is by then, unless it was a dry run, but with
   the workflow file of its own commit.
 - **A lock left behind**: delete its branch first, as
-  [Things to know](#things-to-know) says. A plan, apply or `task tf:refresh` by
-  hand takes the same lock, except `task tf:plan` and
+  [Things to know](#things-to-know) says. A plan, apply, `task tf:refresh` or
+  `task tf:plan:check` by hand takes the same lock, except `task tf:plan` and
   `task tf:plan:post-comment`, so one running during a merge can fail the
   merge's apply.
 
@@ -178,18 +179,38 @@ homepage. Others it leaves unset, such as whether commits made on the web need a
 sign-off, are the provider's to fill in, so a change to one is kept. The plan
 shows which is which.
 
-A failed refresh changes no setting either. Run it again once the cause is put
-right, after [deleting a lock left behind](#things-to-know).
+After recording, the workflow plans `main` against GitHub and fails if the plan
+has any change. It applies nothing. That catches a recorded change that the
+Terraform disagrees with, and a merge that was never applied, such as one whose
+apply failed. GitHub
+[notifies whoever last changed the schedule](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)
+of a failed scheduled run. The job summary tells the outcomes apart:
+
+- **No difference**: the run succeeds.
+- **`main` and GitHub differ**: the run fails, and the summary has the plan.
+  Change the Terraform to match GitHub, as above, or
+  [apply `main`](#applying-from-ci). A run that was queued ahead of the apply
+  of a new merge also ends this way. It needs nothing done if the plan has only
+  what that merge changed and its apply succeeds.
+- **The refresh or the plan failed**: the run fails, and the summary has the
+  error. Neither changes a setting. Run it again once the cause is put right,
+  after [deleting a lock left behind](#things-to-know).
 
 The same by hand, with your own token, refreshes with the code that is checked
 out:
 
 ```console
 GITHUB_TOKEN="$(gh auth token)" task tf:refresh
+GITHUB_TOKEN="$(gh auth token)" task tf:plan:check
 ```
 
-Do that only from an up-to-date `main`: another provider version can write
-state that CI can't read.
+`task tf:refresh` only records, and succeeds whatever it finds.
+`task tf:plan:check` is the comparison, which exits with an error on a
+difference; with `task --exit-code`, a difference is 2 and a failed plan isn't.
+
+Run them only from an up-to-date `main`: another provider version can write
+state that CI can't read, and `task tf:plan:check` compares the checked-out
+code with GitHub, though its outcome says `main`.
 
 ## Bootstrapping a new repository
 
