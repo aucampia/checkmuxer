@@ -98,6 +98,26 @@ def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def holding_signals() -> Iterator[None]:
+    """Hold SIGHUP, SIGINT and SIGTERM back until the block has ended, then
+    raise the first again, so that one can't have `subprocess.run` kill the
+    `end` it waits for."""
+    held: list[int] = []
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        held.append(signum)
+
+    previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, original in previous.items():
+            signal.signal(number, original)
+        if held:
+            signal.raise_signal(held[0])
+
+
+@contextlib.contextmanager
 def exiting_on_signals() -> Iterator[None]:
     """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, and once the
     block has ended die of the signal, as the bash examples' traps do, so a
@@ -147,7 +167,8 @@ def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractC
                     exit_code = 0 if error.code is None else error.code % 256 if isinstance(error.code, int) else 1
                     raise
                 finally:
-                    subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
+                    with holding_signals():
+                        subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
             return exit_code
 
         return wrapper
