@@ -37,13 +37,13 @@ type Result struct {
 	// Release gives the signals Run catches their defaults back, and returns
 	// the first SIGHUP, SIGINT or SIGTERM that arrived after the command ended,
 	// or nil. Until it is called, one doesn't end checkmuxer, so that it can
-	// report the command, but a second does. It is nil when the command didn't
-	// run.
+	// report the command, but a SIGINT after it does. It is nil when the
+	// command didn't run.
 	Release func() os.Signal
 	// StartErr says why the command couldn't start, if it couldn't.
 	StartErr error
 	// OutputErr says what failed copying the command's output, such as
-	// Stdout, when a Tail was given. The tail still gets all of it.
+	// Stdout, when it went through a pipe. A tail still gets all of it.
 	OutputErr error
 	// SignalErr says why a signal couldn't be passed on to the command.
 	SignalErr error
@@ -56,7 +56,7 @@ type Options struct {
 	Stderr io.Writer
 	// Tail, when set, gets a copy of stdout and stderr. Without it, the
 	// command writes to Stdout and Stderr itself, so an *os.File such as a
-	// terminal is handed over as is.
+	// terminal is handed over as is, but for stdout with StdoutUntailed.
 	Tail *Tail
 	// StdoutUntailed keeps stdout out of the tail, for a document such as
 	// SARIF that is read whole instead.
@@ -194,6 +194,13 @@ func hold(sigs chan os.Signal) func() os.Signal {
 	note := func(sig os.Signal) {
 		if first == nil {
 			first = sig
+			return
+		}
+
+		// A runner can send SIGTERM again and again, as mise does each time
+		// another task fails, and a terminal that closes several SIGHUPs, so
+		// only a SIGINT ends the reporting.
+		if sig != syscall.SIGINT {
 			return
 		}
 

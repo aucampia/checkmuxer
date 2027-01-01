@@ -657,7 +657,7 @@ func TestASIGQUITEndsRunWhileItReports(t *testing.T) {
 }
 
 // A process left holding the command's output keeps run waiting, which a
-// second signal ends.
+// second Ctrl-C ends.
 func TestASecondSignalEndsRunWhileAProcessHoldsTheOutput(t *testing.T) {
 	t.Parallel()
 
@@ -665,10 +665,10 @@ func TestASecondSignalEndsRunWhileAProcessHoldsTheOutput(t *testing.T) {
 	proc, _ := ready(t, spec.ActionsEnv(t, fake), underRun(`sleep 60 & : >ready`)...)
 	t.Cleanup(proc.KillSession)
 
-	proc.SignalUntilExit(t, proc.Signal, syscall.SIGTERM)
+	proc.SignalUntilExit(t, proc.Signal, syscall.SIGINT)
 
-	if res := proc.Wait(); res.Signal != syscall.SIGTERM {
-		t.Errorf("result = %+v, want it ended by SIGTERM", res)
+	if res := proc.Wait(); res.Signal != syscall.SIGINT {
+		t.Errorf("result = %+v, want it ended by SIGINT", res)
 	}
 }
 
@@ -715,10 +715,10 @@ func TestASecondSignalEndsRunWhileAProcessHoldsTheDocument(t *testing.T) {
 		"sh", "-c", "sleep 60 & : >ready")
 	t.Cleanup(proc.KillSession)
 
-	proc.SignalUntilExit(t, proc.Signal, syscall.SIGTERM)
+	proc.SignalUntilExit(t, proc.Signal, syscall.SIGINT)
 
-	if res := proc.Wait(); res.Signal != syscall.SIGTERM {
-		t.Errorf("result = %+v, want it ended by SIGTERM", res)
+	if res := proc.Wait(); res.Signal != syscall.SIGINT {
+		t.Errorf("result = %+v, want it ended by SIGINT", res)
 	}
 }
 
@@ -738,4 +738,38 @@ func TestAScriptWithTrapsFailsWhenEndDoes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// mise sends SIGTERM again each time another task fails, which leaves run to
+// complete its check.
+func TestASIGTERMSentAgainWhileRunReportsLeavesTheCheckCompleted(t *testing.T) {
+	t.Parallel()
+
+	failed, sent := make(chan struct{}), make(chan struct{})
+	fake := spec.Fake(t)
+	fake.Fail(githubfake.Failure{
+		Method: http.MethodPatch, PathPrefix: "/repos/octo/repo/check-runs", Times: 1, Status: http.StatusBadGateway,
+		OnFail: func() { close(failed); <-sent },
+	})
+
+	proc := spec.StartCheckmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, "run", "--name", "lint", "--", "true")
+
+	select {
+	case <-failed:
+	case <-time.After(spec.DefaultTimeout):
+		t.Fatal("run never completed the check run")
+	}
+
+	for range 3 {
+		send(t, proc, false, syscall.SIGTERM)
+		// Apart, as mise's are, so that each is read on its own.
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	close(sent)
+	wantEndedBy(t, proc.Wait(), syscall.SIGTERM)
+
+	if run := onlyCheckRun(t, fake); run.Status != "completed" {
+		t.Errorf("check run = %+v, want it completed", run)
+	}
 }
