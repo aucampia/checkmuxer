@@ -9,7 +9,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
 - `.github/workflows/` — CI, which builds checkmuxer from the commit and runs
   `task validate`, each check reporting as a check run of its own through the
   `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. Its `macos` job runs
-  `task test` on macOS too, with its checks in the `macos` namespace.
+  `task test` on macOS too, with its checks in the `macos` namespace, and
+  `test-macos.yml` runs [chosen tests on macOS](#testing-on-macos).
   `pr-title.yml` checks [PR titles](#pull-request-titles), and `release.yml`
   makes [releases](#releases), as `release-please-config.json` configures. The
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
@@ -142,6 +143,24 @@ Run `task --list` for every task. The everyday ones:
   `-- --apply`; see [`docs/demo.md`](docs/demo.md).
 - `task test:integration`: run the
   [integration tests](#integration-tests) against real GitHub.
+
+## Testing on macOS
+
+To work on a failure on macOS, or to repeat a flaky test there, run chosen
+tests of a pushed branch with the
+[`Test on macOS` workflow](.github/workflows/test-macos.yml). It reports no
+check runs, measures no coverage and doesn't run the scripts' tests, so
+`validate.yml`'s `macos` job remains the full check. Every input is optional:
+`packages`, separated by spaces, and `go test`'s `run`, `count` and
+`failfast`. It fails when no test that matches `run` passes.
+
+```sh
+gh workflow run test-macos.yml --ref BRANCH \
+  -f packages=./tests/spec -f run='TestHelpShowsNameAsOptional/tee' -f count=20
+gh run list --workflow test-macos.yml --branch BRANCH
+gh run watch RUN_ID
+gh run view RUN_ID --log
+```
 
 ## Pull request titles
 
