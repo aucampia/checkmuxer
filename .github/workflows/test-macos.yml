@@ -73,6 +73,7 @@ jobs:
         run: |
           # -d '', as packages may be on lines of their own, as in task test.
           read -r -d '' -a packages <<<"${PACKAGES}" || true
+          ((${#packages[@]})) || packages=(./...)
           log="${RUNNER_TEMP}/go-test.log"
           # -v, for the check below. -timeout ends a hang with its stacks
           # before the job's timeout-minutes does without them.
