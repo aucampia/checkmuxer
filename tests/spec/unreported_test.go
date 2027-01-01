@@ -364,21 +364,31 @@ func TestReportDoesNotReportOutsideActions(t *testing.T) {
 func TestTheCommandToEndACheckSoonerEndsItWithReportingOff(t *testing.T) {
 	t.Parallel()
 
-	fake := spec.Fake(t)
-	res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: t.TempDir()}, "bash", "-c",
-		`eval "$(checkmuxer begin --eval outer)"
-eval "$(checkmuxer begin --eval --no-report inner)"
-eval "$(checkmuxer begin --eval --report third 2>said)" || :
+	for _, tt := range []struct{ name, outer, inner, want string }{
+		{name: "alone", want: "outer"},
+		{name: "another namespace", outer: "--namespace a", inner: "--namespace b", want: "a/outer"},
+		{name: "another state directory", outer: "--state-dir one", inner: "--state-dir two", want: "outer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+			res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: t.TempDir()}, "bash", "-c",
+				`eval "$(checkmuxer begin --eval `+tt.outer+` outer)"
+eval "$(checkmuxer begin --eval --no-report `+tt.inner+` inner)"
+eval "$(checkmuxer begin --eval --report `+tt.outer+` third 2>said)" || :
 said="$(head -n 1 said)"
 echo "$said"
 (exit 0)
 eval "${said##*sooner, run: }"`)
 
-	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "sooner, run: ") {
-		t.Fatalf("result = %+v, want the third begin refused with a command", res)
-	}
+			if res.ExitCode != 0 || !strings.Contains(res.Stdout, "sooner, run: ") {
+				t.Fatalf("result = %+v, want the third begin refused with a command", res)
+			}
 
-	if run := onlyCheckRun(t, fake); run.Name != "outer" || run.Conclusion != "success" {
-		t.Errorf("check run = %+v, want outer to have succeeded", run)
+			if run := onlyCheckRun(t, fake); run.Name != tt.want || run.Conclusion != "success" {
+				t.Errorf("check run = %+v, want %s to have succeeded: %+v", run, tt.want, res)
+			}
+		})
 	}
 }

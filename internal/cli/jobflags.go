@@ -66,6 +66,17 @@ func (e *Env) useJobFlags(f jobFlags) {
 	}
 }
 
+// variable is the value of an environment variable, or "".
+func (e *Env) variable(name string) string {
+	if e.Lookup == nil {
+		return ""
+	}
+
+	value, _ := e.Lookup(name)
+
+	return value
+}
+
 // configure puts the job's settings from the options into cfg.
 func (e *Env) configure(cfg *config.Config) {
 	if e.stateDir != "" {

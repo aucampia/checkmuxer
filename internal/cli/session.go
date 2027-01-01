@@ -336,13 +336,17 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 		end += "CHECKMUXER_SCOPE=" + shellWord(scope.Override) + " "
 	}
 
-	// Nor does end look outside its own namespace.
-	if namespace != sc.cfg.Namespace {
+	// Nor does end look outside its own namespace and state directory. The
+	// shell's variables are those of a begin since, or not this begin's.
+	if namespace != sc.cfg.Namespace || namespace != strings.TrimSpace(env.variable("CHECKMUXER_NAMESPACE")) {
 		end += "CHECKMUXER_NAMESPACE=" + shellWord(namespace) + " "
 	}
 
-	// A begin since can have exported that reporting is off.
-	if v, _ := env.Lookup("CHECKMUXER_REPORT"); strings.TrimSpace(v) != "" {
+	if env.stateDir != env.variable("CHECKMUXER_STATE_DIR") {
+		end += "CHECKMUXER_STATE_DIR=" + shellWord(env.stateDir) + " "
+	}
+
+	if strings.TrimSpace(env.variable("CHECKMUXER_REPORT")) != "" {
 		end += "CHECKMUXER_REPORT=true "
 	}
 
