@@ -198,6 +198,50 @@ tasks:
         } | tee -a {{.SUMMARY | q}}
         exit "$status"
 
+  tf:plan:check:
+    desc: Plan the checked-out code against GitHub, holding the state lock, fail if anything differs, and append the outcome to SUMMARY_FILE if given
+    preconditions:
+      - sh: test -n "${GITHUB_TOKEN:-}"
+        msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
+    vars:
+      # --exit-code keeps terraform's, which tells a difference, 2, from a
+      # failure.
+      TASK_TF: '{{.TASK_EXE | q}} --exit-code tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --'
+      PLAN_LOG: '{{.TF_DIR}}/.terraform/plan-check.log'
+      SUMMARY: '{{.SUMMARY_FILE | default "/dev/null"}}'
+    cmds:
+      - echo "Comparing commit $(git rev-parse HEAD) with GitHub." | tee -a {{.SUMMARY | q}}
+      - |
+        esc=$(printf '\033')
+        mkdir -p {{dir .PLAN_LOG | q}}
+        status=0
+        { {{.TASK_TF}} {{.TF_PLAN_INIT}} -no-color &&
+          {{.TASK_TF}} plan -input=false -detailed-exitcode -no-color; } 2>&1 |
+          tee {{.PLAN_LOG | q}} || status=$?
+        output=
+        {
+          echo
+          case "$status" in
+            0) echo '`main` and GitHub do not differ.' ;;
+            2)
+              echo '`main` and GitHub differ. To keep what GitHub has, change the Terraform to match it in a pull request; otherwise apply `main`, as `infra/tf/README.md` says.'
+              # Only the plan, without what the wrappers say about exit code
+              # 2, or the whole output when no plan is found.
+              output=$(awk '
+                  /^Error: exit status 2$/ { exit }
+                  /^(Terraform used|Terraform will perform|Changes to Outputs)/ { plan = 1 }
+                  plan' {{.PLAN_LOG | q}})
+              [ -n "$output" ] || output=$(sed "s/$esc\[[0-9;]*m//g" {{.PLAN_LOG | q}})
+              ;;
+            *)
+              echo 'The plan failed:'
+              output=$(sed "s/$esc\[[0-9;]*m//g" {{.PLAN_LOG | q}})
+              ;;
+          esac
+          if [ -n "$output" ]; then printf '\n````text\n%s\n````\n' "$output"; fi
+        } | tee -a {{.SUMMARY | q}}
+        exit "$status"
+
   tf:bootstrap:
     desc: Create the GitHub repository with local state, before it has a tfstate branch; see infra/tf/README.md
     interactive: true
