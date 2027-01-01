@@ -77,7 +77,7 @@ jobs:
           log="${RUNNER_TEMP}/go-test.log"
           # -v, for the check below. -timeout ends a hang with its stacks
           # before the job's timeout-minutes does without them.
-          mise exec -- go test -v -race -shuffle=on -timeout=25m \
+          mise exec -- go test -v -race -shuffle=on -timeout=20m \
             -parallel="$(($(sysctl -n hw.ncpu) * 4))" \
             -count="${COUNT}" -failfast="${FAILFAST}" -run="${RUN}" \
             "${packages[@]}" | tee "${log}"
