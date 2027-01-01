@@ -155,6 +155,11 @@ check runs, measures no coverage and doesn't run the scripts' tests, so
 `packages`, separated by spaces, and `go test`'s `run`, `count` and
 `failfast`. It fails when no test that matches `run` passes.
 
+The checkmuxer the spec tests run is built without coverage there, unlike in
+`task test`, so a failure that depends on the coverage build may not show.
+`go test` stops a package's tests after 20 minutes, all repeats together, so
+keep `count` low enough to finish in that.
+
 ```sh
 gh workflow run test-macos.yml --ref BRANCH \
   -f packages=./tests/spec -f run='TestHelpShowsNameAsOptional/tee' -f count=20
