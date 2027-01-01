@@ -346,25 +346,37 @@ func TestSilentClientKillsTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Stays open and says nothing more, as a frozen client's would.
 	stdin, client := io.Pipe()
 	defer closePipe(t, client)
 
 	header := `{"tree":"t","silence":2000000000,"bundleSize":` + strconv.Itoa(len(data)) +
 		`,"args":["bash","-c",` + strconv.Quote(spawns+"wait") + `,` + strconv.Quote(file) + `]}` + "\n"
+	status := make(chan int)
 
-	go func() {
-		if _, err := client.Write(append([]byte(header), data...)); err != nil {
-			t.Error(err)
-		}
-	}()
+	go func() { status <- run(t.Context(), []string{"supervise"}, stdin, &e.stdout, &e.stderr) }()
 
-	status := run(t.Context(), []string{"supervise"}, stdin, &e.stdout, &e.stderr)
-	if status != 130 {
-		t.Errorf("status %d: %s", status, &e.stderr)
+	if _, err := client.Write(append([]byte(header), data...)); err != nil {
+		t.Fatal(err)
 	}
 
-	gone(t, pids(t, file, 3))
+	// Beats until the command runs, then stays open and says nothing more, as a
+	// frozen client's would.
+	eventually(t, "the processes", func() bool {
+		if _, err := io.WriteString(client, "\n"); err != nil {
+			t.Fatal(err)
+		}
+
+		written, err := os.ReadFile(file)
+
+		return err == nil && strings.Count(string(written), "\n") == 3
+	})
+	found := pids(t, file, 3)
+
+	if got := <-status; got != 130 {
+		t.Errorf("status %d: %s", got, &e.stderr)
+	}
+
+	gone(t, found)
 }
 
 func TestWatchRunsAgainOnAChange(t *testing.T) {
