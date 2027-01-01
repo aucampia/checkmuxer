@@ -48,7 +48,9 @@ func (c *client) session(ctx context.Context) (session, error) {
 		return session{}, err
 	}
 
-	unlock, err := lock(ctx, filepath.Join(state, "lock"), nil)
+	unlock, err := lock(ctx, filepath.Join(state, "lock"), func() {
+		fmt.Fprintln(c.stderr, "macshell: waiting for another task to get the session")
+	})
 	if err != nil {
 		return session{}, err
 	}
@@ -173,15 +175,16 @@ func (c *client) connection(ctx context.Context, state string, runID int64) (ses
 }
 
 func (c *client) stillRunning(ctx context.Context, id string) error {
-	out, err := c.gh(ctx, "run", "view", id, "--json", "status,url,jobs")
+	out, err := c.gh(ctx, "run", "view", id, "--json", "status,conclusion,url,jobs")
 	if err != nil {
 		return err
 	}
 
 	var run struct {
-		Status string `json:"status"`
-		URL    string `json:"url"`
-		Jobs   []struct {
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		URL        string `json:"url"`
+		Jobs       []struct {
 			Steps []struct{} `json:"steps"`
 		} `json:"jobs"`
 	}
@@ -191,6 +194,11 @@ func (c *client) stillRunning(ctx context.Context, id string) error {
 
 	if run.Status != "completed" {
 		return nil
+	}
+
+	// By `task macos:stop`, say, which mustn't have another run started.
+	if run.Conclusion == "cancelled" {
+		return fmt.Errorf("the session's run was cancelled: %s", run.URL)
 	}
 
 	for _, job := range run.Jobs {

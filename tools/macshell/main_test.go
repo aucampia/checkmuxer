@@ -228,9 +228,9 @@ func gone(t *testing.T, found []int) {
 	})
 }
 
-// spawns writes the IDs of a child and of a child in a process group of its
-// own to the file $0.
-const spawns = `sleep 300 & echo $! >>"$0"; set -m; sleep 300 & echo $! >>"$0"; `
+// spawns writes the IDs of a child, of one in a process group of its own, and
+// of an orphan without the environment to the file $0.
+const spawns = `sleep 300 & echo $! >>"$0"; set -m; sleep 300 & echo $! >>"$0"; set +m; (env -i sleep 300 & echo $! >>"$0"); `
 
 func TestRunCopiesTheWorkingTree(t *testing.T) {
 	e := newEnv(t)
@@ -289,12 +289,12 @@ func TestRunSendsEverythingAgainAfterALostCopy(t *testing.T) {
 
 	write(t, "committed", "two\n", 0o600)
 
-	if status := e.run(t.Context(), "run", "--", "cat", "committed"); status != statusLost {
+	if status := e.run(t.Context(), "run", "--", "cat", "committed"); status != 0 {
 		t.Fatalf("status %d: %s", status, &e.stderr)
 	}
 
-	if status := e.run(t.Context(), "run", "--", "cat", "committed"); status != 0 {
-		t.Fatalf("status %d: %s", status, &e.stderr)
+	if got := e.stdout.String(); got != "two\n" || !strings.Contains(e.stderr.String(), "sending everything") {
+		t.Errorf("output %q: %s", got, &e.stderr)
 	}
 }
 
@@ -306,7 +306,7 @@ func TestCommandLeavesNothingRunning(t *testing.T) {
 		t.Fatalf("status %d: %s", status, &e.stderr)
 	}
 
-	gone(t, pids(t, file, 2))
+	gone(t, pids(t, file, 3))
 }
 
 func TestInterruptKillsTheCommand(t *testing.T) {
@@ -317,7 +317,7 @@ func TestInterruptKillsTheCommand(t *testing.T) {
 
 	go func() { status <- e.run(ctx, "run", "--", "bash", "-c", spawns+"wait", file) }()
 
-	found := pids(t, file, 2)
+	found := pids(t, file, 3)
 
 	cancel()
 
@@ -364,7 +364,7 @@ func TestSilentClientKillsTheCommand(t *testing.T) {
 		t.Errorf("status %d: %s", status, &e.stderr)
 	}
 
-	gone(t, pids(t, file, 2))
+	gone(t, pids(t, file, 3))
 }
 
 func TestWatchRunsAgainOnAChange(t *testing.T) {
@@ -424,7 +424,8 @@ func TestStartReplacesARunNoRunnerTook(t *testing.T) {
 
 func TestStartFailsWithTheRun(t *testing.T) {
 	for name, test := range map[string]struct{ view, session, want string }{
-		"failed run": {view: `{"status":"completed","url":"URL","jobs":[{"steps":[{}]}]}`, want: "without a session: URL"},
+		"cancelled run": {view: `{"status":"completed","conclusion":"cancelled","url":"URL"}`, want: "was cancelled: URL"},
+		"failed run":    {view: `{"status":"completed","url":"URL","jobs":[{"steps":[{}]}]}`, want: "without a session: URL"},
 		"bad destination": {
 			session: `{"sshCommand":"ssh -oProxyCommand=x@uptermd.upterm.dev"}`, want: "unexpected ssh command",
 		},

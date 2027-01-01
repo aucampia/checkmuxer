@@ -161,12 +161,21 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 
 	// As the macos job does, so that tasks can run checkmuxer.
 	build := []string{"mise", "exec", "--", "go", "build", "-buildvcs=false", "-o", filepath.Join(dirs.bin, "checkmuxer"), "."}
-	if err := supervised(ctx, dirs.tree, env, build, stdout, stderr); err != nil {
+	err = supervised(ctx, dirs.tree, env, build, stdout, stderr)
+	// With no command it is a terminal's, which a failed build is a reason to
+	// want.
+	if len(req.Args) == 0 {
+		if _, failed := errors.AsType[exitError](err); failed {
+			fmt.Fprintln(stderr, "macshell: checkmuxer doesn't build")
+
+			return nil
+		}
+
 		return err
 	}
 
-	if len(req.Args) == 0 {
-		return nil
+	if err != nil {
+		return err
 	}
 
 	return supervised(ctx, dirs.tree, env, req.Args, stdout, stderr)
@@ -257,7 +266,7 @@ func supervised(ctx context.Context, dir string, env, args []string, stdout, std
 	case <-ctx.Done():
 	}
 
-	if killErr := killAll(id); killErr != nil {
+	if killErr := killAll(ctx, id, cmd.Process.Pid); killErr != nil {
 		return killErr
 	}
 
@@ -288,9 +297,16 @@ func status(err error) error {
 	return exitError(exit.ExitCode())
 }
 
-// killAll kills every descendant of this process, and every process that has
-// the marker with id, whichever process group each is in.
-func killAll(id string) error {
+// killAll kills every descendant of this process, every process that has the
+// marker with id, whichever process group each is in, and the process group
+// group, if not 0, whose processes may have neither.
+func killAll(ctx context.Context, id string, group int) error {
+	if group != 0 {
+		if err := syscall.Kill(-group, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, syscall.EPERM) {
+			return fmt.Errorf("kill group %d: %w", group, err)
+		}
+	}
+
 	for range 100 {
 		pids, err := processes(os.Getpid(), marker+"="+id)
 		if err != nil {
@@ -302,8 +318,8 @@ func killAll(id string) error {
 		}
 
 		for _, pid := range pids {
-			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-				return fmt.Errorf("kill %d: %w", pid, err)
+			if err := kill(ctx, pid); err != nil {
+				return err
 			}
 		}
 
@@ -311,6 +327,24 @@ func killAll(id string) error {
 	}
 
 	return errors.New("processes are still running after being killed")
+}
+
+// kill kills pid, with sudo, which the runner allows, for one of root's.
+func kill(ctx context.Context, pid int) error {
+	err := syscall.Kill(pid, syscall.SIGKILL)
+	if errors.Is(err, syscall.EPERM) {
+		// Still running, and so reported, if this fails.
+		//nolint:errcheck // See above.
+		_ = exec.CommandContext(context.WithoutCancel(ctx), "sudo", "-n", "kill", "-KILL", strconv.Itoa(pid)).Run()
+
+		return nil
+	}
+
+	if err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("kill %d: %w", pid, err)
+	}
+
+	return nil
 }
 
 // descendants returns the descendants of root in a table of each process's
@@ -359,7 +393,7 @@ func terminal(ctx context.Context, tree string, stdin io.Reader, stdout, stderr 
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 
 	err = cmd.Run()
-	if killErr := killAll(id); killErr != nil {
+	if killErr := killAll(ctx, id, 0); killErr != nil {
 		return killErr
 	}
 

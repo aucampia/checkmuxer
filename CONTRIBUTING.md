@@ -205,8 +205,9 @@ task macos:stop
   shell open, and after 6 hours at the latest.
 - The Mac gets the working tree as it is, unpushed commits, uncommitted changes
   and new files included, but nothing git ignores. Only what changed is sent.
-  Each worktree has a directory of its own there, whose files are replaced by
-  yours each time.
+  The `checkmuxer` of a command is built from it first, and `task macos:shell`
+  opens even if that build fails. Each worktree has a directory of its own
+  there, whose files are replaced by yours each time.
 - A command runs as a step of the `macos` job does, with its tools and
   environment, and with `checkmuxer` built from your code on `PATH`. It is run
   as it is, without a shell, and gets no input, so use `bash -c` for a shell's

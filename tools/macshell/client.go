@@ -77,7 +77,9 @@ func currentWorktree(ctx context.Context) (worktree, error) {
 
 	sum := sha256.Sum256([]byte(hostname + "\x00" + root))
 
-	return worktree{root: root, name: fmt.Sprintf("%s-%x", unsafeName.ReplaceAllString(filepath.Base(root), "_"), sum[:4])}, nil
+	base := strings.TrimLeft(unsafeName.ReplaceAllString(filepath.Base(root), "_"), ".")
+
+	return worktree{root: root, name: fmt.Sprintf("%s-%x", base, sum[:4])}, nil
 }
 
 // snapshot writes a tree of the working tree as it is, without what git
@@ -130,6 +132,22 @@ func copyIndex(index, copied string) error {
 	}
 
 	return os.Chtimes(copied, info.ModTime(), info.ModTime())
+}
+
+// lockedBundle is bundle, one at a time for a worktree, as it goes by a ref.
+func (w worktree) lockedBundle(ctx context.Context, dir, since string) (commit, file string, err error) {
+	state, err := stateDir()
+	if err != nil {
+		return "", "", err
+	}
+
+	unlock, err := lock(ctx, filepath.Join(state, "bundle-"+w.name), nil)
+	if err != nil {
+		return "", "", err
+	}
+	defer unlock()
+
+	return w.bundle(ctx, dir, since)
 }
 
 // bundle writes a git bundle of the working tree to a file in dir: only what
@@ -190,6 +208,19 @@ func (c *client) run(ctx context.Context, args []string) error {
 // send copies the working tree to the session, builds checkmuxer there, and
 // runs args, if any.
 func (c *client) send(ctx context.Context, w worktree, s session, args []string) error {
+	err := c.sendOnce(ctx, w, s, args)
+	if errors.Is(err, errLostCopy) {
+		fmt.Fprintln(c.stderr, "macshell: sending everything")
+
+		err = c.sendOnce(ctx, w, s, args)
+	}
+
+	return err
+}
+
+var errLostCopy = errors.New("the Mac can't apply the changes")
+
+func (c *client) sendOnce(ctx context.Context, w worktree, s session, args []string) error {
 	dir, err := os.MkdirTemp("", "macshell-bundle-")
 	if err != nil {
 		return err
@@ -203,7 +234,7 @@ func (c *client) send(ctx context.Context, w worktree, s session, args []string)
 		return err
 	}
 
-	commit, file, err := w.bundle(ctx, dir, string(since))
+	commit, file, err := w.lockedBundle(ctx, dir, string(since))
 	if err != nil {
 		return err
 	}
@@ -260,12 +291,18 @@ func (c *client) send(ctx context.Context, w worktree, s session, args []string)
 	switch {
 	case status == statusNoSSH:
 		fmt.Fprintln(c.stderr, "macshell: the connection failed; `task macos:stop` ends a session that is stuck")
+	// Nothing ran. A commit can be recorded that never got there, by a run
+	// that failed early.
 	case status == statusLost && strings.Contains(said.String(), lostCopy):
-		fmt.Fprintln(c.stderr, "macshell: run it again to send everything")
+		if err := os.Remove(sentFile); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return exitError(status)
+			}
 
-		if err := os.Remove(sentFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+
+		return errLostCopy
 	default:
 		if err := atomicfile.WriteFile(sentFile, []byte(commit)); err != nil {
 			return err
