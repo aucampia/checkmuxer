@@ -10,6 +10,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `task validate`, each check reporting as a check run of its own through the
   `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. Its `macos` job runs
   `task test` on macOS too, with its checks in the `macos` namespace.
+  `test-chosen.yml` runs [chosen tests on another operating
+  system](#testing-on-another-operating-system).
   `pr-title.yml` checks [PR titles](#pull-request-titles), and `release.yml`
   makes [releases](#releases), as `release-please-config.json` configures. The
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
@@ -49,6 +51,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `task demo:video`; see [`docs/demo.md`](docs/demo.md). The same
   `task scripts:` tasks cover it.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
+- `tools/runtests/` — what `task test:chosen` runs; see
+  [Testing on another operating system](#testing-on-another-operating-system).
 - `tests/spec/` — the spec tests, with their helpers in
   `tests/support/spec/`, which `internal/cli`'s command tests use too.
 - `tests/integration/` — the integration tests, against real GitHub, with
@@ -109,6 +113,11 @@ Run `task --list` for every task. The everyday ones:
   Last it runs `task scripts:test`, the tests of the scripts in `scripts/`.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.
+- `task test:chosen`: run chosen tests with `go test`, without coverage, as in
+  `task test:chosen -- -run TestName -count 20`; it fails unless a test that
+  matches `-run` passes. Its output is verbose, naming every test. `-packages`,
+  `-run`, `-count` and `-failfast`, or `TEST_PACKAGES`, `TEST_RUN`, `TEST_COUNT`
+  and `TEST_FAILFAST`, choose what runs.
 - `task coverage`: run the tests, then report their statement coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
   [`.testcoverage.yml`](.testcoverage.yml) configures, and their branch
@@ -142,6 +151,31 @@ Run `task --list` for every task. The everyday ones:
   `-- --apply`; see [`docs/demo.md`](docs/demo.md).
 - `task test:integration`: run the
   [integration tests](#integration-tests) against real GitHub.
+
+## Testing on another operating system
+
+To work on a failure on an operating system other than your own, or to repeat a
+flaky test there, run `task test:chosen` on a pushed branch with the
+[`Test chosen` workflow](.github/workflows/test-chosen.yml). On your own, run
+the task itself. The branch has to have that file, so rebase an older one on
+`main` first. It reports no checkmuxer check runs, only GitHub's own for its
+job, `chosen-tests`, so `validate.yml`'s `validate` and `macos` jobs remain the
+full checks. Its inputs are `os`, `ubuntu-latest` or `macos-latest`, and,
+optionally, `packages`, separated by spaces, `run`, `count` and `failfast`.
+
+The checkmuxer the spec tests run is built without coverage there, unlike in
+`task test`, so a failure that depends on the coverage build may not show.
+`go test` stops a package's tests after 20 minutes, all repeats together, so
+keep `count` low enough to finish in that. The whole job, setup included, is
+cancelled after 30 minutes, without a hung test's stacks.
+
+```sh
+gh workflow run test-chosen.yml --ref BRANCH -f os=macos-latest \
+  -f packages=./tests/spec -f run='TestHelpShowsNameAsOptional/tee' -f count=20
+gh run list --workflow test-chosen.yml --branch BRANCH
+gh run watch RUN_ID
+gh run view RUN_ID --log
+```
 
 ## Pull request titles
 

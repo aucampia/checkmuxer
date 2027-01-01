@@ -247,6 +247,20 @@ tasks:
       - '{{.PROFILES}}'
       - task: scripts:test
 
+  test:chosen:
+    desc: Run the tests -run matches with go test, without coverage, failing unless one passes; flags after --, as tools/runtests lists
+    env:
+      TEST_PACKAGES: '{{.TEST_PACKAGES}}'
+      TEST_RUN: '{{.TEST_RUN}}'
+      TEST_COUNT: '{{.TEST_COUNT}}'
+      TEST_FAILFAST: '{{.TEST_FAILFAST}}'
+      TEST_PARALLEL: '{{.TEST_PARALLEL}}'
+    cmds:
+      # The spec tests' busybox, as test copies it, without a check run.
+      - task: busybox
+        vars: {CM: ''}
+      - '{{.GO}} run ./tools/runtests {{.CLI_ARGS}}'
+
   test:integration:
     desc: Run the integration tests against real GitHub, in the test accounts the CHECKMUXER_TEST_GITHUB_* vars name, as CONTRIBUTING.md says
     env:

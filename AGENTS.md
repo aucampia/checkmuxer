@@ -30,6 +30,8 @@ a cancelled job leaves behind.
 - `task fix` — Auto-fix formatting and linting
 - `task check` — Run all static checks
 - `task test` — Run all tests, writing coverage profiles
+- `task test:chosen -- -run REGEXP` — Run chosen tests, without coverage,
+  with `-packages`, `-count` and `-failfast` too
 - `task coverage` — Run all tests, then report their statement and branch
   coverage, even when they fail
 - `task coverage:branch` — Report the branch coverage of the last
@@ -44,6 +46,14 @@ a cancelled job leaves behind.
   from `docs/tools/TOOL/code/`
 - `task snippets:fix` — Refresh the code blocks in Markdown from the files they
   are copied from
+
+## Testing on other operating systems
+
+The `Test chosen` workflow is for testing and iterating on an operating system
+other than the one you run on; see
+[Testing on another operating system](./CONTRIBUTING.md#testing-on-another-operating-system).
+Don't use it for tests you can run locally: run those with `task test:chosen`
+or `task test`.
 
 ## Best Practices and Communication
 
