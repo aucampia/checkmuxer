@@ -177,11 +177,37 @@ have put the tool's warnings in the JSON. Without reporting, the command
 gets checkmuxer's stdout and stderr as they are, so a terminal stays a
 terminal.
 
-**One `begin --eval` check per shell**: a shell has one `EXIT` trap, so a
-second check would leave the first to be cancelled. Chaining the traps was
-rejected, as the two checks' redirects would nest and the first would collect
-the second's output. The shell is found by process, not by a variable, which
-subshells and child scripts would inherit.
+**One `begin --eval` check per shell**: a shell has one `EXIT` trap, which a
+second check would take over, leaving the first to be cancelled. Chaining the
+traps was rejected, as the two checks' redirects would nest and the first would
+collect the second's output. The shell is found by process, not by a variable,
+which subshells and child scripts would inherit.
+
+**`--eval` runs the script's `EXIT` trap after `end`**: a script may have
+traps of its own when it reaches the `eval`, which the printed ones keep. Its
+`EXIT` trap runs once the check is completed, as it would without checkmuxer,
+so the check always ends, and the trap may `exit`, or stop and wait for
+background jobs. What it prints is in the job log but not the check, its failing
+doesn't fail the check, and the cleanup waits for `end`, for up to 2 minutes
+when GitHub doesn't answer. Running it before `end` was rejected: a trap that
+exits, as `trap 'rc=$?; rm -rf "$tmp"; exit $rc' EXIT` does, ends the shell
+before `end`. So was running it before `end` in a subshell: it can't see or
+wait for the script's background jobs, so a `kill $(jobs -p); wait` stops
+nothing.
+
+**A trapped signal cancels the check under `--eval`**: the script's `HUP`, `INT`
+or `TERM` trap runs, and decides whether the script ends or carries on, and the
+check is `cancelled` either way, as a cancelled job shows with `run`. A script
+that handles the signal, carries on and succeeds gets a cancelled check too.
+Going by the exit code, leaving the trap as it is, was rejected: with `exit 1`
+in the trap a cancelled job shows as a failed check, and with `exit 0` as a
+successful one. A signal the script ignores stays ignored.
+
+**The shell lists its traps into a file for checkmuxer to read**: dash's
+`$(trap)` lists only ignored signals, and a trap's body can span lines and hold
+quotes. The shell writes the list, and `eval-traps` prints code that evaluates
+each body as the shell quoted it. Splitting the list in shell code was set
+aside, as a `trap` function can't be defined in every shell.
 
 **FIFO output live by default**: the `begin --fifo` collector echoes what it
 reads to the job log live, through the stdout and stderr `begin` was given, for
@@ -202,17 +228,18 @@ waits up to 5 seconds for a step's pipes after its shell exits
 ([`ProcessInvoker.cs`](https://github.com/actions/runner/blob/main/src/Runner.Sdk/ProcessInvoker.cs)),
 which only costs time when `end` never ran.
 
-**A script with traps dies of the signal it got**: the examples that end a
-check from an `EXIT` trap also trap `HUP`, `INT` and `TERM` with `exit 129`,
+**A script with traps dies of the signal it got**: the examples that end a check
+from an `EXIT` trap also trap `HUP`, `INT` and `TERM` with `exit 129`,
 `exit 130` and `exit 143`, and the `EXIT` trap, after `end`, resets them and
-sends the shell the same signal. `begin --fifo --eval` prints those traps too.
-Tried with bash 5.3.9 (also `--posix`) and busybox 1.38.0: when a signal stops
-the script, bash runs the `EXIT` trap with `$?` 0, so `end` reported a cancelled
-run as `success`, and busybox doesn't run it at all. With the signal traps, both
-run it with the signal's code, and `end` reports `cancelled`, which it also does
-for 129. mise 2026.12.3 sends `SIGTERM` to a task's process group when another
-task fails, which is how this came to light. Exiting with that code, a line
-less, was set aside: an exit code can't stand in for a signal, as
+sends the shell the same signal. `begin --eval` prints those traps too, for each
+signal the script doesn't trap itself. Tried with bash 5.3.9 (also `--posix`)
+and busybox 1.38.0: when a signal stops the script, bash runs the `EXIT` trap
+with `$?` 0, so `end` reported a cancelled run as `success`, and busybox doesn't
+run it at all. With the signal traps, both run it with the signal's code, and
+`end` reports `cancelled`, which it also does for 129. mise 2026.12.3 sends
+`SIGTERM` to a task's process group when another task fails, which is how this
+came to light. Exiting with that code, a line less, was set aside: an exit code
+can't stand in for a signal, as
 ["Proper handling of SIGINT/SIGQUIT"](https://www.cons.org/cracauer/sigint.html)
 sets out, and a bash script that called such a script carried on after a Ctrl-C.
 

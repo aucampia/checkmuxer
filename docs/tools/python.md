@@ -12,6 +12,9 @@ or newer, and the example runs on 3.14.
 
 ### Wrapping a command
 
+`run` [takes findings](../integration.md#wrapping-a-command) with
+`--findings-format`.
+
 Each command that should be a check runs under `checkmuxer run`. Collecting
 the exit codes rather than stopping at the first failure lets every check
 report:
@@ -219,6 +222,28 @@ def docs_tee() -> None:
 ```
 <!-- endSnippet -->
 
+A tool that writes SARIF or GitLab Code Quality to stdout has its stdout
+as the stdin of [`checkmuxer findings`](../cli.md#findings), which adds its
+findings to the open check. It exits 1 on a finding, so `check=True` fails the
+function there:
+
+<!-- snippet: python/code/checks.py#findings -->
+```python
+def audit_workflows(name: str) -> None:
+    subprocess.run(["uv", "sync", "--group", "lint"], check=True)
+    audit = ["zizmor", "--format", "sarif", ".github/workflows"]
+    with subprocess.Popen(audit, stdout=subprocess.PIPE) as zizmor:
+        subprocess.run(["checkmuxer", "findings", "--format", "sarif", name], stdin=zizmor.stdout, check=True)
+    if zizmor.returncode:
+        raise subprocess.CalledProcessError(zizmor.returncode, audit)
+
+
+@bracketed("workflows")
+def workflows() -> None:
+    audit_workflows("workflows")
+```
+<!-- endSnippet -->
+
 ### Redirecting a script
 
 `begin --fifo --eval` prints shell code, which Python has no use for, so
@@ -256,29 +281,10 @@ def docs_fifo() -> None:
 ```
 <!-- endSnippet -->
 
-### Findings
+Findings work as when bracketing:
 
-A tool that writes SARIF or GitLab Code Quality to stdout has its stdout
-as the stdin of [`checkmuxer findings`](../cli.md#findings), which adds its
-findings to the open check, as [Findings](../integration.md#findings) says. It
-exits 1 on a finding, so `check=True` fails the function there:
-
-<!-- snippet: python/code/checks.py#findings -->
+<!-- snippet: python/code/checks.py#findings-redirect -->
 ```python
-def audit_workflows(name: str) -> None:
-    subprocess.run(["uv", "sync", "--group", "lint"], check=True)
-    audit = ["zizmor", "--format", "sarif", ".github/workflows"]
-    with subprocess.Popen(audit, stdout=subprocess.PIPE) as zizmor:
-        subprocess.run(["checkmuxer", "findings", "--format", "sarif", name], stdin=zizmor.stdout, check=True)
-    if zizmor.returncode:
-        raise subprocess.CalledProcessError(zizmor.returncode, audit)
-
-
-@bracketed("workflows")
-def workflows() -> None:
-    audit_workflows("workflows")
-
-
 @redirected("workflows-fifo")
 def workflows_fifo() -> None:
     audit_workflows("workflows-fifo")

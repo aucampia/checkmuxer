@@ -24,9 +24,9 @@ The last two build a real Java project, and differ from the others (see
 
 Each example's `validate`, or its script run without arguments, but for Maven's
 and Gradle's, makes checks with the same names, running the same commands:
-eleven in go-task, make, mise and bash, and nine in Python, which has no
-`docs-eval` or `workflows-eval`, and in npm, whose one `workflows` check is
-`workflows-eval`:
+eleven in go-task; nine in make, mise and bash, which have no `docs-fifo` or
+`workflows-fifo`; nine in Python, which has no `docs-eval` or
+`workflows-eval`; and in npm, whose one `workflows` check is `workflows-eval`:
 
 - **`lint`**: `ruff check .`, one command, the simplest case.
 - **`typecheck`**: `mypy src`, likewise.
@@ -37,7 +37,8 @@ eleven in go-task, make, mise and bash, and nine in Python, which has no
   which a command prefix can't wrap, so it runs as one check through `bash`.
 - **`docs`**: `uv sync --group docs`, then a strict Sphinx HTML build, then
   its doctests, three commands as one check, with their output piped into
-  `checkmuxer tee`.
+  `checkmuxer tee`. bash, make and mise start it with
+  `eval "$(checkmuxer begin --eval NAME)"`.
 - **`docs-fifo`**: the same three commands, with their output redirected
   into the FIFOs `checkmuxer begin --fifo` opens, which keeps stdout and
   stderr apart and needs no pipe.
@@ -46,7 +47,7 @@ eleven in go-task, make, mise and bash, and nine in Python, which has no
   process instead, so it has none.
 - **`workflows`**, **`workflows-fifo`** and **`workflows-eval`**:
   `uv sync --group lint`, with its output through `tee`, the FIFOs or
-  `--eval` as in the three above, then `zizmor`'s SARIF piped into
+  `--fifo --eval` as in the three above, then `zizmor`'s SARIF piped into
   `checkmuxer findings`.
 
 So `reports/passing.md` is the same in every example that makes the same checks,
@@ -173,7 +174,7 @@ checks:
 
 ```sh
 task example:mise:gha:exec -- mise run --continue-on-error validate
-task example:mise:gha:exec -- mise run docs-fifo
+task example:mise:gha:exec -- mise run docs-eval
 ```
 
 npm, whose tasks run `npm ci` first to install `npm-run-all2`:
@@ -189,7 +190,7 @@ those named:
 
 ```sh
 task example:bash:gha:exec -- ./checks.sh
-task example:bash:gha:exec -- ./checks.sh lint docs-fifo
+task example:bash:gha:exec -- ./checks.sh lint docs-eval
 ```
 
 Python, through uv, which the fake `uv` hands `uv run` to:

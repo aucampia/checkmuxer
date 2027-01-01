@@ -127,8 +127,8 @@ Each release also has a `checksums.txt`.
 
 [`checkmuxer run`](integration.md#wrapping-a-command) in front of a command
 works whatever shell calls it. The bash code on the
-[tool pages](tools/README.md) that uses `begin --fifo --eval`, the FIFOs or
-traps needs bash 4.4 or newer; on Linux it can also be written for
+[tool pages](tools/README.md) that uses `begin --eval`, the FIFOs or traps
+needs bash 4.4 or newer; on Linux it can also be written for
 [plain `sh`](#plain-sh-on-linux).
 
 ### macOS
@@ -157,7 +157,9 @@ busybox `sh`, with two things to mind:
 - **`pipefail`**: dash before 0.5.13 has none, unless its distribution added
   it, as Debian 13 did. Without it, a command piped into `checkmuxer tee` loses
   its exit code, so use the FIFOs or `--eval` there.
-- **Signals**: neither runs the `EXIT` trap when a signal stops the script, so
+- **Signals**: neither runs the `EXIT` trap when a signal stops the script,
+  which the traps that `--eval` prints see to,
+  [with an exception](integration.md#traps-and-eval). In traps written by hand,
   keep the traps for `HUP`, `INT` and `TERM`, and in place of `$BASHPID`, which
   neither has, use `$$` in a script of its own, or `$(exec sh -c 'echo $PPID')`
   in a subshell, as [Cancelled runs](integration.md#cancelled-runs) says.

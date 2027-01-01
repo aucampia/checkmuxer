@@ -81,6 +81,31 @@ sphinx-build -W -b html docs build/html: all checks passed
 ```
 
 
+## ✅ docs-tee-by-hand
+
+- `id`: *set*
+- `name`: `docs-tee-by-hand`
+- `head_sha`: `0000000000000000000000000000000000000000`
+- `status`: completed
+- `conclusion`: success
+- `details_url`: *not set*
+- `started_at`: *set*
+- `completed_at`: *set*
+- `output.title`: docs-tee-by-hand: success
+- `output.annotations`: *not set*
+
+`output.summary`:
+
+Exit code 0 after [duration].
+
+`output.text`:
+
+```
+uv sync --group docs: done
+sphinx-build -W -b html docs build/html: all checks passed
+```
+
+
 ## ✅ lint
 
 - `id`: *set*
@@ -206,33 +231,6 @@ checkmuxer: workflows-eval: No findings.
 ```
 
 
-## ✅ workflows-fifo
-
-- `id`: *set*
-- `name`: `workflows-fifo`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: success
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: workflows-fifo: success
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 0 after [duration]. No findings.
-
-`output.text`:
-
-The tail of the output:
-
-```
-uv sync --group lint: done
-checkmuxer: workflows-fifo: No findings.
-```
-
-
 ## ✅ workflows-report
 
 - `id`: *set*
@@ -261,11 +259,11 @@ level down.
 
 - ✅ [docs-eval](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [docs-fifo](https://github.com/octo/example/runs/[id]): success in [duration]
+- ✅ [docs-tee-by-hand](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [docs-tee](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [lint](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [shellcheck](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [workflows-eval](https://github.com/octo/example/runs/[id]): success in [duration]
-- ✅ [workflows-fifo](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [workflows-report](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [workflows](https://github.com/octo/example/runs/[id]): success in [duration]

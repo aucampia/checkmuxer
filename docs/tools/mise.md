@@ -19,6 +19,9 @@ as on macOS.
 
 ### Wrapping a command
 
+`run` [takes findings](../integration.md#wrapping-a-command) with
+`--findings-format`.
+
 Without `--name`, `run` names a check after the command, so a one-command task
 passes mise's name for it on, with `--name "$MISE_TASK_NAME"`:
 
@@ -46,29 +49,62 @@ running in parallel, whose checks then report as `cancelled`.
 ### Bracketing commands
 
 mise has nothing like go-task's `defer:` to run the `end` after a failing
-command in a list, but a multi-line `run` string runs as one script, so an
-`EXIT` trap can do the end, as tried with mise 2026.12.3. `shell = "bash -c"`
-runs it under bash, which the traps and `pipefail` need. The traps for `HUP`,
-`INT` and `TERM` matter here, since mise sends `SIGTERM` to the other tasks
-when one fails, and the end of the `EXIT` trap has the script die of the signal,
-as [Cancelled runs](../integration.md#cancelled-runs) says:
+command in a list, but a multi-line `run` string runs as one script, so
+`eval "$(checkmuxer begin --eval NAME)"`, which is recommended, can set it up,
+[keeping the script's own traps](../integration.md#traps-and-eval).
+`shell = "bash -c"` runs it under bash, which `pipefail` needs. mise sends
+`SIGTERM` to the other tasks when one fails, which the printed traps report as
+`cancelled`:
 
-<!-- snippet: mise/code/mise.toml#bracket-tee -->
+<!-- snippet: mise/code/mise.toml#bracket-eval -->
 ```toml
 [tasks.docs-tee]
 shell = "bash -c"
 run = """
 set -Eeuo pipefail
-checkmuxer begin docs-tee
+eval "$(checkmuxer begin --eval docs-tee)"
+uv sync --group docs 2>&1 | checkmuxer tee docs-tee
+sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee
+"""
+```
+<!-- endSnippet -->
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+open check. It exits 1 on a finding, so the script fails there:
+
+<!-- snippet: mise/code/mise.toml#bracket-findings -->
+```toml
+[tasks.workflows]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+eval "$(checkmuxer begin --eval workflows)"
+uv sync --group lint 2>&1 | checkmuxer tee workflows
+zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+"""
+```
+<!-- endSnippet -->
+
+**By hand**: an `EXIT` trap does the `end`, as tried with mise 2026.12.3, with
+the traps that [Cancelled runs](../integration.md#cancelled-runs) explains:
+
+<!-- snippet: mise/code/mise.toml#bracket-tee -->
+```toml
+[tasks.docs-tee-by-hand]
+shell = "bash -c"
+run = """
+set -Eeuo pipefail
+checkmuxer begin docs-tee-by-hand
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'rc=$?
     trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-    checkmuxer end docs-tee "$rc" || [ "$rc" -ge 129 ]
+    checkmuxer end docs-tee-by-hand "$rc" || [ "$rc" -ge 129 ]
     case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
-uv sync --group docs 2>&1 | checkmuxer tee docs-tee
-sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee
+uv sync --group docs 2>&1 | checkmuxer tee docs-tee-by-hand
+sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee-by-hand
 """
 ```
 <!-- endSnippet -->
@@ -100,31 +136,10 @@ collector echoes after that out of the job log, so set
 `CHECKMUXER_JOB_LOG = "at-end"` under `[env]` there, and `end` prints the
 output.
 
-### Findings
+Findings are piped into `findings` as when bracketing:
 
-A tool that writes SARIF or GitLab Code Quality to stdout is piped into
-[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
-open check, as [Findings](../integration.md#findings) says. It exits 1 on a
-finding, so the script fails there:
-
-<!-- snippet: mise/code/mise.toml#findings -->
+<!-- snippet: mise/code/mise.toml#redirect-findings -->
 ```toml
-[tasks.workflows]
-shell = "bash -c"
-run = """
-set -Eeuo pipefail
-checkmuxer begin workflows
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?
-    trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-    checkmuxer end workflows "$rc" || [ "$rc" -ge 129 ]
-    case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
-uv sync --group lint 2>&1 | checkmuxer tee workflows
-zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
-"""
-
 [tasks.workflows-eval]
 shell = "bash -c"
 run = """
@@ -143,7 +158,7 @@ these, and runs against a fake GitHub API with:
 
 ```sh
 task example:mise:gha:exec -- mise run --continue-on-error validate
-task example:mise:gha:exec -- mise run docs-fifo
+task example:mise:gha:exec -- mise run docs-eval
 ```
 
 The code above is copied from

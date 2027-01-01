@@ -13,7 +13,9 @@ too.
 
 ### Wrapping a command
 
-Each command that should be a check runs under `checkmuxer run`.
+Each command that should be a check runs under `checkmuxer run`, which
+[takes findings](../integration.md#wrapping-a-command) with
+`--findings-format`.
 `run_checks` runs each check function it is given, carries on after a
 failure, so every check reports, and fails if any failed; a script ends by
 calling it with the names of its checks, as `run_checks lint test_`:
@@ -51,25 +53,17 @@ command wouldn't stop the check. The functions below are run the same way.
 
 ### Bracketing commands
 
-A stretch of commands makes one check with `begin` and `end`, with an `EXIT`
-trap doing the end, so it runs after a failure too. A brace group sends the
-whole stretch through one `tee`, and `pipefail` keeps a failing command's
-exit code through the pipe. The traps for `HUP`, `INT` and `TERM` give the
-`EXIT` trap the signal's exit code, and after `end` it has the shell,
-`$BASHPID` as the check may be a subshell, die of that signal, as
-[Cancelled runs](../integration.md#cancelled-runs) says:
+A stretch of commands makes one check with `begin` and `end`.
+`eval "$(checkmuxer begin --eval NAME)"`, which is recommended, starts it and
+runs the `end` on exit, [keeping the function's own
+traps](../integration.md#traps-and-eval). A brace group sends the whole stretch
+through one `tee`, and `pipefail` keeps a failing command's exit code through
+the pipe:
 
-<!-- snippet: bash/code/checks.sh#bracket-tee -->
+<!-- snippet: bash/code/checks.sh#bracket-eval -->
 ```bash
 docs_tee() {
-    checkmuxer begin docs-tee
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    trap 'rc=$?
-        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        checkmuxer end docs-tee "$rc" || [ "$rc" -ge 129 ]
-        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
+    eval "$(checkmuxer begin --eval docs-tee)"
     {
         uv sync --group docs
         sphinx-build -W -b html docs build/html
@@ -81,12 +75,74 @@ docs_tee() {
 A brace group on the left of a pipe runs in a subshell, so variables it sets
 are gone after it.
 
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+open check. `--eval` unsets `CHECKMUXER_NAME`, so give it the check's name:
+
+<!-- snippet: bash/code/checks.sh#bracket-findings -->
+```bash
+workflows() {
+    eval "$(checkmuxer begin --eval workflows)"
+    uv sync --group lint 2>&1 | checkmuxer tee workflows
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
+}
+```
+<!-- endSnippet -->
+
+**By hand**: an `EXIT` trap does the `end`, and the traps for `HUP`, `INT` and
+`TERM` give it the signal's exit code, and after `end` have the shell,
+`$BASHPID` as the check may be a subshell, die of that signal, as
+[Cancelled runs](../integration.md#cancelled-runs) says:
+
+<!-- snippet: bash/code/checks.sh#bracket-tee -->
+```bash
+docs_tee_by_hand() {
+    checkmuxer begin docs-tee-by-hand
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        checkmuxer end docs-tee-by-hand "$rc" || [ "$rc" -ge 129 ]
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
+    {
+        uv sync --group docs
+        sphinx-build -W -b html docs build/html
+    } 2>&1 | checkmuxer tee docs-tee-by-hand
+}
+```
+<!-- endSnippet -->
+
 ### Redirecting a script
 
 A function that is one check can redirect the rest of itself into the FIFOs
-instead. It saves its stdout and stderr on fds 3 and 4, points them at the
-FIFOs with `exec`, and puts them back before `end`. There is no pipe and no
+instead, with `--fifo --eval`, as recommended. There is no pipe and no
 subshell, so variables survive and no `pipefail` is needed:
+
+<!-- snippet: bash/code/checks.sh#redirect-eval -->
+```bash
+docs_eval() {
+    eval "$(checkmuxer begin --fifo --eval docs-eval)"
+    uv sync --group docs
+    sphinx-build -W -b html docs build/html
+}
+```
+<!-- endSnippet -->
+
+Findings are piped into `findings` the same way:
+
+<!-- snippet: bash/code/checks.sh#redirect-findings -->
+```bash
+workflows_eval() {
+    eval "$(checkmuxer begin --fifo --eval workflows-eval)"
+    uv sync --group lint
+    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
+}
+```
+<!-- endSnippet -->
+
+**By hand**: it saves its stdout and stderr on fds 3 and 4, points them at the
+FIFOs with `exec`, and puts them back before `end`:
 
 <!-- snippet: bash/code/checks.sh#redirect-exec -->
 ```bash
@@ -104,81 +160,6 @@ docs_fifo() {
         2>>"$(checkmuxer fifo docs-fifo stderr)"
     uv sync --group docs
     sphinx-build -W -b html docs build/html
-}
-```
-<!-- endSnippet -->
-
-`eval "$(checkmuxer begin --fifo --eval NAME)"` does that setup in one line,
-as [Redirecting a script](../integration.md#redirecting-a-script) shows:
-
-<!-- snippet: bash/code/checks.sh#redirect-eval -->
-```bash
-docs_eval() {
-    eval "$(checkmuxer begin --fifo --eval docs-eval)"
-    uv sync --group docs
-    sphinx-build -W -b html docs build/html
-}
-```
-<!-- endSnippet -->
-
-Its traps replace any the function already has, so a function with its own
-writes the lines itself, as above.
-
-### Findings
-
-A tool that writes SARIF or GitLab Code Quality to stdout is piped into
-[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
-open check, as [Findings](../integration.md#findings) says. Each method takes
-it the same way. After `--eval`, which unsets `CHECKMUXER_NAME`, give it
-the check's name:
-
-<!-- snippet: bash/code/checks.sh#findings -->
-```bash
-workflows() {
-    checkmuxer begin workflows
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    trap 'rc=$?
-        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        checkmuxer end workflows "$rc" || [ "$rc" -ge 129 ]
-        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
-    uv sync --group lint 2>&1 | checkmuxer tee workflows
-    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
-}
-
-workflows_fifo() {
-    checkmuxer begin --fifo workflows-fifo
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    trap 'rc=$?
-        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        exec >&3 2>&4; checkmuxer end workflows-fifo "$rc" || [ "$rc" -ge 129 ]
-        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
-    exec 3>&1 4>&2 \
-        >>"$(checkmuxer fifo workflows-fifo stdout)" \
-        2>>"$(checkmuxer fifo workflows-fifo stderr)"
-    uv sync --group lint
-    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-fifo
-}
-
-workflows_eval() {
-    eval "$(checkmuxer begin --fifo --eval workflows-eval)"
-    uv sync --group lint
-    zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-eval
-}
-```
-<!-- endSnippet -->
-
-A report that already exists, such as one an earlier step wrote, is a check
-of its own with `findings` and `--file`, with no `begin` or `end`:
-
-<!-- snippet: bash/code/checks.sh#report -->
-```bash
-workflows_report() {
-    zizmor --format sarif .github/workflows >report.sarif
-    checkmuxer findings --format sarif --file report.sarif workflows-report
 }
 ```
 <!-- endSnippet -->

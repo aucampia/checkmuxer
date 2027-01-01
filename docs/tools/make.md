@@ -16,6 +16,9 @@ installs it as `gmake`.
 
 ### Wrapping a command
 
+`run` [takes findings](../integration.md#wrapping-a-command) with
+`--findings-format`.
+
 `$@` names the target, so
 [`CHECKMUXER_NAME`](../cli.md#variables-of-one-check), exported as a
 recursively expanded variable, set with `=` rather than `:=`, names each
@@ -56,25 +59,55 @@ only those before the first failure.
 
 Each line of a recipe runs in a shell of its own, and make has nothing like
 go-task's `defer:` to run the `end` after a failing line. `.ONESHELL:` runs
-each recipe as one script instead, so an `EXIT` trap can do the end. It
-applies to every recipe in the makefile, which changes how the others run.
-`SHELL := bash` with `-Eeuo pipefail` in `.SHELLFLAGS` runs each recipe in
-bash's strict mode: `-e` stops the recipe at its first failing line, and
-`pipefail` keeps its exit code through the pipe into `tee`. The traps for
-`HUP`, `INT` and `TERM` are for
-[cancelled runs](../integration.md#cancelled-runs), and `$$` passes a `$` to
-the shell, so `$$$$` is its process id:
+each recipe as one script instead, which `eval` needs. It applies to every
+recipe in the makefile, which changes how the others run. `SHELL := bash` with
+`-Eeuo pipefail` in `.SHELLFLAGS` runs each recipe in bash's strict mode: `-e`
+stops the recipe at its first failing line, and `pipefail` keeps its exit code
+through the pipe into `tee`.
 
-<!-- snippet: make/code/Makefile#bracket-tee -->
+`eval "$$(checkmuxer begin --eval)"`, which is recommended, starts the check and
+runs the `end` on exit, [keeping the recipe's own
+traps](../integration.md#traps-and-eval); `$$` passes a `$` to the shell. It
+unsets `CHECKMUXER_NAME`, so `$@` names the check after it:
+
+<!-- snippet: make/code/Makefile#bracket-eval -->
 ```make
 SHELL := bash
 .SHELLFLAGS := -Eeuo pipefail -c
 .ONESHELL:
 
-TEE = 2>&1 | checkmuxer tee
+TEE = 2>&1 | checkmuxer tee $@
 
 .PHONY: docs-tee
 docs-tee:
+	eval "$$(checkmuxer begin --eval)"
+	uv sync --group docs $(TEE)
+	sphinx-build -W -b html docs build/html $(TEE)
+```
+<!-- endSnippet -->
+
+A tool that writes SARIF or GitLab Code Quality to stdout is piped into
+[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
+target's open check. It exits 1 on a finding, so the recipe fails there:
+
+<!-- snippet: make/code/Makefile#bracket-findings -->
+```make
+.PHONY: workflows
+workflows:
+	eval "$$(checkmuxer begin --eval)"
+	uv sync --group lint $(TEE)
+	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif $@
+```
+<!-- endSnippet -->
+
+**By hand**: an `EXIT` trap does the `end`, and the traps for `HUP`, `INT` and
+`TERM` are for [cancelled runs](../integration.md#cancelled-runs); `$$$$` is
+the shell's process id:
+
+<!-- snippet: make/code/Makefile#bracket-tee -->
+```make
+.PHONY: docs-tee-by-hand
+docs-tee-by-hand:
 	checkmuxer begin
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
@@ -113,7 +146,8 @@ docs-fifo:
 
 ### Redirecting a script
 
-Under `.ONESHELL:`, `eval` redirects the rest of the recipe at once:
+Under `.ONESHELL:`, `eval` with `--fifo` redirects the rest of the recipe at
+once:
 
 <!-- snippet: make/code/Makefile#redirect -->
 ```make
@@ -125,41 +159,11 @@ docs-eval:
 ```
 <!-- endSnippet -->
 
-### Findings
+Findings are piped into `findings` the same way:
 
-A tool that writes SARIF or GitLab Code Quality to stdout is piped into
-[`checkmuxer findings`](../cli.md#findings), which adds its findings to the
-target's open check, as [Findings](../integration.md#findings) says. It exits 1
-on a finding, so the recipe fails there. After `--eval`, which unsets
-`CHECKMUXER_NAME`, `$@` names the check:
-
-<!-- snippet: make/code/Makefile#findings -->
+<!-- snippet: make/code/Makefile#redirect-findings -->
 ```make
-.PHONY: workflows workflows-fifo workflows-eval
-workflows:
-	checkmuxer begin
-	trap 'exit 129' HUP
-	trap 'exit 130' INT
-	trap 'exit 143' TERM
-	trap 'rc=$$?
-	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
-	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
-	uv sync --group lint $(TEE)
-	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
-
-workflows-fifo:
-	checkmuxer begin --fifo
-	trap 'exit 129' HUP
-	trap 'exit 130' INT
-	trap 'exit 143' TERM
-	trap 'rc=$$?
-	trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-	checkmuxer end "$$rc" || [ "$$rc" -ge 129 ]
-	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
-	uv sync --group lint $(IO)
-	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
-
+.PHONY: workflows-eval
 workflows-eval:
 	eval "$$(checkmuxer begin --fifo --eval)"
 	uv sync --group lint

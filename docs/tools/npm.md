@@ -17,6 +17,9 @@ to a newer one there; see [Shells](../installing.md#shells).
 
 ### Wrapping a command
 
+`run` [takes findings](../integration.md#wrapping-a-command) with
+`--findings-format`.
+
 Without `--name`, `run` names a check after the command, so a script passes
 npm's name for it on, with `--name "$npm_lifecycle_event"`. A script that makes
 two checks spells their names out, and several commands that
@@ -59,12 +62,9 @@ too:
 ```
 <!-- endSnippet -->
 
-### Findings
-
 A tool that writes SARIF or GitLab Code Quality to stdout is piped into
 [`checkmuxer findings`](../cli.md#findings), which adds its findings to the
-open check, as [Findings](../integration.md#findings) says. After `--eval`,
-give it the check's name:
+open check. `--eval` unsets `CHECKMUXER_NAME`, so give it the check's name:
 
 <!-- snippet: npm/code/package.jsonc#findings -->
 ```json

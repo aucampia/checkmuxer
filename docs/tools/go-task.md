@@ -133,34 +133,10 @@ shell, unlike bash, carries on and fails the redirect with exit code 1, so the
 check reports `failure` rather than `cancelled`. The `eval` form never runs
 `checkmuxer fifo`, so it doesn't have this gap.
 
-### Redirecting a script
-
-go-task's own shell rejects file descriptors above 2, which the redirect
-needs, so the check goes to `bash` through a heredoc as one `cmds:` entry:
-
-<!-- snippet: go-task/code/Taskfile.yml#redirect -->
-```yaml
-docs-eval:
-  desc: Build the docs, the whole script redirected into the FIFOs
-  cmds:
-    - |
-      bash <<'SCRIPT'
-      set -Eeuo pipefail
-      eval "$(checkmuxer begin --fifo --eval)"
-      uv sync --group docs
-      sphinx-build -W -b html docs build/html
-      SCRIPT
-```
-<!-- endSnippet -->
-
-### Findings
-
 A tool that writes SARIF or GitLab Code Quality to stdout is piped into
 [`checkmuxer findings`](../cli.md#findings), which adds its findings to the
-task's open check, as [Findings](../integration.md#findings) says. It exits 1
-on a finding, so the task fails there and `defer:` ends the check with that
-code. The name comes from the Taskfile's `env:`, except after `--eval`, which
-unsets it:
+task's open check. It exits 1 on a finding, so the task fails there and
+`defer:` ends the check with that code:
 
 <!-- snippet: go-task/code/Taskfile.yml#findings -->
 ```yaml
@@ -180,6 +156,36 @@ workflows-fifo:
     - uv sync --group lint >>"$(checkmuxer fifo stdout)" 2>>"$(checkmuxer fifo stderr)"
     - zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
 
+```
+<!-- endSnippet -->
+
+### Redirecting a script
+
+go-task's own shell rejects file descriptors above 2, which the redirect
+needs, and each command runs in a shell of its own, so bracketing stays with
+`defer:`. `--eval` is for a task that hands all its commands to one `bash`,
+through a heredoc as one `cmds:` entry:
+
+<!-- snippet: go-task/code/Taskfile.yml#redirect -->
+```yaml
+docs-eval:
+  desc: Build the docs, the whole script redirected into the FIFOs
+  cmds:
+    - |
+      bash <<'SCRIPT'
+      set -Eeuo pipefail
+      eval "$(checkmuxer begin --fifo --eval)"
+      uv sync --group docs
+      sphinx-build -W -b html docs build/html
+      SCRIPT
+```
+<!-- endSnippet -->
+
+Findings are piped into `findings` the same way, with the name, which `--eval`
+unsets:
+
+<!-- snippet: go-task/code/Taskfile.yml#findings-eval -->
+```yaml
 workflows-eval:
   desc: Audit the workflows, two commands as one check set up by eval
   cmds:

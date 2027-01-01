@@ -81,6 +81,31 @@ sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
 ```
 
 
+## ❌ docs-tee-by-hand
+
+- `id`: *set*
+- `name`: `docs-tee-by-hand`
+- `head_sha`: `0000000000000000000000000000000000000000`
+- `status`: completed
+- `conclusion`: failure
+- `details_url`: *not set*
+- `started_at`: *set*
+- `completed_at`: *set*
+- `output.title`: docs-tee-by-hand: failure
+- `output.annotations`: *not set*
+
+`output.summary`:
+
+Exit code 1 after [duration].
+
+`output.text`:
+
+```
+uv sync --group docs: done
+sphinx-build: 1 problem found (CHECKMUXER_EXAMPLE_FAIL names sphinx-build)
+```
+
+
 ## ✅ lint
 
 - `id`: *set*
@@ -236,35 +261,6 @@ checkmuxer: workflows-eval: 1 finding: 1 failure.
 ```
 
 
-## ❌ workflows-fifo
-
-- `id`: *set*
-- `name`: `workflows-fifo`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: failure
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: workflows-fifo: failure
-- `output.annotations[]`: failure at `.github/workflows/ci.yml` line 12: action is not pinned to a commit
-
-`output.summary`:
-
-Exit code 1 after [duration]. 1 finding: 1 failure.
-
-`output.text`:
-
-- **failure** `unpinned-uses` .github/workflows/ci.yml:12: action is not pinned to a commit
-
-
-The tail of the output:
-
-```
-uv sync --group lint: done
-```
-
-
 ## 📋 Step summary
 
 What `checkmuxer finalize` wrote to the job's step summary, its headings a
@@ -278,7 +274,7 @@ level down.
 - ✅ [test-unit](https://github.com/octo/example/runs/[id]): success in [duration]
 - ❌ [docs-eval](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs-fifo](https://github.com/octo/example/runs/[id]): failure in [duration]
+- ❌ [docs-tee-by-hand](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [docs-tee](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [workflows-eval](https://github.com/octo/example/runs/[id]): failure in [duration]
-- ❌ [workflows-fifo](https://github.com/octo/example/runs/[id]): failure in [duration]
 - ❌ [workflows](https://github.com/octo/example/runs/[id]): failure in [duration]

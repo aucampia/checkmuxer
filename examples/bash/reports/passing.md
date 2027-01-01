@@ -4,7 +4,7 @@ What checkmuxer reported to the fake GitHub API while `./checks.sh` ran in
 `examples/bash`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 0, and made 11 check runs: ✅ 11 success.
+The command exited with code 0, and made 9 check runs: ✅ 9 success.
 
 ## ✅ docs
 
@@ -43,32 +43,6 @@ sphinx-build -b doctest docs build/doctest: all checks passed
 - `started_at`: *set*
 - `completed_at`: *set*
 - `output.title`: docs-eval: success
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 0 after [duration].
-
-`output.text`:
-
-```
-uv sync --group docs: done
-sphinx-build -W -b html docs build/html: all checks passed
-sphinx-build -b doctest docs build/doctest: all checks passed
-```
-
-
-## ✅ docs-fifo
-
-- `id`: *set*
-- `name`: `docs-fifo`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: success
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: docs-fifo: success
 - `output.annotations`: *not set*
 
 `output.summary`:
@@ -257,33 +231,6 @@ checkmuxer: workflows-eval: No findings.
 ```
 
 
-## ✅ workflows-fifo
-
-- `id`: *set*
-- `name`: `workflows-fifo`
-- `head_sha`: `0000000000000000000000000000000000000000`
-- `status`: completed
-- `conclusion`: success
-- `details_url`: *not set*
-- `started_at`: *set*
-- `completed_at`: *set*
-- `output.title`: workflows-fifo: success
-- `output.annotations`: *not set*
-
-`output.summary`:
-
-Exit code 0 after [duration]. No findings.
-
-`output.text`:
-
-The tail of the output:
-
-```
-uv sync --group lint: done
-checkmuxer: workflows-fifo: No findings.
-```
-
-
 ## 📋 Step summary
 
 What `checkmuxer finalize` wrote to the job's step summary, its headings a
@@ -292,7 +239,6 @@ level down.
 ### Checks
 
 - ✅ [docs-eval](https://github.com/octo/example/runs/[id]): success in [duration]
-- ✅ [docs-fifo](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [docs](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [lint](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [shellcheck](https://github.com/octo/example/runs/[id]): success in [duration]
@@ -300,5 +246,4 @@ level down.
 - ✅ [test-unit](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [typecheck](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [workflows-eval](https://github.com/octo/example/runs/[id]): success in [duration]
-- ✅ [workflows-fifo](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [workflows](https://github.com/octo/example/runs/[id]): success in [duration]

@@ -4,7 +4,7 @@ What checkmuxer reported to the fake GitHub API while `mise run --continue-on-er
 `docs/tools/mise/code`, as GitHub would show it. Written by `checkmuxer github fake`;
 don't edit it by hand.
 
-The command exited with code 0, and made 7 check runs: ✅ 7 success.
+The command exited with code 0, and made 8 check runs: ✅ 8 success.
 
 ## ✅ docs-eval
 
@@ -42,6 +42,31 @@ sphinx-build -W -b html docs build/html: all checks passed
 - `started_at`: *set*
 - `completed_at`: *set*
 - `output.title`: docs-tee: success
+- `output.annotations`: *not set*
+
+`output.summary`:
+
+Exit code 0 after [duration].
+
+`output.text`:
+
+```
+uv sync --group docs: done
+sphinx-build -W -b html docs build/html: all checks passed
+```
+
+
+## ✅ docs-tee-by-hand
+
+- `id`: *set*
+- `name`: `docs-tee-by-hand`
+- `head_sha`: `0000000000000000000000000000000000000000`
+- `status`: completed
+- `conclusion`: success
+- `details_url`: *not set*
+- `started_at`: *set*
+- `completed_at`: *set*
+- `output.title`: docs-tee-by-hand: success
 - `output.annotations`: *not set*
 
 `output.summary`:
@@ -189,6 +214,7 @@ level down.
 ### Checks
 
 - ✅ [docs-eval](https://github.com/octo/example/runs/[id]): success in [duration]
+- ✅ [docs-tee-by-hand](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [docs-tee](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [lint](https://github.com/octo/example/runs/[id]): success in [duration]
 - ✅ [test-integration](https://github.com/octo/example/runs/[id]): success in [duration]
