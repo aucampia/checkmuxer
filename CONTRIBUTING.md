@@ -46,6 +46,9 @@ and how it is built is in [SPEC.md](./SPEC.md).
   [Releases](#releases). Its tests are in the file; `task scripts:check`,
   `task scripts:test` and `task scripts:fix` run its dev tasks, and are part
   of `check`, `test` and `fix`.
+- `scripts/run-tests.py` — what `task test:chosen` runs; see
+  [Testing on macOS](#testing-on-macos). The same `task scripts:` tasks cover
+  it.
 - `scripts/demo-video.py` — what records the demo video, run by
   `task demo:video`; see [`docs/demo.md`](docs/demo.md). The same
   `task scripts:` tasks cover it.
@@ -110,6 +113,11 @@ Run `task --list` for every task. The everyday ones:
   Last it runs `task scripts:test`, the tests of the scripts in `scripts/`.
   `TEST_PARALLEL` sets how many tests of a package run at once: unset, half
   the CPU count, at least 1, and four times it on GitHub Actions.
+- `task test:chosen`: run chosen tests with `go test`, without coverage, as in
+  `task test:chosen -- --run TestName --count 20`; it fails unless a test that
+  matches `--run` passes. `--packages`, `--run`, `--count` and `--failfast`, or
+  `TEST_PACKAGES`, `TEST_RUN`, `TEST_COUNT` and `TEST_FAILFAST`, choose what
+  runs.
 - `task coverage`: run the tests, then report their statement coverage with
   [go-test-coverage](https://github.com/vladopajic/go-test-coverage), as
   [`.testcoverage.yml`](.testcoverage.yml) configures, and their branch
@@ -146,15 +154,13 @@ Run `task --list` for every task. The everyday ones:
 
 ## Testing on macOS
 
-To work on a failure on macOS, or to repeat a flaky test there, run chosen tests
-of a pushed branch with the
+To work on a failure on macOS, or to repeat a flaky test there, run
+`task test:chosen` on a pushed branch with the
 [`Test on macOS` workflow](.github/workflows/test-macos.yml). The branch has to
-have that file, so rebase an older one on `main` first. It reports no checkmuxer
-check runs, only GitHub's own for its job, `macos-chosen`, measures no coverage
-and doesn't run the scripts' tests, so `validate.yml`'s `macos` job remains the
-full check. Every input is optional: `packages`, separated by spaces, and
-`go test`'s `run`, `count` and `failfast`. It fails when no test that matches
-`run` passes.
+have that file, so rebase an older one on `main` first. It reports no
+checkmuxer check runs, only GitHub's own for its job, `macos-chosen`, so
+`validate.yml`'s `macos` job remains the full check. Every input is optional:
+`packages`, separated by spaces, and `run`, `count` and `failfast`.
 
 The checkmuxer the spec tests run is built without coverage there, unlike in
 `task test`, so a failure that depends on the coverage build may not show.
