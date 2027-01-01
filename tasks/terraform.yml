@@ -232,7 +232,7 @@ tasks:
         {
           echo
           case "$status" in
-            0) echo '`main` and GitHub do not differ.' ;;
+            0) echo '`main` and GitHub do not differ in what Terraform manages.' ;;
             2) echo '`main` and GitHub differ. To keep what GitHub has, change the Terraform to match it in a pull request; otherwise apply `main`, as `infra/tf/README.md` says.' ;;
             *)
               echo 'The plan failed:'
