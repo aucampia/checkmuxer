@@ -343,3 +343,27 @@ func TestReportDoesNotReportOutsideActions(t *testing.T) {
 		t.Errorf("result = %+v, want nothing said", res)
 	}
 }
+
+// The command a refused begin names to end the open check does so, also where
+// a begin in between turned reporting off.
+func TestTheCommandToEndACheckSoonerEndsItWithReportingOff(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: t.TempDir()}, "bash", "-c",
+		`eval "$(checkmuxer begin --eval outer)"
+eval "$(checkmuxer begin --eval --no-report inner)"
+eval "$(checkmuxer begin --eval --report third 2>said)" || :
+said="$(head -n 1 said)"
+echo "$said"
+(exit 0)
+eval "${said##*sooner, run: }"`)
+
+	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "sooner, run: ") {
+		t.Fatalf("result = %+v, want the third begin refused with a command", res)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Name != "outer" || run.Conclusion != "success" {
+		t.Errorf("check run = %+v, want outer to have succeeded", run)
+	}
+}

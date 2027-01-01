@@ -341,6 +341,11 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 		end += "CHECKMUXER_NAMESPACE=" + shellWord(namespace) + " "
 	}
 
+	// A begin since can have exported that reporting is off.
+	if v, _ := env.Lookup("CHECKMUXER_REPORT"); strings.TrimSpace(v) != "" {
+		end += "CHECKMUXER_REPORT=true "
+	}
+
 	end += selfCommand() + " end " + endName(open.Name) + ` "$rc"`
 
 	// The command comes last, so copying it takes no punctuation with it.
