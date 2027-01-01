@@ -400,7 +400,11 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 // signalTraps give the EXIT trap a signal's exit code: bash otherwise runs
 // it with $? 0 when a signal stops the script, which end would report as
 // success, and busybox sh doesn't run it at all.
-const signalTraps = "trap 'exit 129' HUP\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\n"
+const signalTraps = "trap 'exit 129" + ownMark + "' HUP\ntrap 'exit 130" + ownMark + "' INT\ntrap 'exit 143" + ownMark + "' TERM\n"
+
+// ownMark ends the body of every trap checkmuxer prints, so a later begin
+// --eval in the same shell doesn't take one for the script's.
+const ownMark = " #checkmuxer"
 
 // holdSignals starts the EXIT trap: one of signalTraps' signals that arrives
 // while end runs would exit the trap before dieBySignal, so it is only noted.
@@ -410,7 +414,7 @@ const holdSignals = `rc=$?; trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" 
 // the signal, so that a script that called it stops too. In a subshell $$ is
 // the script around it, and sh, which has no BASHPID, asks a child.
 const dieBySignal = ` || [ "$rc" -ge 129 ]; case $rc in 129|130|143) trap - HUP INT TERM; ` +
-	`kill -$((rc - 128)) "${BASHPID:-$(exec sh -c 'echo $PPID')}" ;; esac`
+	`kill -$((rc - 128)) ` + selfPID + ` ;; esac`
 
 // printUnset unsets, for the rest of the script begin --eval is in, the
 // variables set for this check, reporting or not.
@@ -443,8 +447,8 @@ func (e *Env) exports() string {
 	return b.String()
 }
 
-// printEval prints the shell code for begin --fifo --eval: redirects into
-// the session's FIFOs when its collector runs, and a trap that ends the
+// printEval prints the shell code for begin --eval: with --fifo, redirects
+// into the session's FIFOs when its collector runs, and the traps that end the
 // check on exit.
 func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 	if !c.Eval {
@@ -456,22 +460,55 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 	// The script's own calls, such as tee, and the end on exit read it.
 	b.WriteString(env.exports())
 
-	if s != nil && collectorRunning(s) {
+	redirect := s != nil && collectorRunning(s)
+	if redirect {
 		fmt.Fprintf(&b, "exec 3>&1 4>&2 >%s 2>%s\n",
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStdout)),
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStderr)))
-		b.WriteString(signalTraps)
-		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
-			holdSignals+"exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`+dieBySignal))
-	} else {
-		b.WriteString(signalTraps)
-		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
-			holdSignals+selfCommand()+" end "+endName(c.Name)+` "$rc"`+dieBySignal))
 	}
+
+	b.WriteString(c.keepTraps(sc, redirect))
 
 	if _, err := io.WriteString(env.Stdout, b.String()); err != nil {
 		sc.warnf("could not print the shell code for --eval, so the shell won't run end: %v", err)
 	}
+}
+
+// keepTraps is code that has the shell list its traps into a file, which
+// dash only does in full into one, and sets the ones eval-traps then prints.
+// A bash subshell lists its parent's until it sets or resets one, so one that
+// nothing uses is reset. Without a file, the script's traps are replaced.
+func (c *BeginCmd) keepTraps(sc *sessionContext, redirect bool) string {
+	path, err := trapsFile(sc.journal.Dir)
+	if err != nil {
+		sc.warnf("the script's own traps are replaced: %v", err)
+
+		return trapCode(nil, c.Name, redirect)
+	}
+
+	restore := ""
+	if redirect {
+		restore = " restore"
+	}
+
+	return fmt.Sprintf(`[ "${BASH_SUBSHELL:-0}" = 0 ] || trap - URG
+trap >|%[1]s
+eval "$(%[2]s eval-traps -- %[1]s %[4]s%[3]s || echo false)"
+`, shellQuote(path), selfCommand(), restore, shellWord(c.Name))
+}
+
+// trapsFile makes an empty file for a shell to list its traps into.
+func trapsFile(dir string) (string, error) {
+	f, err := os.CreateTemp(dir, "traps-*")
+	if err != nil {
+		f, err = os.CreateTemp("", "checkmuxer-traps-*")
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	return f.Name(), f.Close()
 }
 
 // endName is name as an argument of end, which would take one that starts

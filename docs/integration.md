@@ -203,10 +203,9 @@ It prints, with the FIFOs' paths:
 
 ```sh
 exec 3>&1 4>&2 >'/path/to/stdout' 2>'/path/to/stderr'
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?; trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc" || [ "$rc" -ge 129 ]; case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "${BASHPID:-$(exec sh -c '\''echo $PPID'\'')}" ;; esac' EXIT
+[ "${BASH_SUBSHELL:-0}" = 0 ] || trap - URG
+trap >|'/path/to/traps'
+eval "$(checkmuxer eval-traps --restore -- '/path/to/traps' docs-eval || echo false)"
 ```
 
 In a namespace given as `--namespace`, it exports it for the `end` it runs on

@@ -36,19 +36,6 @@ const (
 
 const jobDir = `job=$(echo "$CHECKMUXER_STATE_DIR"/*); `
 
-func TestBeginEvalWithoutFIFOFails(t *testing.T) {
-	t.Parallel()
-
-	res, fake := shell(t, `checkmuxer begin --eval x`)
-
-	wantExit(t, res, 1)
-	wantContains(t, "stderr", res.Stderr, "--eval needs --fifo")
-
-	if runs := fake.CheckRuns(); len(runs) != 0 {
-		t.Errorf("check runs = %+v", runs)
-	}
-}
-
 func TestEndWarnsOfEachJournalLineItCantRead(t *testing.T) {
 	t.Parallel()
 
@@ -392,7 +379,7 @@ func TestBeginEvalNamesCheckmuxerByPathUnlessPATHFindsIt(t *testing.T) {
 		other bool
 		want  string
 	}{
-		"on PATH":         {want: "; checkmuxer end d "},
+		"on PATH":         {want: `"$(checkmuxer eval-traps `},
 		"not on PATH":     {path: "/usr/bin:/bin", want: binary},
 		"another on PATH": {other: true, want: binary},
 	} {
@@ -482,7 +469,7 @@ func TestARefusedBeginRestoresNothingWhenTheShellWasNotRedirected(t *testing.T) 
 		rm "$job/sessions"; mv "$job/kept" "$job/sessions"
 	`)
 
-	wantContains(t, "stderr", res.Stderr, `the check "first" open`, "run: rc=$?; trap - EXIT; ")
+	wantContains(t, "stderr", res.Stderr, `the check "first" open`, `run: rc=$?; trap "${_checkmuxer_exit:--}" EXIT; `)
 	wantLacks(t, "stderr", res.Stderr, "exec >&3")
 }
 
