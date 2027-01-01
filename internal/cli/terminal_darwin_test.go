@@ -19,18 +19,24 @@ func openTerminal(t *testing.T) *os.File {
 		t.Skipf("no pseudo-terminal: %v", err)
 	}
 
-	t.Cleanup(func() { _ = master.Close() })
+	t.Cleanup(func() {
+		if err := master.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	for _, request := range []uintptr{unix.TIOCPTYGRANT, unix.TIOCPTYUNLK} {
+		if _, _, errno := unix.Syscall(unix.SYS_IOCTL, master.Fd(), request, 0); errno != 0 {
+			t.Fatalf("ioctl %#x on /dev/ptmx: %v", request, errno)
+		}
+	}
 
 	var name [128]byte
 
-	for _, ioctl := range []struct{ request, arg uintptr }{
-		{unix.TIOCPTYGRANT, 0},
-		{unix.TIOCPTYUNLK, 0},
-		{unix.TIOCPTYGNAME, uintptr(unsafe.Pointer(&name[0]))},
-	} {
-		if _, _, errno := unix.Syscall(unix.SYS_IOCTL, master.Fd(), ioctl.request, ioctl.arg); errno != 0 {
-			t.Fatalf("ioctl %#x on /dev/ptmx: %v", ioctl.request, errno)
-		}
+	// The pointer is converted in the call, as unsafe.Pointer has to be.
+	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, master.Fd(), unix.TIOCPTYGNAME,
+		uintptr(unsafe.Pointer(&name[0]))); errno != 0 {
+		t.Fatalf("naming the terminal of /dev/ptmx: %v", errno)
 	}
 
 	terminal, err := os.OpenFile(unix.ByteSliceToString(name[:]), os.O_RDWR|syscall.O_NOCTTY, 0)
@@ -38,7 +44,11 @@ func openTerminal(t *testing.T) *os.File {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = terminal.Close() })
+	t.Cleanup(func() {
+		if err := terminal.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	return terminal
 }
