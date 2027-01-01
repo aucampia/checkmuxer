@@ -36,6 +36,7 @@ func TestDocsShowWhatBeginFIFOEvalPrints(t *testing.T) {
 	res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, "begin", "--fifo", "--eval", "docs-eval")
 
 	got := regexp.MustCompile(`'/[^']*/(stdout|stderr)'`).ReplaceAllString(res.Stdout, "'/path/to/$1'")
+	got = regexp.MustCompile(`'/[^']*/traps-\d+'`).ReplaceAllString(got, "'/path/to/traps'")
 	if got != want {
 		t.Errorf("begin --fifo --eval printed\n%s\nwhere %s shows\n%s", got, doc, want)
 	}

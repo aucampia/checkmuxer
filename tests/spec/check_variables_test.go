@@ -405,7 +405,6 @@ func TestARefusedBeginEvalStopsTheScript(t *testing.T) {
 
 	for _, args := range []string{
 		"--fifo --eval --job-log auto docs",
-		"--eval docs",
 		"--fifo --eval --unknown docs",
 	} {
 		t.Run(args, func(t *testing.T) {

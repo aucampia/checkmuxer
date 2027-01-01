@@ -5,8 +5,8 @@
 [npm](https://docs.npmjs.com/) runs the `scripts` of a `package.json`, each
 a shell command line, with `npm run`, and names the running script in
 `npm_lifecycle_event`. Wrapping a command and redirecting a script work
-with it. Bracketing commands isn't covered: it needs `EXIT` traps, which don't
-fit in a one-line script, and a script of its own is redirected instead.
+with it. Bracketing commands isn't covered: piping into `tee` needs `pipefail`,
+which npm's `/bin/sh` may lack, and a script is redirected instead.
 
 npm runs scripts with `/bin/sh`, which on macOS is a bash that checkmuxer
 doesn't support for `--eval`, so set npm's
@@ -16,6 +16,9 @@ to a newer one there; see [Shells](../installing.md#shells).
 ## Integration methods
 
 ### Wrapping a command
+
+`run` [takes findings](../integration.md#wrapping-a-command) with
+`--findings-format`.
 
 Without `--name`, `run` names a check after the command, so a script passes
 npm's name for it on, with `--name "$npm_lifecycle_event"`. A script that makes
@@ -59,12 +62,9 @@ too:
 ```
 <!-- endSnippet -->
 
-### Findings
-
 A tool that writes SARIF or GitLab Code Quality to stdout is piped into
 [`checkmuxer findings`](../cli.md#findings), which adds its findings to the
-open check, as [Findings](../integration.md#findings) says. After `--eval`,
-give it the check's name:
+open check. `--eval` unsets `CHECKMUXER_NAME`, so give it the check's name:
 
 <!-- snippet: npm/code/package.jsonc#findings -->
 ```json

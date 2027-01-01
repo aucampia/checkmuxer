@@ -218,8 +218,10 @@ def audit_workflows(name: str) -> None:
 @bracketed("workflows")
 def workflows() -> None:
     audit_workflows("workflows")
+# end-snippet
 
 
+# begin-snippet: findings-redirect
 @redirected("workflows-fifo")
 def workflows_fifo() -> None:
     audit_workflows("workflows-fifo")

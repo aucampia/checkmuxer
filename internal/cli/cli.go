@@ -92,7 +92,8 @@ type CLI struct {
 	Finalize FinalizeCmd `cmd:"" help:"At the end of the job, cancel the check runs it left open and write the step summary."`
 	GitHub   GitHubCmd   `cmd:"" help:"Set checkmuxer up on GitHub, or try it against a fake GitHub API, outside CI."             name:"github"`
 
-	Collect CollectCmd `cmd:"" hidden:""`
+	Collect   CollectCmd   `cmd:"" hidden:""`
+	EvalTraps EvalTrapsCmd `cmd:"" name:"eval-traps" hidden:""`
 
 	resolver *resolver
 }

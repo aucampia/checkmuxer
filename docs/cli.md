@@ -110,7 +110,7 @@ refused. Without it, it is
 then `.cache/checkmuxer`.
 
 Given as the option, it is passed on as an absolute path: `run` sets the
-variable for its command, and `begin --fifo --eval` exports it in the shell
+variable for its command, and `begin --eval` exports it in the shell
 code, so checkmuxer calls there use the same directory. Beside that and
 [the namespace](#the-namespace), `--eval` only unsets
 [the variables of one check](#variables-of-one-check). Any other
@@ -151,7 +151,7 @@ runs of its namespace, and without one only those without, unless it has
 Given as options, the two are passed on as
 [the state directory](#the-state-directory) is: `run` sets the variables for
 its command, so a `run` nested in it joins the namespace, and
-`begin --fifo --eval` exports them in its shell code, for the `end` on exit and
+`begin --eval` exports them in its shell code, for the `end` on exit and
 the script's own calls.
 
 ## Variables of one check
@@ -175,7 +175,7 @@ for its NAME.
 
 So that a nested `run` doesn't take them for its own, `run` removes all four
 from its command's environment, reporting or not, and
-[`begin --fifo --eval`](#begin) prints an `unset` of those that are set.
+[`begin --eval`](#begin) prints an `unset` of those that are set.
 Without `--eval`, commands between `begin` and `end` inherit them. After
 `--eval`, the script has to give NAME to `tee`, `fifo` and `findings`, and
 `findings` its options, or set the variables
@@ -292,7 +292,7 @@ waits for a signal sent to its process group.
 ## begin
 
 ```console
-checkmuxer begin [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--fifo [--eval] [--job-log live|at-end]] [NAME]
+checkmuxer begin [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--fifo [--job-log live|at-end]] [--eval] [NAME]
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
@@ -308,27 +308,34 @@ every command run between them. Their output reaches the check run through
   in the background. [`fifo`](#fifo) prints their paths, for commands to
   redirect into.
 
-- **`--eval`**: with `--fifo`, prints the shell code that redirects the rest of
-  a script into the FIFOs and runs `end` on exit. It also unsets the
+- **`--eval`**: prints shell code, for a script to `eval`, that runs `end` on
+  exit, and with `--fifo` first redirects the rest of the script into the FIFOs.
+  Without `--fifo` it redirects nothing, and the commands pipe their output into
+  [`tee`](#tee). Outside GitHub Actions it prints no traps. The script's own
+  traps are kept, in bash, busybox `sh` and dash, as
+  [Traps and `eval`](integration.md#traps-and-eval) says: its `EXIT` trap runs
+  after `end`, with the `$?` it would have had, and its `HUP`, `INT` and `TERM`
+  traps run as they are, with the check `cancelled`. It also unsets the
   [variables of one check](#variables-of-one-check) that are set, also without
   reporting. A `begin --eval` that is refused, such as one without a NAME from
   either place, prints `false`, so a `set -e` script stops rather than going on
   with no check.
 
-  A second `begin --fifo --eval` in a shell whose first check is still open is
-  refused, whatever its name: its `EXIT` trap would replace the first one's,
-  which would then never end. It prints `false`, annotates the job with an error
-  that says how to end the open check, and exits 1, so without `set -e` the
-  script carries on in the first check. A subshell, a child script and another
-  terminal are shells of their own, and may begin a check, as may the same shell
-  once its check has ended. In a check that other shells share, the shell has to
-  run that `end` itself rather than through a wrapper such as `timeout`, a
-  subshell or a pipeline, and while a `begin` without `--eval` has no `end` yet,
-  an `end` pairs with that one first, so the error gives no command then. The
-  refusal leaves the [variables of one check](#variables-of-one-check) set, for
-  the check that carries on. A script that the shell `exec`s keeps its process,
-  so it is refused too, although the open check's trap went with the old script.
-  A `begin` with another `--state-dir` than the open check's doesn't see it, and
+  A second `begin --eval`, with `--fifo` or without, in a shell whose first
+  check is still open is refused, whatever its name: the two would share the
+  shell's one `EXIT` trap, and their redirects would nest. It prints `false`,
+  annotates the job with an error that says how to end the open check, and exits
+  1, so without `set -e` the script carries on in the first check. A subshell, a
+  child script and another terminal are shells of their own, and may begin a
+  check, as may the same shell once its check has ended. In a check that other
+  shells share, the shell has to run that `end` itself rather than through a
+  wrapper such as `timeout`, a subshell or a pipeline, and while a `begin`
+  without `--eval` has no `end` yet, an `end` pairs with that one first, so the
+  error gives no command then. The refusal leaves the
+  [variables of one check](#variables-of-one-check) set, for the check that
+  carries on. A script that the shell `exec`s keeps its process, so it is
+  refused too, although the open check's trap went with the old script. A
+  `begin` with another `--state-dir` than the open check's doesn't see it, and
   isn't refused. Nor is one in a `$(...)` with a pipeline.
 
 - **`--job-log live|at-end`**: with `--fifo`, when the output reaches the job
@@ -432,9 +439,9 @@ the document to that check, which the last [`end`](#end) sends. It is the same
 after `begin`, `begin --fifo` and `begin --fifo --eval`, as the document comes
 from `findings`' own stdin or file, never through the check's FIFOs. So a
 document goes neither to the job log nor into the check's output, while what
-`findings` prints goes where the script's stderr goes, which with `--eval` is
-part of the check's output. It prints a line with its count of findings, or why
-the document can't be read.
+`findings` prints goes where the script's stderr goes, which with
+`--fifo --eval` is part of the check's output. It prints a line with its count
+of findings, or why the document can't be read.
 
 A check can be given several documents, of either format, one with each
 `findings`, also at the same time. A document's relative paths are taken from

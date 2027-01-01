@@ -8,10 +8,8 @@ depends = [
   "test",
   "shellcheck",
   "docs",
-  "docs-fifo",
   "docs-eval",
   "workflows",
-  "workflows-fifo",
   "workflows-eval",
 ]
 
@@ -34,37 +32,10 @@ run = "checkmuxer run --name \"$MISE_TASK_NAME\" -- bash -Eeuo pipefail -c 'git 
 shell = "bash -c"
 run = """
 set -Eeuo pipefail
-checkmuxer begin docs
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?
-    trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-    checkmuxer end docs "$rc" || [ "$rc" -ge 129 ]
-    case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
+eval "$(checkmuxer begin --eval docs)"
 uv sync --group docs 2>&1 | checkmuxer tee docs
 sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs
 sphinx-build -b doctest docs build/doctest 2>&1 | checkmuxer tee docs
-"""
-
-[tasks.docs-fifo]
-shell = "bash -c"
-run = """
-set -Eeuo pipefail
-checkmuxer begin --fifo docs-fifo
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?
-    trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-    exec >&3 2>&4; checkmuxer end docs-fifo "$rc" || [ "$rc" -ge 129 ]
-    case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
-exec 3>&1 4>&2 \
-  >>"$(checkmuxer fifo docs-fifo stdout)" \
-  2>>"$(checkmuxer fifo docs-fifo stderr)"
-uv sync --group docs
-sphinx-build -W -b html docs build/html
-sphinx-build -b doctest docs build/doctest
 """
 
 [tasks.docs-eval]
@@ -81,35 +52,9 @@ sphinx-build -b doctest docs build/doctest
 shell = "bash -c"
 run = """
 set -Eeuo pipefail
-checkmuxer begin workflows
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?
-    trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-    checkmuxer end workflows "$rc" || [ "$rc" -ge 129 ]
-    case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
+eval "$(checkmuxer begin --eval workflows)"
 uv sync --group lint 2>&1 | checkmuxer tee workflows
 zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
-"""
-
-[tasks.workflows-fifo]
-shell = "bash -c"
-run = """
-set -Eeuo pipefail
-checkmuxer begin --fifo workflows-fifo
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'rc=$?
-    trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-    exec >&3 2>&4; checkmuxer end workflows-fifo "$rc" || [ "$rc" -ge 129 ]
-    case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
-exec 3>&1 4>&2 \\
-  >>"$(checkmuxer fifo workflows-fifo stdout)" \\
-  2>>"$(checkmuxer fifo workflows-fifo stderr)"
-uv sync --group lint
-zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows-fifo
 """
 
 [tasks.workflows-eval]

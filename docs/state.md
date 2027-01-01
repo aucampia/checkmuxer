@@ -11,7 +11,7 @@ state directory. The design rests on four rules:
 - **No reporting, no state**: when reporting is off, which is the case locally
   and on fork PRs, nothing is read or written. `run` runs the command, `begin`
   and `end` do nothing, `tee` copies stdin to stdout, `fifo` prints
-  `/dev/stdout` or `/dev/stderr`, and `begin --fifo --eval` prints no more than
+  `/dev/stdout` or `/dev/stderr`, and `begin --eval` prints no more than
   an `unset` of [the variables of one check](cli.md#variables-of-one-check) that
   are set and the `export`s of what was
   [given as options](cli.md#the-namespace), and `findings` lists the findings
@@ -71,6 +71,8 @@ each: the `finalize` of one would cancel the other's open check runs.
   It holds `log`, the output `tee` and the collector append, the documents
   `findings` adds, and with
   `--fifo` the `stdout` and `stderr` FIFOs.
+- `traps-RANDOM`: what the shell that evals `begin --eval`'s code lists its
+  traps into, removed once read.
 
 `start` and `opened` hold the check's `name`, without the namespace, which
 sessions are found by, and in a namespace `check_name`, the full name sent to
@@ -122,15 +124,16 @@ after the lock creates the check run, sets it to `in_progress` and appends
 `member` is a random id for this `begin`. `begin` exits 0 either way, except
 for a `begin --eval` refused as below.
 
-**`begin --fifo --eval`**: `opened` and `joined` also record `shell`, the
-shell that evals the code, as `PID:START@HOST`: the parent of `begin`, or its
-first ancestor whose stdout isn't the pipe `begin` writes to, which
-skips the forks a shell makes for `$(...)`. `left` records the parent of
-`end`: its stdout is the script's, which the shell may share with whatever
-started it. A `left` pairs with a `joined` or `opened` without `shell` while
-one is unpaired, since a shell may run the last command of a subshell in its
-place, and then with the one with its `shell`. A shell with an unpaired one, in
-an open session, is refused another, as [`cli.md`](cli.md#begin) says.
+**`begin --eval`**: `opened` and `joined` also record `shell`, the shell that
+evals the code, as `PID:START@HOST`: the parent of `begin`, or its first
+ancestor whose stdout isn't the pipe `begin` writes to, which skips the forks a
+shell makes for `$(...)`. With `--fifo` too, a `joined` also records `fifo`, as
+that shell's output is redirected. `left` records the parent of `end`: its
+stdout is the script's, which the shell may share with whatever started it. A
+`left` pairs with a `joined` or `opened` without `shell` while one is unpaired,
+since a shell may run the last command of a subshell in its place, and then with
+the one with its `shell`. A shell with an unpaired one, in an open session, is
+refused another, as [`cli.md`](cli.md#begin) says.
 
 **`tee NAME`**: finds the open session for its name and scope without the
 lock, appends what it reads to the session's `log`, a whole line per

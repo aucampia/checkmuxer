@@ -30,7 +30,7 @@ type BeginCmd struct {
 	jobFlags
 
 	FIFO    bool    `help:"Open a FIFO each for stdout and stderr, which fifo NAME prints, read by a collector in the background."   name:"fifo"`
-	Eval    bool    `help:"With --fifo, print shell code that redirects the rest of the script into the FIFOs and runs end on exit."`
+	Eval    bool    `help:"Print shell code that runs end on exit, keeping the script's own traps, and with --fifo redirects the rest of the script into the FIFOs."`
 	JobLog  string  `cmenv:"CHECKMUXER_JOB_LOG" lenient:"" default:"live" enum:"live,at-end" help:"With --fifo, when the output reaches the job log: live, as the collector reads it, or at-end, printed by end." name:"job-log"`
 	NameArg *string `arg:"" optional:"" name:"name" help:"The check run's name. Without it, $$CHECKMUXER_NAME."`
 
@@ -161,12 +161,6 @@ func (sc *sessionContext) read() []state.Record {
 func (c *BeginCmd) Run(env *Env) error {
 	env.useJobFlags(c.jobFlags)
 
-	if c.Eval && !c.FIFO {
-		fmt.Fprintln(env.Stdout, "false")
-
-		return errors.New("begin: --eval needs --fifo")
-	}
-
 	name, err := env.checkRunName("begin", c.NameArg)
 	if err != nil {
 		return err
@@ -221,7 +215,7 @@ func (c *BeginCmd) Run(env *Env) error {
 		if s := state.FindOpen(records, c.Name, sc.scope); s != nil && !scopeStale(s.Scope) {
 			joined = s
 
-			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell})
+			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell, FIFO: c.FIFO && c.Eval})
 		}
 
 		opened = &state.Record{
@@ -245,7 +239,7 @@ func (c *BeginCmd) Run(env *Env) error {
 			recordUnreported(env, c.Name)
 		}
 
-		return c.refuseSecond(env, sc, already, alreadyIn)
+		return c.refuseSecond(env, sc, already, alreadyIn, shell)
 	}
 
 	c.unsetCheckVariables(env)
@@ -261,6 +255,8 @@ func (c *BeginCmd) Run(env *Env) error {
 	if joined != nil {
 		if c.FIFO {
 			c.printEval(env, sc, sc.waitForCollector(joined.Key))
+		} else {
+			c.printEval(env, sc, nil)
 		}
 
 		return nil
@@ -276,6 +272,8 @@ func (c *BeginCmd) Run(env *Env) error {
 		}
 
 		c.printEval(env, sc, state.FindByKey(sc.read(), opened.Key))
+	} else {
+		c.printEval(env, sc, nil)
 	}
 
 	id, err := sc.reporter.Create(context.Background(), checks.Start{
@@ -319,12 +317,12 @@ func recordUnreported(env *Env, name string) {
 // EXIT trap would replace the open check's, which would then never end. An
 // eval of nothing succeeds, so it prints false, and annotates the job for a
 // script without set -e.
-func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session, namespace string) error {
+func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session, namespace, shell string) error {
 	// The status is saved before anything overwrites it, and the trap would
 	// otherwise end the check again.
-	end := "rc=$?; trap - EXIT; "
+	end := `rc=$?; trap "${_checkmuxer_exit:--}" EXIT; `
 	// Only a begin whose collector ran redirected the shell.
-	if open.FIFO && open.CollectorPID != 0 {
+	if slices.Contains(open.Redirected, shell) && open.CollectorPID != 0 {
 		end += "{ true >&3; } 2>/dev/null && exec >&3 2>&4 3>&- 4>&-; "
 	}
 
