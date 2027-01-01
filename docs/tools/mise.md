@@ -63,7 +63,9 @@ checkmuxer begin docs-tee
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'rc=$?; checkmuxer end docs-tee "$rc"
+trap 'rc=$?
+    trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+    checkmuxer end docs-tee "$rc" || :
     case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
 uv sync --group docs 2>&1 | checkmuxer tee docs-tee
 sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee
@@ -115,7 +117,9 @@ checkmuxer begin workflows
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'rc=$?; checkmuxer end workflows "$rc"
+trap 'rc=$?
+    trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+    checkmuxer end workflows "$rc" || :
     case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
 uv sync --group lint 2>&1 | checkmuxer tee workflows
 zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows

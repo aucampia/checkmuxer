@@ -31,7 +31,9 @@ docs() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     # shellcheck disable=SC2154 # rc is set in the trap itself.
-    trap 'rc=$?; checkmuxer end docs "$rc"
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        checkmuxer end docs "$rc" || :
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     {
         uv sync --group docs
@@ -46,7 +48,9 @@ docs_fifo() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     # shellcheck disable=SC2154 # rc is set in the trap itself.
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        exec >&3 2>&4; checkmuxer end docs-fifo "$rc" || :
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo docs-fifo stdout)" \
@@ -69,7 +73,9 @@ workflows() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     # shellcheck disable=SC2154 # rc is set in the trap itself.
-    trap 'rc=$?; checkmuxer end workflows "$rc"
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        checkmuxer end workflows "$rc" || :
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     uv sync --group lint 2>&1 | checkmuxer tee workflows
     zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
@@ -81,7 +87,9 @@ workflows_fifo() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     # shellcheck disable=SC2154 # rc is set in the trap itself.
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"
+    trap 'rc=$?
+        trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+        exec >&3 2>&4; checkmuxer end workflows-fifo "$rc" || :
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo workflows-fifo stdout)" \

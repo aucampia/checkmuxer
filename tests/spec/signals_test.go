@@ -2,7 +2,9 @@ package spec_test
 
 import (
 	"fmt"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
 	"github.com/aucampia/checkmuxer/tests/support/spec"
@@ -56,7 +59,7 @@ var places = []place{
 
 // waiting is a command, for sh, that leaves the file ready once it can be
 // signalled and then waits for one.
-const waiting = `: >ready; exec sleep 20`
+const waiting = `echo $$ >pid; : >ready; exec sleep 20`
 
 // running waits, for a shell with traps set, which run between its sleeps.
 // It is bounded, so a signal that never arrives fails the test, not hangs it.
@@ -72,6 +75,31 @@ func ready(t *testing.T, env spec.Env, argv ...string) (*spec.Process, string) {
 	spec.WaitForFile(t, filepath.Join(dir, "ready"))
 
 	return proc, dir
+}
+
+// asleep waits until the waiting command in dir is sleep: until then its shell
+// can drop a signal, as bash does a SIGQUIT.
+func asleep(t *testing.T, dir string) {
+	t.Helper()
+
+	spec.WaitForFile(t, filepath.Join(dir, "ready"))
+
+	pid, err := os.ReadFile(filepath.Join(dir, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(spec.DefaultTimeout)
+	for time.Now().Before(deadline) {
+		name, err := exec.Command("ps", "-o", "comm=", "-p", strings.TrimSpace(string(pid))).Output()
+		if err == nil && strings.HasSuffix(strings.TrimSpace(string(name)), "sleep") {
+			return
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	t.Fatal("the command never became sleep")
 }
 
 func send(t *testing.T, proc *spec.Process, toGroup bool, sig syscall.Signal) {
@@ -131,20 +159,17 @@ func TestRunEndsByTheSignalThatStopsItsCommand(t *testing.T) {
 
 		env, fake := p.env(t)
 
-		bare, _ := ready(t, env, "sh", "-c", waiting)
-		bare.SignalUntilExit(t, bare.SignalGroup, s.sig)
+		bare, dir := ready(t, env, "sh", "-c", waiting)
+		asleep(t, dir)
+		send(t, bare, true, s.sig)
 
 		if res := bare.Wait(); res.Signal != s.sig {
 			t.Fatalf("the bare command = %+v, want it killed by %v", res, s.sig)
 		}
 
-		proc, _ := ready(t, env, underRun(waiting)...)
-		deliver := proc.Signal
-		if toGroup {
-			deliver = proc.SignalGroup
-		}
-
-		proc.SignalUntilExit(t, deliver, s.sig)
+		proc, dir := ready(t, env, underRun(waiting)...)
+		asleep(t, dir)
+		send(t, proc, toGroup, s.sig)
 		wantEndedBy(t, proc.Wait(), s.sig)
 
 		if fake == nil {
@@ -377,7 +402,10 @@ func exitTrap(end, pid string) string {
 	return `trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'rc=$?; ` + end + ` "$rc"; case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) ` +
+trap 'rc=$?
+trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
+` + end + ` "$rc" || :
+case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) ` +
 		pid + ` ;; esac' EXIT
 `
 }
@@ -438,8 +466,15 @@ func TestAScriptWithTrapsEndsByTheSignal(t *testing.T) {
 
 						env, fake := p.env(t)
 
-						// Outside Actions eval sets no trap.
-						script := style.begin("$$") + ": >ready; sleep 20\n"
+						// A shell runs a trap once the command it waits for ends,
+						// so one with traps waits in short sleeps. Outside Actions
+						// eval sets no trap.
+						wait := running
+						if style.name == "eval" && fake == nil {
+							wait = ": >ready; sleep 20"
+						}
+
+						script := style.begin("$$") + wait + "\n"
 						argv := append(append([]string{}, shell...), "-c", script)
 						proc, _ := ready(t, env, argv...)
 						send(t, proc, true, s.sig)
@@ -508,5 +543,72 @@ func signalPID(t *testing.T, path string, sig syscall.Signal) {
 
 	if err := syscall.Kill(pid, sig); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A signal that lands while the EXIT trap runs end, such as a second Ctrl-C
+// or the SIGTERM mise sends again, doesn't change how the script ends.
+func TestASecondSignalDuringATrapStillEndsByTheSignal(t *testing.T) {
+	t.Parallel()
+
+	forEachShell(t, func(t *testing.T, shell []string) {
+		t.Helper()
+
+		for _, style := range trapStyles {
+			for _, s := range trapSignals {
+				t.Run(style.name+", "+s.name, func(t *testing.T) {
+					t.Parallel()
+
+					fake := spec.Fake(t)
+					// A stand-in for an end that is slow, killed as end can be.
+					script := "set -e\n" + style.begin("$$") +
+						"checkmuxer() { : >ending; sleep 1; }\n" + running + "\n"
+					argv := append(append([]string{}, shell...), "-c", script)
+					proc, dir := ready(t, spec.ActionsEnv(t, fake), argv...)
+
+					send(t, proc, true, s.sig)
+					spec.WaitForFile(t, filepath.Join(dir, "ending"))
+					send(t, proc, true, s.sig)
+					wantEndedBy(t, proc.Wait(), s.sig)
+				})
+			}
+		}
+	})
+}
+
+// A Ctrl-C while run reports a command that has ended still stops the script
+// around it, once the check is completed.
+func TestASignalWhileRunReportsEndsItOnceReported(t *testing.T) {
+	t.Parallel()
+	spec.Require(t, "bash")
+
+	failed, sent := make(chan struct{}), make(chan struct{})
+	fake := spec.Fake(t)
+	fake.Fail(githubfake.Failure{
+		Method: http.MethodPatch, PathPrefix: "/repos/octo/repo/check-runs", Times: 1, Status: http.StatusBadGateway,
+		OnFail: func() { close(failed); <-sent },
+	})
+
+	proc := spec.Start(t, spec.Options{Env: spec.ActionsEnv(t, fake)},
+		"bash", "-c", `"$0" run --name lint -- true; echo carried on`, spec.Binary())
+
+	select {
+	case <-failed:
+	case <-time.After(spec.DefaultTimeout):
+		t.Fatal("run never completed the check run")
+	}
+
+	send(t, proc, true, syscall.SIGINT)
+	close(sent)
+
+	res := proc.Wait()
+	wantEndedBy(t, res, syscall.SIGINT)
+
+	if strings.Contains(res.Stdout, "carried on") {
+		t.Errorf("stdout = %q, want the script stopped", res.Stdout)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Status != "completed" || run.Conclusion != "success" {
+		t.Errorf("check run = %+v, want success", run)
 	}
 }
