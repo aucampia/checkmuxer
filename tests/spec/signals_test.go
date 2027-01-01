@@ -612,3 +612,42 @@ func TestASignalWhileRunReportsEndsItOnceReported(t *testing.T) {
 		t.Errorf("check run = %+v, want success", run)
 	}
 }
+
+// Ctrl-\ ends a run that is stuck reporting, as it does any program.
+func TestASIGQUITEndsRunWhileItReports(t *testing.T) {
+	t.Parallel()
+
+	failed, sent := make(chan struct{}), make(chan struct{})
+	fake := spec.Fake(t)
+	fake.Fail(githubfake.Failure{
+		Method: http.MethodPatch, PathPrefix: "/repos/octo/repo/check-runs", Times: 1, Status: http.StatusBadGateway,
+		OnFail: func() { close(failed); <-sent },
+	})
+	t.Cleanup(func() { close(sent) })
+
+	proc := spec.StartCheckmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, "run", "--name", "lint", "--", "true")
+
+	select {
+	case <-failed:
+	case <-time.After(spec.DefaultTimeout):
+		t.Fatal("run never completed the check run")
+	}
+
+	proc.SignalUntilExit(t, proc.Signal, syscall.SIGQUIT)
+}
+
+// A process left holding the command's output keeps run waiting, which a
+// second signal ends.
+func TestASecondSignalEndsRunWhileAProcessHoldsTheOutput(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	proc, _ := ready(t, spec.ActionsEnv(t, fake), underRun(`sleep 60 & : >ready`)...)
+	t.Cleanup(proc.KillSession)
+
+	proc.SignalUntilExit(t, proc.Signal, syscall.SIGTERM)
+
+	if res := proc.Wait(); res.Signal != syscall.SIGTERM {
+		t.Errorf("result = %+v, want it ended by SIGTERM", res)
+	}
+}

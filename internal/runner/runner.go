@@ -143,9 +143,12 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 		f.note(<-sigs)
 	}
 
+	// A process the command left behind can keep its output open, so the
+	// signals are read while that is copied too.
+	res := Result{Interrupted: f.interrupted, SignalErr: f.err, Release: hold(sigs)}
+
 	copied.Wait()
 
-	res := Result{Interrupted: f.interrupted, SignalErr: f.err, Release: hold(sigs)}
 	if p != nil {
 		res.OutputErr = errors.Join(append(p.errs, closeErr)...)
 	}
@@ -174,8 +177,14 @@ func hold(sigs chan os.Signal) func() os.Signal {
 		reading sync.WaitGroup
 	)
 
+	// The others have no command left to go to, so they get their defaults
+	// back.
+	signal.Stop(sigs)
+	signals.Notify(sigs, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+
 	done := make(chan struct{})
 	note := func(sig os.Signal) {
+		// One of the others may still be waiting to be read.
 		if !stops(sig) {
 			return
 		}
