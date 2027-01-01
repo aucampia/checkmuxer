@@ -253,7 +253,7 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 
 ### Signals
 
-The command gets each signal meant for it once, and `run` doesn't end before it
+The command gets each signal meant for it, and `run` doesn't end before it
 does. `run` passes on `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1`,
 `SIGUSR2`, `SIGALRM` and `SIGWINCH`, and no others.
 
@@ -261,8 +261,8 @@ does. `run` passes on `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1`,
   command has it already. When `run` is in the foreground of its controlling
   terminal, and the command in its process group, it keeps the first `SIGINT`,
   and the first `SIGQUIT`, and passes on those sent again, so one sent to
-  `run` alone gets through only the second time. It doesn't pass `SIGWINCH` on
-  there.
+  `run` alone gets through only the second time, and a Ctrl-C pressed again
+  arrives twice. It doesn't pass `SIGWINCH` on there.
 - **Sent to the whole process group**, a signal arrives twice, once from `run`,
   which can't tell it from one sent to it alone, unless `run` takes it to be the
   terminal's, as above.
@@ -277,6 +277,10 @@ same signal, so a shell sees 128+N and a script stops at a Ctrl-C. For
 for other signals where there is no `/bin/sh`. A check run interrupted by
 `SIGHUP`, `SIGINT` or `SIGTERM`, or whose command one of them kills, completes
 as `cancelled`. `run` then prints [the result line](output.md#the-result-line).
+
+A `SIGHUP`, `SIGINT` or `SIGTERM` that arrives after the command has ended,
+while `run` reports it, ends `run` once it has reported, and a second one ends
+it at once.
 
 ## begin
 

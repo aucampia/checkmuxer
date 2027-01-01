@@ -34,10 +34,12 @@ type Result struct {
 	// Interrupted says checkmuxer itself got SIGINT, SIGTERM or SIGHUP while
 	// the command ran.
 	Interrupted bool
-	// Release gives the signals Run catches their defaults back. Until it is
-	// called they don't end checkmuxer, so it can report a command that one
-	// stopped. It is nil when the command didn't run.
-	Release func()
+	// Release gives the signals Run catches their defaults back, and returns
+	// the first SIGHUP, SIGINT or SIGTERM that arrived after the command ended,
+	// or nil. Until it is called, one doesn't end checkmuxer, so that it can
+	// report the command, but a second does. It is nil when the command didn't
+	// run.
+	Release func() os.Signal
 	// StartErr says why the command couldn't start, if it couldn't.
 	StartErr error
 	// OutputErr says what failed copying the command's output, such as
@@ -143,7 +145,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 
 	copied.Wait()
 
-	res := Result{Interrupted: f.interrupted, SignalErr: f.err, Release: func() { signal.Stop(sigs) }}
+	res := Result{Interrupted: f.interrupted, SignalErr: f.err, Release: hold(sigs)}
 	if p != nil {
 		res.OutputErr = errors.Join(append(p.errs, closeErr)...)
 	}
@@ -163,6 +165,61 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	}
 
 	return res, nil
+}
+
+// hold keeps reading sigs once the command has ended, for Result.Release.
+func hold(sigs chan os.Signal) func() os.Signal {
+	var (
+		first   os.Signal
+		reading sync.WaitGroup
+	)
+
+	done := make(chan struct{})
+	note := func(sig os.Signal) {
+		if !stops(sig) {
+			return
+		}
+
+		if first == nil {
+			first = sig
+			return
+		}
+
+		// With the default back, the signal sent again ends checkmuxer.
+		signal.Stop(sigs)
+
+		if s, ok := sig.(syscall.Signal); ok && syscall.Kill(os.Getpid(), s) != nil {
+			return
+		}
+	}
+
+	reading.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			case sig := <-sigs:
+				note(sig)
+			}
+		}
+	})
+
+	return sync.OnceValue(func() os.Signal {
+		signal.Stop(sigs)
+		close(done)
+		reading.Wait()
+
+		for len(sigs) > 0 {
+			note(<-sigs)
+		}
+
+		return first
+	})
+}
+
+// stops says whether sig asks checkmuxer to stop.
+func stops(sig os.Signal) bool {
+	return sig == syscall.SIGHUP || sig == syscall.SIGINT || sig == syscall.SIGTERM
 }
 
 // start starts cmd and returns it, or, for a script without a #! line, the
@@ -207,7 +264,7 @@ type forwarder struct {
 }
 
 func (f *forwarder) note(sig os.Signal) {
-	if sig == syscall.SIGHUP || sig == syscall.SIGINT || sig == syscall.SIGTERM {
+	if stops(sig) {
 		f.interrupted = true
 	}
 }

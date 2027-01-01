@@ -298,17 +298,23 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 	return ending(res)
 }
 
-func release(res runner.Result) {
-	if res.Release != nil {
-		res.Release()
+func release(res runner.Result) os.Signal {
+	if res.Release == nil {
+		return nil
 	}
+
+	return res.Release()
 }
 
 // ending is how run ends after res: by the signal that killed the command,
-// else with its exit code.
+// else by one that arrived while it was reported, else with its exit code.
 func ending(res runner.Result) error {
 	if res.Signal != 0 {
 		return signalError(res.Signal)
+	}
+
+	if sig, ok := release(res).(syscall.Signal); ok {
+		return signalError(sig)
 	}
 
 	return exitCode(res.ExitCode)
