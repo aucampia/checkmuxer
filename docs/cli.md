@@ -201,33 +201,6 @@ bytes, or 30,000 with `--findings-format`, goes into the check run.
 
 A command without a `#!` line is run by `/bin/sh`, as a shell runs it.
 
-### Signals
-
-The command gets each signal meant for it once, and `run` doesn't end before it
-does. `run` passes on `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1`,
-`SIGUSR2`, `SIGALRM` and `SIGWINCH`, and no others.
-
-- **Ctrl-C**: a terminal sends it to its whole foreground process group, so the
-  command has it already. When `run` is in the foreground of its controlling
-  terminal, and the command in its process group, it keeps the first `SIGINT`,
-  and the first `SIGQUIT`, and passes on those sent again, so one sent to
-  `run` alone gets through only the second time. It doesn't pass `SIGWINCH` on
-  there.
-- **Sent to the whole process group**, a signal arrives twice, once from `run`,
-  which can't tell it from one sent to it alone, unless `run` takes it to be the
-  terminal's, as above.
-- **`SIGKILL`** can't be passed on: the command carries on without `run`.
-- **Ignored**: a `SIGINT` or `SIGHUP` that is ignored when `run` starts, as
-  under `nohup` or in a script's background job, stays ignored, by `run` and by
-  the command. Any other ignored signal is back to its default in the command.
-
-When a signal kills the command, `run` finishes reporting and then dies of the
-same signal, so a shell sees 128+N and a script stops at a Ctrl-C. For
-`SIGQUIT` it exits 128+N instead where `/bin/sh` is bash, which ignores it, and
-for other signals where there is no `/bin/sh`. A check run interrupted by
-`SIGHUP`, `SIGINT` or `SIGTERM`, or whose command one of them kills, completes
-as `cancelled`. `run` then prints [the result line](output.md#the-result-line).
-
 With `--findings-format`, stdout is a SARIF or GitLab Code Quality document. It
 is summarised into the check run and turned into annotations. Any finding, or
 output that isn't such a document, fails the check run, and makes `run` exit 1
@@ -277,6 +250,33 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
   category gets the namespace and `/` in front of it, whatever the separator,
   since GitHub takes the category to end at the last `/`. Without it,
   `CHECKMUXER_CODE_SCANNING`, a [boolean](#values), false by default.
+
+### Signals
+
+The command gets each signal meant for it once, and `run` doesn't end before it
+does. `run` passes on `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1`,
+`SIGUSR2`, `SIGALRM` and `SIGWINCH`, and no others.
+
+- **Ctrl-C**: a terminal sends it to its whole foreground process group, so the
+  command has it already. When `run` is in the foreground of its controlling
+  terminal, and the command in its process group, it keeps the first `SIGINT`,
+  and the first `SIGQUIT`, and passes on those sent again, so one sent to
+  `run` alone gets through only the second time. It doesn't pass `SIGWINCH` on
+  there.
+- **Sent to the whole process group**, a signal arrives twice, once from `run`,
+  which can't tell it from one sent to it alone, unless `run` takes it to be the
+  terminal's, as above.
+- **`SIGKILL`** can't be passed on: the command carries on without `run`.
+- **Ignored**: a `SIGINT` or `SIGHUP` that is ignored when `run` starts, as
+  under `nohup` or in a script's background job, stays ignored, by `run` and by
+  the command. Any other ignored signal is back to its default in the command.
+
+When a signal kills the command, `run` finishes reporting and then dies of the
+same signal, so a shell sees 128+N and a script stops at a Ctrl-C. For
+`SIGQUIT` it exits 128+N instead where `/bin/sh` is bash, which ignores it, and
+for other signals where there is no `/bin/sh`. A check run interrupted by
+`SIGHUP`, `SIGINT` or `SIGTERM`, or whose command one of them kills, completes
+as `cancelled`. `run` then prints [the result line](output.md#the-result-line).
 
 ## begin
 
@@ -337,6 +337,9 @@ conclusion that EXIT_CODE, the exit code of the commands since `begin`, gives,
 and [`findings`](#in-an-open-check) added to it can fail it.
 The check run completes once every `begin NAME` has its `end`. `end` prints
 [the result line](output.md#the-result-line) when it completes the check run.
+It ignores `SIGTERM`, which a runner can send again while a script's `EXIT` trap
+runs `end`, as mise does each time another task fails. `SIGINT`, `SIGHUP` and
+`SIGKILL` still stop it.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the

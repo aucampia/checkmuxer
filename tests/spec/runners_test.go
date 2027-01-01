@@ -73,9 +73,9 @@ func TestIntegrationMethodsUnderMise(t *testing.T) {
 	})
 }
 
-// mise sends SIGTERM to the tasks still running when one fails, which
-// their traps turn into exit code 143: each is cancelled, or left open for
-// finalize when mise stops it before its end is done.
+// mise sends SIGTERM to the tasks still running each time one fails, which
+// their traps turn into exit code 143: each is cancelled, also when the
+// next SIGTERM lands while its end runs.
 func TestMiseStoppingTasksCancelsTheirChecks(t *testing.T) {
 	t.Parallel()
 	spec.Require(t, "mise", "bash")
@@ -105,8 +105,8 @@ func TestMiseStoppingTasksCancelsTheirChecks(t *testing.T) {
 			continue
 		}
 
-		if run.Status == "completed" && run.Conclusion != "cancelled" {
-			t.Errorf("check run %q completed as %s after mise stopped it, want cancelled or left open", name, run.Conclusion)
+		if run.Status != "completed" || run.Conclusion != "cancelled" {
+			t.Errorf("check run %q is %s %s after mise stopped it, want cancelled", name, run.Status, run.Conclusion)
 		}
 	}
 }

@@ -442,6 +442,13 @@ func (c *TeeCmd) copyThrough(env *Env, log logger, label string) {
 
 // Run implements the command.
 func (c *EndCmd) Run(env *Env) error {
+	// A runner can send SIGTERM again while a script's trap runs end, as mise
+	// does each time another task fails, which would leave the check open.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+
+	defer signal.Stop(stop)
+
 	env.useJobFlags(c.jobFlags)
 
 	name, code, err := env.nameAndLast("end", "the exit code", c.First, c.Second)
