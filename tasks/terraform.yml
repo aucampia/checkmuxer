@@ -157,9 +157,9 @@ tasks:
       # A run of the workflow names the commit that started it, not the main it
       # checks out.
       - echo "Refreshing with commit $(git rev-parse HEAD)." | tee -a {{.SUMMARY | q}}
-      # The summary lists the resources Terraform found changed, without the
-      # etags, which differ on every read of a ruleset, or, after a failure or
-      # when no such list is found, has the whole output.
+      # The summary lists the resources Terraform found changed, but those where
+      # only the etag differs, as a ruleset's does on every read, or, after a
+      # failure or when no such list is found, has the whole output.
       - |
         esc=$(printf '\033')
         mkdir -p {{dir .REFRESH_LOG | q}}

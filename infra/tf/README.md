@@ -125,9 +125,10 @@ the changes it made. Then:
   run also applies `main` as it is by then, unless it was a dry run, but with
   the workflow file of its own commit.
 - **A lock left behind**: delete its branch first, as
-  [Things to know](#things-to-know) says. A plan or apply by hand takes the same
-  lock, except `task tf:plan` and `task tf:plan:post-comment`, so one running
-  during a merge can fail the merge's apply.
+  [Things to know](#things-to-know) says. A plan, apply or `task tf:refresh` by
+  hand takes the same lock, except `task tf:plan` and
+  `task tf:plan:post-comment`, so one running during a merge can fail the
+  merge's apply.
 
 ### Applying by hand
 
@@ -162,17 +163,20 @@ It runs `apply -refresh-only` on the current `main` while holding the state
 lock, as [the App the apply runs as](../../docs/github.md#repo-admin-app) and in
 the same `shared` environment. It changes the state only, no setting on GitHub.
 The run's log and job summary, which are public, say what changed, or that
-nothing did. The summary leaves out the rulesets' `etag`, which differs on
-every read. Resources that aren't in the state, such as a ruleset added in the
-UI, aren't read.
+nothing did. The summary leaves out resources where only the `etag` differs, as
+the rulesets' does on every read. It can list what nobody changed, such as an
+attribute the state didn't have yet, after a first apply or a provider update.
+Resources that aren't in the state, such as a ruleset added in the UI, aren't
+read.
 
-A recorded change that the Terraform disagrees with then shows in the next pull
-request's plan, as one the apply would revert, and the next apply does revert
-it. To keep the change, make the Terraform match it in a pull request. Merge
-that before anything else that applies. That covers the settings the Terraform
-sets, and some it leaves unset, such as the repository's homepage. Others it
-leaves unset, such as the repository's topics, are the provider's to fill in, so
-a change to one is kept. The plan shows which is which.
+A recorded change that the Terraform disagrees with then shows in the next plan
+of a pull request that changes the Terraform, as one the apply would revert, and
+the next apply does revert it. To keep the change, make the Terraform match it
+in a pull request. Merge that before anything else that applies. That covers the
+settings the Terraform sets, and some it leaves unset, such as the repository's
+homepage. Others it leaves unset, such as the repository's topics, are the
+provider's to fill in, so a change to one is kept. The plan shows which is
+which.
 
 A failed refresh changes no setting either. Run it again once the cause is put
 right, after [deleting a lock left behind](#things-to-know).
@@ -183,6 +187,9 @@ out:
 ```console
 GITHUB_TOKEN="$(gh auth token)" task tf:refresh
 ```
+
+Do that only from an up-to-date `main`: another provider version can write
+state that CI can't read.
 
 ## Bootstrapping a new repository
 
