@@ -28,7 +28,10 @@ run_checks() {
             set -e
             "${check}"
         )
-        [[ $? -eq 0 ]] || status=1
+        if [[ $? -ne 0 ]]; then
+            echo "${check} failed" >&2
+            status=1
+        fi
         set -e
     done
     return "${status}"

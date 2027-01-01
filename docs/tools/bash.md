@@ -14,11 +14,11 @@ too.
 ### Wrapping a command
 
 Each command that should be a check runs under `checkmuxer run`, which
-[takes findings](../integration.md#wrapping-a-command) with
-`--findings-format`.
-`run_checks` runs each check function it is given, carries on after a
-failure, so every check reports, and fails if any failed; a script ends by
-calling it with the names of its checks, as `run_checks lint test_`:
+[takes findings](../integration.md#wrapping-a-command) with `--findings-format`.
+`run_checks` runs each check function it is given, names each that fails,
+carries on after a failure, so every check reports, and fails if any failed; a
+script ends by calling it with the names of its checks, as
+`run_checks lint test_`:
 
 <!-- snippet: bash/code/checks.sh#wrap -->
 ```bash
@@ -38,7 +38,10 @@ run_checks() {
             set -e
             "${check}"
         )
-        [[ $? -eq 0 ]] || status=1
+        if [[ $? -ne 0 ]]; then
+            echo "${check} failed" >&2
+            status=1
+        fi
         set -e
     done
     return "${status}"

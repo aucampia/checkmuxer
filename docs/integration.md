@@ -40,7 +40,7 @@ All three give the same for both goals:
 `checkmuxer run --name NAME -- COMMAND...` runs the command as a check of its
 own. Under GitHub Actions it reports the check when the command starts and
 when it ends, with its exit code and the tail of its output; elsewhere it
-only runs the command, so the prefix can stay in place for local runs, as
+becomes the command, so the prefix can stay in place for local runs, as
 long as checkmuxer is installed there too. Where it isn't, the prefix can be
 made conditional on `GITHUB_ACTIONS`, as checkmuxer's own Taskfile does.
 `run` passes its stdin to the command, and keeps the command's stdout and
@@ -221,7 +221,7 @@ workflows_eval() {
 ```
 <!-- endSnippet -->
 
-It prints, with paths of its own:
+In a job that reports, it prints, with paths of its own:
 
 <!-- output: begin-fifo-eval -->
 
@@ -271,6 +271,61 @@ docs_fifo() {
   hand the whole check to a shell, as a mise task with a multi-line `run`, a
   make recipe under `.ONESHELL:` or a shell function do; and stdout and stderr
   keep their order only as checkmuxer reads them.
+
+## What to expect
+
+What each command does outside GitHub Actions and in a job that reports, and
+with signals where that matters. With `--no-report`, a job is as outside. In a
+job that can't report, the commands do what they do outside, and
+[say why](output.md#why-a-check-isnt-reported). Everywhere, checkmuxer's own
+messages go to stderr.
+
+- **`run`**:
+  - Outside: becomes the command, which has its own stdin, terminal, output,
+    exit code and signals.
+  - In a job: the command's output goes to the job log and its tail to the check
+    run, through pipes rather than to a terminal, and a
+    [result line](output.md#the-result-line) follows. Signals are
+    [passed on](cli.md#signals), and `run` ends as the command did.
+- **`run --findings-format`**:
+  - Both: not transparent, on purpose. The command's stdout is read as a
+    document, whose findings take its place, and a finding makes it exit 1.
+    With `--findings-file`, stdout is left alone. Signals are as for `run` in a
+    job.
+  - Outside: the findings go to stderr.
+  - In a job: they go to the check run.
+- **`begin` and `end`**:
+  - Outside: do nothing and exit 0. The commands between them aren't touched.
+  - In a job: open and complete the check run. The commands between them aren't
+    touched, and `end` exits 0 whatever exit code it is given. `end` ignores
+    `SIGTERM`.
+- **`tee`**:
+  - Both: copies its input, and ignores `SIGINT`, `SIGTERM`, `SIGHUP` and
+    `SIGQUIT` until it ends. As with any pipe, the command piped into it has no
+    terminal, and its exit code is lost without `pipefail`.
+  - In a job: also keeps the output for the check run, and carries on reading
+    when its stdout is closed.
+- **`begin --fifo` with `fifo`**:
+  - Outside: `fifo` prints `/dev/stdout` or `/dev/stderr`, so output goes where
+    it did, but redirect with `>>`. Neither can be opened when it is a socket,
+    as under Node.js.
+  - In a job: a collector in the background, which ignores `SIGINT` and
+    `SIGHUP`, reads the FIFOs and passes the output on, which can put stdout and
+    stderr out of order.
+- **`begin --eval`**:
+  - Outside: prints nothing but what passes its options on, and `unset`s the
+    [variables of one check](cli.md#variables-of-one-check), so the script's
+    output, traps and signals are its own.
+  - In a job: prints the [traps](#traps-and-eval) that end the check. With
+    `--fifo`, all the script's output also goes to its stderr.
+- **`findings`**:
+  - Both: exits 1 on a finding or a document it can't read.
+  - Outside: lists the findings on stderr.
+  - In a job: adds them to the open check, or makes a check run of its own.
+- **`finalize`**:
+  - Outside: does nothing and exits 0.
+  - In a job: cancels the check runs left open, writes the step summary and
+    exits 0.
 
 ## Traps and `eval`
 

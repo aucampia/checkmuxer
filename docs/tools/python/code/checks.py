@@ -2,6 +2,7 @@
 # tasks/doc-examples.yml to run it.
 # begin-snippet: wrap
 import subprocess
+import sys
 
 type Command = list[str]
 
@@ -19,7 +20,9 @@ def run_check(name: str, command: Command) -> int:
 def run_checks() -> bool:
     failed = False
     for name, command in CHECKS.items():
-        failed |= run_check(name, command) != 0
+        if run_check(name, command) != 0:
+            print(f"{name} failed", file=sys.stderr)
+            failed = True
     return failed
 # end-snippet
 

@@ -22,6 +22,7 @@ report:
 <!-- snippet: python/code/checks.py#wrap -->
 ```python
 import subprocess
+import sys
 
 type Command = list[str]
 
@@ -39,7 +40,9 @@ def run_check(name: str, command: Command) -> int:
 def run_checks() -> bool:
     failed = False
     for name, command in CHECKS.items():
-        failed |= run_check(name, command) != 0
+        if run_check(name, command) != 0:
+            print(f"{name} failed", file=sys.stderr)
+            failed = True
     return failed
 ```
 <!-- endSnippet -->

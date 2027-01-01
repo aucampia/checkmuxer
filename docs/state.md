@@ -8,15 +8,14 @@ Every checkmuxer command is a short-lived process, except the FIFO
 collector. Whatever one command has to tell a later one goes through the
 state directory. The design rests on four rules:
 
-- **No reporting, no state**: when reporting is off, which is the case locally
-  and on fork PRs, nothing is read or written. `run` runs the command, `begin`
-  and `end` do nothing, `tee` copies stdin to stdout, `fifo` prints
-  `/dev/stdout` or `/dev/stderr`, and `begin --eval` prints no more than
-  an `unset` of [the variables of one check](cli.md#variables-of-one-check) that
-  are set and the `export`s of what was
-  [given as options](cli.md#the-namespace), and `findings` lists the findings
-  and exits by them. Two terminals running the same tasks then share nothing, so
-  they can't get in each other's way.
+- **No reporting, no state**: when reporting is off, as it is locally, nothing
+  is read or written. `run` runs the command, `begin` and `end` do nothing,
+  `tee` copies stdin to stdout, `fifo` prints `/dev/stdout` or `/dev/stderr`,
+  and `begin --eval` prints no more than an `unset` of
+  [the variables of one check](cli.md#variables-of-one-check) that are set and
+  the `export`s of what was [given as options](cli.md#the-namespace), and
+  `findings` lists the findings and exits by them. Two terminals running the
+  same tasks then share nothing, so they can't get in each other's way.
 - **One journal, appended to**: everything that happens is a record in
   `journal.jsonl`, one for each [namespace](cli.md#the-namespace), written with
   one `write()` on a file opened with `O_APPEND`, so parallel writers never

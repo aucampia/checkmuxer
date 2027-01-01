@@ -39,7 +39,8 @@ An option can fall back to a `CHECKMUXER_*` variable, which `--help` names:
   keeps it, as ` / ` needs.
 - **Bad values**: a bad value is named with its variable, and is a usage
   error, exit 2. A bad `CHECKMUXER_COLOR` or `CHECKMUXER_JOB_LOG` is warned
-  of and left out, so it never fails a job.
+  of and left out, so it never fails a job, as are `CHECKMUXER_VERBOSE` and
+  `CHECKMUXER_REPORT`.
 - **Conflicts**: of options that can't be given together, such as `--repo`
   and `--org`, an option silences the variables of the others. Two such
   variables without any of the options are a usage error. A false boolean
@@ -98,6 +99,27 @@ than [NAME](#variables-of-one-check).
   [the namespace](#the-namespace) is the whole job's.
 - `--fail`, `-e`, `--env`, `-C`, `--dir`, `--report-dir-name`,
   `serve --env-file`: they describe one run of the fake.
+
+## Reporting options
+
+checkmuxer reports only in a GitHub Actions job that has what it needs, as
+[`reporting.md`](reporting.md) says. `run`, `begin`, `tee`, `fifo`, `end`,
+`findings` and `finalize` take:
+
+- **`-v`, `--verbose`**: also say on stderr what isn't reported, and why, where
+  that is expected, as outside GitHub Actions: then `run` prints
+  [the result line](output.md#the-result-line), and `findings` that there are no
+  findings. Without it, `CHECKMUXER_VERBOSE`, a [boolean](#values), false by
+  default.
+- **`--no-report`**: don't report, and behave in a job as outside GitHub
+  Actions. Without it, `CHECKMUXER_REPORT=false` says the same, and
+  `--no-report=false` wins over that.
+
+A bad value of either variable is warned of and left out. Given as options,
+both are passed on to what `run` and `begin --eval` start, as the variables.
+
+[What checkmuxer says when it doesn't report](output.md#why-a-check-isnt-reported)
+is in `output.md`.
 
 ## The state directory
 
@@ -191,13 +213,20 @@ without `sarif`, is ignored, while its option stays a usage error.
 ## run
 
 ```console
-checkmuxer run [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
+checkmuxer run [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [-v|--verbose] [--no-report] [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
 ```
 
 Runs the command as the check run NAME, and exits with the command's exit code,
 and when a signal kills it, dies of the same one. The command's output goes to
 the job log as it comes, and its tail, the last 200 lines and at most 60,000
 bytes, or 30,000 with `--findings-format`, goes into the check run.
+
+Where checkmuxer isn't expected to report, outside GitHub Actions or with
+`--no-report`, `run` replaces itself with the command (`exec`), so signals, the
+terminal, file descriptors and the exit status are the command's own. It stays
+around the command with `--verbose` or `--findings-format`, and in a job, where
+it has something left to do. Either way, a command that can't be started gives
+exit code 126 or 127.
 
 A command without a `#!` line is run by `/bin/sh`, as a shell runs it.
 
@@ -219,7 +248,8 @@ when the command exited 0. A document over 64 MiB counts as not one.
 - **The list**: the check run's text lists the first 50 findings, or as many of
   them as fit in 30,000 bytes, and says how many it leaves out, so that it stays
   within GitHub's limit on the text.
-- **Outside Actions**: the findings go to stderr.
+- **Outside Actions**: the findings go to stderr. That there are none, it says
+  only with `--verbose`.
 - **A check run that can't show them**: the findings go to stderr when the
   check run can't be created or completed, or a request adding its annotations
   fails. If it can't be created or completed, a document on stdout that can't be
@@ -230,6 +260,8 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
+- **`-v`, `--verbose`**, **`--no-report`**: [reporting
+  options](#reporting-options).
 - **`-n`, `--name NAME`**: the check run's name. Without it,
   `CHECKMUXER_NAME`, then the command's base name. An empty one,
   `--name=`, wins over the variable too, so it names the check after the
@@ -252,6 +284,9 @@ Its flags come before `--`, and a flag `run` doesn't know is a usage error:
   `CHECKMUXER_CODE_SCANNING`, a [boolean](#values), false by default.
 
 ### Signals
+
+Where `run` [becomes its command](#run), signals are the command's own. The rest
+of this section is on a `run` that stays.
 
 The command gets each signal meant for it, and `run` doesn't end before it
 does. `run` passes on `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1`,
@@ -292,7 +327,7 @@ waits for a signal sent to its process group.
 ## begin
 
 ```console
-checkmuxer begin [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--fifo [--job-log live|at-end]] [--eval] [NAME]
+checkmuxer begin [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [-v|--verbose] [--no-report] [--fifo [--job-log live|at-end]] [--eval] [NAME]
 ```
 
 Opens the check run NAME, which [`end`](#end) completes, so one check covers
@@ -303,6 +338,9 @@ every command run between them. Their output reaches the check run through
 
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
+
+- **`-v`, `--verbose`**, **`--no-report`**: [reporting
+  options](#reporting-options).
 
 - **`--fifo`**: opens a FIFO each for stdout and stderr, read by a collector
   in the background. [`fifo`](#fifo) prints their paths, for commands to
@@ -347,7 +385,7 @@ every command run between them. Their output reaches the check run through
 ## end
 
 ```console
-checkmuxer end [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [NAME] EXIT_CODE
+checkmuxer end [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [-v|--verbose] [--no-report] [NAME] EXIT_CODE
 ```
 
 Completes the check run NAME, which [`begin`](#begin) opened, with the
@@ -362,11 +400,13 @@ runs `end`, as mise does each time another task fails. `SIGINT`, `SIGHUP` and
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
+- **`-v`, `--verbose`**, **`--no-report`**: [reporting
+  options](#reporting-options).
 
 ## tee
 
 ```console
-checkmuxer tee [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [NAME]
+checkmuxer tee [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [-v|--verbose] [--no-report] [NAME]
 ```
 
 Copies its stdin to the job log and to the log of the open check run NAME,
@@ -376,17 +416,21 @@ still copies piped input to stdout before the usage error, so none is lost,
 and reads nothing from a terminal.
 
 `tee` ignores `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT`, and ends when its
-input does, so what the command piped into it prints while it stops is kept. At
+input does, so what the command piped into it prints while it stops is kept.
+Where checkmuxer isn't expected to report, it says nothing about a stdout that
+is closed early, as `tee` doesn't. At
 a terminal with nothing piped in, end it with Ctrl-D.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
+- **`-v`, `--verbose`**, **`--no-report`**: [reporting
+  options](#reporting-options).
 
 ## fifo
 
 ```console
-checkmuxer fifo [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [NAME] stdout|stderr
+checkmuxer fifo [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [-v|--verbose] [--no-report] [NAME] stdout|stderr
 ```
 
 Prints the path of the FIFO for stdout or stderr of the check run NAME, which
@@ -395,11 +439,13 @@ Prints the path of the FIFO for stdout or stderr of the check run NAME, which
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
+- **`-v`, `--verbose`**, **`--no-report`**: [reporting
+  options](#reporting-options).
 
 ## findings
 
 ```console
-checkmuxer findings [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] --format sarif|gitlab [--file PATH] [--code-scanning] [NAME]
+checkmuxer findings [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [-v|--verbose] [--no-report] --format sarif|gitlab [--file PATH] [--code-scanning] [NAME]
 ```
 
 Reads one SARIF or GitLab Code Quality document, from stdin or a file, and
@@ -410,6 +456,8 @@ counts as not one.
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
+- **`-v`, `--verbose`**, **`--no-report`**: [reporting
+  options](#reporting-options).
 - **`--format sarif|gitlab`**: what the document is. Without it,
   `CHECKMUXER_FINDINGS_FORMAT`, and it has no default, so without either it
   is a usage error.
@@ -519,12 +567,13 @@ says so, lists them on stderr, and exits by them all the same.
 
 Without reporting, as outside Actions, it keeps no state and reports nothing: it
 lists the findings on stderr, and prints a document that can't be read to stdout
-when it came from stdin.
+when it came from stdin. That there are no findings, it says only in a job or
+with `--verbose`.
 
 ## finalize
 
 ```console
-checkmuxer finalize [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--all-namespaces]
+checkmuxer finalize [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [-v|--verbose] [--no-report] [--all-namespaces]
 ```
 
 Runs at the end of the job, under `if: always()`. Marks each check run this job
@@ -542,6 +591,8 @@ which no `finalize` of that namespace has run since, and leaves it as it is.
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the
   namespace](#the-namespace).
+- **`-v`, `--verbose`**, **`--no-report`**: [reporting
+  options](#reporting-options).
 - **`--all-namespaces`**: finalizes the checks without a namespace, then those
   of each namespace of the job. It is a usage error with `--namespace`, and
   silences `CHECKMUXER_NAMESPACE`.
@@ -1134,7 +1185,7 @@ command runs in the environment that points checkmuxer at the fake, without the
 without `CHECKMUXER_TOKEN`, `CHECKMUXER_APP_CLIENT_ID`,
 `CHECKMUXER_APP_PRIVATE_KEY`, `CHECKMUXER_HEAD_SHA`, `CHECKMUXER_STATE_DIR`,
 `CHECKMUXER_SCOPE`, `CHECKMUXER_DRY_RUN`, `CHECKMUXER_NAMESPACE`,
-`CHECKMUXER_NAMESPACE_SEPARATOR`,
+`CHECKMUXER_NAMESPACE_SEPARATOR`, `CHECKMUXER_REPORT`,
 [the variables of one check](#variables-of-one-check) and `CHECKMUXER_FAKE_*`.
 The other `CHECKMUXER_*` variables, such as `CHECKMUXER_COLOR`, reach it.
 `github fake run` exits with the command's exit code. A `SIGINT` or `SIGHUP`
