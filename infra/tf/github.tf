@@ -8,6 +8,7 @@ resource "github_repository" "checkmuxer" {
     "ci-cd",
     "cli",
     "code-quality",
+    "continuous-integration",
     "developer-tools",
     "github-actions",
     "github-checks",
