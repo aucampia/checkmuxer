@@ -71,6 +71,7 @@ jobs:
       - name: Install mise and the tools the build needs
         uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
+          version: v2026.12.21
           cache: false
           install_args: go goreleaser go:github.com/google/go-licenses/v2 task
         env:

@@ -60,6 +60,8 @@ jobs:
     steps:
       - uses: actions/checkout@<sha> # vX
       - uses: jdx/mise-action@<sha> # vX, installs checkmuxer from .mise.toml
+        with:
+          version: vX.Y.Z # of mise
       - run: task validate
         env:
           GITHUB_TOKEN: ${{ github.token }}

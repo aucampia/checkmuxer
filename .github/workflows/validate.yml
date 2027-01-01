@@ -56,6 +56,8 @@ jobs:
             go-${{ github.job }}-v2-
       - name: Install mise and the pinned tools
         uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          version: v2026.12.21
         env:
           # mise resolves tool versions through the GitHub API, which rate
           # limits unauthenticated calls almost at once.
