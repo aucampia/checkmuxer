@@ -286,6 +286,10 @@ Keep secrets out of the state, so the branch can be as public as the rest of
 the repository. Use write-only arguments, such as `secret_data_wo`, or set
 the values by hand.
 
+Collaborators and pending invitations aren't kept secret: an apply or a refresh
+records their usernames in the state, including those of people invited outside
+Terraform, and the branch's history keeps them.
+
 ## Things to know
 
 - Only repository admins and the App `aucampia-repo-admin` can write the
