@@ -146,19 +146,21 @@ Run `task --list` for every task. The everyday ones:
 
 ## Testing on macOS
 
-To work on a failure on macOS, or to repeat a flaky test there, run chosen
-tests of a pushed branch with the
+To work on a failure on macOS, or to repeat a flaky test there, run chosen tests
+of a pushed branch with the
 [`Test on macOS` workflow](.github/workflows/test-macos.yml). The branch has to
-have that file, so rebase an older one on `main` first. It reports no
-check runs, measures no coverage and doesn't run the scripts' tests, so
-`validate.yml`'s `macos` job remains the full check. Every input is optional:
-`packages`, separated by spaces, and `go test`'s `run`, `count` and
-`failfast`. It fails when no test that matches `run` passes.
+have that file, so rebase an older one on `main` first. It reports no checkmuxer
+check runs, only GitHub's own for its job, `macos-chosen`, measures no coverage
+and doesn't run the scripts' tests, so `validate.yml`'s `macos` job remains the
+full check. Every input is optional: `packages`, separated by spaces, and
+`go test`'s `run`, `count` and `failfast`. It fails when no test that matches
+`run` passes.
 
 The checkmuxer the spec tests run is built without coverage there, unlike in
 `task test`, so a failure that depends on the coverage build may not show.
 `go test` stops a package's tests after 20 minutes, all repeats together, so
-keep `count` low enough to finish in that.
+keep `count` low enough to finish in that. The whole job, setup included, is
+cancelled after 30 minutes, without a hung test's stacks.
 
 ```sh
 gh workflow run test-macos.yml --ref BRANCH \
