@@ -114,6 +114,6 @@ jobs:
           }
           exit 1;
           PERL
-            echo "::error::No test passed that matches the pattern: none matched, or all were skipped"
+            echo "::error::No test passed: there was none to run, -run matched none, or all were skipped"
             exit 1
           fi
