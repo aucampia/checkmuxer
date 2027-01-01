@@ -477,7 +477,8 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 // keepTraps is code that has the shell list its traps into a file, which
 // dash only does in full into one, and sets the ones eval-traps then prints.
 // A bash subshell lists its parent's until it sets or resets one, so one that
-// little uses is reset, and set again. Without a file, the script's traps are replaced.
+// little uses is reset, and set again, which in a subshell installs a
+// parent's trap for it. Without a file, the script's traps are replaced.
 func (c *BeginCmd) keepTraps(sc *sessionContext, redirect bool) string {
 	path, err := trapsFile(sc.journal.Dir)
 	if err != nil {

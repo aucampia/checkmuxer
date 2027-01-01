@@ -92,7 +92,7 @@ func wordLength(s string) int {
 			i++
 		case quote == 0 && (c == '\'' || c == '"'):
 			quote = c
-		case c == quote || quote == '$' && c == '\'':
+		case quote == '$' && c == '\'', quote != '$' && c == quote:
 			quote = 0
 		}
 	}
@@ -198,7 +198,7 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 
 	// No exit here: a shell that dies of a signal runs this trap first.
 	exit += `[ -z "$_checkmuxer_held" ] || { kill -$((_checkmuxer_held - 128)) ` + selfPID + `; }; ` +
-		`[ -z "$_checkmuxer_end" ] || [ "$_checkmuxer_rc" -ge 129 ] || exit "$_checkmuxer_end"`
+		`[ -z "$_checkmuxer_end" ] || [ "$_checkmuxer_rc" != 0 ] || case $- in *e*) exit "$_checkmuxer_end" ;; esac`
 
 	return vars.String() + traps.String() + "trap " + shellQuote(exit+ownMark) + " EXIT\n"
 }
