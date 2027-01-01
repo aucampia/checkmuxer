@@ -291,3 +291,28 @@ resource "github_repository_environment_deployment_policy" "shared_main" {
   environment    = github_repository_environment.shared.environment
   branch_pattern = "main"
 }
+
+# Holds the credentials of the GitHub App that Renovate runs as, set by hand so
+# the key stays out of the state (see docs/github.md). Only jobs running on main
+# can use them. No reviewers, so no run waits for anyone.
+resource "github_repository_environment" "renovate" {
+  repository        = github_repository.checkmuxer.name
+  environment       = "renovate"
+  can_admins_bypass = false
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+
+  # Destroying it would delete the secrets and variables set by hand.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "renovate_main" {
+  repository     = github_repository.checkmuxer.name
+  environment    = github_repository_environment.renovate.environment
+  branch_pattern = "main"
+}

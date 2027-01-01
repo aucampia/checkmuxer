@@ -190,13 +190,15 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
 ### Renovate App
 
-- **What**: the App `aucampia-renovate`, installed on the repository, with the
+- **What**: the App `aucampia-renovate`, installed on the repository. The
+  `renovate` environment holds its secret `RENOVATE_APP_PRIVATE_KEY` and
   variables `RENOVATE_APP_CLIENT_ID`, `RENOVATE_APP_ID`, `RENOVATE_APP_SLUG`
-  and `RENOVATE_APP_KEY_FINGERPRINT`, and the secret
-  `RENOVATE_APP_PRIVATE_KEY`.
+  and `RENOVATE_APP_KEY_FINGERPRINT`.
 
 - **Why**: the [`Renovate` workflow](../.github/workflows/renovate.yml) runs
-  with a token of this App.
+  with a token of this App, which can write contents and workflows. Only jobs
+  running on `main` can use the environment, so the workflow can only be run
+  from `main`, and a change to it can't be tried from its branch.
 
 - **Set**:
   1. [Register an App](https://github.com/settings/apps/new), with its webhook
@@ -208,15 +210,16 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
   3. Under **Install App**, install it on the repository.
 
-  4. Set the secret and variables, and delete the key file. The values are
-     found as for the [release App](#release-app):
+  4. Once the `renovate` environment exists, which Terraform creates, set the
+     secret and variables, and delete the key file. The values are found as for
+     the [release App](#release-app):
 
      ```console
-     gh secret set RENOVATE_APP_PRIVATE_KEY < PRIVATE_KEY.pem
-     gh variable set RENOVATE_APP_CLIENT_ID --body CLIENT_ID
-     gh variable set RENOVATE_APP_ID --body APP_ID
-     gh variable set RENOVATE_APP_SLUG --body SLUG
-     gh variable set RENOVATE_APP_KEY_FINGERPRINT --body SHA256:...
+     gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate < PRIVATE_KEY.pem
+     gh variable set RENOVATE_APP_CLIENT_ID --env renovate --body CLIENT_ID
+     gh variable set RENOVATE_APP_ID --env renovate --body APP_ID
+     gh variable set RENOVATE_APP_SLUG --env renovate --body SLUG
+     gh variable set RENOVATE_APP_KEY_FINGERPRINT --env renovate --body SHA256:...
      rm PRIVATE_KEY.pem
      ```
 
@@ -225,13 +228,13 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   Without an App, the workflow takes a `RENOVATE_TOKEN` secret instead, which
   isn't set here: a personal access token with
   [the permissions Renovate lists](https://docs.renovatebot.com/modules/platform/github/#authentication),
-  set with `gh secret set RENOVATE_TOKEN`.
+  set with `gh secret set RENOVATE_TOKEN --env renovate`.
 
 - **Check**: the installation [as above](#github-apps), and:
 
   ```console
-  gh variable list
-  gh secret list
+  gh variable list --env renovate
+  gh secret list --env renovate
   gh run list --workflow renovate.yml --limit 1
   ```
 
