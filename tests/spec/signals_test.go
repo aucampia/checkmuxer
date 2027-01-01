@@ -562,13 +562,19 @@ func TestASecondSignalDuringATrapStillEndsByTheSignal(t *testing.T) {
 					fake := spec.Fake(t)
 					// A stand-in for an end that is slow, killed as end can be.
 					script := "set -e\n" + style.begin("$$") +
-						"checkmuxer() { : >ending; sleep 1; }\n" + running + "\n"
+						"checkmuxer() { : >ending; i=0; while [ ! -e again ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done; }\n" +
+						running + "\n"
 					argv := append(append([]string{}, shell...), "-c", script)
 					proc, dir := ready(t, spec.ActionsEnv(t, fake), argv...)
 
 					send(t, proc, true, s.sig)
 					spec.WaitForFile(t, filepath.Join(dir, "ending"))
 					send(t, proc, true, s.sig)
+
+					// end outlasts the signal before it finishes.
+					if err := os.WriteFile(filepath.Join(dir, "again"), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
 					wantEndedBy(t, proc.Wait(), s.sig)
 				})
 			}
@@ -666,5 +672,38 @@ func TestRunExitsAsACommandThatHandlesASignalToTheGroup(t *testing.T) {
 		if res := proc.Wait(); res.Signal != 0 || res.ExitCode != 0 {
 			t.Fatalf("try %d: result = %+v, want exit code 0", i, res)
 		}
+	}
+}
+
+// A global flag before the command changes nothing about its signals.
+func TestTeeOutlastsItsCommandAfterAGlobalFlag(t *testing.T) {
+	t.Parallel()
+
+	for _, flag := range []string{"--color=never", "--color never"} {
+		script := `trap : INT
+sh -c 'trap "echo cleaned up; exit 0" INT; echo started; ` + running + `' | checkmuxer ` + flag + ` tee lint`
+		proc, _ := ready(t, spec.LocalEnv(t), "sh", "-c", script)
+		proc.WaitForStdout(t, regexp.MustCompile("started"))
+		send(t, proc, true, syscall.SIGINT)
+
+		if res := proc.Wait(); !strings.Contains(res.Stdout, "cleaned up") {
+			t.Errorf("%s: result = %+v, want what the command printed as it stopped", flag, res)
+		}
+	}
+}
+
+// With a document to read from stdout too, a process left holding it doesn't
+// keep signals from ending run.
+func TestASecondSignalEndsRunWhileAProcessHoldsTheDocument(t *testing.T) {
+	t.Parallel()
+
+	proc, _ := ready(t, spec.LocalEnv(t), spec.Binary(), "run", "--findings-format", "sarif", "--",
+		"sh", "-c", "sleep 60 & : >ready")
+	t.Cleanup(proc.KillSession)
+
+	proc.SignalUntilExit(t, proc.Signal, syscall.SIGTERM)
+
+	if res := proc.Wait(); res.Signal != syscall.SIGTERM {
+		t.Errorf("result = %+v, want it ended by SIGTERM", res)
 	}
 }

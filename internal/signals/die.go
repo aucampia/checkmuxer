@@ -14,6 +14,10 @@ const dieWait = time.Second
 // Die ends the process by sig, so its parent sees what it saw of a command
 // that sig killed. It returns when it can't, such as where sig is ignored.
 func Die(sig syscall.Signal) {
+	if signal.Ignored(sig) {
+		return
+	}
+
 	if sig == syscall.SIGHUP || sig == syscall.SIGINT || sig == syscall.SIGTERM || sig == syscall.SIGKILL {
 		signal.Reset(sig)
 

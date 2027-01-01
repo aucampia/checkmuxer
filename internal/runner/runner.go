@@ -84,7 +84,9 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 
 	var p *pipes
 
-	if opts.Tail == nil {
+	// StdoutUntailed has a pipe too, so that Wait returns when the command ends
+	// rather than when whatever holds its stdout does.
+	if opts.Tail == nil && !opts.StdoutUntailed {
 		cmd.Stdout = opts.Stdout
 		cmd.Stderr = opts.Stderr
 	} else {
@@ -142,7 +144,8 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	// are caught anew before the others are let go, so that none goes
 	// uncaught, and signal.Stop returns once those on their way have arrived.
 	// So what is in either channel by then, such as one sent to the group that
-	// the command handled, came while it ran.
+	// the command handled, is taken to have come while it ran, though one that
+	// landed just after can't be told apart.
 	late := make(chan os.Signal, cap(sigs))
 	signals.Notify(late, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	signal.Stop(sigs)
@@ -324,12 +327,18 @@ type pipes struct {
 // tail still gets everything.
 func pipeThroughTail(cmd *exec.Cmd, opts Options) (*pipes, error) {
 	p := &pipes{errs: make([]error, 2)}
+	cmd.Stderr = opts.Stderr
 
 	for i, s := range []struct {
 		dst    io.Writer
 		into   *io.Writer
 		tailed bool
 	}{{opts.Stdout, &cmd.Stdout, !opts.StdoutUntailed}, {opts.Stderr, &cmd.Stderr, true}} {
+		// Without a tail, stderr stays as it is, such as a terminal.
+		if opts.Tail == nil && i == 1 {
+			break
+		}
+
 		pr, pw, err := os.Pipe()
 		if err != nil {
 			return nil, errors.Join(err, p.closeAll())
@@ -340,7 +349,7 @@ func pipeThroughTail(cmd *exec.Cmd, opts Options) (*pipes, error) {
 		*s.into = pw
 		dst := &keepGoing{w: s.dst}
 		out := io.Writer(dst)
-		if s.tailed {
+		if s.tailed && opts.Tail != nil {
 			out = io.MultiWriter(dst, opts.Tail.Writer())
 		}
 

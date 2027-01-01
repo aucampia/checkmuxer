@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/aucampia/checkmuxer/internal/signals"
@@ -13,6 +14,15 @@ import (
 // parsed, which takes long enough for one to land.
 func outlast(args []string) (release func()) {
 	var sigs []os.Signal
+
+	// --color, the one flag that can come first, takes a value.
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		if args[0] == "--color" {
+			args = args[1:]
+		}
+
+		args = args[min(1, len(args)):]
+	}
 
 	if len(args) > 0 {
 		switch args[0] {
