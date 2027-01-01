@@ -151,8 +151,8 @@ the next apply from `main` reverts what `main` doesn't have.
 
 The
 [`Terraform refresh` workflow](../../.github/workflows/terraform-refresh.yml)
-records in the state what changed on GitHub outside Terraform, such as a setting
-changed in the UI. It runs every Monday, and by hand:
+records in the state what changed on GitHub outside Terraform in what it
+manages, such as a setting changed in the UI. It runs every Monday, and by hand:
 
 ```console
 gh workflow run terraform-refresh.yml
@@ -162,12 +162,15 @@ It runs `apply -refresh-only` on the current `main` while holding the state
 lock, as [the App the apply runs as](../../docs/github.md#repo-admin-app) and in
 the same `shared` environment. It changes the state only, no setting on GitHub.
 The run's log and job summary, which are public, say what changed, or that
-nothing did. They leave out the rulesets' `etag`, which differs on every read.
+nothing did. The summary leaves out the rulesets' `etag`, which differs on
+every read. Resources that aren't in the state, such as a ruleset added in the
+UI, aren't read.
 
-A change it records then shows in the next pull request's plan, as one the apply
-would revert, and the next apply does revert it. To keep the change, make the
-Terraform match it in a pull request. Merge that before anything else that
-applies.
+A recorded change to a setting that the Terraform sets then shows in the next
+pull request's plan, as one the apply would revert, and the next apply does
+revert it. To keep the change, make the Terraform match it in a pull request.
+Merge that before anything else that applies. A change to a setting that the
+Terraform leaves unset, such as the repository's topics, is recorded and kept.
 
 A failed refresh changes no setting either. Run it again once the cause is put
 right, after [deleting a lock left behind](#things-to-know).

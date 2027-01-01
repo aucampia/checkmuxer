@@ -154,8 +154,6 @@ tasks:
       REFRESH_LOG: '{{.TF_DIR}}/.terraform/refresh.log'
       SUMMARY: '{{.SUMMARY_FILE | default "/dev/null"}}'
     cmds:
-      - task: tf
-        vars: {CLI_ARGS: '{{.TF_PLAN_INIT}}'}
       # A run of the workflow names the commit that started it, not the main it
       # checks out.
       - echo "Refreshed with commit $(git rev-parse HEAD)." | tee -a {{.SUMMARY | q}}
@@ -164,14 +162,19 @@ tasks:
       # when no such list is found, has the whole output.
       - |
         esc=$(printf '\033')
+        mkdir -p {{dir .REFRESH_LOG | q}}
         status=0
-        {{.TASK_TF}} apply -refresh-only -auto-approve -input=false -no-color 2>&1 |
+        { {{.TASK_TF}} {{.TF_PLAN_INIT}} -no-color &&
+          {{.TASK_TF}} apply -refresh-only -auto-approve -input=false -no-color; } 2>&1 |
           tee {{.REFRESH_LOG | q}} || status=$?
-        drift=$(sed -n '/^Note: Objects have changed outside of Terraform/,/^This is a refresh-only plan/{/^This is a refresh-only plan/!p;}' {{.REFRESH_LOG | q}} |
-          awk '
-            function flush() { if (real) printf "%s", block; block = ""; real = 0 }
+        section=$(sed -n '/^Note: Objects have changed outside of Terraform/,/^This is a refresh-only plan/{/^This is a refresh-only plan/!p;}' {{.REFRESH_LOG | q}})
+        # Drops only the resources whose one change is the etag, so one in a
+        # form this doesn't know stays.
+        drift=$(printf '%s\n' "$section" | awk '
+            function flush() { if (block != "" && (real || !etag)) printf "%s", block; block = ""; real = etag = 0 }
             /^  # / { flush(); block = $0 "\n"; next }
-            block == "" || /^ +~ etag +=/ { next }
+            block == "" { next }
+            /^ +~ etag +=/ { etag = 1; next }
             /^ +[-+~] / && !/^ +~ resource "/ { real = 1 }
             { block = block $0 "\n" }
             END { flush() }')
@@ -182,8 +185,8 @@ tasks:
             drift=$(sed "s/$esc\[[0-9;]*m//g" {{.REFRESH_LOG | q}})
           elif [ -n "$drift" ]; then
             echo 'Changed outside Terraform, and now recorded in the state:'
-          elif grep -qE '^(No changes\.|Note: Objects have changed outside of Terraform)' {{.REFRESH_LOG | q}}; then
-            echo 'Nothing changed outside Terraform.'
+          elif grep -q '^No changes\.' {{.REFRESH_LOG | q}} || printf '%s\n' "$section" | grep -q '^  # '; then
+            echo 'Nothing that Terraform manages changed outside it.'
           else
             echo 'The refresh ran, but what changed could not be picked out of its output:'
             drift=$(sed "s/$esc\[[0-9;]*m//g" {{.REFRESH_LOG | q}})
