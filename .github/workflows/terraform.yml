@@ -80,8 +80,8 @@ jobs:
       contents: read # Checks out the code.
     env:
       MISE_LOCKED: "1"
-      # As in the plan job; here it also keeps any install from running while
-      # the App's token is around.
+      # As in the plan job; here it also keeps any install from being given
+      # the App's token.
       MISE_EXEC_AUTO_INSTALL: "false"
     steps:
       # The current main, not the commit that started the run, so re-running an
@@ -91,7 +91,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      # Before the App's token exists, so no install code runs with it. No
+      # Before the App's token exists, so installing isn't given it. No
       # cache, whose tools wouldn't be checked against mise.lock again.
       - name: Install mise and the tools the apply needs
         uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0

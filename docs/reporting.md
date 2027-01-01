@@ -96,7 +96,7 @@ These give each repository the app's variables and its
 `CHECKMUXER_APP_PRIVATE_KEY` secret, as [`cli.md`](cli.md#github-app) says.
 
 The job then mints a token for the app in a step of its own, so that the
-app's private key, which lasts until it is revoked, stays out of reach of the
+app's private key, which lasts until it is revoked, isn't passed to the
 tools the job runs. Those get a token for the one repository that expires
 within the hour. Fork PRs get no secrets, so the step is skipped there, and
 checkmuxer reports with `GITHUB_TOKEN`. This repository's own
