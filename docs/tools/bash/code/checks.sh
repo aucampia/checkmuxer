@@ -41,7 +41,8 @@ docs_tee() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'checkmuxer end docs-tee "$?"' EXIT
+    trap 'rc=$?; checkmuxer end docs-tee "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     {
         uv sync --group docs
         sphinx-build -W -b html docs build/html
@@ -55,7 +56,8 @@ docs_fifo() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"' EXIT
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo docs-fifo stdout)" \
         2>>"$(checkmuxer fifo docs-fifo stderr)"
@@ -78,7 +80,8 @@ workflows() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'checkmuxer end workflows "$?"' EXIT
+    trap 'rc=$?; checkmuxer end workflows "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     uv sync --group lint 2>&1 | checkmuxer tee workflows
     zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
 }
@@ -88,7 +91,8 @@ workflows_fifo() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo workflows-fifo stdout)" \
         2>>"$(checkmuxer fifo workflows-fifo stderr)"

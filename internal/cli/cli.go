@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/alecthomas/kong"
 
@@ -29,6 +30,9 @@ type Env struct {
 	Lookup func(string) (string, bool)
 	// Environ is the whole environment, for a command that hands it on.
 	Environ func() []string
+	// Die ends the process by a signal, for run to end as its command did.
+	// When it is nil, or returns, the exit code is 128 plus the signal's.
+	Die func(syscall.Signal)
 
 	// used is the variable each option, by name, took its value from.
 	used map[string]string
@@ -102,6 +106,11 @@ type exitCodeError int
 
 func (e exitCodeError) Error() string { return fmt.Sprintf("exit code %d", int(e)) }
 
+// signalError carries out of a command the signal to end by.
+type signalError syscall.Signal
+
+func (e signalError) Error() string { return syscall.Signal(e).String() }
+
 // Main runs checkmuxer with args and returns its exit code.
 func Main(args []string, env Env) int {
 	var cli CLI
@@ -170,6 +179,7 @@ func Main(args []string, env Env) int {
 	var (
 		code  exitCodeError
 		usage usageError
+		ended signalError
 	)
 
 	switch {
@@ -177,6 +187,12 @@ func Main(args []string, env Env) int {
 		return 0
 	case errors.As(err, &code):
 		return int(code)
+	case errors.As(err, &ended):
+		if env.Die != nil {
+			env.Die(syscall.Signal(ended))
+		}
+
+		return 128 + int(ended)
 	case errors.As(err, &usage):
 		parser.Errorf("%s", usage)
 		refuseEval(args, env.Stdout)

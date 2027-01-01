@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 
 	"github.com/aucampia/checkmuxer/internal/cli"
+	"github.com/aucampia/checkmuxer/internal/signals"
 )
 
 func main() {
@@ -29,5 +30,6 @@ func main() {
 		Stderr:  os.Stderr,
 		Lookup:  os.LookupEnv,
 		Environ: os.Environ,
+		Die:     signals.Die,
 	}))
 }

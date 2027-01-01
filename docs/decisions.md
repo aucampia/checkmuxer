@@ -202,15 +202,45 @@ waits up to 5 seconds for a step's pipes after its shell exits
 ([`ProcessInvoker.cs`](https://github.com/actions/runner/blob/main/src/Runner.Sdk/ProcessInvoker.cs)),
 which only costs time when `end` never ran.
 
-**Signal traps beside every `EXIT` trap**: the examples that end a check
-from an `EXIT` trap also trap `HUP`, `INT` and `TERM` with `exit 129`, `exit
-130` and `exit 143`, and `begin --fifo --eval` prints those traps too.
-Tried with bash 5.3.9 (also `--posix`) and busybox 1.38.0: when a signal
-stops the script, bash runs the `EXIT` trap with `$?` 0, so `end` reported
-a cancelled run as `success`, and busybox doesn't run it at all. With the
-traps, both run it with the signal's code, and `end` reports `cancelled`,
-which it now also does for 129. mise 2026.12.3 sends `SIGTERM` to a task's
-process group when another task fails, which is how this came to light.
+**A script with traps dies of the signal it got**: the examples that end a
+check from an `EXIT` trap also trap `HUP`, `INT` and `TERM` with `exit 129`,
+`exit 130` and `exit 143`, and the `EXIT` trap, after `end`, resets them and
+sends the shell the same signal. `begin --fifo --eval` prints those traps too.
+Tried with bash 5.3.9 (also `--posix`) and busybox 1.38.0: when a signal stops
+the script, bash runs the `EXIT` trap with `$?` 0, so `end` reported a cancelled
+run as `success`, and busybox doesn't run it at all. With the signal traps, both
+run it with the signal's code, and `end` reports `cancelled`, which it also does
+for 129. mise 2026.12.3 sends `SIGTERM` to a task's process group when another
+task fails, which is how this came to light. Exiting with that code, a line
+less, was set aside: an exit code can't stand in for a signal, as
+["Proper handling of SIGINT/SIGQUIT"](https://www.cons.org/cracauer/sigint.html)
+sets out, and a bash script that called such a script carried on after a Ctrl-C.
+
+**`run` tells a Ctrl-C from a `SIGINT` of its own by the terminal**: a
+terminal's Ctrl-C reaches `run` and its command alike, and passing it on would
+make two, which some tools take as a wish to skip their cleanup. So `run` keeps
+the first `SIGINT`, and the first `SIGQUIT`, when it is in the foreground
+process group of its controlling terminal and the command is in its group, as
+[uv](https://docs.rs/crate/uv/0.11.8/source/src/child.rs) does, and passes on
+every other. It asks the terminal rather than whether stdin is one, so it is
+right with stdin redirected. A single `SIGINT` sent to `run` alone in the
+foreground is lost, and one sent to a whole group without a terminal arrives
+twice. Set aside:
+
+- **By the sender**, as
+  [sudo](https://www.sudo.ws/docs/man/sudo.man/#Signal_handling) does: Go
+  doesn't tell a program who sent a signal.
+- **Never passing it on**, as
+  [`system()`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/system.html)
+  does: it loses those sent to `run` alone, which is how the Actions runner
+  [cancels a step](https://github.com/actions/runner/blob/main/src/Runner.Sdk/ProcessInvoker.cs).
+- **Always passing it on**: a Ctrl-C arrives twice.
+- **A process group of the command's own**, as GNU `timeout` takes: the command
+  can't read from the terminal, and if `run` hands the terminal over, a bash
+  script around it carries on after a Ctrl-C.
+- **A witness process** in `run`'s group, to show whether the group got the
+  signal: one more process for each `run` and a wait at each signal, for a case
+  that takes a `kill -INT` of a `run` in a terminal's foreground.
 
 **Runnable examples**: each supported tool has an example under `examples/`,
 with fake tools and the fake GitHub API of `github fake`, which its page in

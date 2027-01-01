@@ -63,7 +63,7 @@ bash's strict mode: `-e` stops the recipe at its first failing line, and
 `pipefail` keeps its exit code through the pipe into `tee`. The traps for
 `HUP`, `INT` and `TERM` are for
 [cancelled runs](../integration.md#cancelled-runs), and `$$` passes a `$` to
-the shell:
+the shell, so `$$$$` is its process id:
 
 <!-- snippet: make/code/Makefile#bracket-tee -->
 ```make
@@ -79,7 +79,8 @@ docs-tee:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?; checkmuxer end "$$rc"
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group docs $(TEE)
 	sphinx-build -W -b html docs build/html $(TEE)
 ```
@@ -99,7 +100,8 @@ docs-fifo:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?; checkmuxer end "$$rc"
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group docs $(IO)
 	sphinx-build -W -b html docs build/html $(IO)
 ```
@@ -135,7 +137,8 @@ workflows:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?; checkmuxer end "$$rc"
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group lint $(TEE)
 	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
 
@@ -144,7 +147,8 @@ workflows-fifo:
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	trap 'checkmuxer end "$$?"' EXIT
+	trap 'rc=$$?; checkmuxer end "$$rc"
+	case $$rc in 129|130|143) trap - HUP INT TERM; kill -$$((rc - 128)) $$$$ ;; esac' EXIT
 	uv sync --group lint $(IO)
 	zizmor --format sarif .github/workflows | checkmuxer findings --format sarif
 

@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/aucampia/checkmuxer/internal/signals"
 )
@@ -31,6 +34,10 @@ type Result struct {
 	// Interrupted says checkmuxer itself got SIGINT, SIGTERM or SIGHUP while
 	// the command ran.
 	Interrupted bool
+	// Release gives the signals Run catches their defaults back. Until it is
+	// called they don't end checkmuxer, so it can report a command that one
+	// stopped. It is nil when the command didn't run.
+	Release func()
 	// StartErr says why the command couldn't start, if it couldn't.
 	StartErr error
 	// OutputErr says what failed copying the command's output, such as
@@ -56,10 +63,13 @@ type Options struct {
 	Env []string
 }
 
-// Run runs argv and waits for it. SIGTERM and SIGHUP sent to checkmuxer are
-// passed on to the command. SIGINT is passed on only when the command isn't
-// in checkmuxer's process group: a terminal's Ctrl-C already reaches the
-// whole group, and a second SIGINT makes some tools skip their cleanup. A
+// passedOn are the signals meant for the command that checkmuxer can catch.
+var passedOn = []os.Signal{
+	syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM,
+	syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGALRM, syscall.SIGWINCH,
+}
+
+// Run runs argv and waits for it, passing on the signals checkmuxer gets. A
 // SIGINT or SIGHUP that is ignored stays ignored, by the command too.
 func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	if len(argv) == 0 {
@@ -84,12 +94,12 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 		}
 	}
 
-	sigs := make(chan os.Signal, 4)
-	signals.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	sigs := make(chan os.Signal, 16)
+	signals.Notify(sigs, passedOn...)
 
-	defer signal.Stop(sigs)
-
-	if err := cmd.Start(); err != nil {
+	cmd, err := start(ctx, cmd)
+	if err != nil {
+		signal.Stop(sigs)
 		return startFailure(errors.Join(err, p.closeAll())), nil
 	}
 
@@ -106,11 +116,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	}
 
 	done := make(chan struct{})
-
-	var (
-		interrupted bool
-		signalErr   error
-	)
+	f := forwarder{process: cmd.Process, seen: map[os.Signal]bool{}}
 
 	var forwarded sync.WaitGroup
 
@@ -120,16 +126,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 			case <-done:
 				return
 			case sig := <-sigs:
-				interrupted = true
-
-				if sig == syscall.SIGINT && sameProcessGroup(cmd.Process.Pid) {
-					continue
-				}
-
-				// The command may have exited since; that leaves nothing to signal.
-				if err := cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
-					signalErr = errors.Join(signalErr, fmt.Errorf("passing on %v: %w", sig, err))
-				}
+				f.pass(sig)
 			}
 		}
 	})
@@ -138,9 +135,15 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 
 	close(done)
 	forwarded.Wait()
+
+	// One that stopped the command may not have been read yet.
+	for len(sigs) > 0 {
+		f.note(<-sigs)
+	}
+
 	copied.Wait()
 
-	res := Result{Interrupted: interrupted, SignalErr: signalErr}
+	res := Result{Interrupted: f.interrupted, SignalErr: f.err, Release: func() { signal.Stop(sigs) }}
 	if p != nil {
 		res.OutputErr = errors.Join(append(p.errs, closeErr)...)
 	}
@@ -160,6 +163,86 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	}
 
 	return res, nil
+}
+
+// start starts cmd and returns it, or, for a script without a #! line, the
+// command that hands it to /bin/sh, as a shell does.
+func start(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, error) {
+	err := cmd.Start()
+	if !errors.Is(err, syscall.ENOEXEC) || !isText(cmd.Path) {
+		return cmd, err
+	}
+
+	sh := exec.CommandContext(ctx, "/bin/sh", append([]string{"--", cmd.Path}, cmd.Args[1:]...)...)
+	sh.Stdin, sh.Stdout, sh.Stderr, sh.Env = cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env
+
+	return sh, sh.Start()
+}
+
+// isText says whether the file at path can be a script: one with a NUL byte
+// in its first line is a binary that this system can't run.
+func isText(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+
+	head := make([]byte, 128)
+	n, err := file.Read(head)
+	if closeErr := file.Close(); closeErr != nil || err != nil && !errors.Is(err, io.EOF) {
+		return false
+	}
+
+	line, _, _ := bytes.Cut(head[:n], []byte("\n"))
+
+	return !bytes.ContainsRune(line, 0)
+}
+
+// forwarder passes the signals checkmuxer gets on to the command.
+type forwarder struct {
+	process     *os.Process
+	seen        map[os.Signal]bool
+	interrupted bool
+	err         error
+}
+
+func (f *forwarder) note(sig os.Signal) {
+	if sig == syscall.SIGHUP || sig == syscall.SIGINT || sig == syscall.SIGTERM {
+		f.interrupted = true
+	}
+}
+
+func (f *forwarder) pass(sig os.Signal) {
+	f.note(sig)
+
+	first := !f.seen[sig]
+	f.seen[sig] = true
+
+	// A terminal sends these to its whole foreground process group, so the
+	// command has them already, and a second SIGINT makes some tools skip
+	// their cleanup. One sent again is passed on, so that it gets through.
+	fromTerminal := sig == syscall.SIGWINCH || first && (sig == syscall.SIGINT || sig == syscall.SIGQUIT)
+	if fromTerminal && sameProcessGroup(f.process.Pid) && inForeground() {
+		return
+	}
+
+	// The command may have exited since; that leaves nothing to signal.
+	if err := f.process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		f.err = errors.Join(f.err, fmt.Errorf("passing on %v: %w", sig, err))
+	}
+}
+
+// inForeground says whether checkmuxer is in the foreground process group of
+// its controlling terminal.
+func inForeground() bool {
+	terminal, err := os.OpenFile("/dev/tty", os.O_RDONLY|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return false
+	}
+
+	group, err := unix.IoctlGetInt(int(terminal.Fd()), unix.TIOCGPGRP)
+
+	return errors.Join(err, terminal.Close()) == nil && group == syscall.Getpgrp()
 }
 
 type pipes struct {

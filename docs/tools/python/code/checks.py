@@ -61,10 +61,13 @@ def redirected_fds(stdout: int, stderr: int) -> Iterator[None]:
 
 @contextlib.contextmanager
 def exiting_on_signals() -> Iterator[None]:
-    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, as the bash
-    examples' traps do, so a cancelled run ends the check."""
+    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, and once the
+    block has ended die of the signal, as the bash examples' traps do, so a
+    cancelled run ends the check and a script that called this one stops."""
+    received: list[int] = []
 
     def handler(signum: int, frame: FrameType | None) -> None:
+        received.append(signum)
         raise SystemExit(128 + signum)
 
     previous = {number: signal.signal(number, handler) for number in (signal.SIGHUP, signal.SIGTERM)}
@@ -73,6 +76,11 @@ def exiting_on_signals() -> Iterator[None]:
     finally:
         for number, original in previous.items():
             signal.signal(number, original)
+        if received:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            signal.signal(received[0], signal.SIG_DFL)
+            os.kill(os.getpid(), received[0])
 
 
 def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractContextManager[None]]) -> Check[P]:
@@ -84,23 +92,24 @@ def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractC
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> int:
             subprocess.run(["checkmuxer", *begin, name], check=True)
             exit_code = 1
-            try:
-                with exiting_on_signals(), streams(name):
-                    try:
-                        func(*args, **kwargs)
-                        exit_code = 0
-                    except subprocess.CalledProcessError as error:
-                        exit_code = error.returncode if error.returncode > 0 else 128 - error.returncode
-                    except Exception:
-                        logging.exception("%s failed", name)
-            except KeyboardInterrupt:
-                exit_code = 130
-                raise
-            except SystemExit as error:
-                exit_code = 0 if error.code is None else error.code % 256 if isinstance(error.code, int) else 1
-                raise
-            finally:
-                subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
+            with exiting_on_signals():
+                try:
+                    with streams(name):
+                        try:
+                            func(*args, **kwargs)
+                            exit_code = 0
+                        except subprocess.CalledProcessError as error:
+                            exit_code = error.returncode if error.returncode > 0 else 128 - error.returncode
+                        except Exception:
+                            logging.exception("%s failed", name)
+                except KeyboardInterrupt:
+                    exit_code = 130
+                    raise
+                except SystemExit as error:
+                    exit_code = 0 if error.code is None else error.code % 256 if isinstance(error.code, int) else 1
+                    raise
+                finally:
+                    subprocess.run(["checkmuxer", "end", name, str(exit_code)], check=True)
             return exit_code
 
         return wrapper

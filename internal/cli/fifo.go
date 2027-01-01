@@ -402,6 +402,12 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 // success, and busybox sh doesn't run it at all.
 const signalTraps = "trap 'exit 129' HUP\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\n"
 
+// dieBySignal ends the EXIT trap: after one of signalTraps, the shell dies of
+// the signal, so that a script that called it stops too. In a subshell $$ is
+// the script around it, and sh, which has no BASHPID, asks a child.
+const dieBySignal = `; case $rc in 129|130|143) trap - HUP INT TERM; ` +
+	`kill -$((rc - 128)) "${BASHPID:-$(exec sh -c 'echo $PPID')}" ;; esac`
+
 // printUnset unsets, for the rest of the script begin --eval is in, the
 // variables set for this check, reporting or not.
 func printUnset(env *Env) {
@@ -452,10 +458,11 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStderr)))
 		b.WriteString(signalTraps)
 		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
-			"rc=$?; exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`))
+			"rc=$?; exec >&3 2>&4 3>&- 4>&-; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`+dieBySignal))
 	} else {
 		b.WriteString(signalTraps)
-		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(selfCommand()+" end "+endName(c.Name)+` "$?"`))
+		fmt.Fprintf(&b, "trap %s EXIT\n", shellQuote(
+			"rc=$?; "+selfCommand()+" end "+endName(c.Name)+` "$rc"`+dieBySignal))
 	}
 
 	if _, err := io.WriteString(env.Stdout, b.String()); err != nil {

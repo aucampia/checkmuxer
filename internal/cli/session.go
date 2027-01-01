@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -18,6 +20,7 @@ import (
 	"github.com/aucampia/checkmuxer/internal/checks"
 	"github.com/aucampia/checkmuxer/internal/config"
 	"github.com/aucampia/checkmuxer/internal/runner"
+	"github.com/aucampia/checkmuxer/internal/signals"
 	"github.com/aucampia/checkmuxer/internal/state"
 )
 
@@ -367,6 +370,13 @@ func scopeStale(scope string) bool {
 
 // Run implements the command.
 func (c *TeeCmd) Run(env *Env) error {
+	// A signal for the command piped in reaches tee too, which has what the
+	// command prints as it stops still to copy. Its input's end ends it.
+	stop := make(chan os.Signal, 1)
+	signals.Notify(stop, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+
+	defer signal.Stop(stop)
+
 	env.useJobFlags(c.jobFlags)
 
 	cfg, log := loadConfig(env)

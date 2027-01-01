@@ -50,7 +50,8 @@ command in a list, but a multi-line `run` string runs as one script, so an
 `EXIT` trap can do the end, as tried with mise 2026.12.3. `shell = "bash -c"`
 runs it under bash, which the traps and `pipefail` need. The traps for `HUP`,
 `INT` and `TERM` matter here, since mise sends `SIGTERM` to the other tasks
-when one fails, as [Cancelled runs](../integration.md#cancelled-runs) says:
+when one fails, and the end of the `EXIT` trap has the script die of the signal,
+as [Cancelled runs](../integration.md#cancelled-runs) says:
 
 <!-- snippet: mise/code/mise.toml#bracket-tee -->
 ```toml
@@ -62,7 +63,8 @@ checkmuxer begin docs-tee
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'checkmuxer end docs-tee "$?"' EXIT
+trap 'rc=$?; checkmuxer end docs-tee "$rc"
+    case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
 uv sync --group docs 2>&1 | checkmuxer tee docs-tee
 sphinx-build -W -b html docs build/html 2>&1 | checkmuxer tee docs-tee
 """
@@ -113,7 +115,8 @@ checkmuxer begin workflows
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'checkmuxer end workflows "$?"' EXIT
+trap 'rc=$?; checkmuxer end workflows "$rc"
+    case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) $$ ;; esac' EXIT
 uv sync --group lint 2>&1 | checkmuxer tee workflows
 zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
 """

@@ -41,6 +41,8 @@ type Result struct {
 	Stdout   string
 	Stderr   string
 	ExitCode int
+	// Signal is the signal that killed the command, or 0, with ExitCode -1.
+	Signal syscall.Signal
 	// TimedOut says the command, or something holding its output, was
 	// still running at the deadline, and was killed.
 	TimedOut bool
@@ -68,12 +70,24 @@ type Process struct {
 func Start(t *testing.T, opts Options, argv ...string) *Process {
 	t.Helper()
 
+	return start(t, opts, nil, argv)
+}
+
+// start is Start, with terminal, when given, as the command's stdin and the
+// controlling terminal of its session.
+func start(t *testing.T, opts Options, terminal *os.File, argv []string) *Process {
+	t.Helper()
+
 	p := &Process{t: t, timedOut: make(chan struct{})}
 
 	p.cmd = exec.Command(argv[0], argv[1:]...)
 	p.cmd.Dir = opts.Dir
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	p.cmd.Stdin = strings.NewReader(opts.Stdin)
+	if terminal != nil {
+		p.cmd.Stdin = terminal
+		p.cmd.SysProcAttr.Setctty = true
+	}
 	p.cmd.Stdout = &p.stdout
 	p.cmd.Stderr = &p.stderr
 	p.cmd.WaitDelay = time.Second
@@ -235,6 +249,30 @@ func (p *Process) SignalGroup(sig syscall.Signal) error {
 	return syscall.Kill(-p.cmd.Process.Pid, sig)
 }
 
+// SignalUntilExit sends with send, Signal or SignalGroup, until the command
+// ends, for a shell that can drop a signal, as one that lands while it
+// handles another, or a SIGQUIT before it has exec'd its command.
+func (p *Process) SignalUntilExit(t *testing.T, send func(syscall.Signal) error, sig syscall.Signal) {
+	t.Helper()
+
+	deadline := time.Now().Add(DefaultTimeout)
+	for time.Now().Before(deadline) {
+		// macOS gives EPERM for a group that has exited and isn't reaped yet.
+		err := send(sig)
+		if err != nil && !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, syscall.EPERM) {
+			t.Fatal(err)
+		}
+
+		select {
+		case <-p.exited:
+			return
+		case <-time.After(10 * pollInterval):
+		}
+	}
+
+	t.Fatalf("%v never ended the command", sig)
+}
+
 // HangUp closes the terminal the command runs in: its output goes nowhere,
 // and its process group gets SIGHUP.
 func (p *Process) HangUp() error {
@@ -266,6 +304,10 @@ func (p *Process) Wait() Result {
 	p.timer.Stop()
 
 	res := Result{Stdout: p.stdout.String(), Stderr: p.stderr.String(), ExitCode: p.cmd.ProcessState.ExitCode()}
+
+	if status, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		res.Signal = status.Signal()
+	}
 
 	select {
 	case <-p.timedOut:

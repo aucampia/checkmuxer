@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/aucampia/checkmuxer/internal/githubfake"
@@ -117,8 +118,8 @@ func TestRunOfACommandKilledByASignal(t *testing.T) {
 
 	for _, sig := range []struct {
 		name string
-		exit int
-	}{{"INT", 130}, {"TERM", 143}, {"HUP", 129}} {
+		sig  syscall.Signal
+	}{{"INT", syscall.SIGINT}, {"TERM", syscall.SIGTERM}, {"HUP", syscall.SIGHUP}} {
 		t.Run(sig.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -126,7 +127,9 @@ func TestRunOfACommandKilledByASignal(t *testing.T) {
 			res := spec.Checkmuxer(t, spec.Options{Env: spec.ActionsEnv(t, fake)},
 				"run", "--name", "k", "--", "sh", "-c", "kill -"+sig.name+" $$")
 
-			wantExit(t, res, sig.exit)
+			if res.Signal != sig.sig {
+				t.Errorf("result = %+v, want it ended by %v", res, sig.sig)
+			}
 
 			run := onlyCheckRun(t, fake)
 			if run.Conclusion != "cancelled" || !strings.Contains(run.Output.Summary, "Killed by ") {

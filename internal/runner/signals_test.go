@@ -39,9 +39,6 @@ func TestSignalsReachTheCommand(t *testing.T) {
 		want         int
 	}{
 		{"SIGTERM is passed on", traps + `kill -TERM $PPID; ` + wait, 7},
-		// The terminal gives the command its own SIGINT, so only the SIGTERM
-		// that follows is passed on.
-		{"SIGINT in the same group is not", traps + `kill -INT $PPID; kill -TERM $PPID; ` + wait, 7},
 		{"SIGINT outside the group is", `exec setsid sh -c '` + outside + `'`, 8},
 	}
 	for _, tt := range tests {

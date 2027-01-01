@@ -194,16 +194,39 @@ without `sarif`, is ignored, while its option stays a usage error.
 checkmuxer run [--state-dir DIR] [--namespace NS] [--namespace-separator SEP] [--name NAME] [--findings-format sarif|gitlab [--findings-file PATH]] [--code-scanning] -- COMMAND [ARG...]
 ```
 
-Runs the command as the check run NAME, and exits with the command's exit
-code, or 128+N when signal N kills it. The command's output goes to the job
-log as it comes, and its tail, the last 200 lines and at most 60,000 bytes, or
-30,000 with `--findings-format`, goes into the check run.
+Runs the command as the check run NAME, and exits with the command's exit code,
+and when a signal kills it, dies of the same one. The command's output goes to
+the job log as it comes, and its tail, the last 200 lines and at most 60,000
+bytes, or 30,000 with `--findings-format`, goes into the check run.
 
-`run` passes `SIGINT`, `SIGTERM` and `SIGHUP` on to the command. A check run so
-interrupted, or whose command one of them kills, completes as `cancelled`.
-`run` then prints [the result line](output.md#the-result-line). A `SIGINT` or
-`SIGHUP` that is ignored when `run` starts, as under `nohup` or in a script's
-background job, stays ignored, by `run` and by the command.
+A command without a `#!` line is run by `/bin/sh`, as a shell runs it.
+
+### Signals
+
+The command gets each signal meant for it once, and `run` doesn't end before it
+does. `run` passes on `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGUSR1`,
+`SIGUSR2`, `SIGALRM` and `SIGWINCH`, and no others.
+
+- **Ctrl-C**: a terminal sends it to its whole foreground process group, so the
+  command has it already. When `run` is in the foreground of its controlling
+  terminal, and the command in its process group, it keeps the first `SIGINT`,
+  and the first `SIGQUIT`, and passes on those sent again, so one sent to
+  `run` alone gets through only the second time. It doesn't pass `SIGWINCH` on
+  there.
+- **Sent to the whole process group**, a signal arrives twice, once from `run`,
+  which can't tell it from one sent to it alone, unless `run` takes it to be the
+  terminal's, as above.
+- **`SIGKILL`** can't be passed on: the command carries on without `run`.
+- **Ignored**: a `SIGINT` or `SIGHUP` that is ignored when `run` starts, as
+  under `nohup` or in a script's background job, stays ignored, by `run` and by
+  the command. Any other ignored signal is back to its default in the command.
+
+When a signal kills the command, `run` finishes reporting and then dies of the
+same signal, so a shell sees 128+N and a script stops at a Ctrl-C. For
+`SIGQUIT` it exits 128+N instead where `/bin/sh` is bash, which ignores it, and
+for other signals where there is no `/bin/sh`. A check run interrupted by
+`SIGHUP`, `SIGINT` or `SIGTERM`, or whose command one of them kills, completes
+as `cancelled`. `run` then prints [the result line](output.md#the-result-line).
 
 With `--findings-format`, stdout is a SARIF or GitLab Code Quality document. It
 is summarised into the check run and turned into annotations. Any finding, or
@@ -330,6 +353,10 @@ whose tail [`end`](#end) sends. Commands pipe into it with `2>&1 |`, which
 keeps the exact order of their output. Without a NAME from either place it
 still copies piped input to stdout before the usage error, so none is lost,
 and reads nothing from a terminal.
+
+`tee` ignores `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT`, and ends when its
+input does, so what the command piped into it prints while it stops is kept. At
+a terminal with nothing piped in, end it with Ctrl-D.
 
 - **`--state-dir DIR`**: [the state directory](#the-state-directory).
 - **`--namespace NS`**, **`--namespace-separator SEP`**: [the

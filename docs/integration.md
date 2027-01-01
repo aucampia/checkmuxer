@@ -113,7 +113,8 @@ docs_tee() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'checkmuxer end docs-tee "$?"' EXIT
+    trap 'rc=$?; checkmuxer end docs-tee "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     {
         uv sync --group docs
         sphinx-build -W -b html docs build/html
@@ -166,7 +167,8 @@ docs_fifo() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"' EXIT
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end docs-fifo "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo docs-fifo stdout)" \
         2>>"$(checkmuxer fifo docs-fifo stderr)"
@@ -200,7 +202,7 @@ exec 3>&1 4>&2 >'/path/to/stdout' 2>'/path/to/stderr'
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'rc=$?; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc"' EXIT
+trap 'rc=$?; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc"; case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "${BASHPID:-$(exec sh -c '\''echo $PPID'\'')}" ;; esac' EXIT
 ```
 
 In a namespace given as `--namespace`, it exports it for the `end` it runs on
@@ -235,7 +237,8 @@ workflows() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'checkmuxer end workflows "$?"' EXIT
+    trap 'rc=$?; checkmuxer end workflows "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     uv sync --group lint 2>&1 | checkmuxer tee workflows
     zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
 }
@@ -245,7 +248,8 @@ workflows_fifo() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"' EXIT
+    trap 'rc=$?; exec >&3 2>&4; checkmuxer end workflows-fifo "$rc"
+        case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo workflows-fifo stdout)" \
         2>>"$(checkmuxer fifo workflows-fifo stderr)"
@@ -290,3 +294,12 @@ all. mise sends `SIGTERM` to a task's process group when another task fails, so
 this matters there too. A Python runner passes 130 to `end` on
 `KeyboardInterrupt`, and 129 and 143 on `SIGHUP` and `SIGTERM`, for the same
 reason.
+
+After `end`, the `EXIT` trap resets those traps and has the shell die of the
+signal, so that a script which called it stops too: bash carries on after a
+Ctrl-C when what it called exits 130 rather than dies of `SIGINT`. The shell is
+`$$` in a script of its own, and `$BASHPID` in a bash subshell, where `$$` is
+the script around it. Plain `sh` has no `BASHPID`, so in a subshell there
+`$(exec sh -c 'echo $PPID')` gives it, as the code that `begin --eval` prints
+does. An exit code of 129, 130 or 143 that no signal caused, as from a command
+that was itself stopped by one, ends the script by that signal too.
