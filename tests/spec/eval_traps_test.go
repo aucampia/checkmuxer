@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -449,6 +450,54 @@ sh -c 'kill -URG $PPID'
 
 		if res.ExitCode != 0 || readOut(t, dir) != "urg\n" {
 			t.Errorf("result = %+v, out %q", res, readOut(t, dir))
+		}
+	})
+}
+
+// In bash, a script a signal stops dies of it, though its EXIT trap exits.
+// Plain sh runs no EXIT trap for a shell that dies, so exits as the trap says.
+func TestAnExitTrapThatExitsLeavesBashToDieOfTheSignal(t *testing.T) {
+	t.Parallel()
+
+	forEachEval(t, func(t *testing.T, shell []string, eval string, wrap func(string) string) {
+		t.Helper()
+
+		for _, s := range trapSignals {
+			t.Run(s.name, func(t *testing.T) {
+				t.Parallel()
+
+				fake := spec.Fake(t)
+				script := wrap(`trap 'rc=$?; echo "$rc" >>out; exit $rc' EXIT
+` + eval + untilGo)
+				subshell := strings.HasPrefix(script, "(")
+
+				if subshell {
+					script += "echo \"ended by $?\"\n"
+				}
+
+				proc, dir := ready(t, spec.ActionsEnv(t, fake), shellArgs(shell, script)...)
+
+				signalPID(t, filepath.Join(dir, "pid"), s.sig)
+				res := proc.Wait()
+				code := 128 + int(s.sig)
+
+				switch {
+				case subshell:
+					if !strings.Contains(res.Stdout, fmt.Sprintf("ended by %d\n", code)) {
+						t.Errorf("result = %+v, want the subshell ended by %d", res, code)
+					}
+				case shell[0] == "bash":
+					wantEndedBy(t, res, s.sig)
+				case res.ExitCode != code:
+					t.Errorf("result = %+v, want exit code %d", res, code)
+				}
+
+				if got := readOut(t, dir); got != fmt.Sprintf("%d\n", code) {
+					t.Errorf("the trap saw %q, want %d", got, code)
+				}
+
+				wantCheck(t, fake, "cancelled")
+			})
 		}
 	})
 }

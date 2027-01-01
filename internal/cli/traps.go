@@ -132,6 +132,9 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 
 	vars.WriteString("_checkmuxer_sig= _checkmuxer_held= _checkmuxer_end=\n")
 
+	exitWord, exits := theirs["EXIT"]
+	exits = exits && exitWord != "''"
+
 	for _, s := range trappedSignals {
 		word, ok := theirs[s.name]
 		if word == "''" {
@@ -141,7 +144,16 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 		hold = append(hold, fmt.Sprintf(`trap "_checkmuxer_held=%d" %s; `, s.code, s.name))
 
 		if !ok {
-			fmt.Fprintf(&traps, "trap 'exit %d%s' %s\n", s.code, ownMark, s.name)
+			body := fmt.Sprintf("exit %d", s.code)
+			// The script's EXIT trap may exit, which leaves only a shell that
+			// is already dying of a signal to end by it. Plain sh would run no
+			// EXIT trap then.
+			if exits {
+				body = fmt.Sprintf(`if [ -n "${BASH_VERSION:-}" ]; then _checkmuxer_held=%d; trap - %s; kill -%s %s; fi; `,
+					s.code, s.name, s.name, selfPID) + body
+			}
+
+			fmt.Fprintf(&traps, "trap %s %s\n", shellQuote(body+ownMark), s.name)
 			after = append(after, "trap - "+s.name+"; ")
 			die = append(die, fmt.Sprint(s.code))
 
@@ -155,13 +167,19 @@ func trapCode(theirs map[string]string, name string, restore bool) string {
 		after = append(after, fmt.Sprintf(`trap "$%s" %s; `, v, s.name))
 	}
 
-	exit := `_checkmuxer_rc=$?; ` + strings.Join(hold, "") +
+	exit := `_checkmuxer_rc=$?; `
+	if exits {
+		// Set by a trap of a signal bash is dying of.
+		exit += `[ -z "$_checkmuxer_held" ] || { _checkmuxer_rc=$_checkmuxer_held; _checkmuxer_sig=$_checkmuxer_held; }; `
+	}
+
+	exit += strings.Join(hold, "") +
 		// Its failing mustn't have set -e leave out the script's traps.
 		end + ` "${_checkmuxer_sig:-$_checkmuxer_rc}" || _checkmuxer_end=$?; ` +
 		strings.Join(after, "")
 
-	if word, ok := theirs["EXIT"]; ok && word != "''" {
-		fmt.Fprintf(&vars, "_checkmuxer_exit=%s\n", word)
+	if exits {
+		fmt.Fprintf(&vars, "_checkmuxer_exit=%s\n", exitWord)
 		exit += withStatus("_checkmuxer_exit") + "; "
 	} else {
 		vars.WriteString("unset _checkmuxer_exit\n")

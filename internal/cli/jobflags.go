@@ -62,7 +62,7 @@ func (e *Env) configure(cfg *config.Config) {
 }
 
 // checkVariables are those that set up one check, so what run starts, and the
-// rest of a script after begin --fifo --eval, don't take them for their own.
+// rest of a script after begin --eval, don't take them for their own.
 var checkVariables = []string{
 	"CHECKMUXER_NAME",
 	"CHECKMUXER_FINDINGS_FORMAT",

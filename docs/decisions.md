@@ -243,6 +243,13 @@ can't stand in for a signal, as
 ["Proper handling of SIGINT/SIGQUIT"](https://www.cons.org/cracauer/sigint.html)
 sets out, and a bash script that called such a script carried on after a Ctrl-C.
 
+**Under an `EXIT` trap of its own, bash kills itself for the signal**: a
+script's `EXIT` trap may `exit`, which would end a script that only exited with
+130 by that code, and a script that called it would carry on. A bash that is
+dying of a signal runs the `EXIT` trap and dies of it whatever the trap does, so
+the printed signal trap resets itself and sends the signal there. Plain `sh`
+runs no `EXIT` trap then, so it keeps `exit 130`.
+
 **`run` tells a Ctrl-C from a `SIGINT` of its own by the terminal**: a
 terminal's Ctrl-C reaches `run` and its command alike, and passing it on would
 make two, which some tools take as a wish to skip their cleanup. So `run` keeps

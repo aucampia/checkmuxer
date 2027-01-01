@@ -283,6 +283,13 @@ it prints no traps.
   the job log, not the check, and its failing doesn't fail the check.
 - **`HUP`, `INT` and `TERM`**: the script's trap runs as it is, and the check is
   `cancelled` whatever the script then does. An ignored signal stays ignored.
+- **Ending by the signal**: an `EXIT` trap that calls `exit` decides how the
+  script ends. bash still dies of a signal the script doesn't trap, as without
+  checkmuxer; plain `sh` exits with the trap's code.
+- **`--fifo`'s descriptors**: it takes fds 3 and 4 for itself, and closes them
+  before the script's `EXIT` trap runs, so neither the script nor its traps can
+  use them. A background job that the trap stops needs its output redirected
+  elsewhere, or it can die of `SIGPIPE` while it cleans up.
 - **A trap set after the `eval`** replaces the printed one, so the script then
   has to call `end` itself.
 - **Dying of the signal in plain `sh`**: busybox `sh` and dash run no `EXIT`
