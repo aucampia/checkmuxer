@@ -122,7 +122,8 @@ A bad value of either variable is warned of and left out. Given as options,
 both are passed on to what `run` and `begin --eval` start, as the variables.
 After `begin --eval --no-report`, the rest of the script reports nothing, its
 calls for a check already open included, but for the `end` such a check runs on
-exit.
+exit. After `begin --no-report` without `--eval`, each later call for the check
+needs the option too: a `findings` without it makes a check run of its own.
 
 [What checkmuxer says when it doesn't report](output.md#why-a-check-isnt-reported)
 is in `output.md`.
@@ -140,7 +141,8 @@ then `.cache/checkmuxer`.
 Given as the option, it is passed on as an absolute path: `run` sets the
 variable for its command, and `begin --eval` exports it in the shell
 code, so checkmuxer calls there use the same directory. Beside that and
-[the namespace](#the-namespace), `--eval` only unsets
+[the namespace](#the-namespace), `--eval` only exports the
+[reporting options](#reporting-options) it is given and unsets
 [the variables of one check](#variables-of-one-check). Any other
 call, such as `end` or `finalize`, needs the option given too, and one without
 it reads another journal, so check runs are silently left open, which blocks
@@ -229,12 +231,13 @@ bytes, or 30,000 with `--findings-format`, goes into the check run.
 
 Where checkmuxer isn't expected to report, outside GitHub Actions or with
 `--no-report`, `run` replaces itself with the command (`exec`), so signals, the
-terminal, file descriptors and the exit status are the command's own, but for an
-ignored signal other than `SIGINT` and `SIGHUP`, which is back to its default in
-the command. It stays
-around the command with `--verbose` or `--findings-format`, and in a job that
-hasn't turned reporting off, where it has something left to do. Either way, a
-command that can't be started gives exit code 126 or 127.
+terminal, file descriptors and the exit status are the command's own, but for
+what Go changes as checkmuxer starts: an ignored signal other than `SIGINT` and
+`SIGHUP` is back to its default, a blocked one such as `SIGTERM` is no longer
+blocked, and a closed stdin, stdout or stderr is `/dev/null`. It stays around
+the command with `--verbose` or `--findings-format`, and in a job that hasn't
+turned reporting off, where it has something left to do. Either way, a command
+that can't be started gives exit code 126 or 127.
 
 A command without a `#!` line is run by `/bin/sh`, as a shell runs it.
 
