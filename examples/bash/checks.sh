@@ -71,7 +71,10 @@ for check in "$@"; do
         "${function}"
     )
     # shellcheck disable=SC2181 # ( ... ) || status=1 would ignore -e in it.
-    [[ $? -eq 0 ]] || status=1
+    if [[ $? -ne 0 ]]; then
+        echo "${check} failed" >&2
+        status=1
+    fi
     set -e
 done
 exit "${status}"

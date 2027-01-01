@@ -216,7 +216,9 @@ def main() -> int:
     ]
     failed = False
     for name, command in checks:
-        failed |= subprocess.run(checked(name, command), check=False).returncode != 0
+        if subprocess.run(checked(name, command), check=False).returncode != 0:
+            print(f"{name} failed", file=sys.stderr)
+            failed = True
     for run_check in [docs_check, docs_check_fifo, workflows_check, workflows_check_fifo]:
         failed |= run_check() != 0
     return 1 if failed else 0
