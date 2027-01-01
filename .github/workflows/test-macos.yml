@@ -62,7 +62,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # go test as task test runs it, without the coverage, even of the
-      # checkmuxer the spec tests run, whose build takes long, and the scripts' tests, which -run doesn't narrow.
+      # checkmuxer the spec tests run, whose build takes long, and without the
+      # scripts' tests, which -run doesn't narrow.
       - name: Run the tests
         shell: bash # For pipefail, so tee doesn't hide a failure.
         env:
