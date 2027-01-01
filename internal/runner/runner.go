@@ -138,14 +138,24 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	close(done)
 	forwarded.Wait()
 
-	// One that stopped the command may not have been read yet.
-	for len(sigs) > 0 {
-		f.note(<-sigs)
+	// Once the command has ended, only the signals that stop stay caught. They
+	// are caught anew before the others are let go, so that none goes
+	// uncaught, and signal.Stop returns once those on their way have arrived.
+	// So what is in either channel by then, such as one sent to the group that
+	// the command handled, came while it ran.
+	late := make(chan os.Signal, cap(sigs))
+	signals.Notify(late, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	signal.Stop(sigs)
+
+	for _, c := range []chan os.Signal{sigs, late} {
+		for len(c) > 0 {
+			f.note(<-c)
+		}
 	}
 
 	// A process the command left behind can keep its output open, so the
 	// signals are read while that is copied too.
-	res := Result{Interrupted: f.interrupted, SignalErr: f.err, Release: hold(sigs)}
+	res := Result{Interrupted: f.interrupted, SignalErr: f.err, Release: hold(late)}
 
 	copied.Wait()
 
@@ -177,18 +187,8 @@ func hold(sigs chan os.Signal) func() os.Signal {
 		reading sync.WaitGroup
 	)
 
-	// The others have no command left to go to, so they get their defaults
-	// back.
-	signal.Stop(sigs)
-	signals.Notify(sigs, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
-
 	done := make(chan struct{})
 	note := func(sig os.Signal) {
-		// One of the others may still be waiting to be read.
-		if !stops(sig) {
-			return
-		}
-
 		if first == nil {
 			first = sig
 			return

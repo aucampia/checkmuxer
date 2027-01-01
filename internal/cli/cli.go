@@ -113,6 +113,8 @@ func (e signalError) Error() string { return syscall.Signal(e).String() }
 
 // Main runs checkmuxer with args and returns its exit code.
 func Main(args []string, env Env) int {
+	defer outlast(args)()
+
 	var cli CLI
 
 	exitCode := -1

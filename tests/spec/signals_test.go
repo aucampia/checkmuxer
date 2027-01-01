@@ -651,3 +651,20 @@ func TestASecondSignalEndsRunWhileAProcessHoldsTheOutput(t *testing.T) {
 		t.Errorf("result = %+v, want it ended by SIGTERM", res)
 	}
 }
+
+// A command that handles a signal and exits 0 leaves run to exit 0 too, as
+// often as it is tried: the signal to the group reaches run just as the
+// command ends.
+func TestRunExitsAsACommandThatHandlesASignalToTheGroup(t *testing.T) {
+	t.Parallel()
+
+	for i := range 100 {
+		env := spec.LocalEnv(t)
+		proc, _ := ready(t, env, underRun(`trap 'exit 0' TERM; : >ready; while :; do sleep 0.05; done`)...)
+		send(t, proc, true, syscall.SIGTERM)
+
+		if res := proc.Wait(); res.Signal != 0 || res.ExitCode != 0 {
+			t.Fatalf("try %d: result = %+v, want exit code 0", i, res)
+		}
+	}
+}

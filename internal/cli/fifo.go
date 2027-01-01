@@ -393,7 +393,7 @@ func (sc *sessionContext) waitFor(key string, done func(*state.Session) bool) *s
 			return s
 		}
 
-		time.Sleep(50 * time.Millisecond) //nolint:gocritic // A poll of at most createdWait, in a command a signal ends at once.
+		time.Sleep(50 * time.Millisecond) //nolint:gocritic // A poll of at most createdWait.
 	}
 }
 
