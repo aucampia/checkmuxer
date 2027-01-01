@@ -79,28 +79,36 @@ jobs:
             "${packages[@]}" | tee "${log}"
 
           # go test succeeds when -run matches nothing, and says nothing when
-          # only a subtest pattern's parent matches. So a test as deep as the
-          # shallowest of the pattern's alternatives has to have passed. As go
-          # test does, split them on | and / outside brackets.
-          depth=0 parts=0 nested=0
-          for ((i = 0; i < ${#RUN}; i++)); do
-            case "${RUN:i:1}" in
-              \\) i=$((i + 1)) ;;
-              '[' | '(') nested=$((nested + 1)) ;;
-              ']' | ')') nested=$((nested - 1)) ;;
-              /) ((nested)) || parts=$((parts + 1)) ;;
-              '|')
-                if ((!nested)); then
-                  ((depth && depth <= parts + 1)) || depth=$((parts + 1))
-                  parts=0
-                fi
-                ;;
-            esac
-          done
-          ((depth && depth <= parts + 1)) || depth=$((parts + 1))
-          if ! awk -v depth="${depth}" '
-              /^ *--- PASS: / { if (split($3, names, "/") >= depth) found = 1 }
-              END { exit !found }' "${log}"; then
+          # only a subtest pattern's parent matches. So a passing test has to
+          # match the whole of one of the pattern's alternatives, split and
+          # read as go test does.
+          if ! perl - "${log}" <<'PERL'; then
+          my @alternatives = ([]);
+          my ($brackets, $parens, $element) = (0, 0, "");
+          for my $c ($ENV{RUN} =~ /\\.|./sg) {
+              if    ($c eq "[") { $brackets++ }
+              elsif ($c eq "]") { $brackets-- if $brackets }
+              elsif ($c eq "(") { $parens++ unless $brackets }
+              elsif ($c eq ")") { $parens-- unless $brackets }
+              elsif (($c eq "/" || $c eq "|") && !$brackets && !$parens) {
+                  push @{$alternatives[-1]}, $element;
+                  $element = "";
+                  push @alternatives, [] if $c eq "|";
+                  next;
+              }
+              $element .= $c =~ /^\s$/ ? "_" : $c;
+          }
+          push @{$alternatives[-1]}, $element;
+          while (<>) {
+              next unless /^ *--- PASS: (\S+)/;
+              my @names = split m{/}, $1;
+              for my $elements (@alternatives) {
+                  exit 0 if @names >= @$elements
+                      && !grep { $names[$_] !~ /(?:$elements->[$_])/ } 0 .. $#$elements;
+              }
+          }
+          exit 1;
+          PERL
             echo "::error::No test passed that matches the pattern: none matched, or all were skipped"
             exit 1
           fi
