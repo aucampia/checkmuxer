@@ -223,7 +223,9 @@ bytes, or 30,000 with `--findings-format`, goes into the check run.
 
 Where checkmuxer isn't expected to report, outside GitHub Actions or with
 `--no-report`, `run` replaces itself with the command (`exec`), so signals, the
-terminal, file descriptors and the exit status are the command's own. It stays
+terminal, file descriptors and the exit status are the command's own, but for an
+ignored signal other than `SIGINT` and `SIGHUP`, which is back to its default in
+the command. It stays
 around the command with `--verbose` or `--findings-format`, and in a job, where
 it has something left to do. Either way, a command that can't be started gives
 exit code 126 or 127.
@@ -1235,6 +1237,9 @@ exports. Ctrl-C, `SIGTERM` and `SIGHUP` interrupt it, except that a `SIGINT` or
 `SIGHUP` that is ignored when it starts stays ignored.
 
 - **`--env-file FILE`**: also writes that environment to FILE.
+
+The exports leave `CHECKMUXER_REPORT` as it is, so a shell that has it false
+has to unset it.
 
 ## Fake flags
 

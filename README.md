@@ -44,7 +44,7 @@ which prints findings in place of the document and fails on one.
 has them all.
 
 It can still be made optional, which is only needed where it isn't installed,
-in a shell:
+in `sh`, or bash with its default `IFS`:
 
 ```sh
 ${GITHUB_ACTIONS:+checkmuxer run --name lint --} ruff check .

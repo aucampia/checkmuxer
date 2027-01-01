@@ -282,7 +282,8 @@ messages go to stderr.
 
 - **`run`**:
   - Outside: becomes the command, which has its own stdin, terminal, output,
-    exit code and signals.
+    exit code and signals. Only an ignored signal other than `SIGINT` and
+    `SIGHUP` is back to its default in it.
   - In a job: the command's output goes to the job log and its tail to the check
     run, through pipes rather than to a terminal, and a
     [result line](output.md#the-result-line) follows. Signals are
