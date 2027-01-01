@@ -174,9 +174,9 @@ of a pull request that changes the Terraform, as one the apply would revert, and
 the next apply does revert it. To keep the change, make the Terraform match it
 in a pull request. Merge that before anything else that applies. That covers the
 settings the Terraform sets, and some it leaves unset, such as the repository's
-homepage. Others it leaves unset, such as the repository's topics, are the
-provider's to fill in, so a change to one is kept. The plan shows which is
-which.
+homepage. Others it leaves unset, such as whether commits made on the web need a
+sign-off, are the provider's to fill in, so a change to one is kept. The plan
+shows which is which.
 
 A failed refresh changes no setting either. Run it again once the cause is put
 right, after [deleting a lock left behind](#things-to-know).
