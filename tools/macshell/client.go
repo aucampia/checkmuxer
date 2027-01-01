@@ -215,6 +215,10 @@ func (c *client) send(ctx context.Context, w worktree, s session, args []string)
 		err = c.sendOnce(ctx, w, s, args)
 	}
 
+	if errors.Is(err, errLostCopy) {
+		return exitError(statusLost)
+	}
+
 	return err
 }
 
@@ -290,15 +294,11 @@ func (c *client) sendOnce(ctx context.Context, w worktree, s session, args []str
 
 	switch {
 	case status == statusNoSSH:
-		fmt.Fprintln(c.stderr, "macshell: the connection failed; `task macos:stop` ends a session that is stuck")
+		fmt.Fprintln(c.stderr, "macshell: exit status 255: the command's, or the connection failed, which `task macos:stop` and another try may fix")
 	// Nothing ran. A commit can be recorded that never got there, by a run
 	// that failed early.
 	case status == statusLost && strings.Contains(said.String(), lostCopy):
-		if err := os.Remove(sentFile); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return exitError(status)
-			}
-
+		if err := os.Remove(sentFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 
@@ -384,11 +384,14 @@ func (c *client) watch(ctx context.Context, args []string) error {
 
 	for last := ""; ; {
 		tree, err := w.snapshot(ctx)
-		if err != nil {
-			return err
-		}
 
-		if tree != last {
+		switch {
+		// A file, such as an editor's, can go while git reads it.
+		case err != nil && last != "" && ctx.Err() == nil:
+			fmt.Fprintf(c.stderr, "macshell: %v; trying again\n", err)
+		case err != nil:
+			return err
+		case tree != last:
 			last = tree
 
 			s, err := c.session(ctx)

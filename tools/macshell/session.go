@@ -87,7 +87,10 @@ func (c *client) session(ctx context.Context) (session, error) {
 
 // activeRuns lists the workflow's runs that haven't ended, running ones first.
 func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
-	out, err := c.gh(ctx, "run", "list", "--workflow", workflow, "--limit", "20", "--json", "databaseId,status")
+	// Only runs started by hand on main: a pull request can change the
+	// workflow to upload a connection of its own, which would get the code.
+	out, err := c.gh(ctx, "run", "list", "--workflow", workflow, "--event", "workflow_dispatch",
+		"--branch", "main", "--limit", "20", "--json", "databaseId,status")
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +114,7 @@ func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
 }
 
 func (c *client) dispatch(ctx context.Context) ([]workflowRun, error) {
-	if _, err := c.gh(ctx, "workflow", "run", workflow); err != nil {
+	if _, err := c.gh(ctx, "workflow", "run", workflow, "--ref", "main"); err != nil {
 		return nil, err
 	}
 
@@ -241,7 +244,18 @@ func (c *client) stop(ctx context.Context) error {
 			return err
 		}
 
-		fmt.Fprintf(c.stderr, "macshell: stopped run %d\n", r.ID)
+		fmt.Fprintf(c.stderr, "macshell: stopping run %d\n", r.ID)
+	}
+
+	// A run being cancelled still looks like a session until it has ended.
+	for len(active) > 0 {
+		if err := sleep(ctx, pollInterval/5); err != nil {
+			return err
+		}
+
+		if active, err = c.activeRuns(ctx); err != nil {
+			return err
+		}
 	}
 
 	return nil

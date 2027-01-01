@@ -116,6 +116,12 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 		return err
 	}
 
+	unregister, err := dirs.register()
+	if err != nil {
+		return err
+	}
+	defer unregister()
+
 	temp, err := os.MkdirTemp("", "macshell-")
 	if err != nil {
 		return err
@@ -128,12 +134,6 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 	}
 
 	go watchClient(in, req.Silence, cancel)
-
-	unregister, err := dirs.register()
-	if err != nil {
-		return err
-	}
-	defer unregister()
 
 	// One command at a time, as load disturbs the signal and timing tests.
 	unlock, err := lock(ctx, filepath.Join(dirs.base, "lock"), func() {
@@ -150,6 +150,11 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 		}
 
 		fmt.Fprintf(stderr, "%s: %v\n", lostCopy, err)
+
+		// So that the next send, of everything, starts over.
+		if err := os.RemoveAll(filepath.Join(dirs.tree, ".git")); err != nil {
+			return err
+		}
 
 		return exitError(statusLost)
 	}

@@ -50,7 +50,7 @@ case "$1 $2" in
 'run download')
 	mkdir -p "$7" && cp "$FAKE/session.json" "$7/" ;;
 'run view') cat "$FAKE/view"; echo '[]' > "$FAKE/runs" ;;
-'run cancel') ;;
+'run cancel') echo '[]' > "$FAKE/runs" ;;
 *) exit 1 ;;
 esac
 `
@@ -295,6 +295,26 @@ func TestRunSendsEverythingAgainAfterALostCopy(t *testing.T) {
 
 	if got := e.stdout.String(); got != "two\n" || !strings.Contains(e.stderr.String(), "sending everything") {
 		t.Errorf("output %q: %s", got, &e.stderr)
+	}
+}
+
+func TestRunReplacesACopyThatCannotBeUpdated(t *testing.T) {
+	e := newEnv(t)
+	if status := e.run(t.Context(), "run", "--", "true"); status != 0 {
+		t.Fatalf("status %d: %s", status, &e.stderr)
+	}
+
+	w, err := currentWorktree(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// As a git that was killed leaves it.
+	write(t, filepath.Join(e.home, "macshell", "trees", w.name, ".git", "index.lock"), "", 0o600)
+	write(t, "committed", "two\n", 0o600)
+
+	if status := e.run(t.Context(), "run", "--", "cat", "committed"); status != 0 || e.stdout.String() != "two\n" {
+		t.Errorf("status %d, output %q: %s", status, e.stdout.String(), &e.stderr)
 	}
 }
 
