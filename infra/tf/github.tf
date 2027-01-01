@@ -57,6 +57,12 @@ resource "github_issue_label" "demo" {
   color       = "5319e7"
 }
 
+# The complete list of who has access besides the owner: with no user blocks,
+# nobody. An apply removes any other collaborator and cancels their invitation.
+resource "github_repository_collaborators" "checkmuxer" {
+  repository = github_repository.checkmuxer.name
+}
+
 resource "github_repository_vulnerability_alerts" "checkmuxer" {
   repository = github_repository.checkmuxer.name
   enabled    = true

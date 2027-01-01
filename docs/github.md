@@ -123,9 +123,9 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
 - **What**: the App `aucampia-repo-admin`, registered under `aucampia` and
   installed on this repository, with these repository permissions:
-  - **Administration**, write: the repository's settings, rulesets,
-    environments, Actions permissions, vulnerability alerts and Dependabot
-    security updates.
+  - **Administration**, write: the repository's settings, collaborators,
+    rulesets, environments, Actions permissions, vulnerability alerts and
+    Dependabot security updates.
   - **Contents**, write: the Terraform state and its lock branches, and the
     merge settings, which GitHub shows only with this permission.
   - **Issues**, write: the `demo` label.
