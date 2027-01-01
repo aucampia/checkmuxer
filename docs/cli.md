@@ -118,12 +118,14 @@ checkmuxer reports only in a GitHub Actions job that has what it needs, as
 
 The last given of an option and its `--no-` form wins.
 
-A bad value of either variable is warned of and left out. Given as options,
-both are passed on to what `run` and `begin --eval` start, as the variables.
-After `begin --eval --no-report`, the rest of the script reports nothing, its
-calls for a check already open included, but for the `end` such a check runs on
-exit. After `begin --no-report` without `--eval`, each later call for the check
-needs the option too: a `findings` without it makes a check run of its own.
+A bad value of either variable is warned of and left out. Given as options, both
+are passed on to what `run` and `begin --eval` start, as the variables. After
+`begin --eval --no-report`, the rest of the script reports nothing, its calls
+for a check already open included, but for the `end` such a check runs on exit.
+An `end` that doesn't report also doesn't print the output that
+`--job-log at-end` kept. After `begin --no-report` without `--eval`, each later
+call for the check needs the option too: a `findings` without it makes a check
+run of its own.
 
 [What checkmuxer says when it doesn't report](output.md#why-a-check-isnt-reported)
 is in `output.md`.
