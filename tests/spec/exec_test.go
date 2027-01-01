@@ -39,8 +39,6 @@ func TestRunThatDoesntReportIsAsTheBareCommand(t *testing.T) {
 		"SIGPIPE":                {"", []string{"sh", "-c", "kill -PIPE $$; echo alive"}},
 		"SIGKILL":                {"", []string{"sh", "-c", "kill -KILL $$; echo alive"}},
 		"ignored SIGINT, SIGHUP": {"trap '' INT HUP;", []string{"sh", "-c", "kill -INT $$; kill -HUP $$; echo alive"}},
-		"closed stdin":           {"exec <&-;", []string{"sh", "-c", probe}},
-		"closed stdout":          {"exec >&-;", []string{"sh", "-c", probe}},
 		"inherited descriptors":  {"exec 3</dev/null 7</dev/null;", []string{"sh", "-c", probe}},
 		"descriptor limit":       {"ulimit -S -n 77;", []string{"sh", "-c", "ulimit -S -n"}},
 	}

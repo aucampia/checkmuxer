@@ -36,7 +36,8 @@ var sentSignals = []signal{
 	{"ALRM", syscall.SIGALRM},
 }
 
-// place is where checkmuxer runs: outside GitHub Actions, or in a job.
+// place is where checkmuxer runs: outside GitHub Actions, where run becomes its
+// command, or in a job, where it stays, with a fake to report to or without.
 type place struct {
 	name string
 	env  func(t *testing.T) (spec.Env, *githubfake.Server)
@@ -54,6 +55,11 @@ var places = []place{
 		fake := spec.Fake(t)
 
 		return spec.ActionsEnv(t, fake), fake
+	}},
+	{"in a job that can't report", func(t *testing.T) (spec.Env, *githubfake.Server) {
+		t.Helper()
+
+		return spec.ActionsEnv(t, spec.Fake(t)).With("GITHUB_TOKEN", ""), nil
 	}},
 }
 
