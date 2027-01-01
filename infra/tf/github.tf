@@ -3,6 +3,18 @@ resource "github_repository" "checkmuxer" {
   description = "Splits one monolithic CI job into fine-grained GitHub checks."
   visibility  = "public"
 
+  topics = [
+    "ci",
+    "ci-cd",
+    "cli",
+    "code-quality",
+    "developer-tools",
+    "github-actions",
+    "github-checks",
+    "go-task",
+    "sarif",
+  ]
+
   has_issues      = true
   has_discussions = false
   has_projects    = false
@@ -91,9 +103,14 @@ data "github_app" "github_actions" {
   slug = "github-actions"
 }
 
+moved {
+  from = github_repository_ruleset.main
+  to   = github_repository_ruleset.default_branch
+}
+
 # Needs main pushed, since a push to main has to come first (see README.md).
-resource "github_repository_ruleset" "main" {
-  name        = "main"
+resource "github_repository_ruleset" "default_branch" {
+  name        = "default branch"
   repository  = github_repository.checkmuxer.name
   target      = "branch"
   enforcement = "active"
