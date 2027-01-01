@@ -115,7 +115,7 @@ docs_tee() {
     trap 'exit 143' TERM
     trap 'rc=$?
         trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        checkmuxer end docs-tee "$rc" || :
+        checkmuxer end docs-tee "$rc" || [ "$rc" -ge 129 ]
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     {
         uv sync --group docs
@@ -171,7 +171,7 @@ docs_fifo() {
     trap 'exit 143' TERM
     trap 'rc=$?
         trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        exec >&3 2>&4; checkmuxer end docs-fifo "$rc" || :
+        exec >&3 2>&4; checkmuxer end docs-fifo "$rc" || [ "$rc" -ge 129 ]
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo docs-fifo stdout)" \
@@ -206,7 +206,7 @@ exec 3>&1 4>&2 >'/path/to/stdout' 2>'/path/to/stderr'
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-trap 'rc=$?; trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc" || :; case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "${BASHPID:-$(exec sh -c '\''echo $PPID'\'')}" ;; esac' EXIT
+trap 'rc=$?; trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM; exec >&3 2>&4 3>&- 4>&-; checkmuxer end docs-eval "$rc" || [ "$rc" -ge 129 ]; case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "${BASHPID:-$(exec sh -c '\''echo $PPID'\'')}" ;; esac' EXIT
 ```
 
 In a namespace given as `--namespace`, it exports it for the `end` it runs on
@@ -243,7 +243,7 @@ workflows() {
     trap 'exit 143' TERM
     trap 'rc=$?
         trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        checkmuxer end workflows "$rc" || :
+        checkmuxer end workflows "$rc" || [ "$rc" -ge 129 ]
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     uv sync --group lint 2>&1 | checkmuxer tee workflows
     zizmor --format sarif .github/workflows | checkmuxer findings --format sarif workflows
@@ -256,7 +256,7 @@ workflows_fifo() {
     trap 'exit 143' TERM
     trap 'rc=$?
         trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        exec >&3 2>&4; checkmuxer end workflows-fifo "$rc" || :
+        exec >&3 2>&4; checkmuxer end workflows-fifo "$rc" || [ "$rc" -ge 129 ]
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "$BASHPID" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo workflows-fifo stdout)" \
@@ -305,7 +305,9 @@ reason.
 
 While `end` runs, the `EXIT` trap only notes those signals, so that a second
 Ctrl-C, or the `SIGTERM` that mise sends again, doesn't exit the trap part way,
-and `|| :` keeps `set -e` from doing so when the signal kills `end`.
+and `|| [ "$rc" -ge 129 ]` keeps `set -e` from doing so when the signal kills
+`end`, while an `end` that fails after commands that passed still fails the
+script.
 
 After `end`, the `EXIT` trap resets those traps and has the shell die of the
 signal, so that a script which called it stops too: bash carries on after a

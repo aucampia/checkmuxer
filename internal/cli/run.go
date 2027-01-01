@@ -306,15 +306,17 @@ func release(res runner.Result) os.Signal {
 	return res.Release()
 }
 
-// ending is how run ends after res: by the signal that killed the command,
-// else by one that arrived while it was reported, else with its exit code.
+// ending is how run ends after res: by a signal to stop that arrived while it
+// was reported, else by the one that killed the command, else with its exit
+// code. One to stop goes first, as it is what stops a script around run.
 func ending(res runner.Result) error {
-	if res.Signal != 0 {
-		return signalError(res.Signal)
+	late, ok := release(res).(syscall.Signal)
+	if ok && res.Signal != syscall.SIGHUP && res.Signal != syscall.SIGINT && res.Signal != syscall.SIGTERM {
+		return signalError(late)
 	}
 
-	if sig, ok := release(res).(syscall.Signal); ok {
-		return signalError(sig)
+	if res.Signal != 0 {
+		return signalError(res.Signal)
 	}
 
 	return exitCode(res.ExitCode)

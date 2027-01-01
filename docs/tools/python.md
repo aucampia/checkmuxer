@@ -63,6 +63,7 @@ output of the function and of the commands it runs into the check:
 
 <!-- snippet: python/code/checks.py#bracket-helpers -->
 ```python
+import atexit
 import contextlib
 import functools
 import logging
@@ -124,12 +125,24 @@ def holding_signals() -> Iterator[None]:
             signal.raise_signal(held[0])
 
 
+received: list[int] = []
+
+
+@atexit.register
+def die_of_signal() -> None:
+    """End the script by the signal a check was stopped by. At exit, so that
+    the cleanup of whatever called the check runs first."""
+    if received:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        signal.raise_signal(received[0])
+
+
 @contextlib.contextmanager
 def exiting_on_signals() -> Iterator[None]:
-    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, and once the
-    block has ended die of the signal, as the bash examples' traps do, so a
-    cancelled run ends the check and a script that called this one stops."""
-    received: list[int] = []
+    """Raise SystemExit(128 + signal) on SIGHUP and SIGTERM, and note the
+    signal for `die_of_signal`, as the bash examples' traps do, so a cancelled
+    run ends the check and a script that called this one stops."""
 
     def handler(signum: int, frame: FrameType | None) -> None:
         received.append(signum)
@@ -141,12 +154,6 @@ def exiting_on_signals() -> Iterator[None]:
     finally:
         for number, original in previous.items():
             signal.signal(number, original)
-        if received:
-            sys.stdout.flush()
-            sys.stderr.flush()
-            # To the handler there was before: the default one ends the
-            # script, and that of a check this one is in ends that check too.
-            signal.raise_signal(received[0])
 
 
 def checked[**P](name: str, begin: list[str], streams: Callable[[str], AbstractContextManager[None]]) -> Check[P]:

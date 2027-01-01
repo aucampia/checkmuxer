@@ -404,7 +404,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'rc=$?
 trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-` + end + ` "$rc" || :
+` + end + ` "$rc" || [ "$rc" -ge 129 ]
 case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) ` +
 		pid + ` ;; esac' EXIT
 `
@@ -588,6 +588,20 @@ func TestASignalWhileRunReportsEndsItOnceReported(t *testing.T) {
 	t.Parallel()
 	spec.Require(t, "bash")
 
+	for _, tt := range []struct{ name, command, conclusion string }{
+		{"a command that passed", "true", "success"},
+		{"a command that another signal killed", "kill -KILL $$", "failure"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			signalWhileReporting(t, tt.command, tt.conclusion)
+		})
+	}
+}
+
+func signalWhileReporting(t *testing.T, command, conclusion string) {
+	t.Helper()
+
 	failed, sent := make(chan struct{}), make(chan struct{})
 	fake := spec.Fake(t)
 	fake.Fail(githubfake.Failure{
@@ -596,7 +610,7 @@ func TestASignalWhileRunReportsEndsItOnceReported(t *testing.T) {
 	})
 
 	proc := spec.Start(t, spec.Options{Env: spec.ActionsEnv(t, fake)},
-		"bash", "-c", `"$0" run --name lint -- true; echo carried on`, spec.Binary())
+		"bash", "-c", `"$0" run --name lint -- sh -c "$1"; echo carried on`, spec.Binary(), command)
 
 	select {
 	case <-failed:
@@ -614,8 +628,8 @@ func TestASignalWhileRunReportsEndsItOnceReported(t *testing.T) {
 		t.Errorf("stdout = %q, want the script stopped", res.Stdout)
 	}
 
-	if run := onlyCheckRun(t, fake); run.Status != "completed" || run.Conclusion != "success" {
-		t.Errorf("check run = %+v, want success", run)
+	if run := onlyCheckRun(t, fake); run.Status != "completed" || run.Conclusion != conclusion {
+		t.Errorf("check run = %+v, want %s", run, conclusion)
 	}
 }
 
@@ -706,4 +720,22 @@ func TestASecondSignalEndsRunWhileAProcessHoldsTheDocument(t *testing.T) {
 	if res := proc.Wait(); res.Signal != syscall.SIGTERM {
 		t.Errorf("result = %+v, want it ended by SIGTERM", res)
 	}
+}
+
+// An end that fails still fails a script with set -e whose commands passed.
+func TestAScriptWithTrapsFailsWhenEndDoes(t *testing.T) {
+	t.Parallel()
+
+	forEachShell(t, func(t *testing.T, shell []string) {
+		t.Helper()
+
+		for _, style := range trapStyles {
+			script := "set -e\n" + style.begin("$$") + "checkmuxer() { return 3; }\n"
+			argv := append(append([]string{}, shell...), "-c", script)
+
+			if res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, spec.Fake(t))}, argv...); res.ExitCode == 0 {
+				t.Errorf("%s: result = %+v, want it to fail", style.name, res)
+			}
+		}
+	})
 }

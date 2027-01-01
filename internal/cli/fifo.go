@@ -409,7 +409,7 @@ const holdSignals = `rc=$?; trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" 
 // dieBySignal ends the EXIT trap, after an end that a signal may have killed: after one of signalTraps, the shell dies of
 // the signal, so that a script that called it stops too. In a subshell $$ is
 // the script around it, and sh, which has no BASHPID, asks a child.
-const dieBySignal = ` || :; case $rc in 129|130|143) trap - HUP INT TERM; ` +
+const dieBySignal = ` || [ "$rc" -ge 129 ]; case $rc in 129|130|143) trap - HUP INT TERM; ` +
 	`kill -$((rc - 128)) "${BASHPID:-$(exec sh -c 'echo $PPID')}" ;; esac`
 
 // printUnset unsets, for the rest of the script begin --eval is in, the

@@ -158,5 +158,6 @@ busybox `sh`, with two things to mind:
   it, as Debian 13 did. Without it, a command piped into `checkmuxer tee` loses
   its exit code, so use the FIFOs or `--eval` there.
 - **Signals**: neither runs the `EXIT` trap when a signal stops the script, so
-  keep the traps for `HUP`, `INT` and `TERM`, as
-  [Cancelled runs](integration.md#cancelled-runs) says.
+  keep the traps for `HUP`, `INT` and `TERM`, and in place of `$BASHPID`, which
+  neither has, use `$$` in a script of its own, or `$(exec sh -c 'echo $PPID')`
+  in a subshell, as [Cancelled runs](integration.md#cancelled-runs) says.

@@ -17,7 +17,7 @@ tee_() {
     # shellcheck disable=SC2154 # rc is set in the trap itself.
     trap 'rc=$?
         trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        checkmuxer end tee "$rc" || :
+        checkmuxer end tee "$rc" || [ "$rc" -ge 129 ]
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "${BASHPID:-$(exec sh -c '\''echo $PPID'\'')}" ;; esac' EXIT
     {
         prepare
@@ -33,7 +33,7 @@ fifo() {
     # shellcheck disable=SC2154 # rc is set in the trap itself.
     trap 'rc=$?
         trap "rc=129" HUP; trap "rc=130" INT; trap "rc=143" TERM
-        exec >&3 2>&4; checkmuxer end fifo "$rc" || :
+        exec >&3 2>&4; checkmuxer end fifo "$rc" || [ "$rc" -ge 129 ]
         case $rc in 129|130|143) trap - HUP INT TERM; kill -$((rc - 128)) "${BASHPID:-$(exec sh -c '\''echo $PPID'\'')}" ;; esac' EXIT
     exec 3>&1 4>&2 \
         >>"$(checkmuxer fifo fifo stdout)" \
