@@ -34,10 +34,11 @@ type Result struct {
 	// Signal is the signal that killed the command, or 0.
 	Signal syscall.Signal
 	// Interrupted says checkmuxer itself got SIGINT, SIGTERM or SIGHUP while
-	// the command ran.
+	// the command ran, or as it ended.
 	Interrupted bool
 	// Release gives the signals Run catches their defaults back, and returns
-	// the first SIGHUP, SIGINT or SIGTERM that arrived after the command ended,
+	// the first SIGHUP, SIGINT or SIGTERM that arrived after the command ended
+	// and isn't counted in Interrupted,
 	// or nil. Until it is called, one doesn't end checkmuxer, so that it can
 	// report the command, but a SIGINT after it does. It is nil when the
 	// command didn't run.
@@ -145,7 +146,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	// macOS signals the processes of a group one after another, so the command
 	// can have ended before a signal sent to both reaches checkmuxer.
 	if runtime.GOOS == "darwin" {
-		time.Sleep(inFlight) //nolint:gocritic // Nothing tells that no signal is on its way.
+		f.noteFor(ctx, sigs, inFlight)
 	}
 
 	// Once the command has ended, only the signals that stop stay caught. They
@@ -295,6 +296,22 @@ type forwarder struct {
 	seen        map[os.Signal]bool
 	interrupted bool
 	err         error
+}
+
+// noteFor notes what arrives on sigs for d.
+func (f *forwarder) noteFor(ctx context.Context, sigs <-chan os.Signal, d time.Duration) {
+	over := time.After(d)
+
+	for {
+		select {
+		case sig := <-sigs:
+			f.note(sig)
+		case <-over:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func (f *forwarder) note(sig os.Signal) {
