@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -141,12 +142,21 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	close(done)
 	forwarded.Wait()
 
+	// macOS signals the processes of a group one after another, so the command
+	// can have ended before a signal sent to both reaches checkmuxer.
+	if runtime.GOOS == "darwin" {
+		time.Sleep(inFlight) //nolint:gocritic // Nothing tells that no signal is on its way.
+	}
+
 	// Once the command has ended, only the signals that stop stay caught. They
 	// are caught anew before the others are let go, so that none goes
 	// uncaught, and signal.Stop returns once those on their way have arrived.
 	// So what is in either channel by then, such as one sent to the group that
 	// the command handled, is taken to have come while it ran, though one that
 	// landed just after can't be told apart.
+	//
+	// Such a one marks the run interrupted, and leaves its exit code as the
+	// command's.
 	late := make(chan os.Signal, cap(sigs))
 	signals.Notify(late, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	signal.Stop(sigs)
@@ -184,10 +194,9 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	return res, nil
 }
 
-// inFlight is how long after the command ends a signal sent to its group can
-// still reach checkmuxer, as macOS signals the processes of a group one after
-// another.
-const inFlight = 100 * time.Millisecond
+// inFlight is how long after the command ends a signal sent to its group is
+// waited for on macOS.
+const inFlight = 50 * time.Millisecond
 
 // hold keeps reading sigs once the command has ended, for Result.Release.
 func hold(sigs chan os.Signal) func() os.Signal {
@@ -197,15 +206,9 @@ func hold(sigs chan os.Signal) func() os.Signal {
 	)
 
 	done := make(chan struct{})
-	ended := time.Now()
 	note := func(sig os.Signal) {
 		if first == nil {
-			// One this soon was sent while the command ran, which has dealt
-			// with it.
-			if time.Since(ended) >= inFlight {
-				first = sig
-			}
-
+			first = sig
 			return
 		}
 
