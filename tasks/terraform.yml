@@ -149,6 +149,9 @@ tasks:
 
   tf:refresh:
     desc: Record in the state what changed on GitHub outside Terraform, holding the state lock, and append what did to SUMMARY_FILE if given
+    preconditions:
+      - sh: test -n "${GITHUB_TOKEN:-}"
+        msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
     vars:
       TASK_TF: '{{.TASK_EXE | q}} tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --'
       REFRESH_LOG: '{{.TF_DIR}}/.terraform/refresh.log'
