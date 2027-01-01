@@ -166,11 +166,13 @@ nothing did. The summary leaves out the rulesets' `etag`, which differs on
 every read. Resources that aren't in the state, such as a ruleset added in the
 UI, aren't read.
 
-A recorded change to a setting that the Terraform sets then shows in the next
-pull request's plan, as one the apply would revert, and the next apply does
-revert it. To keep the change, make the Terraform match it in a pull request.
-Merge that before anything else that applies. A change to a setting that the
-Terraform leaves unset, such as the repository's topics, is recorded and kept.
+A recorded change that the Terraform disagrees with then shows in the next pull
+request's plan, as one the apply would revert, and the next apply does revert
+it. To keep the change, make the Terraform match it in a pull request. Merge
+that before anything else that applies. That covers the settings the Terraform
+sets, and some it leaves unset, such as the repository's homepage. Others it
+leaves unset, such as the repository's topics, are the provider's to fill in, so
+a change to one is kept. The plan shows which is which.
 
 A failed refresh changes no setting either. Run it again once the cause is put
 right, after [deleting a lock left behind](#things-to-know).

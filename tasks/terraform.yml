@@ -156,7 +156,7 @@ tasks:
     cmds:
       # A run of the workflow names the commit that started it, not the main it
       # checks out.
-      - echo "Refreshed with commit $(git rev-parse HEAD)." | tee -a {{.SUMMARY | q}}
+      - echo "Refreshing with commit $(git rev-parse HEAD)." | tee -a {{.SUMMARY | q}}
       # The summary lists the resources Terraform found changed, without the
       # etags, which differ on every read of a ruleset, or, after a failure or
       # when no such list is found, has the whole output.

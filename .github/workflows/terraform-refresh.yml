@@ -47,7 +47,8 @@ jobs:
         run: sudo hostname terraform-backend-git
       # The apply job's permissions, but only reading issues, which is enough for
       # the label: a setting the token couldn't read would be recorded wrongly.
-      # The others take write to push the state and to read every setting.
+      # Contents and administration take write, to push the state and to read every
+      # setting.
       - name: Make a token for the repo admin App
         id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
