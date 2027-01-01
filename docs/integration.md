@@ -276,9 +276,11 @@ docs_fifo() {
 
 What each command does outside GitHub Actions and in a job that reports, and
 with signals where that matters. With `--no-report`, a job is as outside. In a
-job that can't report, the commands do what they do outside, and
-[say why](output.md#why-a-check-isnt-reported). Everywhere, checkmuxer's own
-messages go to stderr.
+job that can't report, the commands keep no state and
+[say why](output.md#why-a-check-isnt-reported): they do what they do outside,
+but that `run` stays around its command and prints a result line, `findings`
+says when there are none, and `tee` warns of a closed stdout. Everywhere,
+checkmuxer's own messages go to stderr.
 
 - **`run`**:
   - Outside: becomes the command, which has its own stdin, terminal, output,

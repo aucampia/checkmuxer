@@ -117,6 +117,9 @@ checkmuxer reports only in a GitHub Actions job that has what it needs, as
 
 A bad value of either variable is warned of and left out. Given as options,
 both are passed on to what `run` and `begin --eval` start, as the variables.
+After `begin --eval --no-report`, the rest of the script reports nothing, its
+calls for a check already open included, but for the `end` such a check runs on
+exit.
 
 [What checkmuxer says when it doesn't report](output.md#why-a-check-isnt-reported)
 is in `output.md`.
@@ -226,9 +229,9 @@ Where checkmuxer isn't expected to report, outside GitHub Actions or with
 terminal, file descriptors and the exit status are the command's own, but for an
 ignored signal other than `SIGINT` and `SIGHUP`, which is back to its default in
 the command. It stays
-around the command with `--verbose` or `--findings-format`, and in a job, where
-it has something left to do. Either way, a command that can't be started gives
-exit code 126 or 127.
+around the command with `--verbose` or `--findings-format`, and in a job that
+hasn't turned reporting off, where it has something left to do. Either way, a
+command that can't be started gives exit code 126 or 127.
 
 A command without a `#!` line is run by `/bin/sh`, as a shell runs it.
 
@@ -313,7 +316,8 @@ same signal, so a shell sees 128+N and a script stops at a Ctrl-C. For
 `SIGQUIT` it exits 128+N instead where `/bin/sh` is bash, which ignores it, and
 for other signals where there is no `/bin/sh`. A check run interrupted by
 `SIGHUP`, `SIGINT` or `SIGTERM`, or whose command one of them kills, completes
-as `cancelled`. `run` then prints [the result line](output.md#the-result-line).
+as `cancelled`. In a job, or with `--verbose`, `run` then prints
+[the result line](output.md#the-result-line).
 
 A `SIGHUP`, `SIGINT` or `SIGTERM` that arrives after the command has ended,
 while `run` reports it, leaves the check's conclusion to the command, and ends
