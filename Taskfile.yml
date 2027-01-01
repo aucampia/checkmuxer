@@ -367,8 +367,8 @@ tasks:
     desc: Check that every jdx/mise-action step in the workflows and action.yml pins an exact version of mise
     vars:
       UNPINNED: >-
-        .. | select(tag == "!!map")
-        | select((.uses // "") | test("^jdx/mise-action@"))
+        explode(.) | .. | select(tag == "!!map") | select(.uses | tag == "!!str")
+        | select(.uses | test("(?i)^jdx/mise-action@"))
         | select((.with.version // "") | tostring | test("^v?[0-9]+[.][0-9]+[.][0-9]+$") | not)
         | filename + ":" + (.uses | line | tostring) + ": jdx/mise-action without an exact version"
       SCRIPT: |
