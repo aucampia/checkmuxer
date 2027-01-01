@@ -198,7 +198,9 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 - **Why**: the [`Renovate` workflow](../.github/workflows/renovate.yml) runs
   with a token of this App, which can write contents and workflows. Only jobs
   running on `main` can use the environment, so the workflow can only be run
-  from `main`, and a change to it can't be tried from its branch.
+  from `main`, and a change to it or to
+  [`renovate-global.json5`](../renovate-global.json5) can't be tried by running
+  the workflow on its branch. `task renovate:dry-run` tries the latter locally.
 
 - **Set**:
   1. [Register an App](https://github.com/settings/apps/new), with its webhook
