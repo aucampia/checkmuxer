@@ -248,7 +248,7 @@ tasks:
       - task: scripts:test
 
   test:chosen:
-    desc: Run the tests --run matches with go test, without coverage, failing unless one passes; flags after --, as tools/runtests lists
+    desc: Run the tests -run matches with go test, without coverage, failing unless one passes; flags after --, as tools/runtests lists
     env:
       TEST_PACKAGES: '{{.TEST_PACKAGES}}'
       TEST_RUN: '{{.TEST_RUN}}'
