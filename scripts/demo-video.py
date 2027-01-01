@@ -13,7 +13,7 @@
 # /// script
 # requires-python = ">=3.15"
 # dependencies = [
-#   "typer>=0.32.0,<0.33.0",
+#   "typer>=0.35.0,<0.36.0",
 #   "playwright>=1.66.0,<2.0.0",
 #   "pydantic>=2.13.0,<3.0.0",
 #   "pyyaml>=6.0.0,<7.0.0",
