@@ -272,7 +272,10 @@ against a local bare repository standing in for GitHub and `terraform_data`
 resources standing in for the repository.
 
 For a repository that already exists, an `import` block for it takes the place
-of `task tf:bootstrap`, and the first `task tf -- apply` imports it. Register
+of `task tf:bootstrap`, and the first `task tf -- apply` imports it. That apply
+also removes every collaborator and invitation that has no `user` block in
+[`github.tf`](github.tf), and its plan doesn't list them, so first add a block
+for each to keep. Register
 and install [the release App](../../docs/github.md#release-app) and
 [the repo admin App](../../docs/github.md#repo-admin-app) before that apply,
 which makes them bypass actors. For a newly registered App, first set the
