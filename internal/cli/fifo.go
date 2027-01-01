@@ -468,7 +468,7 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStderr)))
 	}
 
-	b.WriteString(c.keepTraps(sc, redirect))
+	b.WriteString(c.keepTraps(env, sc, redirect))
 
 	if _, err := io.WriteString(env.Stdout, b.String()); err != nil {
 		sc.warnf("could not print the shell code for --eval, so the shell won't run end: %v", err)
@@ -480,12 +480,12 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 // A bash subshell lists its parent's until it sets or resets one, so one that
 // little uses is reset, and set again, which in a subshell installs a
 // parent's trap for it. Without a file, the script's traps are replaced.
-func (c *BeginCmd) keepTraps(sc *sessionContext, redirect bool) string {
+func (c *BeginCmd) keepTraps(env *Env, sc *sessionContext, redirect bool) string {
 	path, err := trapsFile(sc.journal.Dir)
 	if err != nil {
 		sc.warnf("the script's own traps are replaced: %v", err)
 
-		return trapCode(nil, c.Name, redirect)
+		return trapCode(nil, env.endSettings(), c.Name, redirect)
 	}
 
 	restore := ""

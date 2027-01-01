@@ -24,12 +24,12 @@ func (c *EvalTrapsCmd) Run(env *Env) error {
 	}
 
 	if err == nil {
-		_, err = fmt.Fprint(env.Stdout, trapCode(scriptTraps(listedTraps(string(listing))), c.Name, c.Restore != ""))
+		_, err = fmt.Fprint(env.Stdout, trapCode(scriptTraps(listedTraps(string(listing))), env.endSettings(), c.Name, c.Restore != ""))
 	}
 
 	if err != nil {
 		// The check is open, so its end still has to run.
-		fmt.Fprint(env.Stdout, trapCode(nil, c.Name, c.Restore != "")+"false\n")
+		fmt.Fprint(env.Stdout, trapCode(nil, env.endSettings(), c.Name, c.Restore != "")+"false\n")
 
 		return fmt.Errorf("could not keep the script's traps: %w", err)
 	}
@@ -109,13 +109,37 @@ var trappedSignals = []struct {
 // it, and sh, which has no BASHPID, asks a child.
 const selfPID = `"${BASHPID:-$(exec sh -c 'echo $PPID')}"`
 
+// endSettings is the settings that find a check, as variables before end in its
+// trap. A later begin that doesn't report can export others, and this check,
+// which was begun with reporting on, still has to end.
+func (e *Env) endSettings() string {
+	var settings strings.Builder
+	settings.WriteString("CHECKMUXER_REPORT=true ")
+
+	for _, name := range []string{"CHECKMUXER_STATE_DIR", "CHECKMUXER_NAMESPACE", "CHECKMUXER_NAMESPACE_SEPARATOR"} {
+		var value string
+		if e.Lookup != nil {
+			value, _ = e.Lookup(name)
+		}
+
+		// What begin was given as options, its code exports.
+		for _, kv := range e.passed {
+			if kv[0] == name {
+				value = kv[1]
+			}
+		}
+
+		settings.WriteString(name + "=" + shellQuote(value) + " ")
+	}
+
+	return settings.String()
+}
+
 // trapCode is the code that ends the check name when the shell exits, beside
-// the traps the script has, as listedTraps gives them. restore puts back the
-// streams that were redirected.
-func trapCode(theirs map[string]string, name string, restore bool) string {
-	// A later begin in the script can export that reporting is off, and this
-	// check, which was begun with it on, still has to end.
-	end := "CHECKMUXER_REPORT=true " + selfCommand() + " end " + endName(name)
+// the traps the script has, as listedTraps gives them. settings goes before
+// end, and restore puts back the streams that were redirected.
+func trapCode(theirs map[string]string, settings, name string, restore bool) string {
+	end := settings + selfCommand() + " end " + endName(name)
 	if restore {
 		end = "exec >&3 2>&4 3>&- 4>&-; " + end
 	}

@@ -288,16 +288,31 @@ func TestFakeRunReportsAfreshWithThePersonsSettings(t *testing.T) {
 func TestAnEvalCheckEndsWhereALaterBeginTurnsReportingOff(t *testing.T) {
 	t.Parallel()
 
-	fake := spec.Fake(t)
-	res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, "bash", "-ec",
-		`eval "$(checkmuxer begin --eval outer)"; eval "$(checkmuxer begin --eval --no-report inner)"`)
+	for _, tt := range []struct{ name, before, outer, inner, want string }{
+		{name: "alone", want: "outer"},
+		{name: "a later namespace", inner: "--namespace b", want: "outer"},
+		{name: "another namespace", outer: "--namespace 'a b'", inner: "--namespace b --namespace-separator :", want: "a b/outer"},
+		{name: "a namespace from the variable", before: "export CHECKMUXER_NAMESPACE=a;", inner: "--namespace b", want: "a/outer"},
+		{name: "a later state directory", inner: "--state-dir other", want: "outer"},
+		{name: "another state directory", outer: `--state-dir "it's"`, inner: "--state-dir other", want: "outer"},
+		{name: "traps of the script", before: "trap : EXIT INT;", outer: "--namespace 'a b'", inner: "--namespace b --state-dir other", want: "a b/outer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if res.ExitCode != 0 {
-		t.Fatalf("result = %+v", res)
-	}
+			fake := spec.Fake(t)
+			script := tt.before + `eval "$(checkmuxer begin --eval ` + tt.outer + ` outer)"; ` +
+				`eval "$(checkmuxer begin --eval --no-report ` + tt.inner + ` inner)"`
 
-	if run := onlyCheckRun(t, fake); run.Name != "outer" || run.Conclusion != "success" {
-		t.Errorf("check run = %+v, want outer to have succeeded", run)
+			res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: t.TempDir()}, "bash", "-ec", script)
+			if res.ExitCode != 0 {
+				t.Fatalf("result = %+v", res)
+			}
+
+			if run := onlyCheckRun(t, fake); run.Name != tt.want || run.Conclusion != "success" {
+				t.Errorf("check run = %+v, want %s to have succeeded: %+v", run, tt.want, res)
+			}
+		})
 	}
 }
 
