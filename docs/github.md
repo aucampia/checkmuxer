@@ -212,8 +212,10 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 
   3. Under **Install App**, install it on the repository.
 
-  4. Once the `renovate` environment exists, which Terraform creates, set the
-     secret and variables, and delete the key file. The values are found as for
+  4. Once Terraform has created the `renovate` environment and limited it to
+     `main`, which [the check below](#renovate-app) shows, set the secret and
+     variables, and delete the key file. A workflow that names a missing
+     environment creates it without the limit. The values are found as for
      the [release App](#release-app):
 
      ```console
@@ -235,6 +237,8 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
 - **Check**: the installation [as above](#github-apps), and:
 
   ```console
+  gh api repos/aucampia/checkmuxer/environments/renovate/deployment-branch-policies \
+    --jq '.branch_policies[].name' # only main
   gh variable list --env renovate
   gh secret list --env renovate
   gh run list --workflow renovate.yml --limit 1
