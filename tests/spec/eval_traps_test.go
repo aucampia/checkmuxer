@@ -534,3 +534,23 @@ func TestEvalTrapsThatCantReadTheListStillEndTheCheck(t *testing.T) {
 		t.Errorf("result = %+v, want the traps that end the check, then false", res)
 	}
 }
+
+// A shell that joined a check with a plain eval wasn't redirected, so the
+// command a refused second eval names puts no streams back.
+func TestEndingAPlainEvalInAFIFOCheckRedirectsNothing(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	script := `eval "$(checkmuxer begin --fifo --eval first)"
+(
+eval "$(checkmuxer begin --eval first)"
+eval "$(checkmuxer begin --eval second)"
+)
+`
+	res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, "bash", "-c", script)
+	said := res.Stdout + res.Stderr
+
+	if !strings.Contains(said, "To end that one sooner, run: ") || strings.Contains(said, "exec >&3") {
+		t.Errorf("result = %+v, want a command that redirects nothing", res)
+	}
+}

@@ -215,7 +215,7 @@ func (c *BeginCmd) Run(env *Env) error {
 		if s := state.FindOpen(records, c.Name, sc.scope); s != nil && !scopeStale(s.Scope) {
 			joined = s
 
-			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell})
+			return sc.journal.Append(state.Record{Event: state.EventJoined, Key: s.Key, Member: member, Shell: shell, FIFO: c.FIFO && c.Eval})
 		}
 
 		opened = &state.Record{
@@ -239,7 +239,7 @@ func (c *BeginCmd) Run(env *Env) error {
 			recordUnreported(env, c.Name)
 		}
 
-		return c.refuseSecond(env, sc, already, alreadyIn)
+		return c.refuseSecond(env, sc, already, alreadyIn, shell)
 	}
 
 	c.unsetCheckVariables(env)
@@ -317,12 +317,12 @@ func recordUnreported(env *Env, name string) {
 // EXIT trap would replace the open check's, which would then never end. An
 // eval of nothing succeeds, so it prints false, and annotates the job for a
 // script without set -e.
-func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session, namespace string) error {
+func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Session, namespace, shell string) error {
 	// The status is saved before anything overwrites it, and the trap would
 	// otherwise end the check again.
 	end := `rc=$?; trap "${_checkmuxer_exit:--}" EXIT; `
 	// Only a begin whose collector ran redirected the shell.
-	if open.FIFO && open.CollectorPID != 0 {
+	if slices.Contains(open.Redirected, shell) && open.CollectorPID != 0 {
 		end += "{ true >&3; } 2>/dev/null && exec >&3 2>&4 3>&- 4>&-; "
 	}
 

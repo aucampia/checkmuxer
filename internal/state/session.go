@@ -43,6 +43,8 @@ type Session struct {
 	// Plain counts the begins without --eval not yet ended.
 	EvalShells []string
 	Plain      int
+	// Redirected are those of EvalShells whose begin had --fifo.
+	Redirected []string
 	// Documents are the document records of findings, in the order added.
 	Documents []Record
 }
@@ -114,6 +116,9 @@ func (s *Session) addShell(r Record) {
 		s.Plain++
 	} else {
 		s.EvalShells = append(s.EvalShells, r.Shell)
+		if r.FIFO {
+			s.Redirected = append(s.Redirected, r.Shell)
+		}
 	}
 }
 
