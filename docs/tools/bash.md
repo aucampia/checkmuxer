@@ -5,7 +5,9 @@
 A bash script can run a project's checks itself, each a command or a stretch
 of commands, and all three [methods](../integration.md) work in it. Making
 each check a function, run in a subshell, scopes its traps and redirects to
-that check. The examples need bash 4.4 or newer.
+that check. The examples need bash
+4.4 or newer; see [Shells](../installing.md#shells), for macOS and plain `sh`
+too.
 
 ## Integration methods
 

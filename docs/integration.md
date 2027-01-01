@@ -8,7 +8,8 @@ as that tool uses it. The command line is in [`cli.md`](cli.md).
 
 checkmuxer supports three methods today. Each works with anything that runs
 commands, and needs nothing of checkmuxer's in the tool itself, but each step
-that should be a check has to be a command, or commands, the tool runs:
+that should be a check has to be a command, or commands, the tool runs.
+[Shells](installing.md#shells) says which shells the scripts here need:
 
 - **[Wrapping a command](#wrapping-a-command)**: `checkmuxer run -- COMMAND`
   makes one command a check.
@@ -284,8 +285,8 @@ A check ended from an `EXIT` trap, when bracketing commands in a script or
 redirecting a script, also traps `HUP`, `INT` and `TERM`, with `exit 129`,
 `exit 130` and `exit 143`, so a cancelled run reports as `cancelled`: without
 them, bash runs the `EXIT` trap with `$?` 0 when a signal stops the script,
-which `end` would report as `success`, and busybox `sh` doesn't run it at
-all. mise sends `SIGTERM` to a task's process group when another task fails,
-so this matters there too. A Python runner passes 130 to `end` on
+which `end` would report as `success`, and dash and busybox `sh` don't run it at
+all. mise sends `SIGTERM` to a task's process group when another task fails, so
+this matters there too. A Python runner passes 130 to `end` on
 `KeyboardInterrupt`, and 129 and 143 on `SIGHUP` and `SIGTERM`, for the same
 reason.

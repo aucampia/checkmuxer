@@ -7,6 +7,9 @@ list of shell commands, with dependencies run in parallel. All three
 [methods](../integration.md) work with it, and `defer:` makes bracketing
 commands simplest.
 
+[Shells](../installing.md#shells) says which bash the shell code here needs,
+as on macOS.
+
 ## Integration methods
 
 ### Wrapping a command

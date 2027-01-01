@@ -122,3 +122,39 @@ get another release than the latest, name its tag after `download`, as in
 `gh release download vX.Y.Z -R aucampia/checkmuxer -p '*_linux_amd64.tar.gz'`.
 Then move `checkmuxer` to a directory on `PATH`.
 Each release also has a `checksums.txt`.
+
+## Shells
+
+[`checkmuxer run`](integration.md#wrapping-a-command) in front of a command
+works whatever shell calls it. Scripts that use `begin --fifo --eval`, the
+FIFOs or the traps on the [tool pages](tools/README.md) need bash 4.4 or newer.
+
+### macOS
+
+The bash that comes with macOS, which is its `/bin/sh` too, is 3.2, which
+checkmuxer doesn't support for such scripts. Install a newer one, as with
+[Homebrew](https://brew.sh/):
+
+```sh
+brew install bash
+```
+
+Start a script with `#!/usr/bin/env bash`, which takes the first `bash` on
+`PATH`, rather than with `#!/bin/bash` or `#!/bin/sh`. A tool that runs its
+steps with `/bin/sh`, as make, mise and npm do by default, has to be told to use
+bash.
+
+The repository's [GitHub Action](#github-actions) also runs with the bash that
+comes with macOS.
+
+### Plain `sh` on Linux
+
+The [integration methods](integration.md) also work from a script in dash or
+busybox `sh`, with two things to mind:
+
+- **`pipefail`**: dash before 0.5.13 has none, unless its distribution added
+  it, as Debian 13 did. Without it, a command piped into `checkmuxer tee` loses
+  its exit code, so use the FIFOs or `--eval` there.
+- **Signals**: neither runs the `EXIT` trap when a signal stops the script, so
+  keep the traps for `HUP`, `INT` and `TERM`, as
+  [Cancelled runs](integration.md#cancelled-runs) says.
