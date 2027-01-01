@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/aucampia/checkmuxer/internal/atomicfile"
@@ -32,7 +33,9 @@ const (
 	lostCopy    = "macshell: the Mac can't apply the changes"
 	statusLost  = 125
 	statusNoSSH = 255
-	treeRef     = "refs/worktree/macshell/tree"
+	// How many of watch's intervals it waits after a failure.
+	retryAfter = 5
+	treeRef    = "refs/worktree/macshell/tree"
 )
 
 var (
@@ -382,43 +385,49 @@ func (c *client) watch(ctx context.Context, args []string) error {
 		return err
 	}
 
-	for last := ""; ; {
+	for last, ran := "", false; ; {
+		pause := watchEvery
+
 		tree, err := w.snapshot(ctx)
-
-		switch {
-		// A file, such as an editor's, can go while git reads it.
-		case err != nil && last != "" && ctx.Err() == nil:
-			fmt.Fprintf(c.stderr, "macshell: %v; trying again\n", err)
-		case err != nil:
-			return err
-		case tree != last:
-			last = tree
-
-			s, err := c.session(ctx)
-			if err != nil {
-				return err
+		if err == nil && tree != last {
+			if err = c.watchRun(ctx, w, args); err == nil {
+				last, ran = tree, true
 			}
-
-			err = c.send(ctx, w, s, args)
-			if _, ok := errors.AsType[exitError](err); err != nil && !ok {
-				return err
-			}
-
-			fmt.Fprintf(c.stderr, "macshell: exit status %d; waiting for a change\n", c.status(err))
 		}
 
-		if err := sleep(ctx, watchEvery); err != nil {
+		// Such as a file that went while git read it, or GitHub not answering.
+		if err != nil {
+			if !ran || ctx.Err() != nil {
+				return err
+			}
+
+			fmt.Fprintf(c.stderr, "macshell: %v; trying again\n", err)
+			last, pause = "", retryAfter*watchEvery
+		}
+
+		if err := sleep(ctx, pause); err != nil {
 			return err
 		}
 	}
 }
 
-func (c *client) status(err error) int {
-	if status, ok := errors.AsType[exitError](err); ok {
-		return int(status)
+// watchRun is one of watch's runs, whose failing command is no error.
+func (c *client) watchRun(ctx context.Context, w worktree, args []string) error {
+	s, err := c.session(ctx)
+	if err != nil {
+		return err
 	}
 
-	return 0
+	err = c.send(ctx, w, s, args)
+
+	status, failed := errors.AsType[exitError](err)
+	if err != nil && !failed {
+		return err
+	}
+
+	fmt.Fprintf(c.stderr, "macshell: exit status %d; waiting for a change\n", int(status))
+
+	return nil
 }
 
 // shell copies the working tree to the Mac and opens a terminal in it.
@@ -438,10 +447,16 @@ func (c *client) shell(ctx context.Context) error {
 	}
 
 	// The terminal passes Ctrl-C on to the Mac, which mustn't end ssh here.
-	cmd, err := c.ssh(context.WithoutCancel(ctx), s, "-tt", remoteCommand+" terminal "+w.name)
+	ctx, stop := notifyContext(context.WithoutCancel(ctx), syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+
+	cmd, err := c.ssh(ctx, s, "-tt", remoteCommand+" terminal "+w.name)
 	if err != nil {
 		return err
 	}
+
+	// So that ssh restores the terminal.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.stdin, c.stdout, c.stderr
 

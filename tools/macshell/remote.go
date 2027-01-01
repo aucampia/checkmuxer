@@ -99,28 +99,11 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 	signal.Notify(caught, syscall.SIGTTIN, syscall.SIGTTOU)
 	defer signal.Stop(caught)
 
-	in := bufio.NewReader(stdin)
+	quiet := time.AfterFunc(silenceLimit, cancel)
+	defer quiet.Stop()
 
-	line, err := in.ReadBytes('\n')
-	if err != nil {
-		return fmt.Errorf("read the request: %w", err)
-	}
-
-	var req request
-	if err := json.Unmarshal(line, &req); err != nil {
-		return fmt.Errorf("read the request: %w", err)
-	}
-
-	dirs, err := newRemoteDirs(req.Tree)
-	if err != nil {
-		return err
-	}
-
-	unregister, err := dirs.register()
-	if err != nil {
-		return err
-	}
-	defer unregister()
+	heard := &heardReader{Reader: stdin, quiet: quiet, silence: silenceLimit}
+	in := bufio.NewReader(heard)
 
 	temp, err := os.MkdirTemp("", "macshell-")
 	if err != nil {
@@ -129,11 +112,62 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 	defer removeAll(temp)
 
 	bundle := filepath.Join(temp, "bundle")
-	if err := receive(bundle, in, req.BundleSize); err != nil {
-		return err
+
+	var (
+		dirs       remoteDirs
+		req        request
+		unregister = func() {}
+	)
+
+	defer func() { unregister() }()
+
+	// Apart, as a read can't be cancelled.
+	received := make(chan error, 1)
+
+	go func() {
+		received <- func() error {
+			line, err := in.ReadBytes('\n')
+			if err != nil {
+				return fmt.Errorf("read the request: %w", err)
+			}
+
+			if err := json.Unmarshal(line, &req); err != nil {
+				return fmt.Errorf("read the request: %w", err)
+			}
+
+			if dirs, err = newRemoteDirs(req.Tree); err != nil {
+				return err
+			}
+
+			// Before the code arrives, so that the session isn't idle meanwhile.
+			if unregister, err = dirs.register(); err != nil {
+				unregister = func() {}
+
+				return err
+			}
+
+			heard.silence = req.Silence
+			quiet.Reset(req.Silence)
+
+			return receive(bundle, in, req.BundleSize)
+		}()
+	}()
+
+	select {
+	case err := <-received:
+		if err != nil {
+			return err
+		}
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 
-	go watchClient(in, req.Silence, cancel)
+	go func() {
+		// Until the client closes stdin, or the connection goes.
+		_, _ = io.Copy(io.Discard, in) //nolint:errcheck // Either way, it is gone.
+
+		cancel()
+	}()
 
 	// One command at a time, as load disturbs the signal and timing tests.
 	unlock, err := lock(ctx, filepath.Join(dirs.base, "lock"), func() {
@@ -161,6 +195,11 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 
 	env, err := dirs.environ()
 	if err != nil {
+		return err
+	}
+
+	// An earlier build mustn't stand in for one that fails.
+	if err := os.Remove(filepath.Join(dirs.bin, "checkmuxer")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 
@@ -199,23 +238,21 @@ func receive(file string, in io.Reader, size int64) error {
 	return f.Close()
 }
 
-// watchClient calls gone once the client has sent nothing for silence, or has
-// closed stdin.
-func watchClient(in io.Reader, silence time.Duration, gone func()) {
-	quiet := time.AfterFunc(silence, gone)
-	defer quiet.Stop()
+// heardReader puts off quiet for as long as something is read.
+type heardReader struct {
+	io.Reader
 
-	buf := make([]byte, 64)
+	quiet   *time.Timer
+	silence time.Duration
+}
 
-	for {
-		if _, err := in.Read(buf); err != nil {
-			gone()
-
-			return
-		}
-
-		quiet.Reset(silence)
+func (r *heardReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.quiet.Reset(r.silence)
 	}
+
+	return n, err
 }
 
 // update makes the tree what the bundle holds, keeping what git ignores.
@@ -226,6 +263,8 @@ func (d remoteDirs) update(ctx context.Context, bundle string) error {
 
 	for _, args := range [][]string{
 		{"init", "--quiet"},
+		// Maintenance in the background would outlast the command it came with.
+		{"config", "maintenance.auto", "false"},
 		{"fetch", "--quiet", bundle, treeRef},
 		{"reset", "--quiet", "--hard", "FETCH_HEAD"},
 		{"clean", "--quiet", "--force", "-d"},

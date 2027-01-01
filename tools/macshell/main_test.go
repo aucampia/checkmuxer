@@ -41,6 +41,7 @@ exit $?
 	// file of dispatched-N.
 	fakeGH = `#!/bin/sh
 echo "$*" >> "$FAKE/gh.log"
+[ ! -e "$FAKE/offline" ] || exit 1
 case "$1 $2" in
 'run list') cat "$FAKE/runs" 2>/dev/null || echo '[]' ;;
 'workflow run')
@@ -399,6 +400,24 @@ func TestSilentClientKillsTheCommand(t *testing.T) {
 	gone(t, found)
 }
 
+func TestSilenceWhileTheCodeArrivesEndsSupervise(t *testing.T) {
+	e := newEnv(t)
+	stdin, client := io.Pipe()
+	defer closePipe(t, client)
+
+	status := make(chan int)
+
+	go func() { status <- run(t.Context(), []string{"supervise"}, stdin, &e.stdout, &e.stderr) }()
+
+	if _, err := io.WriteString(client, `{"tree":"t","silence":100000000,"bundleSize":100}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := <-status; got != 130 {
+		t.Errorf("status %d: %s", got, &e.stderr)
+	}
+}
+
 func TestWatchRunsAgainOnAChange(t *testing.T) {
 	e := newEnv(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -409,6 +428,18 @@ func TestWatchRunsAgainOnAChange(t *testing.T) {
 	eventually(t, "the first run", func() bool { return strings.Contains(e.stderr.String(), "waiting for a change") })
 	write(t, "committed", "two\n", 0o600)
 	eventually(t, "the second run", func() bool { return e.stdout.String() == "one\ntwo\n" })
+
+	// It carries on when GitHub stops answering, and runs the change once it does.
+	offline := filepath.Join(e.fake, "offline")
+	write(t, offline, "", 0o600)
+	write(t, "committed", "three\n", 0o600)
+	eventually(t, "the failure", func() bool { return strings.Contains(e.stderr.String(), "trying again") })
+
+	if err := os.Remove(offline); err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "the third run", func() bool { return e.stdout.String() == "one\ntwo\nthree\n" })
 	cancel()
 
 	if got := <-status; got != 130 {
