@@ -42,10 +42,6 @@ func TestFailedAnnotationBatchLeavesTheCheckRunCompleted(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "doc"), []byte(sarif(60, 1)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-
 			fake := spec.Fake(t)
 			fake.Fail(githubfake.Failure{
 				Method: http.MethodPatch, PathPrefix: "/repos/", After: 1, Times: 1, Status: http.StatusUnprocessableEntity,
@@ -55,6 +51,11 @@ func TestFailedAnnotationBatchLeavesTheCheckRunCompleted(t *testing.T) {
 			var stderr strings.Builder
 
 			for _, args := range append(calls, []string{"finalize"}) {
+				// findings rejects a file older than the check's begin, so write it anew after that.
+				if err := os.WriteFile(filepath.Join(dir, "doc"), []byte(sarif(60, 1)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+
 				stderr.WriteString(spec.Checkmuxer(t, spec.Options{Env: env, Dir: dir}, args...).Stderr)
 			}
 
