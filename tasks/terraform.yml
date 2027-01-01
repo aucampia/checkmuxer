@@ -147,6 +147,57 @@ tasks:
         fi
       - rm -f {{print .TF_DIR "/" .TF_PLAN_FILE | q}}
 
+  tf:refresh:
+    desc: Record in the state what changed on GitHub outside Terraform, holding the state lock, and append what did to SUMMARY_FILE if given
+    preconditions:
+      - sh: test -n "${GITHUB_TOKEN:-}"
+        msg: needs GITHUB_TOKEN, as in GITHUB_TOKEN="$(gh auth token)"
+    vars:
+      TASK_TF: '{{.TASK_EXE | q}} tf MISE_EXEC={{.MISE_EXEC | q}} TF_STATE_REPOSITORY={{.TF_STATE_REPOSITORY | q}} --'
+      REFRESH_LOG: '{{.TF_DIR}}/.terraform/refresh.log'
+      SUMMARY: '{{.SUMMARY_FILE | default "/dev/null"}}'
+    cmds:
+      # A run of the workflow names the commit that started it, not the main it
+      # checks out.
+      - echo "Refreshing with commit $(git rev-parse HEAD)." | tee -a {{.SUMMARY | q}}
+      # The summary lists the resources Terraform found changed, but those where
+      # only the etag differs, as a ruleset's does on every read, or, after a
+      # failure or when no such list is found, has the whole output.
+      - |
+        esc=$(printf '\033')
+        mkdir -p {{dir .REFRESH_LOG | q}}
+        status=0
+        { {{.TASK_TF}} {{.TF_PLAN_INIT}} -no-color &&
+          {{.TASK_TF}} apply -refresh-only -auto-approve -input=false -no-color; } 2>&1 |
+          tee {{.REFRESH_LOG | q}} || status=$?
+        section=$(sed -n '/^Note: Objects have changed outside of Terraform/,/^This is a refresh-only plan/{/^This is a refresh-only plan/!p;}' {{.REFRESH_LOG | q}})
+        # Drops only the resources whose one change is the etag, so one in a
+        # form this doesn't know stays.
+        drift=$(printf '%s\n' "$section" | awk '
+            function flush() { if (block != "" && (real || !etag)) printf "%s", block; block = ""; real = etag = 0 }
+            /^  # / { flush(); block = $0 "\n"; next }
+            block == "" { next }
+            /^ +~ etag +=/ { etag = 1; next }
+            /^ +[-+~] / && !/^ +~ resource "/ { real = 1 }
+            { block = block $0 "\n" }
+            END { flush() }')
+        {
+          echo
+          if [ "$status" -ne 0 ]; then
+            echo 'The refresh failed:'
+            drift=$(sed "s/$esc\[[0-9;]*m//g" {{.REFRESH_LOG | q}})
+          elif [ -n "$drift" ]; then
+            echo 'Changed outside Terraform, and now recorded in the state:'
+          elif grep -q '^No changes\.' {{.REFRESH_LOG | q}} || printf '%s\n' "$section" | grep -q '^  # '; then
+            echo 'Nothing that Terraform manages changed outside it.'
+          else
+            echo 'The refresh ran, but what changed could not be picked out of its output:'
+            drift=$(sed "s/$esc\[[0-9;]*m//g" {{.REFRESH_LOG | q}})
+          fi
+          if [ -n "$drift" ]; then printf '\n````text\n%s\n````\n' "$drift"; fi
+        } | tee -a {{.SUMMARY | q}}
+        exit "$status"
+
   tf:bootstrap:
     desc: Create the GitHub repository with local state, before it has a tfstate branch; see infra/tf/README.md
     interactive: true

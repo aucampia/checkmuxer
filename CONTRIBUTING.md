@@ -14,7 +14,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
   `terraform.yml` plans the Terraform on pull requests, and applies `main`
   on a merge that changes the Terraform, its task file or the workflow, or when
-  run by hand; see
+  run by hand, and `terraform-refresh.yml` records weekly in the Terraform state
+  what changed on GitHub outside Terraform; see
   [infra/tf/README.md](./infra/tf/README.md).
 - `action.yml` — the GitHub Action that installs a release, which only passes
   inputs and outputs to `scripts/setup-action.sh`. That script holds the logic,

@@ -13,8 +13,9 @@ GITHUB_TOKEN="$(gh auth token)" task tf -- apply
 `task check` runs `terraform fmt -check` and `terraform validate` without a
 backend, in a data directory of their own, so they never touch the state.
 
-CI plans a pull request and applies `main` once it is merged, so there is
-usually nothing to run by hand.
+CI plans a pull request, applies `main` once it is merged, and
+[records weekly what changed outside Terraform](#refreshing-the-state), so
+there is usually nothing to run by hand.
 
 ## Plans on pull requests
 
@@ -27,9 +28,10 @@ run's job summary instead.
 
 The plan compares the pull request with the recorded state, not with GitHub, so
 it doesn't show settings changed outside Terraform, but does show changes merged
-to `main` and not yet applied. Only data sources and the resources that `import`
-blocks name are read from GitHub, and CI's token can't read every setting of the
-latter.
+to `main` and not yet applied. A change made outside Terraform shows once a
+[refresh](#refreshing-the-state) or an apply has recorded it. Only data sources
+and the resources that `import` blocks name are read from GitHub, and CI's token
+can't read every setting of the latter.
 
 The job uses only the workflow's own token, takes no lock and writes no state,
 and `init` fails on a provider that `.terraform.lock.hcl` doesn't have.
@@ -96,7 +98,8 @@ Some merges apply nothing:
 A dry run plans as the apply does, so it also shows settings changed outside
 Terraform. It changes no setting, but writes to the lock branch.
 
-Applies run one at a time and in turn, and none is cancelled by a later one.
+Applies and [refreshes](#refreshing-the-state) run one at a time and in turn,
+and none is cancelled by a later one.
 
 ### When an apply fails
 
@@ -122,9 +125,10 @@ the changes it made. Then:
   run also applies `main` as it is by then, unless it was a dry run, but with
   the workflow file of its own commit.
 - **A lock left behind**: delete its branch first, as
-  [Things to know](#things-to-know) says. A plan or apply by hand takes the same
-  lock, except `task tf:plan` and `task tf:plan:post-comment`, so one running
-  during a merge can fail the merge's apply.
+  [Things to know](#things-to-know) says. A plan, apply or `task tf:refresh` by
+  hand takes the same lock, except `task tf:plan` and
+  `task tf:plan:post-comment`, so one running during a merge can fail the
+  merge's apply.
 
 ### Applying by hand
 
@@ -143,6 +147,49 @@ GITHUB_TOKEN="$(gh auth token)" task tf:apply:saved
 
 Merge whatever you apply by hand, with these tasks or `task tf -- apply`, since
 the next apply from `main` reverts what `main` doesn't have.
+
+## Refreshing the state
+
+The
+[`Terraform refresh` workflow](../../.github/workflows/terraform-refresh.yml)
+records in the state what changed on GitHub outside Terraform in what it
+manages, such as a setting changed in the UI. It runs every Monday, and by hand:
+
+```console
+gh workflow run terraform-refresh.yml
+```
+
+It runs `apply -refresh-only` on the current `main` while holding the state
+lock, as [the App the apply runs as](../../docs/github.md#repo-admin-app) and in
+the same `shared` environment. It changes the state only, no setting on GitHub.
+The run's log and job summary, which are public, say what changed, or that
+nothing did. The summary leaves out resources where only the `etag` differs, as
+the rulesets' does on every read. It can list what nobody changed, such as an
+attribute the state didn't have yet, after a first apply or a provider update.
+Resources that aren't in the state, such as a ruleset added in the UI, aren't
+read.
+
+A recorded change that the Terraform disagrees with then shows in the next plan
+of a pull request that changes the Terraform, as one the apply would revert, and
+the next apply does revert it. To keep the change, make the Terraform match it
+in a pull request. Merge that before anything else that applies. That covers the
+settings the Terraform sets, and some it leaves unset, such as the repository's
+homepage. Others it leaves unset, such as whether commits made on the web need a
+sign-off, are the provider's to fill in, so a change to one is kept. The plan
+shows which is which.
+
+A failed refresh changes no setting either. Run it again once the cause is put
+right, after [deleting a lock left behind](#things-to-know).
+
+The same by hand, with your own token, refreshes with the code that is checked
+out:
+
+```console
+GITHUB_TOKEN="$(gh auth token)" task tf:refresh
+```
+
+Do that only from an up-to-date `main`: another provider version can write
+state that CI can't read.
 
 ## Bootstrapping a new repository
 

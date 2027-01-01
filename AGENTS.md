@@ -118,11 +118,15 @@ maintain it. Read it before touching one.
 
 ## Safety
 
-- Never deploy, publish, run `task tf -- apply`, or otherwise change live
-  infrastructure or data, such as the GitHub repository's settings. Ask the
-  user to run those.
+- Never deploy, publish, run `task tf -- apply` or `task tf:refresh`, dispatch
+  `terraform-refresh.yml`, or otherwise change live infrastructure or data, such
+  as the GitHub repository's settings or the Terraform state. Ask the user to
+  run those.
 - Merging or pushing to `main` a change to `infra/tf/`, `tasks/terraform.yml`
   or `.github/workflows/terraform.yml` applies the Terraform, so it needs the
   user's go-ahead too.
+- So does merging or pushing to `main` a change to
+  `.github/workflows/terraform-refresh.yml`, whose scheduled run writes the
+  Terraform state with the repo admin App's token.
 - Editing `infra/tf/` and running read-only checks, such as
   `task tf -- plan` and `task validate`, is fine.
