@@ -554,3 +554,45 @@ eval "$(checkmuxer begin --eval second)"
 		t.Errorf("result = %+v, want a command that redirects nothing", res)
 	}
 }
+
+// A signal trap that drops the EXIT trap drops checkmuxer's, so finalize
+// cancels the check. One that leaves EXIT out of its trap - ends it.
+func TestASignalTrapThatResetsTraps(t *testing.T) {
+	t.Parallel()
+
+	forEachEval(t, func(t *testing.T, shell []string, eval string, wrap func(string) string) {
+		t.Helper()
+
+		for _, c := range []struct {
+			name, reset string
+			ended       bool
+		}{{"EXIT too", "trap - EXIT INT TERM", false}, {"the signals only", "trap - INT TERM", true}} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+
+				fake := spec.Fake(t)
+				env := spec.ActionsEnv(t, fake)
+				script := wrap("cleanup() { " + c.reset + "; exit 1; }\ntrap cleanup INT TERM\n" + eval + untilGo)
+				proc, dir := ready(t, env, shellArgs(shell, script)...)
+
+				signalPID(t, filepath.Join(dir, "pid"), syscall.SIGINT)
+
+				if res := proc.Wait(); res.TimedOut || res.ExitCode != 1 {
+					t.Errorf("result = %+v, want exit code 1", res)
+				}
+
+				if run := onlyCheckRun(t, fake); (run.Status == "completed") != c.ended {
+					t.Errorf("check run = %+v, want completed by the script: %t", run, c.ended)
+				}
+
+				if !c.ended {
+					if res := spec.Checkmuxer(t, spec.Options{Env: env}, "finalize"); res.ExitCode != 0 {
+						t.Fatalf("finalize = %+v", res)
+					}
+				}
+
+				wantCheck(t, fake, "cancelled")
+			})
+		}
+	})
+}

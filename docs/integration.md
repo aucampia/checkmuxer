@@ -295,7 +295,8 @@ it prints no traps.
   elsewhere, or it can die of `SIGPIPE` while it cleans up.
 - **A trap set after the `eval`** replaces the printed one, so the script then
   has to call `end` itself. So does a `trap - EXIT`, such as in the script's
-  own `INT` trap: the check then stays open until `finalize` cancels it.
+  own `INT` trap: the check then stays open until `finalize` cancels it. Leave
+  `EXIT` out of it, as in `trap - INT TERM`, and `end` runs.
 - **Dying of the signal in plain `sh`**: busybox `sh` and dash run no `EXIT`
   trap when a trap resets itself and kills its own shell, as
   `trap - INT; kill -INT $$` does. The check then stays open until
