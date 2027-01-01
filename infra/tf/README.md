@@ -13,8 +13,9 @@ GITHUB_TOKEN="$(gh auth token)" task tf -- apply
 `task check` runs `terraform fmt -check` and `terraform validate` without a
 backend, in a data directory of their own, so they never touch the state.
 
-CI plans a pull request and applies `main` once it is merged, so there is
-usually nothing to run by hand.
+CI plans a pull request, applies `main` once it is merged, and
+[records weekly what changed outside Terraform](#refreshing-the-state), so
+there is usually nothing to run by hand.
 
 ## Plans on pull requests
 
@@ -27,9 +28,10 @@ run's job summary instead.
 
 The plan compares the pull request with the recorded state, not with GitHub, so
 it doesn't show settings changed outside Terraform, but does show changes merged
-to `main` and not yet applied. Only data sources and the resources that `import`
-blocks name are read from GitHub, and CI's token can't read every setting of the
-latter.
+to `main` and not yet applied. A change made outside Terraform shows once a
+[refresh](#refreshing-the-state) or an apply has recorded it. Only data sources
+and the resources that `import` blocks name are read from GitHub, and CI's token
+can't read every setting of the latter.
 
 The job uses only the workflow's own token, takes no lock and writes no state,
 and `init` fails on a provider that `.terraform.lock.hcl` doesn't have.
@@ -96,7 +98,8 @@ Some merges apply nothing:
 A dry run plans as the apply does, so it also shows settings changed outside
 Terraform. It changes no setting, but writes to the lock branch.
 
-Applies run one at a time and in turn, and none is cancelled by a later one.
+Applies and [refreshes](#refreshing-the-state) run one at a time and in turn,
+and none is cancelled by a later one.
 
 ### When an apply fails
 
@@ -143,6 +146,38 @@ GITHUB_TOKEN="$(gh auth token)" task tf:apply:saved
 
 Merge whatever you apply by hand, with these tasks or `task tf -- apply`, since
 the next apply from `main` reverts what `main` doesn't have.
+
+## Refreshing the state
+
+The
+[`Terraform refresh` workflow](../../.github/workflows/terraform-refresh.yml)
+records in the state what changed on GitHub outside Terraform, such as a setting
+changed in the UI. It runs every Monday, and by hand:
+
+```console
+gh workflow run terraform-refresh.yml
+```
+
+It runs `apply -refresh-only` on the current `main` while holding the state
+lock, as [the App the apply runs as](../../docs/github.md#repo-admin-app) and in
+the same `shared` environment. It changes the state only, no setting on GitHub.
+The run's log and job summary, which are public, say what changed, or that
+nothing did. They leave out the rulesets' `etag`, which differs on every read.
+
+A change it records then shows in the next pull request's plan, as one the apply
+would revert, and the next apply does revert it. To keep the change, make the
+Terraform match it in a pull request. Merge that before anything else that
+applies.
+
+A failed refresh changes no setting either. Run it again once the cause is put
+right, after [deleting a lock left behind](#things-to-know).
+
+The same by hand, with your own token, refreshes with the code that is checked
+out:
+
+```console
+GITHUB_TOKEN="$(gh auth token)" task tf:refresh
+```
 
 ## Bootstrapping a new repository
 

@@ -136,10 +136,11 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
   variables `REPO_ADMIN_APP_CLIENT_ID`, `REPO_ADMIN_APP_ID`,
   `REPO_ADMIN_APP_SLUG` and `REPO_ADMIN_APP_KEY_FINGERPRINT`.
 
-- **Why**: to apply [`infra/tf/`](../infra/tf/README.md#applying-from-ci) from
-  CI, since a workflow's `GITHUB_TOKEN` can't have the Administration
-  permission. It is named for what it can do, as Terraform is only its first
-  user. The `terraform state` ruleset lets the App bypass it, by its App ID in
+- **Why**: to apply [`infra/tf/`](../infra/tf/README.md#applying-from-ci) and
+  [refresh its state](../infra/tf/README.md#refreshing-the-state) from CI, since
+  a workflow's `GITHUB_TOKEN` can't have the Administration permission. It is
+  named for what it can do, as Terraform is only its first user. The
+  `terraform state` ruleset lets the App bypass it, by its App ID in
   [`github.tf`](../infra/tf/github.tf). Its key gives admin access to every
   repository the App is installed on.
 
@@ -173,8 +174,10 @@ gh api repos/aucampia/checkmuxer/commits/main/check-suites --jq '.check_suites[]
      rm PRIVATE_KEY.pem
      ```
 
-  The [`Terraform` workflow](../.github/workflows/terraform.yml) makes a token
-  of the App with the client ID and the private key, for this repository only.
+  The [`Terraform`](../.github/workflows/terraform.yml) and
+  [`Terraform refresh`](../.github/workflows/terraform-refresh.yml) workflows
+  make a token of the App with the client ID and the private key, for this
+  repository only.
 
 - **Check**:
 

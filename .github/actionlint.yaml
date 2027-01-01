@@ -1,5 +1,5 @@
 paths:
-  .github/workflows/terraform.yml:
+  .github/workflows/{terraform,terraform-refresh}.yml:
     ignore:
       # actionlint 1.7.12 doesn't know concurrency's queue:
       # https://github.com/rhysd/actionlint/issues/657

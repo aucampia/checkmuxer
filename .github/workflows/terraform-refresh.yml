@@ -1,0 +1,64 @@
+# Records in the state of infra/tf what changed on GitHub outside Terraform,
+# weekly or when run by hand; see infra/tf/README.md.
+name: Terraform refresh
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  refresh:
+    name: terraform-refresh
+    if: github.repository == 'aucampia/checkmuxer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # As the apply job of terraform.yml: the environment holds the repo admin
+    # App's credentials, and the group keeps the state's writers in turn.
+    environment: shared
+    concurrency:
+      group: terraform-state
+      queue: max
+    permissions:
+      contents: read # Checks out the code.
+    env:
+      MISE_LOCKED: "1"
+      # Keeps any install from running while the App's token is around.
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      # The current main, so re-running an old run can't use old Terraform.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      # Before the App's token exists, so no install code runs with it. No
+      # cache, whose tools wouldn't be checked against mise.lock again.
+      - name: Install mise and the tools the refresh needs
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          version: v2026.12.21
+          cache: false
+          install_args: github:plumber-cd/terraform-backend-git task terraform
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # The tf task can't give the state's commits a host name of their own on
+      # a runner, so they'd carry the runner's.
+      - name: Set the host name of the state's commits
+        run: sudo hostname terraform-backend-git
+      # The apply job's permissions, but only reading issues, which is enough for
+      # the label: a setting the token couldn't read would be recorded wrongly.
+      # The others take write to push the state and to read every setting.
+      - name: Make a token for the repo admin App
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.REPO_ADMIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_ADMIN_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-administration: write
+          permission-contents: write
+          permission-issues: read
+      - name: Refresh the state
+        run: task tf:refresh "SUMMARY_FILE=${GITHUB_STEP_SUMMARY}"
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
