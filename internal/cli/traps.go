@@ -113,7 +113,9 @@ const selfPID = `"${BASHPID:-$(exec sh -c 'echo $PPID')}"`
 // the traps the script has, as listedTraps gives them. restore puts back the
 // streams that were redirected.
 func trapCode(theirs map[string]string, name string, restore bool) string {
-	end := selfCommand() + " end " + endName(name)
+	// A later begin in the script can export that reporting is off, and this
+	// check, which was begun with it on, still has to end.
+	end := "CHECKMUXER_REPORT=true " + selfCommand() + " end " + endName(name)
 	if restore {
 		end = "exec >&3 2>&4 3>&- 4>&-; " + end
 	}

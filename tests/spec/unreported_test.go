@@ -284,3 +284,19 @@ func TestFakeRunReportsAfreshWithThePersonsSettings(t *testing.T) {
 		t.Errorf("result = %+v, want CHECKMUXER_REPORT unset and CHECKMUXER_VERBOSE kept", res)
 	}
 }
+
+func TestAnEvalCheckEndsWhereALaterBeginTurnsReportingOff(t *testing.T) {
+	t.Parallel()
+
+	fake := spec.Fake(t)
+	res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake)}, "bash", "-ec",
+		`eval "$(checkmuxer begin --eval outer)"; eval "$(checkmuxer begin --eval --no-report inner)"`)
+
+	if res.ExitCode != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+
+	if run := onlyCheckRun(t, fake); run.Name != "outer" || run.Conclusion != "success" {
+		t.Errorf("check run = %+v, want outer to have succeeded", run)
+	}
+}
