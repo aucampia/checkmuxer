@@ -58,7 +58,10 @@ func (c *FindingsCmd) Run(env *Env) error {
 
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
+		env.sayUnreported(cfg, log, cfg.FullName(name), true)
+
 		d := c.read(env)
+		d.quiet = env.quiet(cfg)
 		d.printUnreported(env, cfg.FullName(name))
 
 		return d.exit()

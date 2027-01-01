@@ -477,13 +477,14 @@ func (j *fakeJob) stepSummary() (string, error) {
 func (j *fakeJob) remove() error { return os.RemoveAll(j.dir) }
 
 // jobVariables are those of checkmuxer's that say which job it reports for,
-// and as whom. The others are how the person wants checkmuxer to behave, so
+// and as whom, and CHECKMUXER_REPORT, which would leave the fake nothing to
+// show. The others are how the person wants checkmuxer to behave, so
 // they reach the fake's command, but for checkVariables, which set up one
 // check.
 var jobVariables = []string{
 	"CHECKMUXER_TOKEN", "CHECKMUXER_APP_CLIENT_ID", "CHECKMUXER_APP_PRIVATE_KEY",
 	"CHECKMUXER_HEAD_SHA", "CHECKMUXER_STATE_DIR", "CHECKMUXER_SCOPE", "CHECKMUXER_DRY_RUN",
-	"CHECKMUXER_NAMESPACE", "CHECKMUXER_NAMESPACE_SEPARATOR",
+	"CHECKMUXER_NAMESPACE", "CHECKMUXER_NAMESPACE_SEPARATOR", "CHECKMUXER_REPORT",
 }
 
 // outsideTheJob drops the variables of a GitHub Actions job the fake runs

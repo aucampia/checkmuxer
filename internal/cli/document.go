@@ -39,6 +39,8 @@ type document struct {
 	err      error
 	lost     bool
 	findings []findings.Finding
+	// quiet leaves out that there are no findings.
+	quiet bool
 }
 
 // parse reads the findings of raw, unless something is wrong with it
@@ -113,6 +115,10 @@ func tooLarge() error { return fmt.Errorf("it is over %d MiB", maxDocument>>20) 
 func (d *document) print(env *Env, name string) {
 	if d.err != nil {
 		fmt.Fprintf(env.Stderr, "checkmuxer: %s: %s\n", name, d.problem())
+		return
+	}
+
+	if d.quiet && len(d.findings) == 0 {
 		return
 	}
 

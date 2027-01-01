@@ -195,6 +195,43 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 	return res, nil
 }
 
+// Exec replaces this process with argv, through replace, which is
+// syscall.Exec outside tests, and environ as the command's environment. So the
+// command has this process's signals, terminal and file descriptors. It
+// returns only when the command couldn't start.
+func Exec(ctx context.Context, argv, environ []string, replace func(path string, argv, environ []string) error) Result {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = environ
+
+	if cmd.Err != nil {
+		return startFailure(cmd.Err)
+	}
+
+	path, args := cmd.Path, cmd.Args
+
+	// As cmd.Start would have it, with each variable once.
+	env := cmd.Environ()
+
+	err := replace(path, args, env)
+	if errors.Is(err, syscall.ENOEXEC) && isText(path) {
+		path, args = shell, shellArgs(path, args)
+		err = replace(path, args, env)
+	}
+
+	if err == nil {
+		return Result{}
+	}
+
+	return startFailure(&os.PathError{Op: "exec", Path: path, Err: err})
+}
+
+const shell = "/bin/sh"
+
+// shellArgs is how /bin/sh is given the script at path, run as args.
+func shellArgs(path string, args []string) []string {
+	return append([]string{shell, "--", path}, args[1:]...)
+}
+
 // inFlight is how long after the command ends a signal sent to its group is
 // waited for on macOS.
 const inFlight = 50 * time.Millisecond
@@ -265,7 +302,7 @@ func start(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, error) {
 		return cmd, err
 	}
 
-	sh := exec.CommandContext(ctx, "/bin/sh", append([]string{"--", cmd.Path}, cmd.Args[1:]...)...)
+	sh := exec.CommandContext(ctx, shell, shellArgs(cmd.Path, cmd.Args)[1:]...)
 	sh.Stdin, sh.Stdout, sh.Stderr, sh.Env = cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env
 
 	return sh, sh.Start()

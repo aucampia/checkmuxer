@@ -66,6 +66,13 @@ type Config struct {
 	StateDirOverride string
 	Scope            string
 	DryRun           bool
+	// ReportOff says the job turned reporting off itself. It comes from an
+	// option of the reporting commands, which Load leaves to them.
+	ReportOff bool
+	// badRepository and badHeadSHA say the setting is there, but can't be
+	// used, so it is left empty.
+	badRepository bool
+	badHeadSHA    bool
 	// Namespace and Separator come from the options of the reporting
 	// commands, which Load leaves to them.
 	Namespace string
@@ -105,7 +112,7 @@ func Load(lookup func(string) (string, bool)) (Config, []string) {
 
 	if cfg.Repository != "" && !validRepository(cfg.Repository) {
 		warnings = append(warnings, fmt.Sprintf("GITHUB_REPOSITORY %q isn't OWNER/NAME; reporting is off", cfg.Repository))
-		cfg.Repository = ""
+		cfg.Repository, cfg.badRepository = "", true
 	}
 
 	if (cfg.AppClientID == "") != (cfg.AppPrivateKey == "") {
@@ -116,6 +123,7 @@ func Load(lookup func(string) (string, bool)) (Config, []string) {
 	if sha := get("CHECKMUXER_HEAD_SHA"); sha != "" {
 		if err := new(values.SHA1).UnmarshalText([]byte(sha)); err != nil {
 			warnings = append(warnings, fmt.Sprintf("CHECKMUXER_HEAD_SHA %v; reporting is off", err))
+			cfg.badHeadSHA = true
 		} else {
 			cfg.HeadSHA = sha
 		}
@@ -148,12 +156,46 @@ func (c Config) Credential() CredentialKind {
 	}
 }
 
+// ReportingExpected says whether checkmuxer is meant to report here: in a
+// GitHub Actions job that hasn't turned it off.
+func (c Config) ReportingExpected() bool { return c.Actions && !c.ReportOff }
+
+// NotReporting gives the reasons checkmuxer doesn't report, none when it does.
+// Where it isn't expected to, that is the only one given.
+func (c Config) NotReporting() []string {
+	switch {
+	case !c.Actions:
+		return []string{"not in GitHub Actions"}
+	case c.ReportOff:
+		return []string{"reporting is turned off"}
+	}
+
+	var reasons []string
+
+	switch {
+	case c.badRepository:
+		reasons = append(reasons, "GITHUB_REPOSITORY isn't OWNER/NAME")
+	case c.Repository == "":
+		reasons = append(reasons, "GITHUB_REPOSITORY isn't set")
+	}
+
+	switch {
+	case c.badHeadSHA:
+		reasons = append(reasons, "CHECKMUXER_HEAD_SHA isn't a SHA-1")
+	case c.HeadSHA == "":
+		reasons = append(reasons, "CHECKMUXER_HEAD_SHA isn't set")
+	}
+
+	if !c.DryRun && c.Credential() == CredentialNone {
+		reasons = append(reasons, "no token is set")
+	}
+
+	return reasons
+}
+
 // ReportingEnabled says whether checkmuxer reports at all. Without it every
 // command passes through and keeps no state.
-func (c Config) ReportingEnabled() bool {
-	return c.Actions && c.Repository != "" && c.HeadSHA != "" &&
-		(c.DryRun || c.Credential() != CredentialNone)
-}
+func (c Config) ReportingEnabled() bool { return len(c.NotReporting()) == 0 }
 
 // Owner is GITHUB_REPOSITORY's owner.
 func (c Config) Owner() string {

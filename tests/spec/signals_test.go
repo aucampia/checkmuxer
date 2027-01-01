@@ -278,7 +278,7 @@ func TestARepeatedSIGINTReachesTheCommandOfRunOnATerminal(t *testing.T) {
 
 	dir := t.TempDir()
 	command := `trap 'exit 8' INT; trap ': >marked' USR1; ` + running
-	proc, _ := spec.StartOnTerminal(t, spec.Options{Env: spec.LocalEnv(t), Dir: dir}, underRun(command)...)
+	proc, _ := spec.StartOnTerminal(t, spec.Options{Env: spec.ActionsEnv(t, spec.Fake(t)), Dir: dir}, underRun(command)...)
 	spec.WaitForFile(t, filepath.Join(dir, "ready"))
 
 	send(t, proc, false, syscall.SIGINT)
@@ -679,7 +679,7 @@ func TestRunExitsAsACommandThatHandlesASignalToTheGroup(t *testing.T) {
 	t.Parallel()
 
 	for i := range 100 {
-		env := spec.LocalEnv(t)
+		env := spec.ActionsEnv(t, spec.Fake(t))
 		proc, _ := ready(t, env, underRun(`trap 'exit 0' TERM; : >ready; while :; do sleep 0.05; done`)...)
 		send(t, proc, true, syscall.SIGTERM)
 

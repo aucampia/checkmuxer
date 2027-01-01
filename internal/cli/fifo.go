@@ -68,6 +68,7 @@ func (c *FifoCmd) Run(env *Env) error {
 
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
+		env.sayUnreported(cfg, log, cfg.FullName(name), false)
 		fmt.Fprintln(env.Stdout, fallback)
 		return nil
 	}

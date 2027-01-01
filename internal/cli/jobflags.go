@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/aucampia/checkmuxer/internal/config"
@@ -15,6 +16,9 @@ type jobFlags struct {
 	StateDir           string           `cmenv:"CHECKMUXER_STATE_DIR" nonempty:"" help:"The directory that keeps the job's state. Defaults to $RUNNER_TEMP/checkmuxer under GitHub Actions, else .cache/checkmuxer." name:"state-dir" placeholder:"DIR" type:"path"`
 	Namespace          values.Namespace `cmenv:"CHECKMUXER_NAMESPACE" lenient:"" help:"Name every check NS/NAME, and keep its state apart from other namespaces'." placeholder:"NS"`
 	NamespaceSeparator values.Separator `cmenv:"CHECKMUXER_NAMESPACE_SEPARATOR" lenient:"" untrimmed:"" help:"What goes between the namespace and the name, / by default." placeholder:"SEP"`
+	// Pointers, so that an option given as false is told from none.
+	Verbose  *bool `cmenv:"CHECKMUXER_VERBOSE" lenient:"" help:"Say what isn't reported, and why, also where that is expected." short:"v"`
+	NoReport *bool `cmenv:"CHECKMUXER_REPORT" lenient:"" negated:"" help:"Don't report, as outside GitHub Actions. The variable says it as false." name:"no-report"`
 }
 
 const defaultSeparator = "/"
@@ -50,6 +54,16 @@ func (e *Env) useJobFlags(f jobFlags) {
 	if f.Namespace.Given {
 		pass("namespace", "CHECKMUXER_NAMESPACE", f.Namespace.Value)
 	}
+
+	if f.Verbose != nil {
+		e.verbose = *f.Verbose
+		pass("verbose", "CHECKMUXER_VERBOSE", strconv.FormatBool(*f.Verbose))
+	}
+
+	if f.NoReport != nil {
+		e.noReport = f.NoReport
+		pass("no-report", "CHECKMUXER_REPORT", strconv.FormatBool(!*f.NoReport))
+	}
 }
 
 // configure puts the job's settings from the options into cfg.
@@ -58,7 +72,28 @@ func (e *Env) configure(cfg *config.Config) {
 		cfg.StateDirOverride = e.stateDir
 	}
 
+	if e.noReport != nil {
+		cfg.ReportOff = *e.noReport
+	}
+
 	cfg.Namespace, cfg.Separator = e.namespace, e.separator
+}
+
+// quiet says whether to leave out what is only of interest where checkmuxer is
+// expected to report.
+func (e *Env) quiet(cfg config.Config) bool { return !cfg.ReportingExpected() && !e.verbose }
+
+// sayUnreported says why the check label isn't reported. Where a report was
+// expected, a command that warns does; any other only says so with --verbose.
+func (e *Env) sayUnreported(cfg config.Config, log logger, label string, warns bool) {
+	msg := label + ": not reported: " + strings.Join(cfg.NotReporting(), "; ")
+
+	switch {
+	case warns && cfg.ReportingExpected():
+		log.warning(msg)
+	case e.verbose:
+		log.notice(msg)
+	}
 }
 
 // checkVariables are those that set up one check, so what run starts, and the
