@@ -173,8 +173,9 @@ workflows-eval:
 
 ## Example
 
-[`examples/make/`](../../examples/make/) has a `Makefile` that uses each of
-these, and runs against a fake GitHub API with:
+[`examples/make/`](../../examples/make/) has a `Makefile` that uses these
+methods, with `--eval` rather than by hand, and runs against a fake GitHub API
+with:
 
 ```sh
 task example:make:gha:exec -- make -s validate

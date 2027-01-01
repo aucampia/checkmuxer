@@ -5,8 +5,8 @@
 [npm](https://docs.npmjs.com/) runs the `scripts` of a `package.json`, each
 a shell command line, with `npm run`, and names the running script in
 `npm_lifecycle_event`. Wrapping a command and redirecting a script work
-with it. Bracketing commands isn't covered: it needs `EXIT` traps, which don't
-fit in a one-line script, and a script of its own is redirected instead.
+with it. Bracketing commands isn't covered: piping into `tee` needs `pipefail`,
+which npm's `/bin/sh` may lack, and a script is redirected instead.
 
 npm runs scripts with `/bin/sh`, which on macOS is a bash that checkmuxer
 doesn't support for `--eval`, so set npm's

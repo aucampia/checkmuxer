@@ -166,13 +166,13 @@ docs_fifo() {
 
 ## Example
 
-[`examples/bash/`](../../examples/bash/) has a `checks.sh` that uses each of
-these, and runs against a fake GitHub API with, for all checks or those
-named:
+[`examples/bash/`](../../examples/bash/) has a `checks.sh` that uses these
+methods, with `--eval` rather than by hand, and runs against a fake GitHub API
+with, for all checks or those named:
 
 ```sh
 task example:bash:gha:exec -- ./checks.sh
-task example:bash:gha:exec -- ./checks.sh lint docs-fifo
+task example:bash:gha:exec -- ./checks.sh lint docs-eval
 ```
 
 The code above is copied from

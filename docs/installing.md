@@ -156,7 +156,7 @@ busybox `sh`, with two things to mind:
 
 - **`pipefail`**: dash before 0.5.13 has none, unless its distribution added
   it, as Debian 13 did. Without it, a command piped into `checkmuxer tee` loses
-  its exit code, so use the FIFOs or `--eval` there.
+  its exit code, so use the FIFOs there, as with `begin --fifo --eval`.
 - **Signals**: neither runs the `EXIT` trap when a signal stops the script,
   which the traps that `--eval` prints see to,
   [with an exception](integration.md#traps-and-eval). In traps written by hand,

@@ -153,8 +153,9 @@ zizmor --format sarif .github/workflows | checkmuxer findings --format sarif wor
 
 ## Example
 
-[`examples/mise/`](../../examples/mise/) has a `mise.toml` that uses each of
-these, and runs against a fake GitHub API with:
+[`examples/mise/`](../../examples/mise/) has a `mise.toml` that uses these
+methods, with `--eval` rather than by hand, and runs against a fake GitHub API
+with:
 
 ```sh
 task example:mise:gha:exec -- mise run --continue-on-error validate
