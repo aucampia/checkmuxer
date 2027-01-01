@@ -286,13 +286,16 @@ it prints no traps.
 - **Ending by the signal**: an `EXIT` trap that calls `exit` decides how the
   script ends. bash still dies of a signal the script doesn't trap, as without
   checkmuxer; plain `sh` exits with the trap's code. A signal that arrives while
-  `end` runs is then only in the trap's `$?`.
+  `end` runs reaches the script only after its `EXIT` trap, so a trap that
+  exits leaves out the script's trap for it, and one with a bare `exit` can
+  end the script with 0.
 - **`--fifo`'s descriptors**: it takes fds 3 and 4 for itself, and closes them
   before the script's `EXIT` trap runs, so neither the script nor its traps can
   use them. A background job that the trap stops needs its output redirected
   elsewhere, or it can die of `SIGPIPE` while it cleans up.
 - **A trap set after the `eval`** replaces the printed one, so the script then
-  has to call `end` itself.
+  has to call `end` itself. So does a `trap - EXIT`, such as in the script's
+  own `INT` trap: the check then stays open until `finalize` cancels it.
 - **Dying of the signal in plain `sh`**: busybox `sh` and dash run no `EXIT`
   trap when a trap resets itself and kills its own shell, as
   `trap - INT; kill -INT $$` does. The check then stays open until
