@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/aucampia/checkmuxer/internal/atomicfile"
 	"github.com/aucampia/checkmuxer/internal/capture"
 	"github.com/aucampia/checkmuxer/internal/state"
 )
@@ -68,6 +69,7 @@ func (c *FifoCmd) Run(env *Env) error {
 
 	cfg, log := loadConfig(env)
 	if !cfg.ReportingEnabled() {
+		env.sayUnreported(cfg, log, cfg.FullName(name), false)
 		fmt.Fprintln(env.Stdout, fallback)
 		return nil
 	}
@@ -467,7 +469,7 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 			shellQuote(sc.journal.SessionFIFO(s.Key, streamStderr)))
 	}
 
-	b.WriteString(c.keepTraps(sc, redirect))
+	b.WriteString(c.keepTraps(env, sc, redirect))
 
 	if _, err := io.WriteString(env.Stdout, b.String()); err != nil {
 		sc.warnf("could not print the shell code for --eval, so the shell won't run end: %v", err)
@@ -479,12 +481,12 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 // A bash subshell lists its parent's until it sets or resets one, so one that
 // little uses is reset, and set again, which in a subshell installs a
 // parent's trap for it. Without a file, the script's traps are replaced.
-func (c *BeginCmd) keepTraps(sc *sessionContext, redirect bool) string {
-	path, err := trapsFile(sc.journal.Dir)
+func (c *BeginCmd) keepTraps(env *Env, sc *sessionContext, redirect bool) string {
+	path, err := trapsFile(sc.journal.Dir, env.endSettings(sc.cfg))
 	if err != nil {
 		sc.warnf("the script's own traps are replaced: %v", err)
 
-		return trapCode(nil, c.Name, redirect)
+		return trapCode(nil, env.endSettings(sc.cfg), c.Name, redirect)
 	}
 
 	restore := ""
@@ -498,8 +500,9 @@ eval "$(%[2]s eval-traps -- %[1]s %[4]s%[3]s || echo false)"
 `, shellQuote(path), selfCommand(), restore, shellWord(c.Name))
 }
 
-// trapsFile makes an empty file for a shell to list its traps into.
-func trapsFile(dir string) (string, error) {
+// trapsFile makes an empty file for a shell to list its traps into, and one
+// beside it with settings, for eval-traps.
+func trapsFile(dir, settings string) (string, error) {
 	f, err := os.CreateTemp(dir, "traps-*")
 	if err != nil {
 		f, err = os.CreateTemp("", "checkmuxer-traps-*")
@@ -509,7 +512,12 @@ func trapsFile(dir string) (string, error) {
 		return "", err
 	}
 
-	return f.Name(), f.Close()
+	err = errors.Join(f.Close(), atomicfile.WriteFile(f.Name()+settingsSuffix, []byte(settings)))
+	if err != nil {
+		return "", errors.Join(err, os.Remove(f.Name()))
+	}
+
+	return f.Name(), nil
 }
 
 // endName is name as an argument of end, which would take one that starts

@@ -319,9 +319,23 @@ JSON as well.
 for people, on a terminal and under GitHub Actions too, whose job log renders
 colour, with `NO_COLOR`, `FORCE_COLOR` and `--color` to choose, spelt as other
 tools spell them. It prints a line on each check's result whether colour is on
-or not, and `run` prints it also when it doesn't report, so a local run shows
-each check's result too. Help stays plain: kong has no colour, and working
+or not. Help stays plain: kong has no colour, and working
 around that wasn't wanted.
+
+**Silent where no report is expected**: outside GitHub Actions, or with
+reporting turned off, checkmuxer says nothing of its own accord, not even the
+line on a check's result, and `--verbose` brings both back. Printing the line
+there always, for a local overview of results, was rejected, as checkmuxer is
+to stay in front of commands without changing what they print. So was a reason
+whenever `begin --eval` is run by hand on a terminal, as a special case for a
+silence the README announces. In a job that can't report, the reason names each
+missing setting rather than listing all that reporting needs, which would leave
+the reader to find what is missing.
+
+**`run` becomes the command**: where nothing is left for `run` to do once the
+command has ended, it replaces itself with it, so there is no signal, terminal
+or exit status to pass on, and so nothing to get wrong. Staying as its parent
+and forwarding better was rejected, as it only comes close to the bare command.
 
 **`--findings-format` and `--findings-file`**: `run --format` is renamed
 `--findings-format`, as `--format` didn't say what it is the format of, and

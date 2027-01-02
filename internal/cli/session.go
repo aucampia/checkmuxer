@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -72,10 +73,12 @@ type sessionContext struct {
 	alive func(*state.Session) bool
 }
 
-func newSessionContext(env *Env, name string) (*sessionContext, bool) {
+// newSessionContext is the context of a command on the check name, which
+// warns says is warned of when a job can't report it.
+func newSessionContext(env *Env, name string, warns bool) (*sessionContext, bool) {
 	cfg, log := loadConfig(env)
 
-	return reportingContext(cfg, log, name, cfg.FullName(name))
+	return reportingContext(env, cfg, log, name, cfg.FullName(name), warns)
 }
 
 // newJobContext is newSessionContext for a command that isn't about one
@@ -83,11 +86,13 @@ func newSessionContext(env *Env, name string) (*sessionContext, bool) {
 func newJobContext(env *Env, command string) (*sessionContext, bool) {
 	cfg, log := loadConfig(env)
 
-	return reportingContext(cfg, log, command, command)
+	return reportingContext(env, cfg, log, command, command, false)
 }
 
-func reportingContext(cfg config.Config, log logger, name, label string) (*sessionContext, bool) {
+func reportingContext(env *Env, cfg config.Config, log logger, name, label string, warns bool) (*sessionContext, bool) {
 	if !cfg.ReportingEnabled() {
+		env.sayUnreported(cfg, log, label, warns)
+
 		return nil, false
 	}
 
@@ -168,7 +173,7 @@ func (c *BeginCmd) Run(env *Env) error {
 
 	c.Name = name
 
-	sc, ok := newSessionContext(env, c.Name)
+	sc, ok := newSessionContext(env, c.Name, true)
 	if !ok {
 		recordUnreported(env, c.Name)
 		c.unsetCheckVariables(env)
@@ -331,9 +336,18 @@ func (c *BeginCmd) refuseSecond(env *Env, sc *sessionContext, open *state.Sessio
 		end += "CHECKMUXER_SCOPE=" + shellWord(scope.Override) + " "
 	}
 
-	// Nor does end look outside its own namespace.
-	if namespace != sc.cfg.Namespace {
+	// Nor does end look outside its own namespace and state directory. The
+	// shell's variables are those of a begin since, or not this begin's.
+	if namespace != sc.cfg.Namespace || namespace != strings.TrimSpace(env.variable("CHECKMUXER_NAMESPACE")) {
 		end += "CHECKMUXER_NAMESPACE=" + shellWord(namespace) + " "
+	}
+
+	if env.stateDir != env.variable("CHECKMUXER_STATE_DIR") {
+		end += "CHECKMUXER_STATE_DIR=" + shellWord(env.stateDir) + " "
+	}
+
+	if strings.TrimSpace(env.variable("CHECKMUXER_REPORT")) != "" {
+		end += "CHECKMUXER_REPORT=true "
 	}
 
 	end += selfCommand() + " end " + endName(open.Name) + ` "$rc"`
@@ -385,7 +399,9 @@ func (c *TeeCmd) Run(env *Env) error {
 	label := cfg.FullName(name)
 
 	if !cfg.ReportingEnabled() {
+		env.sayUnreported(cfg, log, label, false)
 		c.copyThrough(env, log, label)
+
 		return nil
 	}
 
@@ -421,9 +437,14 @@ func isTerminal(r io.Reader) bool {
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
-// copyThrough copies stdin to the job log alone.
+// copyThrough copies stdin to the job log alone. Where no report is expected,
+// a stdout closed early is no concern, as it isn't the plain tee's.
 func (c *TeeCmd) copyThrough(env *Env, log logger, label string) {
-	if _, err := io.Copy(env.Stdout, env.Stdin); err != nil {
+	cfg, _ := config.Load(env.Lookup)
+	env.configure(&cfg)
+
+	_, err := io.Copy(env.Stdout, env.Stdin)
+	if err != nil && (cfg.ReportingExpected() || !errors.Is(err, syscall.EPIPE)) {
 		log.warning(fmt.Sprintf("%s: some of the output didn't reach the job log: %v", label, err))
 	}
 }
@@ -444,7 +465,7 @@ func (c *EndCmd) Run(env *Env) error {
 		return usageError(fmt.Sprintf("end: exit code %q isn't a number, and one argument alone is the exit code", code))
 	}
 
-	sc, ok := newSessionContext(env, name)
+	sc, ok := newSessionContext(env, name, false)
 	if !ok {
 		listUnendedDocuments(env, name)
 		return nil

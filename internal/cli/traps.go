@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/aucampia/checkmuxer/internal/config"
 )
 
 // EvalTrapsCmd prints the traps for the code begin --eval prints, which only
@@ -18,23 +22,36 @@ type EvalTrapsCmd struct {
 
 // Run implements the command.
 func (c *EvalTrapsCmd) Run(env *Env) error {
-	listing, err := os.ReadFile(c.File)
-	if err == nil {
-		err = os.Remove(c.File)
-	}
+	settings, settingsErr := readAndRemove(c.File + settingsSuffix)
+	listing, err := readAndRemove(c.File)
+	err = errors.Join(settingsErr, err)
 
 	if err == nil {
-		_, err = fmt.Fprint(env.Stdout, trapCode(scriptTraps(listedTraps(string(listing))), c.Name, c.Restore != ""))
+		_, err = fmt.Fprint(env.Stdout, trapCode(scriptTraps(listedTraps(string(listing))), string(settings), c.Name, c.Restore != ""))
 	}
 
 	if err != nil {
 		// The check is open, so its end still has to run.
-		fmt.Fprint(env.Stdout, trapCode(nil, c.Name, c.Restore != "")+"false\n")
+		fmt.Fprint(env.Stdout, trapCode(nil, string(settings), c.Name, c.Restore != "")+"false\n")
 
 		return fmt.Errorf("could not keep the script's traps: %w", err)
 	}
 
 	return nil
+}
+
+// settingsSuffix ends the name of the file with begin's endSettings, beside
+// the one that the shell lists its traps into. The code that begin prints runs
+// in a shell that may not have them.
+const settingsSuffix = ".settings"
+
+func readAndRemove(path string) ([]byte, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return content, os.Remove(path)
 }
 
 // listedTraps is what a shell's trap listed, as "trap -- WORD SIG" commands:
@@ -109,11 +126,25 @@ var trappedSignals = []struct {
 // it, and sh, which has no BASHPID, asks a child.
 const selfPID = `"${BASHPID:-$(exec sh -c 'echo $PPID')}"`
 
+// endSettings is the settings that find a check begun with e, as variables
+// before end in its trap. The script can have others by then, such as those a
+// later begin that doesn't report exports, and the check still has to end.
+func (e *Env) endSettings(cfg config.Config) string {
+	stateDir, err := filepath.Abs(cfg.StateDir())
+	if err != nil {
+		stateDir = e.stateDir
+	}
+
+	return "CHECKMUXER_REPORT=true CHECKMUXER_STATE_DIR=" + shellQuote(stateDir) +
+		" CHECKMUXER_NAMESPACE=" + shellQuote(e.namespace) +
+		" CHECKMUXER_NAMESPACE_SEPARATOR=" + shellQuote(e.separator) + " "
+}
+
 // trapCode is the code that ends the check name when the shell exits, beside
-// the traps the script has, as listedTraps gives them. restore puts back the
-// streams that were redirected.
-func trapCode(theirs map[string]string, name string, restore bool) string {
-	end := selfCommand() + " end " + endName(name)
+// the traps the script has, as listedTraps gives them. settings goes before
+// end, and restore puts back the streams that were redirected.
+func trapCode(theirs map[string]string, settings, name string, restore bool) string {
+	end := settings + selfCommand() + " end " + endName(name)
 	if restore {
 		end = "exec >&3 2>&4 3>&- 4>&-; " + end
 	}

@@ -33,7 +33,7 @@ func TestFindingsWithoutReportingListsThemAndExits(t *testing.T) {
 		stdout string
 	}{
 		"with findings":     {oneFinding(), 1, "src/a.go:3", ""},
-		"with none":         {sarif(), 0, "lint: No findings.", ""},
+		"with none":         {sarif(), 0, "", ""},
 		"not the format":    {"not sarif\n", 1, "lint: stdin isn't sarif", "not sarif\n"},
 		"an empty document": {"", 1, "lint: stdin isn't sarif", ""},
 	} {
@@ -55,6 +55,10 @@ func TestFindingsWithoutReportingListsThemAndExits(t *testing.T) {
 				res := spec.Checkmuxer(t, opts, args...)
 				wantExit(t, res, tt.exit)
 				wantContains(t, "stderr", res.Stderr, stderr)
+
+				if stderr == "" && res.Stderr != "" {
+					t.Errorf("stderr = %q, want nothing", res.Stderr)
+				}
 
 				if res.Stdout != stdout {
 					t.Errorf("stdout = %q, want %q", res.Stdout, stdout)

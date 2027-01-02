@@ -596,3 +596,32 @@ func TestASignalTrapThatResetsTraps(t *testing.T) {
 		}
 	})
 }
+
+// The trap finds the check where begin put it, whatever the script's own
+// variables and directory are by then.
+func TestTheEvalTrapEndsTheCheckWhereItWasBegun(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, script, want string }{
+		{"a namespace for begin alone", `eval "$(CHECKMUXER_NAMESPACE=linux checkmuxer begin --eval lint)"`, "linux/lint"},
+		{"a namespace exported afterwards", `eval "$(CHECKMUXER_NAMESPACE=a checkmuxer begin --eval lint)"; export CHECKMUXER_NAMESPACE=a`, "a/lint"},
+		{"a state directory for begin alone", `eval "$(CHECKMUXER_STATE_DIR=st checkmuxer begin --eval lint)"`, "lint"},
+		{"a relative state directory", `export CHECKMUXER_STATE_DIR=st; eval "$(checkmuxer begin --eval lint)"; mkdir sub; cd sub`, "lint"},
+		{"the default state directory", `unset CHECKMUXER_STATE_DIR RUNNER_TEMP; eval "$(checkmuxer begin --eval lint)"; mkdir sub; cd sub`, "lint"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := spec.Fake(t)
+
+			res := spec.Run(t, spec.Options{Env: spec.ActionsEnv(t, fake), Dir: t.TempDir()}, "bash", "-ec", tt.script)
+			if res.ExitCode != 0 {
+				t.Fatalf("result = %+v", res)
+			}
+
+			if run := onlyCheckRun(t, fake); run.Name != tt.want || run.Conclusion != "success" {
+				t.Errorf("check run = %+v, want %s to have succeeded: %+v", run, tt.want, res)
+			}
+		})
+	}
+}

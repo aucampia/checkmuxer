@@ -1,11 +1,17 @@
 # Reporting
 
 checkmuxer reports only when `GITHUB_ACTIONS` is `true`, it has a repository and
-a head sha, and it has a token or `CHECKMUXER_DRY_RUN` is true. Otherwise `run`
-runs the command and nothing else, apart from the result line, so the same
-Taskfile works locally and on fork PRs, whose token can't write checks. An API
-call that fails never fails the job: `run` carries on without reporting and says
-so in the job log.
+a head sha, and it has a token or `CHECKMUXER_DRY_RUN` is true, unless reporting
+is turned off. Otherwise the commands run as they would without checkmuxer, so
+the same Taskfile works locally, where it
+[says nothing](output.md#why-a-check-isnt-reported). A job that can't report
+warns why. An API call that fails never fails the job: `run` carries on without
+reporting and says so in the job log. That is also what happens on fork PRs:
+with `GITHUB_TOKEN` set, reporting is on, GitHub refuses the read-only token,
+and checkmuxer warns.
+
+A job that runs the same tasks without wanting checks, such as a release job,
+sets `CHECKMUXER_REPORT: false` in its `env:`.
 
 ## Environment
 
@@ -40,6 +46,10 @@ The environment it reads:
 - `CHECKMUXER_NAMESPACE_SEPARATOR`: what goes between the namespace and a
   check's name, `/` by default.
 - `CHECKMUXER_DRY_RUN`: when true, logs each API call instead of making it.
+- `CHECKMUXER_REPORT`: when false, nothing is reported, as with
+  [`--no-report`](cli.md#reporting-options); true by default.
+- `CHECKMUXER_VERBOSE`: when true, also says what isn't reported where that is
+  expected, as with [`--verbose`](cli.md#reporting-options); false by default.
 - `NO_COLOR`, `FORCE_COLOR`: see [Colour](output.md#colour).
 
 ## Workflow

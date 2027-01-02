@@ -7,6 +7,7 @@ package main
 import (
 	"os"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/aucampia/checkmuxer/internal/cli"
 	"github.com/aucampia/checkmuxer/internal/signals"
@@ -31,5 +32,6 @@ func main() {
 		Lookup:  os.LookupEnv,
 		Environ: os.Environ,
 		Die:     signals.Die,
+		Exec:    syscall.Exec,
 	}))
 }

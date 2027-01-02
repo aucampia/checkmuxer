@@ -96,13 +96,20 @@ func (c *RunCmd) Run(env *Env) error {
 	full := cfg.FullName(name)
 
 	if !cfg.ReportingEnabled() {
-		return c.runUnreported(context.Background(), env, full, argv, opts)
+		env.sayUnreported(cfg, log, full, true)
+
+		// Nothing is left to do once the command has ended, so run becomes it.
+		if env.Exec != nil && env.quiet(cfg) && c.Format == "" {
+			return become(env, argv, opts.Env)
+		}
+
+		return c.runUnreported(context.Background(), env, cfg, full, argv, opts)
 	}
 
 	reporter, err := newReporter(context.Background(), cfg, log)
 	if err != nil {
 		log.warning(fmt.Sprintf("%s: reporting is off: %v", full, err))
-		return c.runUnreported(context.Background(), env, full, argv, opts)
+		return c.runUnreported(context.Background(), env, cfg, full, argv, opts)
 	}
 
 	return c.runReported(env, cfg, log, reporter, name, argv, opts)
@@ -152,7 +159,7 @@ func (c *RunCmd) execute(ctx context.Context, argv []string, opts runner.Options
 
 // runUnreported runs the command without reporting it. With --findings-format, the
 // findings go to stderr in place of the document.
-func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv []string, opts runner.Options) error {
+func (c *RunCmd) runUnreported(ctx context.Context, env *Env, cfg config.Config, name string, argv []string, opts runner.Options) error {
 	started := time.Now()
 
 	res, doc, err := c.execute(ctx, argv, opts)
@@ -163,6 +170,10 @@ func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv 
 	}
 
 	defer func() {
+		if env.quiet(cfg) {
+			return
+		}
+
 		conclusion := conclusionOf(res)
 		printResult(env, name, conclusion, exitDetail(conclusion, res.ExitCode), time.Since(started))
 	}()
@@ -176,10 +187,27 @@ func (c *RunCmd) runUnreported(ctx context.Context, env *Env, name string, argv 
 	}
 
 	if doc != nil {
+		doc.quiet = env.quiet(cfg)
 		doc.printUnreported(env, name)
 	}
 
 	return ending(res)
+}
+
+// flushCoverage writes out, in the checkmuxer the tests build, the coverage
+// data that replacing the process would lose; see exec_speccover.go.
+var flushCoverage = func() {}
+
+// become replaces run with the command, and returns only when that fails.
+func become(env *Env, argv, environ []string) error {
+	flushCoverage()
+
+	res := runner.Exec(context.Background(), argv, environ, env.Exec)
+	if res.StartErr != nil {
+		fmt.Fprintf(env.Stderr, "checkmuxer: %v\n", res.StartErr)
+	}
+
+	return exitCode(res.ExitCode)
 }
 
 func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter checks.Reporter, name string, argv []string, opts runner.Options) error {
@@ -198,13 +226,13 @@ func (c *RunCmd) runReported(env *Env, cfg config.Config, log logger, reporter c
 
 	if err := journal.Append(state.Record{Key: key, Event: state.EventStart, Name: part, CheckName: checkName(cfg, part)}); err != nil {
 		log.warning(fmt.Sprintf("%s: could not write to the journal, so it isn't reported: %v", name, err))
-		return c.runUnreported(ctx, env, name, argv, opts)
+		return c.runUnreported(ctx, env, cfg, name, argv, opts)
 	}
 
 	id, err := reporter.Create(ctx, checks.Start{Name: name, StartedAt: started, DetailsURL: cfg.DetailsURL()})
 	if err != nil {
 		log.warning(fmt.Sprintf("%s: could not create the check run, so it isn't reported: %v", name, err))
-		return c.runUnreported(ctx, env, name, argv, opts)
+		return c.runUnreported(ctx, env, cfg, name, argv, opts)
 	}
 
 	appendRecord(state.Record{Event: state.EventCreated, CheckRunID: id})

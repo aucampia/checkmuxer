@@ -30,6 +30,9 @@ for check in "$@"; do
     test) function=test_ ;;
     *) function="${check}" ;;
     esac
-    "${function}" || status=1
+    "${function}" || {
+        echo "${check} failed" >&2
+        status=1
+    }
 done
 exit "${status}"

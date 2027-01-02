@@ -29,6 +29,36 @@ has the output of its command, and checkmuxer can show findings from SARIF and
 GitLab Code Quality reports as annotations in the PR's diff. On your machine,
 `checkmuxer run --` just runs the command as it normally would.
 
+## Always in place
+
+checkmuxer is designed to stay in front of your commands and in your scripts. In
+GitHub Actions it reports them as checks. Anywhere else it does nothing and says
+nothing, on purpose, and your code runs as if it weren't there. `--verbose`
+shows what it does, and [`github fake run`](#try-it-offline) tries it out. The
+exceptions include
+[`tee`](https://github.com/aucampia/checkmuxer/blob/main/docs/cli.md#tee), as a
+command piped into it has no terminal, and
+[`run --findings-format`](https://github.com/aucampia/checkmuxer/blob/main/docs/cli.md#run),
+which prints findings in place of the document and fails on one.
+[What to expect](https://github.com/aucampia/checkmuxer/blob/main/docs/integration.md#what-to-expect)
+has them all.
+
+It can still be made optional, which is only needed where it isn't installed,
+in `sh`, or bash with its default `IFS`:
+
+```sh
+${GITHUB_ACTIONS:+checkmuxer run --name lint --} ruff check .
+```
+
+Or with go-task:
+
+```yaml
+vars:
+  CM: '{{if .GITHUB_ACTIONS}}checkmuxer run --{{end}}'
+tasks:
+  lint: '{{.CM}} ruff check .'
+```
+
 ## Example
 
 [`demo/`](https://github.com/aucampia/checkmuxer/tree/main/demo) is a small
@@ -120,7 +150,7 @@ jobs:
 ```
 
 - `checks: write` lets the job's token create check runs. On pull requests from
-  forks it can't, and the commands run without being reported.
+  forks it can't: checkmuxer warns, and the commands run without being reported.
 - `CHECKMUXER_HEAD_SHA` puts the checks on the PR's head. To run on pushes too,
   add `push: {branches: [main]}` under `on:` and make it
   `${{ github.event.pull_request.head.sha || github.sha }}`. Without the branch
@@ -219,8 +249,8 @@ and
 
 ## Troubleshooting
 
-When checkmuxer runs the command but reports nothing, look in the job log, where
-it says why it stopped reporting, such as an API request GitHub refused.
-Otherwise it is missing one of the things it needs to report, which
+A job that doesn't report warns why in its log, such as a setting that is
+missing, which
 [`docs/reporting.md`](https://github.com/aucampia/checkmuxer/blob/main/docs/reporting.md)
-lists.
+lists, or an API request GitHub refused. Elsewhere, `--verbose` says why nothing
+is reported.

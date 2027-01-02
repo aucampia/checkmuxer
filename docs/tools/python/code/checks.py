@@ -2,6 +2,7 @@
 # tasks/doc-examples.yml to run it.
 # begin-snippet: wrap
 import subprocess
+import sys
 
 type Command = list[str]
 
@@ -19,7 +20,9 @@ def run_check(name: str, command: Command) -> int:
 def run_checks() -> bool:
     failed = False
     for name, command in CHECKS.items():
-        failed |= run_check(name, command) != 0
+        if run_check(name, command) != 0:
+            print(f"{name} failed", file=sys.stderr)
+            failed = True
     return failed
 # end-snippet
 
@@ -231,10 +234,10 @@ def workflows_fifo() -> None:
 def main() -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     failed = run_checks()
-    failed |= docs_tee() != 0
-    failed |= docs_fifo() != 0
-    failed |= workflows() != 0
-    failed |= workflows_fifo() != 0
+    for check in [docs_tee, docs_fifo, workflows, workflows_fifo]:
+        if check() != 0:
+            print(f"{check.__name__} failed", file=sys.stderr)
+            failed = True
     return 1 if failed else 0
 
 

@@ -83,10 +83,12 @@ func TestBeginThatCantMakeItsFIFOsStillReports(t *testing.T) {
 	}
 }
 
-func TestTeeOutsideActionsWarnsWhenItsStdoutIsAClosedPipe(t *testing.T) {
+func TestTeeInAJobThatCantReportWarnsWhenItsStdoutIsAClosedPipe(t *testing.T) {
 	t.Parallel()
 
-	res := spec.Run(t, spec.Options{Env: spec.LocalEnv(t)}, "bash", "-c",
+	env := spec.LocalEnv(t).With("GITHUB_ACTIONS", "true")
+
+	res := spec.Run(t, spec.Options{Env: env}, "bash", "-c",
 		`{ `+untilClosed+`; echo lost; } | checkmuxer tee d | `+closePipe+`; exit "${PIPESTATUS[1]}"`)
 
 	wantExit(t, res, 0)

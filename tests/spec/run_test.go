@@ -110,10 +110,8 @@ func TestRunOutsideActionsRunsTheCommandWithoutReporting(t *testing.T) {
 	res := spec.Checkmuxer(t, spec.Options{Env: env},
 		"run", "--", "sh", "-c", "echo out; echo err >&2; exit 4")
 
-	stderr, last, _ := strings.Cut(res.Stderr, "\n")
-	if res.ExitCode != 4 || res.Stdout != "out\n" || stderr != "err" ||
-		!spec.IsResultLine(strings.TrimSuffix(last, "\n")) || !strings.Contains(last, "failure (exit code 4)") {
-		t.Errorf("result = %+v, want the command's own output and exit code, then a line on its failure", res)
+	if res.ExitCode != 4 || res.Stdout != "out\n" || res.Stderr != "err\n" {
+		t.Errorf("result = %+v, want the command's own output and exit code alone", res)
 	}
 
 	if reqs := fake.Requests(); len(reqs) != 0 {
@@ -434,7 +432,7 @@ func TestANamespaceOutsideActionsOnlyChangesTheResultLine(t *testing.T) {
 
 	env := spec.LocalEnv(t).With("CHECKMUXER_NAMESPACE", "linux")
 
-	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--name", "lint", "--", "true")
+	res := spec.Checkmuxer(t, spec.Options{Env: env}, "run", "--verbose", "--name", "lint", "--", "true")
 	wantExit(t, res, 0)
 	wantContains(t, "stderr", res.Stderr, "linux/lint: success")
 
