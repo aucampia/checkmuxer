@@ -621,6 +621,44 @@ func TestShellThatLosesItsConnectionLeavesNothing(t *testing.T) {
 	gone(t, found)
 }
 
+func TestWatchGivesUpOnRunnersUntilTheNextChange(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	status := make(chan int)
+
+	go func() { status <- e.run(ctx, "watch", "--", "true") }()
+
+	waits := func(n int) func() bool {
+		return func() bool { return strings.Count(e.stderr.String(), "waiting for a change") >= n }
+	}
+
+	eventually(t, "the first run", waits(1))
+
+	// The session idled out, and no runner takes another's job.
+	if err := os.Remove(filepath.Join(e.fake, "session.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	for n := 1; n <= maxDispatches; n++ {
+		id := strconv.Itoa(100 + n)
+		write(t, filepath.Join(e.fake, "dispatched-"+strconv.Itoa(n)),
+			`[{"databaseId":`+id+`,"status":"queued","displayTitle":"(x86_64)"}]`, 0o600)
+		// Gone from the list once it is looked at.
+		write(t, filepath.Join(e.fake, "view-"+id),
+			`{"status":"completed","conclusion":"failure","jobs":[{"databaseId":5,"steps":[]}]}`, 0o600)
+	}
+
+	write(t, filepath.Join(e.fake, "runs"), "[]", 0o600)
+	write(t, "committed", "two\n", 0o600)
+	eventually(t, "watch to give up", waits(2))
+	cancel()
+	<-status
+
+	if !strings.Contains(e.stderr.String(), "no runner took the job in 8 runs") {
+		t.Errorf("said %s", &e.stderr)
+	}
+}
+
 func TestShellOpensInTheCopy(t *testing.T) {
 	e := newEnv(t)
 

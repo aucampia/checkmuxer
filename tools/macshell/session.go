@@ -97,7 +97,7 @@ func (c *client) findRun(ctx context.Context, state string, dispatches *int) (in
 		case c.noStart:
 			return 0, errRunEnded
 		case *dispatches == maxDispatches:
-			return 0, fmt.Errorf("no runner took the job in %d runs of %s", *dispatches, workflow)
+			return 0, fmt.Errorf("%w: no runner took the job in %d runs of %s", errGaveUp, *dispatches, workflow)
 		}
 
 		*dispatches++
@@ -202,12 +202,13 @@ func (c *client) dispatch(ctx context.Context) ([]workflowRun, error) {
 		}
 	}
 
-	return nil, errors.New("the run that was started isn't listed")
+	return nil, fmt.Errorf("%w: the run that was started isn't listed", errGaveUp)
 }
 
 var (
 	errNoRunner = errors.New("no runner took the job")
 	errRunEnded = errors.New("the session's run ended without a session")
+	errGaveUp   = errors.New("no session could be started")
 )
 
 // connection waits for the run to upload where to connect to.
