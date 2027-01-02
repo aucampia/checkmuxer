@@ -33,6 +33,10 @@ const (
 	lostCopy    = "macshell: the Mac can't apply the changes"
 	statusLost  = 125
 	statusNoSSH = 255
+	// silenced is what supervise says when it kills what the client has said
+	// nothing about for too long.
+	silenced     = "macshell: heard nothing from your computer"
+	statusKilled = 130
 	// How many of watch's intervals it waits after a failure.
 	retryAfter = 5
 	// How often watch tries a change that may not have reached the Mac.
@@ -309,7 +313,14 @@ func (c *client) sendOnce(ctx context.Context, w worktree, s session, args []str
 		return fmt.Errorf("ssh: %w", err)
 	}
 
+	// ssh was killed, by something else.
+	if status < 0 {
+		status = statusNoSSH
+	}
+
 	switch {
+	case status == statusKilled && strings.Contains(said.String(), silenced):
+		return fmt.Errorf("%w: %w", errSilenced, exitError(status))
 	case status == statusNoSSH:
 		fmt.Fprintln(c.stderr, "macshell: exit status 255: the command's, or the connection failed, which `task macos:stop` and another try may fix")
 	// Nothing ran. A commit can be recorded that never got there, by a run
@@ -442,7 +453,7 @@ func (c *client) watch(ctx context.Context, args []string) error {
 
 		// Such as a file that went while git read it, or GitHub not answering.
 		if err != nil {
-			if !ran && !errors.Is(err, errUndelivered) || ctx.Err() != nil {
+			if !ran && !dropped || ctx.Err() != nil {
 				return err
 			}
 
@@ -475,7 +486,7 @@ func (c *client) watchRun(ctx context.Context, w worktree, args []string) error 
 		return err
 	}
 
-	if status == statusNoSSH || errors.Is(err, errLostCopy) {
+	if status == statusNoSSH || errors.Is(err, errLostCopy) || errors.Is(err, errSilenced) {
 		return fmt.Errorf("%w: exit status %d", errUndelivered, int(status))
 	}
 
@@ -484,7 +495,10 @@ func (c *client) watchRun(ctx context.Context, w worktree, args []string) error 
 	return nil
 }
 
-var errUndelivered = errors.New("the change may not have reached the Mac")
+var (
+	errUndelivered = errors.New("the change may not have been run on the Mac")
+	errSilenced    = errors.New("the Mac stopped hearing from this computer")
+)
 
 // shell copies the working tree to the Mac and opens a terminal in it.
 func (c *client) shell(ctx context.Context) error {

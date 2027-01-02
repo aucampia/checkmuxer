@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -89,7 +90,7 @@ func (d remoteDirs) environ() ([]string, error) {
 // supervise reads a request from stdin, updates the tree it names, and runs its
 // command, killing every process the command started when stdin ends or goes
 // quiet, on a signal, and when the command ends.
-func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
+func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) (err error) {
 	ctx, cancel := notifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 
@@ -99,8 +100,22 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 	signal.Notify(caught, syscall.SIGTTIN, syscall.SIGTTOU)
 	defer signal.Stop(caught)
 
-	quiet := time.AfterFunc(silenceLimit, cancel)
+	var silent atomic.Bool
+
+	quiet := time.AfterFunc(silenceLimit, func() {
+		silent.Store(true)
+		cancel()
+	})
 	defer quiet.Stop()
+
+	// So that the client doesn't take it for the command's own end.
+	defer func() {
+		if silent.Load() {
+			fmt.Fprintln(stderr, silenced)
+
+			err = exitError(statusKilled)
+		}
+	}()
 
 	heard := &heardReader{Reader: stdin, quiet: quiet, silence: silenceLimit}
 	in := bufio.NewReader(heard)
@@ -436,6 +451,11 @@ func terminal(ctx context.Context, tree string, stdin io.Reader, stdout, stderr 
 	signals.Notify(caught, os.Interrupt, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(caught)
 
+	// A connection that goes ends the shell and what it started, even what
+	// ignores the hangup.
+	ctx, cancel := notifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP)
+	defer cancel()
+
 	unregister, err := dirs.register()
 	if err != nil {
 		return err
@@ -454,7 +474,7 @@ func terminal(ctx context.Context, tree string, stdin io.Reader, stdout, stderr 
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 
 	err = cmd.Run()
-	if killErr := killAll(ctx, id, 0); killErr != nil {
+	if killErr := killAll(context.WithoutCancel(ctx), id, 0); killErr != nil {
 		return killErr
 	}
 

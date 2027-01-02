@@ -558,6 +558,60 @@ func TestWatchRunsAChangeAfterGitHubFailedOnce(t *testing.T) {
 	<-status
 }
 
+func TestWatchRunsAgainWhatTheMacKilledForSilence(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	status := make(chan int)
+	script := `echo ran; echo "$1" >&2; exit 130`
+
+	go func() { status <- e.run(ctx, "watch", "--", "sh", "-c", script, "sh", silenced) }()
+
+	eventually(t, "the last try", func() bool { return strings.Contains(e.stderr.String(), "waiting for a change") })
+	cancel()
+	<-status
+
+	if e.stdout.String() != strings.Repeat("ran\n", deliveries) {
+		t.Errorf("output %q: %s", e.stdout.String(), &e.stderr)
+	}
+}
+
+func TestWatchOutlivesANetworkThatGoesDuringItsFirstRun(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	status := make(chan int)
+	offline := filepath.Join(e.fake, "offline")
+
+	go func() { status <- e.run(ctx, "watch", "--", "sh", "-c", `touch "$1"; exit 255`, "sh", offline) }()
+
+	eventually(t, "two more tries", func() bool { return strings.Count(e.stderr.String(), "trying again") == 3 })
+	cancel()
+
+	if got := <-status; got != 130 {
+		t.Errorf("status %d: %s", got, &e.stderr)
+	}
+}
+
+func TestShellThatLosesItsConnectionLeavesNothing(t *testing.T) {
+	e := newEnv(t)
+	file := filepath.Join(e.fake, "pids")
+	// The shell gets the hangup that the session sends, with a job that
+	// wouldn't heed it.
+	script := "trap '' HUP\nsleep 60 &\necho $! >" + file + "\nkill -HUP $PPID\nwait\n"
+	status := make(chan int)
+
+	go func() { status <- run(t.Context(), []string{"shell"}, strings.NewReader(script), &e.stdout, &e.stderr) }()
+
+	found := pids(t, file, 1)
+
+	select {
+	case <-status:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("the shell is still open: %s", &e.stderr)
+	}
+
+	gone(t, found)
+}
+
 func TestShellOpensInTheCopy(t *testing.T) {
 	e := newEnv(t)
 
