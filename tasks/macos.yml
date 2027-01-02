@@ -53,7 +53,7 @@ tasks:
       - '{{shellQuote .MACSHELL}} start -arch={{shellQuote .MACOS_ARCH}}'
 
   stop:
-    desc: End the session on the Mac
+    desc: End every session, of either architecture
     cmds:
       - task: _build
       - '{{shellQuote .MACSHELL}} stop'

@@ -102,6 +102,8 @@ func (c *client) findRun(ctx context.Context, state string, dispatches *int) (in
 		if active, err = c.dispatch(ctx); err != nil {
 			return 0, err
 		}
+	} else if active[0].Status != "in_progress" {
+		fmt.Fprintln(c.stderr, "macshell: waiting for a runner for the session already started")
 	}
 
 	return active[0].ID, nil

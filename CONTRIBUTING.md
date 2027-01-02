@@ -202,7 +202,7 @@ The Mac is an Intel one (`x86_64`), for which a runner often comes in minutes.
 The `macos` job's is arm64, which can behave otherwise:
 `task macos:start MACOS_ARCH=arm64` starts one of those, though waiting for its
 runner can take hours. The other tasks use whichever session is running, unless
-given `MACOS_ARCH` too.
+given `MACOS_ARCH` too, and `stop` ends them all.
 
 - Every task but `stop` starts a session when none is running, through the
   [`macOS shell` workflow](.github/workflows/macos-shell.yml) on `main`, which

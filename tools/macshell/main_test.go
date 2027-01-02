@@ -494,6 +494,36 @@ func TestWatchLeavesAStoppedSessionStopped(t *testing.T) {
 	}
 }
 
+func TestWatchDoesNotRerunAfterAFailedSnapshot(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	status := make(chan int)
+
+	go func() { status <- e.run(ctx, "watch", "--", "cat", "committed") }()
+
+	eventually(t, "the first run", func() bool { return strings.Contains(e.stderr.String(), "waiting for a change") })
+
+	// git can't read it, so the snapshot fails.
+	write(t, "unreadable", "x", 0o000)
+	eventually(t, "the failure", func() bool { return strings.Contains(e.stderr.String(), "trying again") })
+
+	if err := os.Remove("unreadable"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Long enough for the next try to have run the command, were it to.
+	if err := sleep(t.Context(), 3*retryAfter*watchEvery); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := strings.Count(e.stderr.String(), "waiting for a change"); got != 1 {
+		t.Errorf("%d runs: %s", got, &e.stderr)
+	}
+
+	cancel()
+	<-status
+}
+
 func TestShellOpensInTheCopy(t *testing.T) {
 	e := newEnv(t)
 

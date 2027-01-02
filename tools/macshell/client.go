@@ -191,6 +191,13 @@ func (w worktree) bundle(ctx context.Context, dir, since string) (commit, file s
 		return "", "", err
 	}
 
+	// The ref is only there to name the commit in the bundle: kept, it would
+	// keep every file ever sent, and push --mirror would publish them.
+	defer func() {
+		_, deleteErr := git(ctx, w.root, nil, "update-ref", "-d", treeRef)
+		err = errors.Join(err, deleteErr)
+	}()
+
 	file = filepath.Join(dir, "bundle")
 	if _, err := git(ctx, w.root, nil, append([]string{"bundle", "create", "--quiet", file, treeRef}, exclude...)...); err != nil {
 		return "", "", err
@@ -435,7 +442,12 @@ func (c *client) watch(ctx context.Context, args []string) error {
 			}
 
 			fmt.Fprintf(c.stderr, "macshell: %v; trying again\n", err)
-			last, failed, pause = "", tree, retryAfter*watchEvery
+			// A failed snapshot says nothing about what has been run.
+			if tree != "" {
+				last, failed = "", tree
+			}
+
+			pause = retryAfter * watchEvery
 		}
 
 		if err := sleep(ctx, pause); err != nil {
