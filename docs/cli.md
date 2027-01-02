@@ -116,7 +116,8 @@ checkmuxer reports only in a GitHub Actions job that has what it needs, as
   boolean, true by default. `--report` only wins over that variable: it doesn't
   make a command report where it can't.
 
-The last given of an option and its `--no-` form wins.
+The last given of an option and its `--no-` form wins. To undo one, give the
+other, rather than a value as in `--no-report=off`.
 
 A bad value of either variable is warned of and left out. Given as options, both
 are passed on to what `run` and `begin --eval` start, as the variables. After

@@ -72,6 +72,8 @@ each: the `finalize` of one would cancel the other's open check runs.
   `--fifo` the `stdout` and `stderr` FIFOs.
 - `traps-RANDOM`: what the shell that evals `begin --eval`'s code lists its
   traps into, removed once read.
+- `traps-RANDOM.settings`: the state directory and namespace that this `begin`
+  had, for the `end` in those traps. It is removed along with the other.
 
 `start` and `opened` hold the check's `name`, without the namespace, which
 sessions are found by, and in a namespace `check_name`, the full name sent to
