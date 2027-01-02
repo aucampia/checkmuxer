@@ -10,12 +10,13 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `task validate`, each check reporting as a check run of its own through the
   `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. Its `macos` job runs
   `task test` on macOS too, with its checks in the `macos` namespace.
-  `test-chosen.yml` runs [chosen tests on another operating
-  system](#testing-on-another-operating-system), and `macos-shell.yml` hosts
-  the session of [working on macOS](#working-on-macos), both set up by
-  `.github/actions/setup-test/`.
-  `pr-title.yml` checks [PR titles](#pull-request-titles), and `release.yml`
-  makes [releases](#releases), as `release-please-config.json` configures. The
+  `test-chosen.yml` runs
+  [chosen tests on another operating system](#testing-on-another-operating-system),
+  and [`macos-shell.yml`](.github/workflows/macos-shell.yml) hosts the session
+  of [working on macOS](#working-on-macos), both set up by
+  [`.github/actions/setup-test/`](.github/actions/setup-test/). `pr-title.yml`
+  checks [PR titles](#pull-request-titles), and `release.yml` makes
+  [releases](#releases), as `release-please-config.json` configures. The
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
   `terraform.yml` plans the Terraform on pull requests, and applies `main` on a
   merge that changes the Terraform, its task file or the workflow, or when run
@@ -53,8 +54,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `task demo:video`; see [`docs/demo.md`](docs/demo.md). The same
   `task scripts:` tasks cover it.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
-- `tools/macshell/` — what `task macos:*` runs, here and on the runner; see
-  [Working on macOS](#working-on-macos).
+- [`tools/macshell/`](tools/macshell/) — what `task macos:*` runs, here and on
+  the runner; see [Working on macOS](#working-on-macos).
 - `tools/runtests/` — what `task test:chosen` runs; see
   [Testing on another operating system](#testing-on-another-operating-system).
 - `tests/spec/` — the spec tests, with their helpers in

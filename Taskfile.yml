@@ -389,7 +389,7 @@ tasks:
         | select((.with.version // "") | tostring | test("^v?[0-9]+[.][0-9]+[.][0-9]+$") | not)
         | filename + ":" + (.uses | line | tostring) + ": jdx/mise-action without an exact version"
       SCRIPT: |
-        unpinned=$({{.MISE_EXEC}} yq --no-doc {{shellQuote .UNPINNED}} action.yml .github/actions/*/action.yml .github/workflows/*.y*ml demo/.github/workflows/*.y*ml) || exit
+        unpinned=$({{.MISE_EXEC}} yq --no-doc {{shellQuote .UNPINNED}} action.yml .github/actions/*/action.y*ml .github/workflows/*.y*ml demo/.github/workflows/*.y*ml) || exit
         [ -z "$unpinned" ] || { echo "$unpinned" >&2; exit 1; }
     cmds:
       - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'

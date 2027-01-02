@@ -8,8 +8,9 @@ vars:
   MACSHELL: '{{.ROOT_DIR}}/.cache/bin/macshell'
 
 tasks:
-  # The architecture of the Mac: a running session of either when MACOS_ARCH
-  # isn't set, and else an Intel one, for which a runner comes sooner.
+  # The architecture of the Mac is MACOS_ARCH's. Without it, a running session of
+  # either is used, and an Intel one is started when none runs, as a runner for
+  # it comes sooner.
   .templates:
     internal: true
     vars:
