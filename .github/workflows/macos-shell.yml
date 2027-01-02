@@ -1,0 +1,57 @@
+name: macOS shell
+# The tasks pick a session of an architecture by this.
+run-name: macOS shell (${{ inputs.arch }})
+# Hosts the SSH session of the task macos:* tasks, which start this workflow;
+# see CONTRIBUTING.md, Working on macOS. validate.yml's jobs are the full
+# checks.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: The Mac's architecture
+        type: choice
+        default: x86_64
+        options:
+          - x86_64
+          - arm64
+permissions: {}
+# A group for each run, so that none cancels another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  shell:
+    # GitHub's check run of the job takes its name, so it mustn't be that of
+    # a checkmuxer check.
+    name: macos-shell
+    # Intel runners, the default, are often free when arm64 ones are scarce.
+    runs-on: ${{ inputs.arch == 'arm64' && 'macos-latest' || 'macos-15-intel' }}
+    # GitHub's limit for a job.
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    # What the session's commands get, as the macos job's steps do. No
+    # secrets: the repository's logs, and so the session, are public.
+    env:
+      CHECKMUXER_NAMESPACE: macos
+      MISE_DISABLE_TOOLS: java,maven
+      MISE_LOCKED: "1"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up testing
+        uses: ./.github/actions/setup-test # zizmor: ignore[self-repository]
+      - name: Start the session
+        run: |
+          mise exec -- go build -o "${HOME}/macshell/bin/macshell" ./tools/macshell
+          "${HOME}/macshell/bin/macshell" host
+      - name: Upload where to connect to
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: session
+          path: ${{ runner.temp }}/session.json
+          retention-days: 1
+      - name: Wait for the session to end
+        run: '"${HOME}/macshell/bin/macshell" wait'

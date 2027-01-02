@@ -1,0 +1,45 @@
+name: Set up testing
+description: >-
+  Restores the Go cache of validate.yml's job for the runner's system, and
+  installs mise and the pinned tools, for the workflows that run tests outside
+  validate.yml. Needs the repository checked out.
+runs:
+  using: composite
+  steps:
+    # Only restores what validate.yml's job for the same system saves, as
+    # another cache would push that one out. The paths and keys have to stay
+    # as there.
+    # That job is arm64, so its builds are of no use to another architecture.
+    - name: Restore the macos job's Go modules and Go builds
+      if: runner.os == 'macOS' && runner.arch == 'ARM64'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/Library/Caches/go-build
+        key: go-macos-v1-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-${{ hashFiles('go.sum') }}
+        restore-keys: |
+          go-macos-v1-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-
+          go-macos-v1-${{ hashFiles('.mise.toml') }}-
+          go-macos-v1-
+    - name: Restore the validate job's Go modules and Go builds
+      if: runner.os == 'Linux'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: go-validate-v2-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-${{ hashFiles('go.sum') }}
+        restore-keys: |
+          go-validate-v2-${{ hashFiles('.mise.toml') }}-${{ hashFiles('mise.lock') }}-
+          go-validate-v2-${{ hashFiles('.mise.toml') }}-
+          go-validate-v2-
+    - name: Install mise and the pinned tools
+      uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
+      with:
+        version: v2026.12.23
+        # As with the Go cache, only what other jobs saved is restored.
+        cache_save: false
+      env:
+        GITHUB_TOKEN: ${{ github.token }}

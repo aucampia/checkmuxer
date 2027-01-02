@@ -91,7 +91,7 @@ repos:
         name: zizmor
         entry: task zizmor
         language: system
-        files: ^(action\.yml$|(demo/)?\.github/workflows/)
+        files: ^(action\.yml$|\.github/actions/|(demo/)?\.github/workflows/)
         pass_filenames: false
       - id: actionlint
         name: actionlint
@@ -103,7 +103,7 @@ repos:
         name: mise pinned in mise-action
         entry: task mise:pins:check
         language: system
-        files: ^(action\.yml$|(demo/)?\.github/workflows/)
+        files: ^(action\.yml$|\.github/actions/|(demo/)?\.github/workflows/)
         pass_filenames: false
       - id: agent-names-commit-msg
         name: no coding agent in the commit message

@@ -10,10 +10,13 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `task validate`, each check reporting as a check run of its own through the
   `CM` vars in `Taskfile.yml`, then `checkmuxer finalize`. Its `macos` job runs
   `task test` on macOS too, with its checks in the `macos` namespace.
-  `test-chosen.yml` runs [chosen tests on another operating
-  system](#testing-on-another-operating-system).
-  `pr-title.yml` checks [PR titles](#pull-request-titles), and `release.yml`
-  makes [releases](#releases), as `release-please-config.json` configures. The
+  `test-chosen.yml` runs
+  [chosen tests on another operating system](#testing-on-another-operating-system),
+  and [`macos-shell.yml`](.github/workflows/macos-shell.yml) hosts the session
+  of [working on macOS](#working-on-macos), both set up by
+  [`.github/actions/setup-test/`](.github/actions/setup-test/). `pr-title.yml`
+  checks [PR titles](#pull-request-titles), and `release.yml` makes
+  [releases](#releases), as `release-please-config.json` configures. The
   release, Renovate and Terraform workflows run only in `aucampia/checkmuxer`.
   `terraform.yml` plans the Terraform on pull requests, and applies `main` on a
   merge that changes the Terraform, its task file or the workflow, or when run
@@ -51,6 +54,8 @@ and how it is built is in [SPEC.md](./SPEC.md).
   `task demo:video`; see [`docs/demo.md`](docs/demo.md). The same
   `task scripts:` tasks cover it.
 - `tools/branchcover/` — what measures the [branch coverage](#branch-coverage).
+- [`tools/macshell/`](tools/macshell/) — what `task macos:*` runs, here and on
+  the runner; see [Working on macOS](#working-on-macos).
 - `tools/runtests/` — what `task test:chosen` runs; see
   [Testing on another operating system](#testing-on-another-operating-system).
 - `tests/spec/` — the spec tests, with their helpers in
@@ -176,6 +181,62 @@ gh run list --workflow test-chosen.yml --branch BRANCH
 gh run watch RUN_ID
 gh run view RUN_ID --log
 ```
+
+## Working on macOS
+
+The `task macos:*` tasks run commands on a GitHub macOS runner with your local
+code, which is quicker than pushing for each try. They need `gh`, signed in to
+an account that can run the repository's workflows, and an SSH key of the
+`aucampia` GitHub account in your SSH agent: only its keys can connect, so the
+tasks are the maintainer's. Others have the
+[`Test chosen` workflow](#testing-on-another-operating-system).
+
+```sh
+task macos:start                  # queue for a runner early
+task -x macos:run -- task test:chosen -- -run TestName -count 20
+task macos:watch -- task test     # again on every saved change
+task macos:shell                  # a terminal on the Mac
+task macos:stop
+```
+
+The Mac is an Intel one (`x86_64`), for which a runner often comes in minutes.
+The `macos` job's is arm64, which can behave otherwise:
+`task macos:start MACOS_ARCH=arm64` starts one of those, though waiting for its
+runner can take hours. The other tasks use whichever session is running, unless
+given `MACOS_ARCH` too, and `stop` ends them all.
+
+- Every task but `stop` starts a session when none is running, through the
+  [`macOS shell` workflow](.github/workflows/macos-shell.yml) on `main`, which
+  waits for a runner: minutes, and at times hours. It gives up after 8 runs that
+  GitHub drops for want of one, which takes about two hours. Every worktree
+  shares the session, and it ends by itself after an hour with nothing running
+  and no shell open, and after 6 hours at the latest.
+- The Mac gets the working tree as it is, unpushed commits, uncommitted changes
+  and new files included, but nothing git ignores. Only what changed is sent.
+  The `checkmuxer` of a command is built from it first, and `task macos:shell`
+  opens even if that build fails. Each worktree has a directory of its own
+  there, whose files are replaced by yours each time.
+- The Mac's side of the tasks is `main`'s: the workflow, and the
+  `tools/macshell` it builds. A change to them is not tried until it is merged,
+  and one to how the two sides talk fails until then.
+- A command runs as a step of the `macos` job does, with its tools and
+  environment, but for the architecture, and with `checkmuxer` built from your
+  code on `PATH`. It is run as it is, without a shell, and gets no input, so use
+  `bash -c` for a shell's syntax. It has no terminal either, so what depends on
+  one may behave otherwise in `task macos:shell`.
+- One command runs at a time. It and every process it started are killed when
+  it ends, on Ctrl-C, and when your computer has said nothing for 30 seconds.
+- `task` gives its own status for a failed command; `task -x` gives the
+  command's.
+- `task` reads `{{...}}` in a command as a template of its own. Write each `{{`
+  as `{{"{{"}}`, as in `task macos:run -- go list -f '{{"{{"}}.Dir}}' .`.
+- The tasks build `tools/macshell` from your code first, so they fail while it,
+  or a package of `internal/` it uses, doesn't compile.
+- For a flaky test, raise `-count`.
+
+The session goes through [upterm](https://github.com/owenthereal/upterm)'s
+public relay, and with it your uncommitted code. Keep the sessions to work on
+checkmuxer: GitHub's terms allow its runners for nothing else.
 
 ## Pull request titles
 

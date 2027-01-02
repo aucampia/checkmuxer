@@ -18,6 +18,9 @@ _.path = ["{{config_root}}/.cache/busybox"]
 "conda:bash" = { version = "5.3", os = ["macos"] }
 "conda:make" = { version = "4.4.1", os = ["macos"] }
 go = "1.27.5"
+# The SSH sessions of `task macos:*`, which only the runner of
+# macos-shell.yml hosts.
+"github:owenthereal/upterm" = { version = "0.41.1", os = ["macos"] }
 golangci-lint = "2.16.0"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
 "go:golang.org/x/tools/cmd/deadcode" = "0.54.0"

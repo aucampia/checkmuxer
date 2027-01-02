@@ -21,6 +21,9 @@ includes:
   # The steps of the Release workflow, as task release:notes.
   release:
     taskfile: tasks/release.yml
+  # Commands on a macOS runner, as task macos:run -- task test.
+  macos:
+    taskfile: tasks/macos.yml
   # The dev tasks of the Python scripts in scripts/, as task scripts:test.
   scripts:
     taskfile: tasks/scripts.yml
@@ -378,7 +381,7 @@ tasks:
       - '{{.CM}} {{.GO}} mod tidy -diff'
 
   mise:pins:check:
-    desc: Check that every jdx/mise-action step in the workflows and action.yml pins an exact version of mise
+    desc: Check that every jdx/mise-action step in the workflows and actions pins an exact version of mise
     vars:
       UNPINNED: >-
         explode(.) | .. | select(tag == "!!map") | select(.uses | tag == "!!str")
@@ -386,7 +389,7 @@ tasks:
         | select((.with.version // "") | tostring | test("^v?[0-9]+[.][0-9]+[.][0-9]+$") | not)
         | filename + ":" + (.uses | line | tostring) + ": jdx/mise-action without an exact version"
       SCRIPT: |
-        unpinned=$({{.MISE_EXEC}} yq --no-doc {{shellQuote .UNPINNED}} action.yml .github/workflows/*.y*ml demo/.github/workflows/*.y*ml) || exit
+        unpinned=$({{.MISE_EXEC}} yq --no-doc {{shellQuote .UNPINNED}} action.yml .github/actions/*/action.y*ml .github/workflows/*.y*ml demo/.github/workflows/*.y*ml) || exit
         [ -z "$unpinned" ] || { echo "$unpinned" >&2; exit 1; }
     cmds:
       - '{{.CM}} sh -c {{shellQuote .SCRIPT}}'
@@ -583,13 +586,13 @@ tasks:
       - '{{.MISE_EXEC}} yamlfmt {{.CLI_ARGS | default (.YAML_FILES | catLines)}}'
 
   zizmor:
-    desc: Audit the GitHub Actions workflows and action.yml for security issues
+    desc: Audit the GitHub Actions workflows and actions for security issues
     env:
       CHECKMUXER_FINDINGS_FORMAT: sarif
     cmds:
       # zizmor rejects GH_TOKEN and friends when they are set but empty, and
       # --offline never needs them.
-      - '{{.CM}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline action.yml .github/workflows demo/.github/workflows'
+      - '{{.CM}} env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN {{.MISE_EXEC}} zizmor {{if .GITHUB_ACTIONS}}--format sarif {{end}}--persona pedantic --offline action.yml .github/actions .github/workflows demo/.github/workflows'
 
   actionlint:
     desc: Lint the GitHub Actions workflows
