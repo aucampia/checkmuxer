@@ -322,7 +322,7 @@ func (c *client) sendOnce(ctx context.Context, w worktree, s session, args []str
 	case status == statusKilled && strings.Contains(said.String(), silenced):
 		return fmt.Errorf("%w: %w", errSilenced, exitError(status))
 	case status == statusNoSSH:
-		fmt.Fprintln(c.stderr, "macshell: exit status 255: the command's, or the connection failed, which `task macos:stop` and another try may fix")
+		fmt.Fprintln(c.stderr, "macshell: exit status 255: the command's, or ssh failed, as it says above. If the Mac can't be reached, `task macos:stop` and another try may help")
 	// Nothing ran. A commit can be recorded that never got there, by a run
 	// that failed early.
 	case status == statusLost && strings.Contains(said.String(), lostCopy):
@@ -414,7 +414,9 @@ func (c *client) watch(ctx context.Context, args []string) error {
 		// The tree that was run last, and the one that failed to run.
 		last, failed string
 		failures     int
-		ran          bool
+		// Whether anything has been sent, or tried to: only before that does an
+		// error end watch.
+		started bool
 		// Whether the session was lost under the run of the failed tree.
 		dropped bool
 	)
@@ -435,25 +437,25 @@ func (c *client) watch(ctx context.Context, args []string) error {
 
 			switch {
 			case err == nil:
-				last, failed, ran = tree, "", true
-			case errors.Is(err, errRunEnded) && (ran || dropped):
+				last, failed, started = tree, "", true
+			case errors.Is(err, errRunEnded) && started:
 				fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
 
-				last, failed, ran, err = tree, "", true, nil
+				last, failed, err = tree, "", nil
 			case errors.Is(err, errUndelivered):
-				dropped = true
+				dropped, started = true, true
 				// A command can exit 255 too, so not forever.
 				if failures++; failures == deliveries {
 					fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
 
-					last, failed, ran, err = tree, "", true, nil
+					last, failed, err = tree, "", nil
 				}
 			}
 		}
 
 		// Such as a file that went while git read it, or GitHub not answering.
 		if err != nil {
-			if !ran && !dropped || ctx.Err() != nil {
+			if !started || ctx.Err() != nil {
 				return err
 			}
 

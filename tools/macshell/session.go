@@ -68,6 +68,11 @@ func (c *client) session(ctx context.Context) (session, error) {
 		}
 
 		fmt.Fprintln(c.stderr, "macshell: no runner took the job")
+
+		// The run can still be listed as active for a moment.
+		if err := sleep(ctx, pollInterval); err != nil {
+			return session{}, err
+		}
 	}
 }
 
@@ -97,6 +102,8 @@ func (c *client) findRun(ctx context.Context, state string, dispatches *int) (in
 
 		*dispatches++
 
+		removeOldRuns(state)
+
 		fmt.Fprintf(c.stderr, "macshell: starting a session; waiting for an %s macOS runner\n", cmp.Or(c.arch, archIntel))
 
 		if active, err = c.dispatch(ctx); err != nil {
@@ -107,6 +114,18 @@ func (c *client) findRun(ctx context.Context, state string, dispatches *int) (in
 	}
 
 	return active[0].ID, nil
+}
+
+// removeOldRuns removes what was kept about sessions that must have ended.
+func removeOldRuns(state string) {
+	dirs, _ := filepath.Glob(filepath.Join(state, "run-*")) //nolint:errcheck // The pattern is good.
+
+	for _, dir := range dirs {
+		// A run waits a day for a runner at most, and then lasts 6 hours.
+		if info, err := os.Stat(dir); err == nil && time.Since(info.ModTime()) > 48*time.Hour {
+			removeAll(dir)
+		}
+	}
 }
 
 // activeRuns lists the workflow's runs that haven't ended, running ones first.
@@ -331,12 +350,12 @@ func (c *client) stop(ctx context.Context) error {
 
 	var (
 		stopped []int64
-		failed  []error
+		failed  = map[int64]error{}
 	)
 
 	for _, r := range active {
 		if _, err := c.gh(ctx, "run", "cancel", strconv.FormatInt(r.ID, 10)); err != nil {
-			failed = append(failed, err)
+			failed[r.ID] = err
 
 			continue
 		}
@@ -360,7 +379,22 @@ func (c *client) stop(ctx context.Context) error {
 		})
 	}
 
-	return errors.Join(failed...)
+	if len(failed) == 0 {
+		return nil
+	}
+
+	// A run can end by itself before it is cancelled.
+	if active, err = c.activeRuns(ctx); err != nil {
+		return err
+	}
+
+	var errs []error
+
+	for _, r := range active {
+		errs = append(errs, failed[r.ID])
+	}
+
+	return errors.Join(errs...)
 }
 
 func (c *client) gh(ctx context.Context, args ...string) ([]byte, error) {

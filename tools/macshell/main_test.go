@@ -54,7 +54,9 @@ case "$1 $2" in
 	mkdir -p "$7" && cp "$FAKE/session.json" "$7/" ;;
 'run view')
 	if [ -e "$FAKE/view-$3" ]; then cat "$FAKE/view-$3"; echo '[]' > "$FAKE/runs"; else cat "$FAKE/view"; fi ;;
-'run cancel') echo '[]' > "$FAKE/runs" ;;
+'run cancel')
+	echo '[]' > "$FAKE/runs"
+	[ ! -e "$FAKE/ended" ] || exit 1 ;;
 *) exit 1 ;;
 esac
 `
@@ -583,7 +585,14 @@ func TestWatchOutlivesANetworkThatGoesDuringItsFirstRun(t *testing.T) {
 
 	go func() { status <- e.run(ctx, "watch", "--", "sh", "-c", `touch "$1"; exit 255`, "sh", offline) }()
 
-	eventually(t, "two more tries", func() bool { return strings.Count(e.stderr.String(), "trying again") == 3 })
+	tries := func(n int) func() bool {
+		return func() bool { return strings.Count(e.stderr.String(), "trying again") >= n }
+	}
+
+	eventually(t, "two more tries", tries(3))
+	// A change made meanwhile doesn't make it a watch that never got going.
+	write(t, "committed", "two\n", 0o600)
+	eventually(t, "the tries after a change", tries(5))
 	cancel()
 
 	if got := <-status; got != 130 {
@@ -713,6 +722,15 @@ func TestStartFailsWithTheRun(t *testing.T) {
 				t.Errorf("status %d: %s", status, &e.stderr)
 			}
 		})
+	}
+}
+
+func TestStopIsContentWithARunThatEndedByItself(t *testing.T) {
+	e := newEnv(t)
+	write(t, filepath.Join(e.fake, "ended"), "", 0o600)
+
+	if status := e.run(t.Context(), "stop"); status != 0 {
+		t.Errorf("status %d: %s", status, &e.stderr)
 	}
 }
 
