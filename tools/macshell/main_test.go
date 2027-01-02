@@ -464,6 +464,36 @@ func TestWatchTriesAgainWhatMayNotHaveArrived(t *testing.T) {
 	}
 }
 
+func TestWatchLeavesAStoppedSessionStopped(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	status := make(chan int)
+	runs := filepath.Join(e.fake, "runs")
+
+	go func() { status <- e.run(ctx, "watch", "--", "cat", "committed") }()
+
+	eventually(t, "the first run", func() bool { return strings.Contains(e.stderr.String(), "waiting for a change") })
+
+	// The session ends under a run, as stop ends it.
+	write(t, filepath.Join(e.fake, "offline"), "", 0o600)
+	write(t, "committed", "two\n", 0o600)
+	eventually(t, "the failure", func() bool { return strings.Contains(e.stderr.String(), "trying again") })
+	write(t, runs, "[]", 0o600)
+
+	if err := os.Remove(filepath.Join(e.fake, "offline")); err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "watch to wait", func() bool { return strings.Contains(e.stderr.String(), "without a session; waiting") })
+	cancel()
+	<-status
+
+	log, err := os.ReadFile(filepath.Join(e.fake, "gh.log"))
+	if err != nil || strings.Contains(string(log), "workflow run ") {
+		t.Errorf("gh got %q, %v", log, err)
+	}
+}
+
 func TestShellOpensInTheCopy(t *testing.T) {
 	e := newEnv(t)
 
@@ -482,8 +512,8 @@ func TestStartReplacesARunNoRunnerTook(t *testing.T) {
 	}
 
 	write(t, filepath.Join(e.fake, "runs"), "[]", 0o600)
-	write(t, filepath.Join(e.fake, "dispatched-1"), `[{"databaseId":1,"status":"queued"}]`, 0o600)
-	write(t, filepath.Join(e.fake, "dispatched-2"), `[{"databaseId":2,"status":"queued"}]`, 0o600)
+	write(t, filepath.Join(e.fake, "dispatched-1"), `[{"databaseId":1,"status":"queued","displayTitle":"(x86_64)"}]`, 0o600)
+	write(t, filepath.Join(e.fake, "dispatched-2"), `[{"databaseId":2,"status":"queued","displayTitle":"(x86_64)"}]`, 0o600)
 	// Only the first run was dropped, so the second is waited for.
 	write(t, filepath.Join(e.fake, "view-1"), `{"status":"completed","conclusion":"failure","jobs":[{"databaseId":5,"steps":[]}]}`, 0o600)
 	write(t, filepath.Join(e.fake, "view"), `{"status":"queued"}`, 0o600)
@@ -526,6 +556,16 @@ func TestStartPicksTheArchitecture(t *testing.T) {
 	}
 
 	if status := e.run(t.Context(), "start", "-arch=amd64"); status != 1 {
+		t.Errorf("status %d: %s", status, &e.stderr)
+	}
+}
+
+func TestStartDoesNotWaitForAQueuedArm64Run(t *testing.T) {
+	e := newEnv(t)
+	write(t, filepath.Join(e.fake, "runs"), `[{"databaseId":9,"status":"queued","displayTitle":"(arm64)"}]`, 0o600)
+	write(t, filepath.Join(e.fake, "dispatched-1"), running, 0o600)
+
+	if status := e.run(t.Context(), "start"); status != 0 || !strings.Contains(e.stderr.String(), "waiting for an x86_64") {
 		t.Errorf("status %d: %s", status, &e.stderr)
 	}
 }

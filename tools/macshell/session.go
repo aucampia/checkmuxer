@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aucampia/checkmuxer/internal/atomicfile"
 )
 
 const (
@@ -47,49 +49,62 @@ type workflowRun struct {
 	Title  string `json:"displayTitle"`
 }
 
-// session returns the running session, starting one if there is none. A lock
-// keeps tasks that start at once from starting one each.
+// session returns the running session, starting one if there is none.
 func (c *client) session(ctx context.Context) (session, error) {
 	state, err := stateDir()
 	if err != nil {
 		return session{}, err
 	}
 
-	unlock, err := lock(ctx, filepath.Join(state, "lock"), func() {
-		fmt.Fprintln(c.stderr, "macshell: waiting for another task to get the session")
-	})
-	if err != nil {
-		return session{}, err
-	}
-	defer unlock()
-
 	for dispatches := 0; ; {
-		active, err := c.usableRuns(ctx)
+		run, err := c.findRun(ctx, state, &dispatches)
 		if err != nil {
 			return session{}, err
 		}
 
-		if len(active) == 0 {
-			if dispatches == maxDispatches {
-				return session{}, fmt.Errorf("no runner took the job in %d runs of %s", dispatches, workflow)
-			}
-
-			dispatches++
-
-			fmt.Fprintf(c.stderr, "macshell: starting a session; waiting for an %s macOS runner\n", cmp.Or(c.arch, archIntel))
-
-			if active, err = c.dispatch(ctx); err != nil {
-				return session{}, err
-			}
-		}
-
-		s, err := c.connection(ctx, state, active[0].ID)
+		s, err := c.connection(ctx, state, run)
 		if !errors.Is(err, errNoRunner) {
 			return s, err
 		}
 
 		fmt.Fprintln(c.stderr, "macshell: no runner took the job")
 	}
+}
+
+// findRun returns the run to use, starting one if there is none. A lock keeps
+// tasks that start at once from starting one each.
+func (c *client) findRun(ctx context.Context, state string, dispatches *int) (int64, error) {
+	unlock, err := lock(ctx, filepath.Join(state, "lock"), func() {
+		fmt.Fprintln(c.stderr, "macshell: waiting for another task to find the session")
+	})
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+
+	active, err := c.usableRuns(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	if len(active) == 0 {
+		switch {
+		case c.noStart:
+			return 0, errRunEnded
+		case *dispatches == maxDispatches:
+			return 0, fmt.Errorf("no runner took the job in %d runs of %s", *dispatches, workflow)
+		}
+
+		*dispatches++
+
+		fmt.Fprintf(c.stderr, "macshell: starting a session; waiting for an %s macOS runner\n", cmp.Or(c.arch, archIntel))
+
+		if active, err = c.dispatch(ctx); err != nil {
+			return 0, err
+		}
+	}
+
+	return active[0].ID, nil
 }
 
 // activeRuns lists the workflow's runs that haven't ended, running ones first.
@@ -120,12 +135,17 @@ func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
 	return append(running, waiting...), nil
 }
 
-// usableRuns are the active runs of the architecture asked for.
+// usableRuns are the active runs of the architecture asked for, and without
+// one those that run, or wait for an Intel runner.
 func (c *client) usableRuns(ctx context.Context) ([]workflowRun, error) {
 	active, err := c.activeRuns(ctx)
 
 	return slices.DeleteFunc(active, func(r workflowRun) bool {
-		return c.arch != "" && !strings.HasSuffix(r.Title, "("+c.arch+")")
+		if c.arch == "" {
+			return r.Status != "in_progress" && !strings.HasSuffix(r.Title, "("+archIntel+")")
+		}
+
+		return !strings.HasSuffix(r.Title, "("+c.arch+")")
 	}), err
 }
 
@@ -173,7 +193,7 @@ func (c *client) connection(ctx context.Context, state string, runID int64) (ses
 			return s, err
 		}
 
-		err = c.poll(ctx, id, dir)
+		err = c.poll(ctx, id, file)
 
 		switch {
 		case errors.Is(err, errNoRunner) || errors.Is(err, errRunEnded):
@@ -200,7 +220,7 @@ func (c *client) connection(ctx context.Context, state string, runID int64) (ses
 
 // poll downloads the run's session.json if it has uploaded it, and otherwise
 // checks that it may still.
-func (c *client) poll(ctx context.Context, id, dir string) error {
+func (c *client) poll(ctx context.Context, id, file string) error {
 	count, err := c.gh(ctx, "api", "repos/{owner}/{repo}/actions/runs/"+id+"/artifacts", "--jq", ".total_count")
 	if err != nil {
 		return err
@@ -210,9 +230,22 @@ func (c *client) poll(ctx context.Context, id, dir string) error {
 		return c.stillRunning(ctx, id)
 	}
 
-	_, err = c.gh(ctx, "run", "download", id, "--name", "session", "--dir", dir)
+	temp, err := os.MkdirTemp("", "macshell-download-")
+	if err != nil {
+		return err
+	}
+	defer removeAll(temp)
 
-	return err
+	if _, err := c.gh(ctx, "run", "download", id, "--name", "session", "--dir", temp); err != nil {
+		return err
+	}
+
+	data, err := os.ReadFile(filepath.Join(temp, "session.json"))
+	if err != nil {
+		return err
+	}
+
+	return atomicfile.WriteFile(file, data)
 }
 
 func (c *client) stillRunning(ctx context.Context, id string) error {
@@ -296,7 +329,7 @@ func (c *client) stop(ctx context.Context) error {
 	}
 
 	// A run being cancelled still looks like a session until it has ended.
-	for len(active) > 0 {
+	for stopped := active; len(active) > 0; {
 		if err := sleep(ctx, pollInterval/5); err != nil {
 			return err
 		}
@@ -304,6 +337,10 @@ func (c *client) stop(ctx context.Context) error {
 		if active, err = c.activeRuns(ctx); err != nil {
 			return err
 		}
+
+		active = slices.DeleteFunc(active, func(r workflowRun) bool {
+			return !slices.ContainsFunc(stopped, func(s workflowRun) bool { return s.ID == r.ID })
+		})
 	}
 
 	return nil

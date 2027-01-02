@@ -9,8 +9,9 @@ runs:
     # Only restores what validate.yml's job for the same system saves, as
     # another cache would push that one out. The paths and keys have to stay
     # as there.
+    # That job is arm64, so its builds are of no use to another architecture.
     - name: Restore the macos job's Go modules and Go builds
-      if: runner.os == 'macOS'
+      if: runner.os == 'macOS' && runner.arch == 'ARM64'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

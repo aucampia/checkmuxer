@@ -47,6 +47,8 @@ var (
 )
 
 type client struct {
+	// noStart fails rather than starts a session.
+	noStart bool
 	// arch is the architecture asked for, or empty for either.
 	arch           string
 	stdin          io.Reader
@@ -223,7 +225,7 @@ func (c *client) send(ctx context.Context, w worktree, s session, args []string)
 	}
 
 	if errors.Is(err, errLostCopy) {
-		return exitError(statusLost)
+		return fmt.Errorf("%w: %w", errLostCopy, exitError(statusLost))
 	}
 
 	return err
@@ -389,24 +391,40 @@ func (c *client) watch(ctx context.Context, args []string) error {
 		return err
 	}
 
-	for last, ran, undelivered := "", false, 0; ; {
+	var (
+		// The tree that was run last, and the one that failed to run.
+		last, failed string
+		failures     int
+		ran          bool
+	)
+
+	for {
 		pause := watchEvery
 
 		tree, err := w.snapshot(ctx)
 		if err == nil && tree != last {
-			err = c.watchRun(ctx, w, args)
-			if errors.Is(err, errUndelivered) {
-				undelivered++
-				// A command can exit 255 too, so not forever.
-				if undelivered == deliveries {
-					fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
-
-					err = nil
-				}
+			if tree != failed {
+				failed, failures = "", 0
 			}
 
-			if err == nil {
-				last, ran, undelivered = tree, true, 0
+			// Only a change starts a session, so that stop isn't undone.
+			c.noStart = failed != ""
+			err = c.watchRun(ctx, w, args)
+
+			switch {
+			case err == nil:
+				last, failed, ran = tree, "", true
+			case errors.Is(err, errRunEnded) && ran:
+				fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
+
+				last, failed, err = tree, "", nil
+			case errors.Is(err, errUndelivered):
+				// A command can exit 255 too, so not forever.
+				if failures++; failures == deliveries {
+					fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
+
+					last, failed, err = tree, "", nil
+				}
 			}
 		}
 
@@ -417,7 +435,7 @@ func (c *client) watch(ctx context.Context, args []string) error {
 			}
 
 			fmt.Fprintf(c.stderr, "macshell: %v; trying again\n", err)
-			last, pause = "", retryAfter*watchEvery
+			last, failed, pause = "", tree, retryAfter*watchEvery
 		}
 
 		if err := sleep(ctx, pause); err != nil {
@@ -440,7 +458,7 @@ func (c *client) watchRun(ctx context.Context, w worktree, args []string) error 
 		return err
 	}
 
-	if status == statusNoSSH || status == statusLost {
+	if status == statusNoSSH || errors.Is(err, errLostCopy) {
 		return fmt.Errorf("%w: exit status %d", errUndelivered, int(status))
 	}
 
