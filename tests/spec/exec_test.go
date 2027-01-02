@@ -106,8 +106,7 @@ func TestRunWithSomethingLeftToDoStays(t *testing.T) {
 			t.Parallel()
 
 			res := spec.Shell(t, spec.Options{Env: c.env, Dir: t.TempDir()},
-				`echo '`+cleanSARIF+`' >report.sarif; touch -t 203001010000 report.sarif; echo $$; checkmuxer run `+
-					c.options+` -- sh -c 'echo $PPID'; true`)
+				`echo $$; checkmuxer run `+c.options+` -- sh -c 'echo $PPID; echo "$0" >report.sarif' '`+cleanSARIF+`'; exit $?`)
 
 			pids := strings.Fields(res.Stdout)
 			if res.ExitCode != 0 || len(pids) != 2 || pids[0] == pids[1] {
