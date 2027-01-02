@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/aucampia/checkmuxer/internal/atomicfile"
 	"github.com/aucampia/checkmuxer/internal/capture"
 	"github.com/aucampia/checkmuxer/internal/state"
 )
@@ -481,7 +482,7 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 // little uses is reset, and set again, which in a subshell installs a
 // parent's trap for it. Without a file, the script's traps are replaced.
 func (c *BeginCmd) keepTraps(env *Env, sc *sessionContext, redirect bool) string {
-	path, err := trapsFile(sc.journal.Dir)
+	path, err := trapsFile(sc.journal.Dir, env.endSettings())
 	if err != nil {
 		sc.warnf("the script's own traps are replaced: %v", err)
 
@@ -499,8 +500,9 @@ eval "$(%[2]s eval-traps -- %[1]s %[4]s%[3]s || echo false)"
 `, shellQuote(path), selfCommand(), restore, shellWord(c.Name))
 }
 
-// trapsFile makes an empty file for a shell to list its traps into.
-func trapsFile(dir string) (string, error) {
+// trapsFile makes an empty file for a shell to list its traps into, and one
+// beside it with settings, for eval-traps.
+func trapsFile(dir, settings string) (string, error) {
 	f, err := os.CreateTemp(dir, "traps-*")
 	if err != nil {
 		f, err = os.CreateTemp("", "checkmuxer-traps-*")
@@ -510,7 +512,7 @@ func trapsFile(dir string) (string, error) {
 		return "", err
 	}
 
-	return f.Name(), f.Close()
+	return f.Name(), errors.Join(f.Close(), atomicfile.WriteFile(f.Name()+settingsSuffix, []byte(settings)))
 }
 
 // endName is name as an argument of end, which would take one that starts
