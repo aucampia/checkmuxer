@@ -113,10 +113,25 @@ func (c *client) findRun(ctx context.Context, state string, dispatches *int) (in
 func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
 	// Only runs started by hand on main: a pull request can change the
 	// workflow to upload a connection of its own, which would get the code.
-	out, err := c.gh(ctx, "run", "list", "--workflow", workflow, "--event", "workflow_dispatch",
-		"--branch", "main", "--limit", "100", "--json", "databaseId,status,displayTitle")
-	if err != nil {
-		return nil, err
+	var out []byte
+
+	var err error
+
+	// A wait for a runner mustn't end because GitHub once answered 502.
+	for failed := 0; ; {
+		out, err = c.gh(ctx, "run", "list", "--workflow", workflow, "--event", "workflow_dispatch",
+			"--branch", "main", "--limit", "100", "--json", "databaseId,status,displayTitle")
+		if err == nil {
+			break
+		}
+
+		if failed++; failed == maxFailedPolls {
+			return nil, err
+		}
+
+		if err := sleep(ctx, pollInterval/5); err != nil {
+			return nil, err
+		}
 	}
 
 	var runs, running, waiting []workflowRun

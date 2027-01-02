@@ -206,9 +206,10 @@ given `MACOS_ARCH` too, and `stop` ends them all.
 
 - Every task but `stop` starts a session when none is running, through the
   [`macOS shell` workflow](.github/workflows/macos-shell.yml) on `main`, which
-  waits for a runner: minutes, and at times an hour. Every worktree shares the
-  session, and it ends by itself after an hour with nothing running and no
-  shell open, and after 6 hours at the latest.
+  waits for a runner: minutes, and at times hours. It gives up after 8 runs that
+  GitHub drops for want of one, which takes about two hours. Every worktree
+  shares the session, and it ends by itself after an hour with nothing running
+  and no shell open, and after 6 hours at the latest.
 - The Mac gets the working tree as it is, unpushed commits, uncommitted changes
   and new files included, but nothing git ignores. Only what changed is sent.
   The `checkmuxer` of a command is built from it first, and `task macos:shell`
@@ -226,6 +227,10 @@ given `MACOS_ARCH` too, and `stop` ends them all.
   it ends, on Ctrl-C, and when your computer has said nothing for 30 seconds.
 - `task` gives its own status for a failed command; `task -x` gives the
   command's.
+- `task` reads `{{...}}` in a command as a template of its own. Write each `{{`
+  as `{{"{{"}}`, as in `task macos:run -- go list -f '{{"{{"}}.Dir}}' .`.
+- The tasks build `tools/macshell` from your code first, so they fail while it,
+  or a package of `internal/` it uses, doesn't compile.
 - For a flaky test, raise `-count`.
 
 The session goes through [upterm](https://github.com/owenthereal/upterm)'s
