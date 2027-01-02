@@ -4,7 +4,7 @@ inputs:
   version:
     description: An exact release to install, such as 0.2.0 or v0.2.0; defaults to the release of the action's ref
     required: false
-    default: "0.2.0" # x-release-please-version
+    default: "0.3.0" # x-release-please-version
   token:
     description: A github.com token that reads the release and its attestation and needs no permissions; defaults to github.token on github.com, and has to be passed elsewhere
     required: false
