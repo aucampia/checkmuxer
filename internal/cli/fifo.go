@@ -482,11 +482,11 @@ func (c *BeginCmd) printEval(env *Env, sc *sessionContext, s *state.Session) {
 // little uses is reset, and set again, which in a subshell installs a
 // parent's trap for it. Without a file, the script's traps are replaced.
 func (c *BeginCmd) keepTraps(env *Env, sc *sessionContext, redirect bool) string {
-	path, err := trapsFile(sc.journal.Dir, env.endSettings())
+	path, err := trapsFile(sc.journal.Dir, env.endSettings(sc.cfg))
 	if err != nil {
 		sc.warnf("the script's own traps are replaced: %v", err)
 
-		return trapCode(nil, env.endSettings(), c.Name, redirect)
+		return trapCode(nil, env.endSettings(sc.cfg), c.Name, redirect)
 	}
 
 	restore := ""
@@ -512,7 +512,12 @@ func trapsFile(dir, settings string) (string, error) {
 		return "", err
 	}
 
-	return f.Name(), errors.Join(f.Close(), atomicfile.WriteFile(f.Name()+settingsSuffix, []byte(settings)))
+	err = errors.Join(f.Close(), atomicfile.WriteFile(f.Name()+settingsSuffix, []byte(settings)))
+	if err != nil {
+		return "", errors.Join(err, os.Remove(f.Name()))
+	}
+
+	return f.Name(), nil
 }
 
 // endName is name as an argument of end, which would take one that starts

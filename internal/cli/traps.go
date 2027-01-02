@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/aucampia/checkmuxer/internal/config"
 )
 
 // EvalTrapsCmd prints the traps for the code begin --eval prints, which only
@@ -126,8 +129,13 @@ const selfPID = `"${BASHPID:-$(exec sh -c 'echo $PPID')}"`
 // endSettings is the settings that find a check begun with e, as variables
 // before end in its trap. The script can have others by then, such as those a
 // later begin that doesn't report exports, and the check still has to end.
-func (e *Env) endSettings() string {
-	return "CHECKMUXER_REPORT=true CHECKMUXER_STATE_DIR=" + shellQuote(e.stateDir) +
+func (e *Env) endSettings(cfg config.Config) string {
+	stateDir, err := filepath.Abs(cfg.StateDir())
+	if err != nil {
+		stateDir = e.stateDir
+	}
+
+	return "CHECKMUXER_REPORT=true CHECKMUXER_STATE_DIR=" + shellQuote(stateDir) +
 		" CHECKMUXER_NAMESPACE=" + shellQuote(e.namespace) +
 		" CHECKMUXER_NAMESPACE_SEPARATOR=" + shellQuote(e.separator) + " "
 }
