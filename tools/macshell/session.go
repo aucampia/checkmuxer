@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +23,10 @@ const (
 	// GitHub drops a job that no runner took after 15 minutes, which happens
 	// when macOS runners are scarce.
 	maxDispatches = 8
+	// In a row, before waiting for a runner is given up.
+	maxFailedPolls = 5
+	archARM        = "arm64"
+	archIntel      = "x86_64"
 )
 
 var pollInterval = 10 * time.Second
@@ -38,6 +44,7 @@ type session struct {
 type workflowRun struct {
 	ID     int64  `json:"databaseId"`
 	Status string `json:"status"`
+	Title  string `json:"displayTitle"`
 }
 
 // session returns the running session, starting one if there is none. A lock
@@ -57,7 +64,7 @@ func (c *client) session(ctx context.Context) (session, error) {
 	defer unlock()
 
 	for dispatches := 0; ; {
-		active, err := c.activeRuns(ctx)
+		active, err := c.usableRuns(ctx)
 		if err != nil {
 			return session{}, err
 		}
@@ -69,7 +76,7 @@ func (c *client) session(ctx context.Context) (session, error) {
 
 			dispatches++
 
-			fmt.Fprintln(c.stderr, "macshell: starting a session; waiting for a macOS runner")
+			fmt.Fprintf(c.stderr, "macshell: starting a session; waiting for an %s macOS runner\n", cmp.Or(c.arch, archIntel))
 
 			if active, err = c.dispatch(ctx); err != nil {
 				return session{}, err
@@ -90,7 +97,7 @@ func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
 	// Only runs started by hand on main: a pull request can change the
 	// workflow to upload a connection of its own, which would get the code.
 	out, err := c.gh(ctx, "run", "list", "--workflow", workflow, "--event", "workflow_dispatch",
-		"--branch", "main", "--limit", "20", "--json", "databaseId,status")
+		"--branch", "main", "--limit", "20", "--json", "databaseId,status,displayTitle")
 	if err != nil {
 		return nil, err
 	}
@@ -113,8 +120,17 @@ func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
 	return append(running, waiting...), nil
 }
 
+// usableRuns are the active runs of the architecture asked for.
+func (c *client) usableRuns(ctx context.Context) ([]workflowRun, error) {
+	active, err := c.activeRuns(ctx)
+
+	return slices.DeleteFunc(active, func(r workflowRun) bool {
+		return c.arch != "" && !strings.HasSuffix(r.Title, "("+c.arch+")")
+	}), err
+}
+
 func (c *client) dispatch(ctx context.Context) ([]workflowRun, error) {
-	if _, err := c.gh(ctx, "workflow", "run", workflow, "--ref", "main"); err != nil {
+	if _, err := c.gh(ctx, "workflow", "run", workflow, "--ref", "main", "-f", "arch="+cmp.Or(c.arch, archIntel)); err != nil {
 		return nil, err
 	}
 
@@ -124,7 +140,7 @@ func (c *client) dispatch(ctx context.Context) ([]workflowRun, error) {
 			return nil, err
 		}
 
-		active, err := c.activeRuns(ctx)
+		active, err := c.usableRuns(ctx)
 		if err != nil || len(active) > 0 {
 			return active, err
 		}
@@ -133,7 +149,10 @@ func (c *client) dispatch(ctx context.Context) ([]workflowRun, error) {
 	return nil, errors.New("the run that was started isn't listed")
 }
 
-var errNoRunner = errors.New("no runner took the job")
+var (
+	errNoRunner = errors.New("no runner took the job")
+	errRunEnded = errors.New("the session's run ended without a session")
+)
 
 // connection waits for the run to upload where to connect to.
 func (c *client) connection(ctx context.Context, state string, runID int64) (session, error) {
@@ -142,7 +161,7 @@ func (c *client) connection(ctx context.Context, state string, runID int64) (ses
 	s := session{runID: runID, dir: dir}
 	file := filepath.Join(dir, "session.json")
 
-	for {
+	for failed := 0; ; {
 		data, err := os.ReadFile(file)
 		if err == nil {
 			s.destination, err = destination(data)
@@ -154,27 +173,46 @@ func (c *client) connection(ctx context.Context, state string, runID int64) (ses
 			return s, err
 		}
 
-		count, err := c.gh(ctx, "api", "repos/{owner}/{repo}/actions/runs/"+id+"/artifacts", "--jq", ".total_count")
-		if err != nil {
-			return s, err
-		}
+		err = c.poll(ctx, id, dir)
 
-		if strings.TrimSpace(string(count)) != "0" {
-			if _, err := c.gh(ctx, "run", "download", id, "--name", "session", "--dir", dir); err != nil {
+		switch {
+		case errors.Is(err, errNoRunner) || errors.Is(err, errRunEnded):
+			return s, err
+		case err != nil:
+			// Such as GitHub answering 502.
+			if failed++; failed == maxFailedPolls || ctx.Err() != nil {
 				return s, err
 			}
-
-			continue
+		default:
+			failed = 0
 		}
 
-		if err := c.stillRunning(ctx, id); err != nil {
-			return s, err
+		// poll downloads it once it is there.
+		if _, err := os.Stat(file); err == nil {
+			continue
 		}
 
 		if err := sleep(ctx, pollInterval); err != nil {
 			return s, err
 		}
 	}
+}
+
+// poll downloads the run's session.json if it has uploaded it, and otherwise
+// checks that it may still.
+func (c *client) poll(ctx context.Context, id, dir string) error {
+	count, err := c.gh(ctx, "api", "repos/{owner}/{repo}/actions/runs/"+id+"/artifacts", "--jq", ".total_count")
+	if err != nil {
+		return err
+	}
+
+	if strings.TrimSpace(string(count)) == "0" {
+		return c.stillRunning(ctx, id)
+	}
+
+	_, err = c.gh(ctx, "run", "download", id, "--name", "session", "--dir", dir)
+
+	return err
 }
 
 func (c *client) stillRunning(ctx context.Context, id string) error {
@@ -188,6 +226,7 @@ func (c *client) stillRunning(ctx context.Context, id string) error {
 		Conclusion string `json:"conclusion"`
 		URL        string `json:"url"`
 		Jobs       []struct {
+			ID    int64      `json:"databaseId"`
 			Steps []struct{} `json:"steps"`
 		} `json:"jobs"`
 	}
@@ -199,18 +238,19 @@ func (c *client) stillRunning(ctx context.Context, id string) error {
 		return nil
 	}
 
-	// By `task macos:stop`, say, which mustn't have another run started.
-	if run.Conclusion == "cancelled" {
-		return fmt.Errorf("the session's run was cancelled: %s", run.URL)
-	}
+	// Cancelled by `task macos:stop`, say, which mustn't have another started.
+	if run.Conclusion == "failure" && len(run.Jobs) == 1 && len(run.Jobs[0].Steps) == 0 {
+		notes, err := c.gh(ctx, "api", "repos/{owner}/{repo}/check-runs/"+strconv.FormatInt(run.Jobs[0].ID, 10)+"/annotations", "--jq", ".[].message")
+		if err != nil {
+			return err
+		}
 
-	for _, job := range run.Jobs {
-		if len(job.Steps) > 0 {
-			return fmt.Errorf("the session's run ended without a session: %s", run.URL)
+		if strings.Contains(string(notes), "not acquired by Runner") {
+			return errNoRunner
 		}
 	}
 
-	return errNoRunner
+	return fmt.Errorf("%w (%s): %s", errRunEnded, run.Conclusion, run.URL)
 }
 
 func destination(data []byte) (string, error) {
@@ -239,12 +279,20 @@ func (c *client) stop(ctx context.Context) error {
 		fmt.Fprintln(c.stderr, "macshell: no session is running")
 	}
 
+	var failed []error
+
 	for _, r := range active {
 		if _, err := c.gh(ctx, "run", "cancel", strconv.FormatInt(r.ID, 10)); err != nil {
-			return err
+			failed = append(failed, err)
+
+			continue
 		}
 
 		fmt.Fprintf(c.stderr, "macshell: stopping run %d\n", r.ID)
+	}
+
+	if len(failed) > 0 {
+		return errors.Join(failed...)
 	}
 
 	// A run being cancelled still looks like a session until it has ended.

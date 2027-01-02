@@ -113,13 +113,22 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 
 	bundle := filepath.Join(temp, "bundle")
 
-	var (
-		dirs       remoteDirs
-		req        request
-		unregister = func() {}
-	)
+	// Before the code arrives, so that the session isn't idle meanwhile.
+	session, err := newRemoteDirs("none")
+	if err != nil {
+		return err
+	}
 
-	defer func() { unregister() }()
+	unregister, err := session.register()
+	if err != nil {
+		return err
+	}
+	defer unregister()
+
+	var (
+		dirs remoteDirs
+		req  request
+	)
 
 	// Apart, as a read can't be cancelled.
 	received := make(chan error, 1)
@@ -136,13 +145,6 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 			}
 
 			if dirs, err = newRemoteDirs(req.Tree); err != nil {
-				return err
-			}
-
-			// Before the code arrives, so that the session isn't idle meanwhile.
-			if unregister, err = dirs.register(); err != nil {
-				unregister = func() {}
-
 				return err
 			}
 

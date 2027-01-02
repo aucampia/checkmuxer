@@ -1,9 +1,19 @@
 name: macOS shell
+# The tasks pick a session of an architecture by this.
+run-name: macOS shell (${{ inputs.arch }})
 # Hosts the SSH session of the task macos:* tasks, which start this workflow;
 # see CONTRIBUTING.md, Working on macOS. validate.yml's jobs are the full
 # checks.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: The Mac's architecture
+        type: choice
+        default: x86_64
+        options:
+          - x86_64
+          - arm64
 permissions: {}
 # A group for each run, so that none cancels another.
 concurrency:
@@ -14,7 +24,8 @@ jobs:
     # GitHub's check run of the job takes its name, so it mustn't be that of
     # a checkmuxer check.
     name: macos-shell
-    runs-on: macos-latest
+    # Intel runners, the default, are often free when arm64 ones are scarce.
+    runs-on: ${{ inputs.arch == 'arm64' && 'macos-latest' || 'macos-15-intel' }}
     # GitHub's limit for a job.
     timeout-minutes: 360
     permissions:

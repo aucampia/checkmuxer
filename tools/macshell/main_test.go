@@ -47,10 +47,12 @@ case "$1 $2" in
 'workflow run')
 	n=$(grep -c '^workflow run' "$FAKE/gh.log")
 	cp "$FAKE/dispatched-$n" "$FAKE/runs" ;;
+'api repos/'*/annotations) echo 'The job was not acquired by Runner of type hosted' ;;
 'api repos/'*) if [ -e "$FAKE/session.json" ]; then echo 1; else echo 0; fi ;;
 'run download')
 	mkdir -p "$7" && cp "$FAKE/session.json" "$7/" ;;
-'run view') cat "$FAKE/view"; echo '[]' > "$FAKE/runs" ;;
+'run view')
+	if [ -e "$FAKE/view-$3" ]; then cat "$FAKE/view-$3"; echo '[]' > "$FAKE/runs"; else cat "$FAKE/view"; fi ;;
 'run cancel') echo '[]' > "$FAKE/runs" ;;
 *) exit 1 ;;
 esac
@@ -63,7 +65,7 @@ case "$1 $2" in
 'session stop') touch "$FAKE/stopped" ;;
 esac
 `
-	running     = `[{"databaseId":7,"status":"in_progress"}]`
+	running     = `[{"databaseId":7,"status":"in_progress","displayTitle":"macOS shell (x86_64)"}]`
 	sessionJSON = `{"sshCommand":"ssh abc123@uptermd.upterm.dev"}`
 )
 
@@ -447,6 +449,21 @@ func TestWatchRunsAgainOnAChange(t *testing.T) {
 	}
 }
 
+func TestWatchTriesAgainWhatMayNotHaveArrived(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	status := make(chan int)
+
+	go func() { status <- e.run(ctx, "watch", "--", "bash", "-c", "echo ran; exit 255") }()
+
+	eventually(t, "the last try", func() bool { return strings.Contains(e.stderr.String(), "waiting for a change") })
+	cancel()
+
+	if got := <-status; got != 130 || e.stdout.String() != strings.Repeat("ran\n", deliveries) {
+		t.Errorf("status %d, output %q: %s", got, e.stdout.String(), &e.stderr)
+	}
+}
+
 func TestShellOpensInTheCopy(t *testing.T) {
 	e := newEnv(t)
 
@@ -467,7 +484,9 @@ func TestStartReplacesARunNoRunnerTook(t *testing.T) {
 	write(t, filepath.Join(e.fake, "runs"), "[]", 0o600)
 	write(t, filepath.Join(e.fake, "dispatched-1"), `[{"databaseId":1,"status":"queued"}]`, 0o600)
 	write(t, filepath.Join(e.fake, "dispatched-2"), `[{"databaseId":2,"status":"queued"}]`, 0o600)
-	write(t, filepath.Join(e.fake, "view"), `{"status":"completed","jobs":[{"steps":[]}]}`, 0o600)
+	// Only the first run was dropped, so the second is waited for.
+	write(t, filepath.Join(e.fake, "view-1"), `{"status":"completed","conclusion":"failure","jobs":[{"databaseId":5,"steps":[]}]}`, 0o600)
+	write(t, filepath.Join(e.fake, "view"), `{"status":"queued"}`, 0o600)
 
 	status := make(chan int)
 
@@ -485,10 +504,37 @@ func TestStartReplacesARunNoRunnerTook(t *testing.T) {
 	}
 }
 
+func TestStartPicksTheArchitecture(t *testing.T) {
+	e := newEnv(t)
+	write(t, filepath.Join(e.fake, "dispatched-1"),
+		`[{"databaseId":8,"status":"queued","displayTitle":"macOS shell (arm64)"}]`, 0o600)
+
+	// The running Intel session does for any and for x86_64, not for arm64.
+	for _, args := range [][]string{{"start"}, {"start", "-arch="}, {"start", "-arch=x86_64"}, {"start", "-arch=arm64"}} {
+		if status := e.run(t.Context(), args...); status != 0 {
+			t.Fatalf("%q: status %d: %s", args, status, &e.stderr)
+		}
+	}
+
+	log, err := os.ReadFile(filepath.Join(e.fake, "gh.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := strings.Count(string(log), "workflow run "); got != 1 || !strings.Contains(string(log), "--ref main -f arch=arm64\n") {
+		t.Errorf("gh got %q", log)
+	}
+
+	if status := e.run(t.Context(), "start", "-arch=amd64"); status != 1 {
+		t.Errorf("status %d: %s", status, &e.stderr)
+	}
+}
+
 func TestStartFailsWithTheRun(t *testing.T) {
 	for name, test := range map[string]struct{ view, session, want string }{
-		"cancelled run": {view: `{"status":"completed","conclusion":"cancelled","url":"URL"}`, want: "was cancelled: URL"},
-		"failed run":    {view: `{"status":"completed","url":"URL","jobs":[{"steps":[{}]}]}`, want: "without a session: URL"},
+		"cancelled run": {view: `{"status":"completed","conclusion":"cancelled","url":"URL"}`, want: "(cancelled): URL"},
+		"never started": {view: `{"status":"completed","conclusion":"startup_failure","url":"URL"}`, want: "(startup_failure): URL"},
+		"failed run":    {view: `{"status":"completed","conclusion":"failure","url":"URL","jobs":[{"steps":[{}]}]}`, want: "(failure): URL"},
 		"bad destination": {
 			session: `{"sshCommand":"ssh -oProxyCommand=x@uptermd.upterm.dev"}`, want: "unexpected ssh command",
 		},

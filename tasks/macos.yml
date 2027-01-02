@@ -8,30 +8,49 @@ vars:
   MACSHELL: '{{.ROOT_DIR}}/.cache/bin/macshell'
 
 tasks:
+  # The architecture of the Mac: a running session of either when MACOS_ARCH
+  # isn't set, and else an Intel one, for which a runner comes sooner.
+  .templates:
+    internal: true
+    vars:
+      MACOS_ARCH: &arch '{{.MACOS_ARCH | default ""}}'
+    requires: &requires
+      vars:
+        - name: MACOS_ARCH
+          enum: ['', arm64, x86_64]
+
   run:
     desc: Run the command after -- on the Mac, with the local code; task -x gives its exit status
+    vars: {MACOS_ARCH: *arch}
+    requires: *requires
     cmds:
       - task: _build
-      - '{{shellQuote .MACSHELL}} run -- {{.CLI_ARGS}}'
+      - '{{shellQuote .MACSHELL}} run -arch={{shellQuote .MACOS_ARCH}} -- {{.CLI_ARGS}}'
 
   watch:
     desc: Run the command after -- on the Mac now and on every saved change
+    vars: {MACOS_ARCH: *arch}
+    requires: *requires
     cmds:
       - task: _build
-      - '{{shellQuote .MACSHELL}} watch -- {{.CLI_ARGS}}'
+      - '{{shellQuote .MACSHELL}} watch -arch={{shellQuote .MACOS_ARCH}} -- {{.CLI_ARGS}}'
 
   shell:
     desc: Open a terminal on the Mac, in a copy of the local code
+    vars: {MACOS_ARCH: *arch}
+    requires: *requires
     interactive: true
     cmds:
       - task: _build
-      - '{{shellQuote .MACSHELL}} shell'
+      - '{{shellQuote .MACSHELL}} shell -arch={{shellQuote .MACOS_ARCH}}'
 
   start:
-    desc: Only start a session on a Mac, to get the wait for a runner over with
+    desc: Only start a session on a Mac, to get the wait for a runner over with, MACOS_ARCH=arm64 or x86_64
+    vars: {MACOS_ARCH: *arch}
+    requires: *requires
     cmds:
       - task: _build
-      - '{{shellQuote .MACSHELL}} start'
+      - '{{shellQuote .MACSHELL}} start -arch={{shellQuote .MACOS_ARCH}}'
 
   stop:
     desc: End the session on the Mac

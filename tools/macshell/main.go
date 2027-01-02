@@ -6,11 +6,15 @@
 //
 // Usage, on your own computer:
 //
-//	macshell run -- COMMAND [ARGS...]    run a command on the Mac
-//	macshell watch -- COMMAND [ARGS...]  run it again on every saved change
-//	macshell shell                       open a terminal on the Mac
-//	macshell start                       only start a session
-//	macshell stop                        end the session
+//	macshell run [-arch ARCH] -- COMMAND [ARGS...]    run a command on the Mac
+//	macshell watch [-arch ARCH] -- COMMAND [ARGS...]  run it again on every saved change
+//	macshell shell [-arch ARCH]                       open a terminal on the Mac
+//	macshell start [-arch ARCH]                       only start a session
+//	macshell stop                                     end the sessions
+//
+// ARCH is arm64 or x86_64. Without it, a running session of either is used,
+// and an x86_64 one, for which a runner comes sooner, is started when none
+// runs.
 //
 // On the runner, which the workflow and the commands above call:
 //
@@ -23,13 +27,14 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"syscall"
 )
 
-const usage = "usage: macshell run|watch -- COMMAND [ARGS...], or macshell shell|start|stop"
+const usage = "usage: macshell run|watch [-arch ARCH] -- COMMAND [ARGS...], macshell shell|start [-arch ARCH], or macshell stop"
 
 // exitError carries the exit status of what ran on the Mac.
 type exitError int
@@ -59,6 +64,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 }
 
+// parseArch takes -arch off args, and what ends the flags.
+func parseArch(args []string, stderr io.Writer) (arch string, rest []string, err error) {
+	flags := flag.NewFlagSet("macshell", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&arch, "arch", "", "the Mac's architecture: arm64 or x86_64")
+
+	if err := flags.Parse(args); err != nil {
+		return "", nil, errors.New(usage)
+	}
+
+	if arch != "" && arch != archARM && arch != archIntel {
+		return "", nil, fmt.Errorf("-arch is %s or %s, not %q", archARM, archIntel, arch)
+	}
+
+	return arch, flags.Args(), nil
+}
+
 func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(usage)
@@ -81,11 +103,14 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	ctx, stop := notifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	if (name == "run" || name == "watch") && len(args) > 0 && args[0] == "--" {
-		args = args[1:]
-	}
-
 	c := &client{stdin: stdin, stdout: stdout, stderr: stderr}
+
+	if name == "run" || name == "watch" || name == "shell" || name == "start" {
+		var err error
+		if c.arch, args, err = parseArch(args, stderr); err != nil {
+			return err
+		}
+	}
 
 	switch {
 	case name == "run" && len(args) > 0:

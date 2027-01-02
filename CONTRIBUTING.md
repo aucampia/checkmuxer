@@ -198,6 +198,12 @@ task macos:shell                  # a terminal on the Mac
 task macos:stop
 ```
 
+The Mac is an Intel one (`x86_64`), for which a runner often comes in minutes.
+The `macos` job's is arm64, which can behave otherwise:
+`task macos:start MACOS_ARCH=arm64` starts one of those, though waiting for its
+runner can take hours. The other tasks use whichever session is running, unless
+given `MACOS_ARCH` too.
+
 - Every task but `stop` starts a session when none is running, through the
   [`macOS shell` workflow](.github/workflows/macos-shell.yml) on `main`, which
   waits for a runner: minutes, and at times an hour. Every worktree shares the
@@ -209,10 +215,10 @@ task macos:stop
   opens even if that build fails. Each worktree has a directory of its own
   there, whose files are replaced by yours each time.
 - A command runs as a step of the `macos` job does, with its tools and
-  environment, and with `checkmuxer` built from your code on `PATH`. It is run
-  as it is, without a shell, and gets no input, so use `bash -c` for a shell's
-  syntax. It has no terminal either, so what depends on one may behave
-  otherwise in `task macos:shell`.
+  environment, but for the architecture, and with `checkmuxer` built from your
+  code on `PATH`. It is run as it is, without a shell, and gets no input, so use
+  `bash -c` for a shell's syntax. It has no terminal either, so what depends on
+  one may behave otherwise in `task macos:shell`.
 - One command runs at a time. It and every process it started are killed when
   it ends, on Ctrl-C, and when your computer has said nothing for 30 seconds.
 - `task` gives its own status for a failed command; `task -x` gives the

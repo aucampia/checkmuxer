@@ -35,6 +35,8 @@ const (
 	statusNoSSH = 255
 	// How many of watch's intervals it waits after a failure.
 	retryAfter = 5
+	// How often watch tries a change that may not have reached the Mac.
+	deliveries = 3
 	treeRef    = "refs/worktree/macshell/tree"
 )
 
@@ -45,6 +47,8 @@ var (
 )
 
 type client struct {
+	// arch is the architecture asked for, or empty for either.
+	arch           string
 	stdin          io.Reader
 	stdout, stderr io.Writer
 }
@@ -385,19 +389,30 @@ func (c *client) watch(ctx context.Context, args []string) error {
 		return err
 	}
 
-	for last, ran := "", false; ; {
+	for last, ran, undelivered := "", false, 0; ; {
 		pause := watchEvery
 
 		tree, err := w.snapshot(ctx)
 		if err == nil && tree != last {
-			if err = c.watchRun(ctx, w, args); err == nil {
-				last, ran = tree, true
+			err = c.watchRun(ctx, w, args)
+			if errors.Is(err, errUndelivered) {
+				undelivered++
+				// A command can exit 255 too, so not forever.
+				if undelivered == deliveries {
+					fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
+
+					err = nil
+				}
+			}
+
+			if err == nil {
+				last, ran, undelivered = tree, true, 0
 			}
 		}
 
 		// Such as a file that went while git read it, or GitHub not answering.
 		if err != nil {
-			if !ran || ctx.Err() != nil {
+			if !ran && !errors.Is(err, errUndelivered) || ctx.Err() != nil {
 				return err
 			}
 
@@ -425,10 +440,16 @@ func (c *client) watchRun(ctx context.Context, w worktree, args []string) error 
 		return err
 	}
 
+	if status == statusNoSSH || status == statusLost {
+		return fmt.Errorf("%w: exit status %d", errUndelivered, int(status))
+	}
+
 	fmt.Fprintf(c.stderr, "macshell: exit status %d; waiting for a change\n", int(status))
 
 	return nil
 }
+
+var errUndelivered = errors.New("the change may not have reached the Mac")
 
 // shell copies the working tree to the Mac and opens a terminal in it.
 func (c *client) shell(ctx context.Context) error {
