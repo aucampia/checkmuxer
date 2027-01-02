@@ -314,7 +314,10 @@ func (c *client) stop(ctx context.Context) error {
 		fmt.Fprintln(c.stderr, "macshell: no session is running")
 	}
 
-	var failed []error
+	var (
+		stopped []int64
+		failed  []error
+	)
 
 	for _, r := range active {
 		if _, err := c.gh(ctx, "run", "cancel", strconv.FormatInt(r.ID, 10)); err != nil {
@@ -324,14 +327,11 @@ func (c *client) stop(ctx context.Context) error {
 		}
 
 		fmt.Fprintf(c.stderr, "macshell: stopping run %d\n", r.ID)
-	}
-
-	if len(failed) > 0 {
-		return errors.Join(failed...)
+		stopped = append(stopped, r.ID)
 	}
 
 	// A run being cancelled still looks like a session until it has ended.
-	for stopped := active; len(active) > 0; {
+	for len(stopped) > 0 {
 		if err := sleep(ctx, pollInterval/5); err != nil {
 			return err
 		}
@@ -340,12 +340,12 @@ func (c *client) stop(ctx context.Context) error {
 			return err
 		}
 
-		active = slices.DeleteFunc(active, func(r workflowRun) bool {
-			return !slices.ContainsFunc(stopped, func(s workflowRun) bool { return s.ID == r.ID })
+		stopped = slices.DeleteFunc(stopped, func(id int64) bool {
+			return !slices.ContainsFunc(active, func(r workflowRun) bool { return r.ID == id })
 		})
 	}
 
-	return nil
+	return errors.Join(failed...)
 }
 
 func (c *client) gh(ctx context.Context, args ...string) ([]byte, error) {

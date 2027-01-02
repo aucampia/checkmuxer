@@ -42,6 +42,7 @@ exit $?
 	fakeGH = `#!/bin/sh
 echo "$*" >> "$FAKE/gh.log"
 [ ! -e "$FAKE/offline" ] || exit 1
+[ ! -e "$FAKE/fail-once" ] || { rm "$FAKE/fail-once"; exit 1; }
 case "$1 $2" in
 'run list') cat "$FAKE/runs" 2>/dev/null || echo '[]' ;;
 'workflow run')
@@ -470,20 +471,13 @@ func TestWatchLeavesAStoppedSessionStopped(t *testing.T) {
 	status := make(chan int)
 	runs := filepath.Join(e.fake, "runs")
 
-	go func() { status <- e.run(ctx, "watch", "--", "cat", "committed") }()
+	// The session ends under the run of the second change, as stop ends it.
+	script := `! grep -q two committed || { echo "[]" >"$1"; exit 255; }`
+
+	go func() { status <- e.run(ctx, "watch", "--", "sh", "-c", script, "sh", runs) }()
 
 	eventually(t, "the first run", func() bool { return strings.Contains(e.stderr.String(), "waiting for a change") })
-
-	// The session ends under a run, as stop ends it.
-	write(t, filepath.Join(e.fake, "offline"), "", 0o600)
 	write(t, "committed", "two\n", 0o600)
-	eventually(t, "the failure", func() bool { return strings.Contains(e.stderr.String(), "trying again") })
-	write(t, runs, "[]", 0o600)
-
-	if err := os.Remove(filepath.Join(e.fake, "offline")); err != nil {
-		t.Fatal(err)
-	}
-
 	eventually(t, "watch to wait", func() bool { return strings.Contains(e.stderr.String(), "without a session; waiting") })
 	cancel()
 	<-status
@@ -520,6 +514,26 @@ func TestWatchDoesNotRerunAfterAFailedSnapshot(t *testing.T) {
 		t.Errorf("%d runs: %s", got, &e.stderr)
 	}
 
+	cancel()
+	<-status
+}
+
+func TestWatchRunsAChangeAfterGitHubFailedOnce(t *testing.T) {
+	e := newEnv(t)
+	write(t, filepath.Join(e.fake, "dispatched-1"), running, 0o600)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	status := make(chan int)
+
+	go func() { status <- e.run(ctx, "watch", "--", "cat", "committed") }()
+
+	eventually(t, "the first run", func() bool { return strings.Contains(e.stderr.String(), "waiting for a change") })
+
+	// The session idled out, and GitHub fails as the next one is looked for.
+	write(t, filepath.Join(e.fake, "runs"), "[]", 0o600)
+	write(t, filepath.Join(e.fake, "fail-once"), "", 0o600)
+	write(t, "committed", "two\n", 0o600)
+	eventually(t, "the second run", func() bool { return strings.Contains(e.stdout.String(), "two\n") })
 	cancel()
 	<-status
 }

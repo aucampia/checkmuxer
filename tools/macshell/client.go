@@ -194,7 +194,8 @@ func (w worktree) bundle(ctx context.Context, dir, since string) (commit, file s
 	// The ref is only there to name the commit in the bundle: kept, it would
 	// keep every file ever sent, and push --mirror would publish them.
 	defer func() {
-		_, deleteErr := git(ctx, w.root, nil, "update-ref", "-d", treeRef)
+		// Also when ctx was cancelled.
+		_, deleteErr := git(context.WithoutCancel(ctx), w.root, nil, "update-ref", "-d", treeRef)
 		err = errors.Join(err, deleteErr)
 	}()
 
@@ -403,6 +404,8 @@ func (c *client) watch(ctx context.Context, args []string) error {
 		last, failed string
 		failures     int
 		ran          bool
+		// Whether the session was lost under the run of the failed tree.
+		dropped bool
 	)
 
 	for {
@@ -411,11 +414,12 @@ func (c *client) watch(ctx context.Context, args []string) error {
 		tree, err := w.snapshot(ctx)
 		if err == nil && tree != last {
 			if tree != failed {
-				failed, failures = "", 0
+				failed, failures, dropped = "", 0, false
 			}
 
-			// Only a change starts a session, so that stop isn't undone.
-			c.noStart = failed != ""
+			// Only a change starts a session after one was lost, so that stop
+			// isn't undone.
+			c.noStart = dropped
 			err = c.watchRun(ctx, w, args)
 
 			switch {
@@ -426,11 +430,12 @@ func (c *client) watch(ctx context.Context, args []string) error {
 
 				last, failed, err = tree, "", nil
 			case errors.Is(err, errUndelivered):
+				dropped = true
 				// A command can exit 255 too, so not forever.
 				if failures++; failures == deliveries {
 					fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
 
-					last, failed, err = tree, "", nil
+					last, failed, ran, err = tree, "", true, nil
 				}
 			}
 		}
