@@ -214,6 +214,9 @@ given `MACOS_ARCH` too, and `stop` ends them all.
   The `checkmuxer` of a command is built from it first, and `task macos:shell`
   opens even if that build fails. Each worktree has a directory of its own
   there, whose files are replaced by yours each time.
+- The Mac's side of the tasks is `main`'s: the workflow, and the
+  `tools/macshell` it builds. A change to them is not tried until it is merged,
+  and one to how the two sides talk fails until then.
 - A command runs as a step of the `macos` job does, with its tools and
   environment, but for the architecture, and with `checkmuxer` built from your
   code on `PATH`. It is run as it is, without a shell, and gets no input, so use

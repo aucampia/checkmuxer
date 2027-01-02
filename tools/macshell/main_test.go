@@ -58,6 +58,13 @@ case "$1 $2" in
 *) exit 1 ;;
 esac
 `
+	fakeSudo = `#!/bin/sh
+# Removes what its user can't, as sudo does.
+shift
+for last; do :; done
+chmod -R u+w "$last"
+exec "$@"
+`
 	fakeUpterm = `#!/bin/sh
 echo "$*" >> "$FAKE/upterm.log"
 case "$1 $2" in
@@ -111,7 +118,7 @@ func newEnv(t *testing.T) *env {
 	t.Setenv("FAKE", e.fake)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	for name, script := range map[string]string{"ssh": fakeSSH, "gh": fakeGH, "upterm": fakeUpterm, "mise": "#!/bin/sh\n"} {
+	for name, script := range map[string]string{"ssh": fakeSSH, "gh": fakeGH, "upterm": fakeUpterm, "sudo": fakeSudo, "mise": "#!/bin/sh\n"} {
 		write(t, filepath.Join(bin, name), script, 0o700)
 	}
 
@@ -314,7 +321,20 @@ func TestRunReplacesACopyThatCannotBeUpdated(t *testing.T) {
 	}
 
 	// As a git that was killed leaves it.
-	write(t, filepath.Join(e.home, "macshell", "trees", w.name, ".git", "index.lock"), "", 0o600)
+	tree := filepath.Join(e.home, "macshell", "trees", w.name)
+	write(t, filepath.Join(tree, ".git", "index.lock"), "", 0o600)
+	// As a command run with sudo may leave it, for git and the user alike.
+	locked := filepath.Join(tree, "locked")
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, filepath.Join(locked, "file"), "", 0o600)
+
+	if err := os.Chmod(locked, 0o500); err != nil { //nolint:gosec // A directory nothing can be removed from.
+		t.Fatal(err)
+	}
+
 	write(t, "committed", "two\n", 0o600)
 
 	if status := e.run(t.Context(), "run", "--", "cat", "committed"); status != 0 || e.stdout.String() != "two\n" {

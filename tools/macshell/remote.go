@@ -185,10 +185,11 @@ func supervise(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) e
 			return ctx.Err()
 		}
 
-		fmt.Fprintf(stderr, "%s: %v\n", lostCopy, err)
+		// The marker is last, as only the end of the output is kept.
+		fmt.Fprintf(stderr, "%v\n%s\n", err, lostCopy)
 
 		// So that the next send, of everything, starts over.
-		if err := os.RemoveAll(filepath.Join(dirs.tree, ".git")); err != nil {
+		if err := dirs.remove(ctx); err != nil {
 			return err
 		}
 
@@ -255,6 +256,20 @@ func (r *heardReader) Read(p []byte) (int, error) {
 	}
 
 	return n, err
+}
+
+// remove removes the tree, with what a command run with sudo left in it.
+func (d remoteDirs) remove(ctx context.Context) error {
+	if os.RemoveAll(d.tree) == nil {
+		return nil
+	}
+
+	output, err := exec.CommandContext(ctx, "sudo", "-n", "rm", "-rf", "--", d.tree).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("can't remove %s: %w: %s", d.tree, err, output)
+	}
+
+	return nil
 }
 
 // update makes the tree what the bundle holds, keeping what git ignores.

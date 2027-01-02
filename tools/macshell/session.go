@@ -114,7 +114,7 @@ func (c *client) activeRuns(ctx context.Context) ([]workflowRun, error) {
 	// Only runs started by hand on main: a pull request can change the
 	// workflow to upload a connection of its own, which would get the code.
 	out, err := c.gh(ctx, "run", "list", "--workflow", workflow, "--event", "workflow_dispatch",
-		"--branch", "main", "--limit", "20", "--json", "databaseId,status,displayTitle")
+		"--branch", "main", "--limit", "100", "--json", "databaseId,status,displayTitle")
 	if err != nil {
 		return nil, err
 	}

@@ -425,10 +425,10 @@ func (c *client) watch(ctx context.Context, args []string) error {
 			switch {
 			case err == nil:
 				last, failed, ran = tree, "", true
-			case errors.Is(err, errRunEnded) && ran:
+			case errors.Is(err, errRunEnded) && (ran || dropped):
 				fmt.Fprintf(c.stderr, "macshell: %v; waiting for a change\n", err)
 
-				last, failed, err = tree, "", nil
+				last, failed, ran, err = tree, "", true, nil
 			case errors.Is(err, errUndelivered):
 				dropped = true
 				// A command can exit 255 too, so not forever.
